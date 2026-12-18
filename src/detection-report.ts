@@ -104,7 +104,7 @@ export function createScrubber(): Scrubber {
 const ID_TOKEN_RE = /(?:switch|relay)_\d+|input|button|channel/g;
 
 /** `switch.kitchen_oven_switch_0` → `switch.d3_switch_0_1`. */
-function syntheticEntityId(entity: HAEntity, deviceIndex: number, entityIndex: number): string {
+export function syntheticEntityId(entity: Pick<HAEntity, 'entity_id' | 'domain'>, deviceIndex: number, entityIndex: number): string {
   const objectId = entity.entity_id.slice(entity.entity_id.indexOf('.') + 1).toLowerCase();
   const tokens = objectId.match(ID_TOKEN_RE) ?? [];
   return `${entity.domain}.d${deviceIndex}_${[...tokens, String(entityIndex)].join('_')}`;

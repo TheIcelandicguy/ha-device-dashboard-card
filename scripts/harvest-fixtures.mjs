@@ -96,9 +96,40 @@ execFileSync(process.execPath, [
   '--skipLibCheck', '--moduleResolution', 'node',
 ], { stdio: 'inherit' });
 writeFileSync(join(TMP, 'package.json'), '{"type":"commonjs"}');
-const scrubber = createRequire(import.meta.url)(join(process.cwd(), TMP, 'detection-report.js')).createScrubber();
+const report = createRequire(import.meta.url)(join(process.cwd(), TMP, 'detection-report.js'));
+const scrubber = report.createScrubber();
 rmSync(TMP, { recursive: true, force: true });
 const scrub = (text) => scrubber.scrub(text);
+
+/**
+ * Entity ids are replaced, not scrubbed. An id is mostly a name someone typed
+ * (`sensor.<first name>s_phone_battery`), and detection reads only a handful
+ * of tokens out of it; `syntheticEntityId` keeps exactly those. Applied after
+ * the rows are sorted so an id depends on the row's position, not on HA's.
+ */
+function synthesiseIds(rows) {
+  rows.forEach((row, i) => {
+    row.entities = row.entities.map((e, j) => ({ ...e, entity_id: report.syntheticEntityId(e, i + 1, j + 1) }));
+  });
+}
+
+const NOTE = 'Real registry rows, scrubbed. Regenerate with scripts/harvest-fixtures.mjs. '
+  + 'Expected values live in detection-expected.json and are a record of what '
+  + 'the code does today, not a claim that it is right.';
+
+// --rescrub: run the current rules over the committed file instead of a live
+// instance. For when a rule changes and the hardware is not to hand.
+if (process.argv.includes('--rescrub')) {
+  const data = JSON.parse(readFileSync(OUT, 'utf8'));
+  for (const row of data.devices) {
+    row.name = scrub(row.name);
+    if (row.sw_version) row.sw_version = scrub(row.sw_version);
+  }
+  synthesiseIds(data.devices);
+  writeFileSync(OUT, JSON.stringify({ ...data, note: NOTE }, null, 1) + '\n');
+  console.log(`re-scrubbed ${data.devices.length} rows in ${OUT}`);
+  process.exit(0);
+}
 
 const tok = token();
 const reg = await registries(tok);
@@ -163,12 +194,11 @@ for (const dev of reg[2]) {
 }
 
 rows.sort((a, b) => (a.integration + a.name).localeCompare(b.integration + b.name));
+synthesiseIds(rows);
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, JSON.stringify({
   harvested: new Date().toISOString().slice(0, 10),
-  note: 'Real registry rows, scrubbed. Regenerate with scripts/harvest-fixtures.mjs. '
-      + 'Expected values live in detection-expected.json and are a record of what '
-      + 'the code does today, not a claim that it is right.',
+  note: NOTE,
   devices: rows,
 }, null, 1) + '\n');
 

@@ -5,6 +5,15 @@ installs from them.
 
 ## Unreleased
 
+### Detection fixtures no longer carry real entity ids
+
+The harvested fixture rows kept each entity's real id, and an id is mostly a
+name someone typed. The harvest now replaces every id with a synthetic one that
+keeps only the tokens detection reads (`switch_0`, `input`, `button`,
+`channel`), the same rule the detection report uses, and a test fails if a real
+id comes back. `npm run fixtures:harvest -- --rescrub` applies the current rules
+to the committed file without a live instance. Detection results are unchanged.
+
 ### Fixed
 
 - **The detail sheet showed the wrong brightness.** It divided a value that was

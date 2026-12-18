@@ -87,7 +87,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   harness builds each `HADevice` by hand, so it sets `isShelly` through
   `isShellyDevice()` — the same predicate discovery uses. Until that was added
   every row went to `GenericProvider` and the Shelly path was never exercised.
-- `npm run fixtures:harvest` — regenerate the fixtures from a running HA. Scrubs
+- `npm run fixtures:harvest` — regenerate the fixtures from a running HA
+  (`-- --rescrub` re-runs the rules over the committed file instead). Replaces
+  every entity id with a synthetic one that keeps only the tokens detection
+  reads — an id is mostly a name someone typed. Scrubs
   MACs, IPs and long hex ids, drops config URLs / identifiers / serial numbers,
   and keeps device names only for `shelly` / `bthome` (the integrations whose
   detection reads them). Read the output before committing it — it goes public.
