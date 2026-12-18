@@ -5,6 +5,23 @@ installs from them.
 
 ## Unreleased
 
+### Build, test and CI tooling
+
+- **The `?v=` on the Lovelace resource now moves with every build.** It was the
+  build tag alone, which only changes at a release, so builds in between were
+  served from the browser's cache. It is now the tag plus a hash of the bundle.
+- The Home Assistant auto-deploy only runs on Windows with the config mapped to
+  `Z:`. On Linux, macOS and CI it used to create a stray `Z:` folder in the
+  checkout.
+- The detection suite and the docs checker fail when they have nothing to
+  compare, instead of passing.
+- CI runs on Node 22 with read-only permissions, a pinned HACS action, the
+  `CLAUDE.md` check, and Dependabot. The release workflow no longer pastes the
+  tag name into shell.
+- `update.ps1` refuses to discard uncommitted work outside `dist/` unless
+  `-Force` is passed, and `bench:render` removes the browser profile it leaves
+  the access token in.
+
 ### Detection fixtures no longer carry real entity ids
 
 The harvested fixture rows kept each entity's real id, and an id is mostly a
