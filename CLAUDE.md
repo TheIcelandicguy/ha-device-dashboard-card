@@ -423,6 +423,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   call sites pass `device.model ?? ''`. Its own comments say "the name", which is
   the model string in practice — a test that passes a device name exercises a
   path production cannot reach.
+- **One function decides an entity's label under its device.** `entityLabel()` in
+  `helpers.ts` (over `stripDevicePrefix`) removes the device name from the front
+  of a friendly name, word by word, compared through `nameWords()` — lower case,
+  accents folded, þ/ð/æ spelled out. Never a `startsWith`: that turned "Backpack
+  light" on a device called "Back" into "pack light". It strips once, so an
+  entity named as its device reads once rather than vanishing, and it never
+  returns an empty label. A new place that prints an entity's friendly name on a
+  tile or in the detail sheet calls `entityLabel`, not `attributes.friendly_name`.
 - **The detection report is an allow-list, not a scrub.** A row is built field by
   field, so a key added to `HADevice` stays out of reports until someone adds it
   in `detection-report.ts`. Entity ids are replaced by synthetic ones that keep

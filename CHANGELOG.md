@@ -19,6 +19,23 @@ The report is shown before it is copied, and there is a new "A device is
 detected wrong" issue template that asks for it. Each row is in the format of
 the detection fixtures, so a report becomes a regression test directly.
 
+### A device's name is no longer said twice on its own tile
+
+Home Assistant names an entity "<device> <entity>", so under its own device the
+first half is noise. The card already stripped it in most places, with two
+gaps:
+
+- **It matched letters, not words.** A device called "Back" took the front off
+  "Backpack light" and left "pack light". The match is now word by word, and
+  ignores case and accents — "Bílskúr" and "bilskur" are the same word, with þ,
+  ð and æ folded the way Home Assistant folds them into entity ids.
+- **Six places did not strip at all**: the relay channel rows on the default
+  tile, the virtual-control labels, and the detail sheet's entity, channel, ADC,
+  output and control rows. They showed the full doubled name.
+
+An entity named exactly as its device ("Garage light Garage Light") now reads
+once. A label is never left empty.
+
 ### The fixture scrubber missed MAC addresses inside entity ids
 
 The published detection fixtures replace MACs and long hex ids with fakes. The
