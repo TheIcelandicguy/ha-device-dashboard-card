@@ -8,7 +8,6 @@ import type { HassAttrs, HAEntity } from '../types';
 import type { TileCtx } from '../tiles/tile-context';
 import { t } from '../localize';
 
-const BRIGHTNESS_MAX = 255;
 
 /** Top-level detail sheet — called from the main class once per open device. */
 export function renderDetailSheet(ctx: TileCtx): TemplateResult {
@@ -245,15 +244,15 @@ function renderSheetPlug(ctx: TileCtx): TemplateResult {
 function renderSheetDimmer(ctx: TileCtx): TemplateResult {
   const sw = ctx.getPrimarySwitch(ctx.device);
   const isOn = sw?.isOn ?? false;
-  const brightness = sw?.brightness ?? 0;
-  const pct = Math.round((brightness / BRIGHTNESS_MAX) * 100);
+  // getPrimarySwitch reports brightness as a percentage already.
+  const pct = Math.round(sw?.brightness ?? 0);
   return html`
     <div class="ds-section">
       <div class="ds-section-title">${t('detail.brightness')}</div>
       <div class="ds-dimmer-control">
         <span class="ds-dimmer-pct">${pct}%</span>
-        <input type="range" min="0" max="255" .value=${String(brightness)}
-          @change=${(e: Event) => ctx.setBrightness(sw!.entityId, parseInt((e.target as HTMLInputElement).value))}
+        <input type="range" min="1" max="100" .value=${String(pct)} ?disabled=${!sw}
+          @change=${(e: Event) => { if (sw) ctx.setBrightness(sw.entityId, parseInt((e.target as HTMLInputElement).value, 10)); }}
           class="ds-slider">
         ${sw ? html`<button class="tog ${isOn ? 'on' : 'off'}" @click=${(ev: Event) => ctx.toggle(sw.entityId, isOn, ev)}>${isOn ? t('state.on_short') : t('state.off_short')}</button>` : nothing}
       </div>
@@ -265,15 +264,15 @@ function renderSheetRgb(ctx: TileCtx): TemplateResult {
   const { accent } = ctx;
   const sw = ctx.getPrimarySwitch(ctx.device);
   const isOn = sw?.isOn ?? false;
-  const brightness = sw?.brightness ?? 0;
-  const pct = Math.round((brightness / BRIGHTNESS_MAX) * 100);
+  // getPrimarySwitch reports brightness as a percentage already.
+  const pct = Math.round(sw?.brightness ?? 0);
   return html`
     <div class="ds-section">
       <div class="ds-section-title">${t('detail.light_controls')}</div>
       <div class="ds-dimmer-control">
         <span class="ds-dimmer-pct">${pct}%</span>
-        <input type="range" min="0" max="255" .value=${String(brightness)}
-          @change=${(e: Event) => ctx.setBrightness(sw!.entityId, parseInt((e.target as HTMLInputElement).value))}
+        <input type="range" min="1" max="100" .value=${String(pct)} ?disabled=${!sw}
+          @change=${(e: Event) => { if (sw) ctx.setBrightness(sw.entityId, parseInt((e.target as HTMLInputElement).value, 10)); }}
           class="ds-slider" style="--ds-accent:${accent}">
         ${sw ? html`<button class="tog ${isOn ? 'on' : 'off'}" @click=${(ev: Event) => ctx.toggle(sw.entityId, isOn, ev)}>${isOn ? t('state.on_short') : t('state.off_short')}</button>` : nothing}
       </div>

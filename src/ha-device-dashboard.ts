@@ -149,6 +149,8 @@ export class HADeviceDashboard extends LitElement {
 
   // Device list cache — only recompute when entity/device registries or config change
   private _cachedDevices: HADevice[] | null = null;
+  private _onlineSig: string | null = null;
+  private _onlineDevices: HADevice[] | null = null;
   private _cacheEntitiesRef: unknown = null;
   private _cacheDevicesRef: unknown = null;
   private _cacheConfigRef: HADeviceDashboardConfig | null = null;
@@ -372,7 +374,7 @@ export class HADeviceDashboard extends LitElement {
       this._config === this._cacheConfigRef  &&
       borrowedReady === this._cacheBorrowedReady
     ) {
-      return this._cachedDevices;
+      return this._withoutOffline(this._cachedDevices);
     }
     this._cacheEntitiesRef = entitiesRef;
     this._cacheDevicesRef  = devicesRef;
@@ -399,11 +401,6 @@ export class HADeviceDashboard extends LitElement {
       devices = devices.filter(d => normalized.has((d.area ?? '').toLowerCase()));
     }
 
-    // Offline filter
-    if (this._config.show_offline === false) {
-      devices = devices.filter(d => this._isOnline(d));
-    }
-
     // devices — a card-wide whitelist, the include to hidden_devices' exclude.
     // Applied BEFORE it, so naming a device here and hiding it there still hides
     // it: an exclusion should never be overridden by an inclusion.
@@ -419,7 +416,23 @@ export class HADeviceDashboard extends LitElement {
     }
 
     this._cachedDevices = devices;
-    return devices;
+    this._onlineSig = null;
+    return this._withoutOffline(devices);
+  }
+
+  /** `show_offline: false`, applied per call rather than inside the cache:
+   *  the cache is keyed on the registries and the config, and a device going
+   *  offline or coming back changes neither. The filtered array is reused
+   *  while the set of online devices is unchanged. */
+  private _withoutOffline(devices: HADevice[]): HADevice[] {
+    if (this._config.show_offline !== false) return devices;
+    const online = devices.filter(d => this._isOnline(d));
+    const sig = online.map(d => d.device_id).join('|');
+    if (this._onlineSig !== sig || !this._onlineDevices) {
+      this._onlineSig = sig;
+      this._onlineDevices = online;
+    }
+    return this._onlineDevices;
   }
 
   /** Memoized device profile — avoids recomputing the domain-set/entity scan
@@ -3289,7 +3302,7 @@ export class HADeviceDashboard extends LitElement {
     // An unbound input row opens its own more-info on click; the tile must not
     // ALSO open the detail sheet on the same tap (click stopPropagation cannot
     // reach the tile's pointer handlers).
-    '.input-row.tappable';
+    '.input-row.tappable, .ts-scene-centered';
 
   private _tileTapIsControl(e: Event): boolean {
     const t = e.target as Element | null;
@@ -3912,7 +3925,7 @@ export class HADeviceDashboard extends LitElement {
           const open = this._areaChipOpen;
           if (!open || !open.startsWith(`${area}::`)) return nothing;
           const key = open.slice(area.length + 2);
-          const rows = this._areaChipDeviceValues(devices, key, label);
+          const rows = this._areaChipDeviceValues(devices, key, styleKey);
           if (!rows.length) return nothing;
           const def = AREA_CHIP_DEFS.find(d => d.key === key);
           return html`
@@ -3928,7 +3941,7 @@ export class HADeviceDashboard extends LitElement {
             </div>`;
         })()}
         ${isClosed ? nothing : (() => {
-          const roomCards = this._config.area_cards?.[label];
+          const roomCards = this._config.area_cards?.[styleKey];
           const inGrid = cascade.areaCardPlacement(this._config, this._getActiveView() ?? undefined) === 'grid';
           return html`
             ${inGrid ? nothing : this._renderExtraCards(roomCards)}

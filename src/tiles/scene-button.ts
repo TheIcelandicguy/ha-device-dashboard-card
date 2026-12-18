@@ -31,7 +31,9 @@ export function renderSceneButtonTile(ctx: TileCtx): TemplateResult {
   }
 
   return html`
-    <div class="ts-scene ts-scene-centered" style="--ts-accent:${accent}"
+    <div class="ts-scene ts-scene-centered" style="--ts-accent:${accent}" data-dev=${device.device_id}
+      role="button" tabindex="0" aria-label=${device.name}
+      @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.handleScenePress(device); } }}
       @click=${(e: Event) => { e.stopPropagation(); ctx.handleScenePress(device); }}>
       ${ctx.showEl('icon') ? html`<div class="ts-scene-icon-wrap" style="--ent-size:${iconSize}">${cmdIcon}</div>` : nothing}
       ${ctx.showEl('name') ? html`<div class="ts-scene-name">${device.name}</div>` : nothing}
