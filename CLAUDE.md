@@ -162,6 +162,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `src/room-filter.ts` — the card-wide `areas` filter as pure functions
   (`areaKeyUniverse`, `toggleAreaSelection`, `setDevicesHidden`). The Views tab
   reuses `areaKeyUniverse` so its room pills can name No Room.
+- `src/yaml-out.ts` — `toYaml()`, the YAML tab's serializer, pure. Quotes what a
+  YAML 1.1 reader would misread (`#…`, `: `, `yes`, `017`, the empty string).
+- `src/import-guards.ts` — shape guards for what the editor reads back from
+  localStorage and snapshot files (`plainObjectOr`, `snapshotConfigFrom`,
+  `dropUndefined`). Pure.
 - `src/attention.ts` — the Needs attention and firmware-spread logic, pure:
   `attentionItems`, `groupAttention` (by integration, worst kind first),
   `splitMuted`, `firmwareByIntegration`.
@@ -472,6 +477,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   asking humans to keep them in step; `check:docs` now fails if a second
   declaration reappears. (`fonts.ts` is the generated base64 bundle — different
   file, don't hand-edit it.)
+- **The card-wide device filters are `applyCardFilter()` in `src/view-filter.ts`**
+  — `areas`, `devices`, `hidden_devices` and `show_offline`. The card and the
+  editor's per-view count both call it; `show_offline` is applied per call, not
+  inside the card's device cache, because a device going offline changes
+  neither registry nor config.
+- **A tile's room for styling is an explicit key.** `cascade` takes an area key
+  (`'No Area'`, `'Favourites'` or the room's name) and the renderer resolves
+  tile style through it, so a pinned tile takes its tile-family settings from
+  `area_styles.Favourites` and not from its own room.
+- **Card-level `tile_style: 'default'` counts as unset** for the smart-style
+  fallback (the GUI seeds it on every new card); below the card, `'default'` is
+  an explicit choice, and the editor's Inherit pill is what unsets.
+- **Embedded cards get `hass` on every update**, outside the render gate —
+  they read entities no discovered device owns. Every service call goes through
+  `_call()`, which never rejects.
+- **Discovery skips `hidden` as well as `hidden_by`.** The frontend's display
+  registry carries the boolean, not the reason.
 - **`shouldUpdate` decides nothing itself.** `src/update-policy.ts` holds
   `computeUpdateReason()` as a pure function — local-state keys, input targets,
   interactive-vs-sensor, and the 2s coalescing window — and the element only

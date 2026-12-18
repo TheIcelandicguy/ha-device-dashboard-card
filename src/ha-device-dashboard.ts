@@ -45,7 +45,7 @@ import {
   getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
-import { applyViewFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
+import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
 import { renderAnimSvg } from './anim-icons';
@@ -458,26 +458,14 @@ export class HADeviceDashboard extends LitElement {
     // so everything downstream treats them as the device's own.
     devices = attachExtraSensors(devices, this._config.device_styles, this.hass);
 
-    // Area filter — undefined = show ALL rooms, [] = show nothing, [...] = show listed
-    const areaFilter = this._config.areas;
-    if (areaFilter !== undefined) {
-      const normalized = new Set(areaFilter.map(a => a.toLowerCase()));
-      devices = devices.filter(d => normalized.has((d.area ?? '').toLowerCase()));
-    }
-
-    // devices — a card-wide whitelist, the include to hidden_devices' exclude.
-    // Applied BEFORE it, so naming a device here and hiding it there still hides
-    // it: an exclusion should never be overridden by an inclusion.
-    if (this._config.devices?.length) {
-      const only = new Set(this._config.devices);
-      devices = devices.filter(d => only.has(d.device_id));
-    }
-
-    // hidden_devices
-    if (this._config.hidden_devices?.length) {
-      const hidden = new Set(this._config.hidden_devices);
-      devices = devices.filter(d => !hidden.has(d.device_id));
-    }
+    // The card-wide gates — rooms, the `devices` whitelist, `hidden_devices` —
+    // live in view-filter.ts so the editor's per-view count starts from the
+    // same list. `show_offline` is applied below, outside the cache.
+    devices = applyCardFilter(devices, {
+      areas: this._config.areas,
+      devices: this._config.devices,
+      hidden_devices: this._config.hidden_devices,
+    });
 
     this._cachedDevices = devices;
     this._onlineSig = null;
@@ -505,7 +493,7 @@ export class HADeviceDashboard extends LitElement {
     let p = this._profileCache.get(device.device_id);
     if (!p) {
       p = getDeviceProfile(device);
-      // Per-device profile override (editor "Type" dropdown) wins over detection.
+      // Per-device profile override (`device_styles[id].profile`, YAML-only) wins over detection.
       const override = this._config.device_styles?.[device.device_id]?.profile;
       if (override && override !== p.type) p = { ...p, type: override, label: PROFILE_LABELS[override] };
       this._profileCache.set(device.device_id, p);

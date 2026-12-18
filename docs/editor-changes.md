@@ -11,6 +11,69 @@ difference.
 
 ---
 
+## Unreleased — scopes below Global can say "Inherit", and "Default" means Default
+
+Design → pick a room (or a view, a type, a device) → Tile. The tile-style picker
+used to light **Default** whenever the scope set nothing, even when the card
+drew the tiles as something else, and clicking it wrote nothing. The energy
+window lit **Total** the same way.
+
+**What to look at** (the card here is `tile_style: power-monitor`,
+`energy_period: today`, and the room sets neither):
+
+- **Tile style** gains an **Inherit — Power** pill, and **Power** carries a
+  dashed outline as the inherited style. Before, **Default** is lit, which is
+  not what the room's tiles draw. Default is now a real choice: it writes
+  `tile_style: default` for the room.
+- The power-monitor rows (Display, Elements) appear because the inherited style
+  is power-monitor.
+- **Energy window** starts with **Inherit (Today)**; before, **Total** is lit.
+
+| Before | After |
+|---|---|
+| ![Room scope before](images/editor/v1.8.0-room-scope-tile-before.png) | ![Room scope with Inherit pills](images/editor/v1.8.0-room-scope-tile-after.png) |
+
+---
+
+## Unreleased — the sensor groups report what the card will draw
+
+Design → Global → Electrical / Environmental / Device info / Alerts. With
+`sensors: []` — which is what **Deselect all** writes — the card shows no chips,
+but the sections read "All shown (default)" with a full badge.
+
+**What to look at:** the header line and the badge. Before: "All shown
+(default)", `All / 8`. After: "None shown", `0 / 8`. In between it reads "n of m
+shown".
+
+| Before | After |
+|---|---|
+| ![Sensor group before](images/editor/v1.8.0-sensor-groups-before.png) | ![Sensor group reporting none shown](images/editor/v1.8.0-sensor-groups-after.png) |
+
+---
+
+## Unreleased — the YAML tab writes YAML that parses
+
+The YAML tab printed values bare. `accent_color: #f4601e` is a comment to a YAML
+reader, a title containing `: ` is a syntax error, and the No Room entry of
+`areas` came out as an empty item.
+
+**What to look at:** `title`, `accent_color` and the second `areas` item are
+quoted in the after shot. Copy also works on plain-http Home Assistant now, and
+says whether it did.
+
+| Before | After |
+|---|---|
+| ![YAML tab before](images/editor/v1.8.0-yaml-tab-before.png) | ![YAML tab with quoted values](images/editor/v1.8.0-yaml-tab-after.png) |
+
+Smaller changes from the same pass, not pictured: **Reset look** needs a second
+click and keeps what is not a look (device actions, embedded cards, attention
+mutes); the Views tab's tile-style override offers the same styles as Design,
+with an inherit pill; the Columns stepper starts at 3; unset colour swatches
+show the active theme's colour; a fresh card no longer reports "3 changes";
+**Expand all** reaches Design's inner sections.
+
+---
+
 ## Unreleased — a Layout choice on every view
 
 Views → a view card now has **Layout: Tiles | Glance** under **Group by room**.

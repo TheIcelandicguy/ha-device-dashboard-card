@@ -94,6 +94,49 @@ export function applyViewFilter<T extends FilterableDevice>(
   return out;
 }
 
+/** The card-wide keys that decide which devices exist before any view. */
+export interface CardDeviceGates {
+  areas?: string[];
+  devices?: string[];
+  hidden_devices?: string[];
+  show_offline?: boolean;
+}
+
+/**
+ * The card-wide device filters, applied before a view's own: the room list,
+ * the `devices` whitelist, `hidden_devices`, and `show_offline: false`.
+ *
+ * Shared for the same reason `applyViewFilter` is. The editor's "n/total" on a
+ * view card applied only the room list, so on a card that hid devices or
+ * offline ones the count named devices the view would never draw.
+ *
+ * `areas`: undefined shows every room, `[]` shows none. `devices` runs before
+ * `hidden_devices`, so naming a device and hiding it still hides it. Being
+ * online is live state, not config, so the caller passes the test; without one
+ * `show_offline` is left to the caller (the card caches that step itself).
+ */
+export function applyCardFilter<T extends { device_id: string; area?: string }>(
+  devices: readonly T[],
+  cfg: CardDeviceGates,
+  isOnline?: (d: T) => boolean,
+): T[] {
+  let out = [...devices];
+  if (cfg.areas !== undefined) {
+    const allow = new Set(cfg.areas.map(a => a.toLowerCase()));
+    out = out.filter(d => allow.has((d.area ?? '').toLowerCase()));
+  }
+  if (cfg.devices?.length) {
+    const only = new Set(cfg.devices);
+    out = out.filter(d => only.has(d.device_id));
+  }
+  if (cfg.hidden_devices?.length) {
+    const hidden = new Set(cfg.hidden_devices);
+    out = out.filter(d => !hidden.has(d.device_id));
+  }
+  if (cfg.show_offline === false && isOnline) out = out.filter(isOnline);
+  return out;
+}
+
 /** The gate that took the last device, for the empty-view explanation. */
 export function emptiedBy(trace: readonly ViewGate[]): ViewGate | undefined {
   return trace.find(g => g.after === 0 && g.before > 0);

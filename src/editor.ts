@@ -5,17 +5,17 @@ import { keyed } from 'lit/directives/keyed.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { HomeAssistant, fireEvent, LovelaceCardConfig } from 'custom-card-helpers';
-import { HADeviceDashboardConfig, AreaStyle, DeviceStyle, TileBlockId, EntityAnimationType, TileStyle, PowerMonitorVariant, ViewConfig, DeviceProfile, ThemePreset, CustomStyleDef, TileLayout, EnergyPeriod, InputActionConfig, SortBy, ExtraCardStyle, AreaCardPlacement } from './types';
-import { selectAllKeys, entityKeys, classKeys, namedEntitiesInForce, withNamedEntities } from './sensor-keys';
+import { HADeviceDashboardConfig, AreaStyle, DeviceStyle, TileBlockId, EntityAnimationType, TileStyle, PowerMonitorVariant, ViewConfig, DeviceProfile, ThemePreset, CustomStyleDef, TileLayout, EnergyPeriod, InputActionConfig, SortBy, ExtraCardStyle, AreaCardPlacement, RadioStation } from './types';
+import { selectAllKeys, entityKeys, classKeys, isEntityKey, namedEntitiesInForce, withNamedEntities } from './sensor-keys';
 import { areaKeyUniverse, toggleAreaSelection, isAreaOn as isAreaSelected, setDevicesHidden, NO_AREA_KEY } from './room-filter';
-import { attentionItems, groupAttention } from './attention';
-import { applyViewFilter } from './view-filter';
-import { ALL_PROFILES, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
+import { attentionItems, groupAttention, isOnline as deviceIsOnline } from './attention';
+import { applyViewFilter, applyCardFilter } from './view-filter';
+import { ALL_PROFILES, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile, attachExtraSensors,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, entityLabel, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
   CONFIG_KEYS, LOVELACE_KEYS } from './helpers';
-import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, detectTheme, paletteFor, type ThemePalette } from './themes';
+import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import {
@@ -24,10 +24,12 @@ import {
   resolveCloudImage as sciResolveImage, isStockRoomImage as sciIsStockImage,
   cloudMac as sciMac, type RegistryDeviceLike as SciRegistryDevice,
 } from './shelly-cloud-import';
-import { resolveStyle, extraCardStyle } from './cascade';
+import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY } from './cascade';
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
+import { toYaml } from './yaml-out';
+import { isPlainObject, plainObjectOr, snapshotConfigFrom, dropUndefined } from './import-guards';
 import { HELP_CONCEPTS, HELP_RECIPES, HELP_INTRO, type HelpTopic } from './help';
 import { randomPalette, randomTheme } from './palette';
 import { FONT_OPTIONS, cdnFontHref } from './font-options';
@@ -191,6 +193,8 @@ export class HADeviceDashboardEditor extends LitElement {
   @state() private _defaultsOpen = false;
   /** Two-click arming for the destructive "Reset everything" button. */
   @state() private _resetArmed = false;
+  /** The same arming for "Reset look": it replaces every look key in one go. */
+  @state() private _resetLookArmed = false;
   /** Two-click arming for a view's delete button, by view id (in-card confirm,
    *  not a browser popup). Auto-disarms after a few seconds. */
   @state() private _viewDeleteArmed: string | null = null;
@@ -268,6 +272,10 @@ export class HADeviceDashboardEditor extends LitElement {
     electrical: true, environmental: true, deviceinfo: false, alerts: false,
     // The Design tab IS these two — landing on two collapsed bars read as empty.
     'design-scope': true, 'design-panel': true,
+    // The registry sections as Design renders them, under their prefixed keys.
+    // Same defaults as the bare ids above, which Design never read.
+    'design-theme': true, 'design-header': true, 'design-tiles': true,
+    'design-electrical': true, 'design-environmental': true,
   };
   /** HA's entity picker is lazy-loaded; true once _ensureHaPickers got it. */
   @state() private _haPickersReady = false;
@@ -371,6 +379,12 @@ export class HADeviceDashboardEditor extends LitElement {
     // has no business overwriting the user's persisted working scope.
     if (tab === 'design' && section.startsWith('design-')
         && this._globalSectionDescriptors()[section.slice(7)]) {
+      // Load the persisted scope first, and consider it loaded either way. The
+      // hydrate used to run on the first Design render — after this — and put
+      // the stored room or device straight back, so the jump landed on a
+      // scope where the section it was heading for does not exist.
+      this._hydrateDesignScope();
+      this._designScopeLoaded = true;
       this._designScope = GLOBAL_SCOPE;
       open['design-panel'] = true;
     }
@@ -440,7 +454,7 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadSnapshots(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_SNAPSHOTS);
-      this._snapshots = raw ? JSON.parse(raw) as typeof this._snapshots : {};
+      this._snapshots = plainObjectOr<typeof this._snapshots>(raw ? JSON.parse(raw) : null, {});
     } catch { this._snapshots = {}; }
   }
 
@@ -495,12 +509,12 @@ export class HADeviceDashboardEditor extends LitElement {
 
   private async _importSnapshot(file: File): Promise<void> {
     try {
-      const parsed = JSON.parse(await file.text()) as Record<string, unknown>;
       // Files exported from here are the card config; the manual backups written
-      // during the reset wrap it in { card: … }. Accept both.
-      const config = (parsed.type === 'custom:ha-device-dashboard' ? parsed
-        : (parsed.card as Record<string, unknown> | undefined)) as HADeviceDashboardConfig | undefined;
-      if (config?.type !== 'custom:ha-device-dashboard') {
+      // during the reset wrap it in { card: … }. Accept both — and nothing else:
+      // a file is whatever someone picked, so its shape is checked before it
+      // replaces the card's config.
+      const config = snapshotConfigFrom(JSON.parse(await file.text())) as HADeviceDashboardConfig | undefined;
+      if (!config) {
         this._snapMsg = 'That file is not a config for this card.';
         this._clearSnapMsgSoon();
         return;
@@ -514,8 +528,10 @@ export class HADeviceDashboardEditor extends LitElement {
     }
   }
 
+  private _snapMsgTimer?: number;
   private _clearSnapMsgSoon(): void {
-    window.setTimeout(() => { this._snapMsg = null; }, 4000);
+    clearTimeout(this._snapMsgTimer);
+    this._snapMsgTimer = window.setTimeout(() => { this._snapMsg = null; }, 4000);
   }
 
   private _renderSnapshotControls(): TemplateResult {
@@ -633,7 +649,7 @@ export class HADeviceDashboardEditor extends LitElement {
     this._stashColours();
     const name = randomTheme(this._config.theme);
     this._applyTheme(name);
-    this._rolled = `🎲 ${THEME_LABELS[name] ?? name}`;
+    this._rolled = `🎲 ${THEME_LABELS[name] ?? name} — previous colours are under ★ ${HADeviceDashboardEditor.ROLL_SLOT}`;
     this._clearRolledSoon();
   }
 
@@ -644,12 +660,14 @@ export class HADeviceDashboardEditor extends LitElement {
     // preset behind it, so it is written to `style` rather than cleared from it.
     this._set('style', { ...(this._config.style ?? {}), ...pal });
     this._set('theme', 'custom');
-    this._rolled = `✨ Generated palette — accent ${pal.accent_color}`;
+    this._rolled = `✨ Generated palette — accent ${pal.accent_color} — previous colours are under ★ ${HADeviceDashboardEditor.ROLL_SLOT}`;
     this._clearRolledSoon();
   }
 
+  private _rolledTimer?: number;
   private _clearRolledSoon(): void {
-    window.setTimeout(() => { this._rolled = null; }, 5000);
+    clearTimeout(this._rolledTimer);
+    this._rolledTimer = window.setTimeout(() => { this._rolled = null; }, 5000);
   }
 
   /** Name the roll-stash slot uses, so repeated rolls overwrite one entry
@@ -659,13 +677,15 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadPalettes(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_PALETTES);
-      if (raw) { this._palettes = JSON.parse(raw) as Record<string, ThemePalette>; return; }
+      if (raw) { this._palettes = plainObjectOr<Record<string, ThemePalette>>(JSON.parse(raw), {}); return; }
       // Migrate the single "★ Saved" slot this replaced, then drop it so a
       // deleted palette cannot come back on the next load.
       const legacyKey = `shelly-dashboard:savedTheme:${this._config?.title ?? 'default'}`;
       const legacy = localStorage.getItem(legacyKey);
       if (legacy) {
-        this._palettes = { Saved: JSON.parse(legacy) as ThemePalette };
+        const pal = plainObjectOr<ThemePalette | null>(JSON.parse(legacy), null);
+        if (!pal) return;
+        this._palettes = { Saved: pal };
         localStorage.setItem(HADeviceDashboardEditor.LS_PALETTES, JSON.stringify(this._palettes));
         localStorage.removeItem(legacyKey);
       }
@@ -677,12 +697,23 @@ export class HADeviceDashboardEditor extends LitElement {
     try { localStorage.setItem(HADeviceDashboardEditor.LS_PALETTES, JSON.stringify(next)); } catch { /* ignore */ }
   }
 
+  /** What to open the colour wheel on. The Home Assistant theme's "colours" are
+   *  `var(--…)` references, which draw as a swatch but are not a colour the
+   *  wheel can start from — it gets the row's own default instead. */
+  private static _wheelSeed(cur: unknown, def: string): string {
+    const s = String(cur ?? def);
+    return s.startsWith('var(') ? def : s;
+  }
+
   /** The colours the card is actually rendering — the preset behind `theme`
    *  with any `style` overrides on top. Saving while on a plain preset should
    *  capture that preset, not an empty object. */
   private _effectivePalette(): ThemePalette {
     const sty = (this._config.style ?? {}) as Record<string, unknown>;
-    const pal: Record<string, unknown> = { ...(paletteFor(this._config.theme) ?? {}) };
+    // No `theme` key means the card is drawing the default theme, not no
+    // colours at all — an empty palette here made "★ Before roll" and 💾 Save
+    // store nothing. 'custom' is the one name with no preset behind it.
+    const pal: Record<string, unknown> = { ...(paletteFor(this._config.theme ?? DEFAULT_THEME) ?? {}) };
     for (const k of THEME_KEYS) if (sty[k] !== undefined) pal[k] = sty[k];
     return pal as ThemePalette;
   }
@@ -724,6 +755,8 @@ export class HADeviceDashboardEditor extends LitElement {
   private _editorRO?: ResizeObserver;
   private _editorLayoutTimers: number[] = [];
   private _editorRAF?: number;
+  /** The <style> this editor injected into HA's edit dialog, if it did. */
+  private _editorFixStyle?: HTMLStyleElement;
 
   /**
    * Toggle an integration in and out of the Needs-attention count, from the
@@ -797,6 +830,7 @@ export class HADeviceDashboardEditor extends LitElement {
           }
         `;
         dialogShadow.appendChild(s);
+        this._editorFixStyle = s;
       }
 
       // Measure and apply all pixel heights from actual DOM positions.
@@ -885,6 +919,14 @@ export class HADeviceDashboardEditor extends LitElement {
     if (this._flashTimer) { clearTimeout(this._flashTimer); this._flashTimer = null; }
     clearTimeout(this._styleClipTimer);
     clearTimeout(this._viewDeleteTimer);
+    clearTimeout(this._snapMsgTimer);
+    clearTimeout(this._rolledTimer);
+    clearTimeout(this._yamlCopyTimer);
+    if (this._xcPreviewTimer) { clearTimeout(this._xcPreviewTimer); this._xcPreviewTimer = undefined; }
+    // The stylesheet this editor put in HA's dialog goes with it. Only the one
+    // it injected: a second editor that found it already there leaves it be.
+    this._editorFixStyle?.remove();
+    this._editorFixStyle = undefined;
     // The cloud auth key is a credential — never let it outlive the editor.
     this._sciKey = '';
     this._sciData = null;
@@ -1125,6 +1167,14 @@ export class HADeviceDashboardEditor extends LitElement {
 
   private _set(key: string, value: unknown) {
     if (!this._config) return;
+    // A map holding `key: undefined` is not the same as a map without the key:
+    // it survives `Object.keys`, so `style: {}` and half-cleared blocks were
+    // written as if something were set. Every writer of a top-level map comes
+    // through here, so this is the one place that strips them.
+    if (isPlainObject(value)) {
+      const clean = dropUndefined(value);
+      value = Object.keys(clean).length ? clean : undefined;
+    }
     const updated: Record<string, unknown> = { ...this._config, [key]: value };
     // '[]' is a valid "none" sentinel for these keys (rooms shown / sensor chips /
     // graph sensors) — never delete it, so "Deselect all" persists as an explicit
@@ -1247,13 +1297,18 @@ export class HADeviceDashboardEditor extends LitElement {
   private _devCache: ReturnType<typeof getAllDevices> = [];
   /** What the same discovery pass dropped — the detection report quotes it. */
   private _devCacheStats: DiscoveryStats = { notShelly: 0, byIntegration: 0, byDomain: 0, byScope: 0, integrations: [] };
+  /** The config that decides what discovery returns, as one comparable string. */
+  private _discoveryKey(): string {
+    const c = this._config;
+    return JSON.stringify([c?.mode, c?.universal_scope, c?.include_integrations,
+      c?.exclude_integrations, c?.include_domains, c?.exclude_domains]);
+  }
   private _allDevices(): ReturnType<typeof getAllDevices> {
     if (!this.hass) return [];
     const c = this._config;
     // Editor device list must match what the card discovers, so mirror the
     // universal-mode discovery opts. Re-run when hass or those opts change.
-    const key = JSON.stringify([c?.mode, c?.universal_scope, c?.include_integrations,
-      c?.exclude_integrations, c?.include_domains, c?.exclude_domains]);
+    const key = this._discoveryKey();
     if (this._devCacheHass !== this.hass || this._devCacheKey !== key) {
       this._devCache = getAllDevices(this.hass, {
         universal:           c?.mode === 'universal',
@@ -1269,7 +1324,7 @@ export class HADeviceDashboardEditor extends LitElement {
     return this._devCache;
   }
 
-  private _getDiscoveredDevices(): Array<{ device_id: string; name: string; area?: string }> {
+  private _getDiscoveredDevices(): Array<{ device_id: string; name: string; area?: string; integration?: string }> {
     if (!this.hass) return [];
     const areas = this._config.areas;
     let raw = this._allDevices();
@@ -1277,7 +1332,7 @@ export class HADeviceDashboardEditor extends LitElement {
       const norm = new Set(areas.map(a => a.toLowerCase()));
       raw = raw.filter(d => norm.has((d.area ?? '').toLowerCase()));
     }
-    return raw.map(d => ({ device_id: d.device_id, name: d.name, area: d.area }))
+    return raw.map(d => ({ device_id: d.device_id, name: d.name, area: d.area, integration: d.integration }))
               .sort((a,b)=>a.name.localeCompare(b.name));
   }
 
@@ -2442,6 +2497,13 @@ export class HADeviceDashboardEditor extends LitElement {
                 const next = e.detail?.config as Record<string, unknown> | undefined;
                 if (!next) return;
                 this._xcLatest = next;
+                // Hand the new config straight back, as hui-element-editor
+                // does. A form editor computes its next change from the config
+                // it was last given — left on the original, every edit after
+                // the first was built on top of that and dropped the others.
+                try {
+                  (this._xcFormEl as unknown as { setConfig?: (c: unknown) => void } | null)?.setConfig?.(next);
+                } catch { /* an editor that rejects its own output keeps its state */ }
                 this._queueXcPreview(next);
               }}
               @GUImode-changed=${(e: Event) => e.stopPropagation()}
@@ -2545,10 +2607,16 @@ export class HADeviceDashboardEditor extends LitElement {
     current: EnergyPeriod | undefined,
     onChange: (v: EnergyPeriod | undefined) => void,
     includeInherit = false,
+    /** What this layer gets while it sets nothing — named on the Inherit pill,
+     *  so "inherit" says what it inherits. */
+    inherited?: EnergyPeriod,
   ): TemplateResult {
+    const base: Array<[string, EnergyPeriod]> =
+      [['Total', 'total'], ['Today', 'today'], ['Week', 'week'], ['Month', 'month']];
+    const inhLabel = base.find(([, v]) => v === (inherited ?? 'total'))?.[0] ?? 'Total';
     const opts: Array<[string, EnergyPeriod | undefined]> = includeInherit
-      ? [['Inherit', undefined], ['Total', 'total'], ['Today', 'today'], ['Week', 'week'], ['Month', 'month']]
-      : [['Total', 'total'], ['Today', 'today'], ['Week', 'week'], ['Month', 'month']];
+      ? [[`Inherit (${inhLabel})`, undefined], ...base]
+      : base;
     return this._pills(current ?? (includeInherit ? undefined : 'total'), opts, onChange);
   }
 
@@ -2574,8 +2642,12 @@ export class HADeviceDashboardEditor extends LitElement {
   /** How the last copy went: 'copied', or 'manual' when the browser refused. */
   @state() private _reportCopy: 'copied' | 'manual' | null = null;
 
+  /** The discovery settings the open report was built from. */
+  private _reportKey = '';
+
   private _buildReport(): string {
     const devices = this._allDevices();
+    this._reportKey = this._discoveryKey();
     const cards = (window as unknown as { customCards?: Array<{ type: string; build?: string }> }).customCards ?? [];
     return formatDetectionReport(buildDetectionReport(devices, {
       build: cards.find(c => c.type === 'ha-device-dashboard')?.build ?? 'unknown',
@@ -2595,26 +2667,50 @@ export class HADeviceDashboardEditor extends LitElement {
     const text = this._buildReport();
     this._reportText = text;
     this._reportCopy = null;
-    let done = false;
+    const done = await this._copyText(text, '.report-out');
+    this._reportCopy = done ? 'copied' : 'manual';
+  }
+
+  /**
+   * Copy text that is also on screen in `selector`. The clipboard API first;
+   * where it does not exist (plain-http Home Assistant) or is refused, select
+   * the on-screen copy and `execCommand('copy')`. False means neither worked —
+   * the text is left selected so Ctrl+C finishes the job.
+   */
+  private async _copyText(text: string, selector: string): Promise<boolean> {
     try {
-      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); done = true; }
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
     } catch { /* fall through to the selection path */ }
     await this.updateComplete;
-    const area = this.shadowRoot?.querySelector<HTMLTextAreaElement>('.report-out');
-    if (!done && area) {
-      area.focus();
-      area.select();
+    const el = this.shadowRoot?.querySelector<HTMLElement>(selector);
+    if (!el) return false;
+    let done = false;
+    if (el instanceof HTMLTextAreaElement) {
+      el.focus();
+      el.select();
       try { done = document.execCommand('copy'); } catch { done = false; }
-      area.scrollTop = 0;
+      el.scrollTop = 0;
+      return done;
     }
-    this._reportCopy = done ? 'copied' : 'manual';
+    // A <pre> has no select(): put a range over its contents instead.
+    const sel = (this.shadowRoot as unknown as { getSelection?: () => Selection | null }).getSelection?.()
+      ?? window.getSelection();
+    if (!sel) return false;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    try { done = document.execCommand('copy'); } catch { done = false; }
+    return done;
   }
 
   /** The report as a file, for a fleet whose report is too long for an issue
    *  body — GitHub takes a .json attachment of any sensible size. */
   private _downloadReport() {
-    const text = this._reportText ?? this._buildReport();
-    this._reportText = text;
+    // Always rebuilt. The open panel's text is whatever was true when it was
+    // opened, and reusing it downloaded the previous mode's report.
+    const text = this._buildReport();
+    if (this._reportText != null) this._reportText = text;
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -2653,7 +2749,7 @@ export class HADeviceDashboardEditor extends LitElement {
     const body = html`
       <div class="field">
         <div class="field-lbl">Discovery mode</div>
-        <div class="pill-grp">
+        <div class="pill-grp ${this._flashControl === 'mode' ? 'ctl-flash' : ''}" data-ctl="mode">
           <span class="pill ${!universal ? 'on' : ''}" @click=${() => this._set('mode', undefined)}>Shelly only</span>
           <span class="pill ${universal ? 'on' : ''}" @click=${() => this._set('mode', 'universal')}>Universal</span>
         </div>
@@ -2691,6 +2787,7 @@ export class HADeviceDashboardEditor extends LitElement {
   private _setDeviceStyle(deviceId: string, patch: Partial<{
     theme: ThemePreset | undefined;
     color: string | undefined;
+    radio_stations: RadioStation[] | undefined;
     extra_sensors: string[] | undefined;
     tile_layout: TileLayout | undefined;
     profile: DeviceProfile | undefined;
@@ -2712,27 +2809,10 @@ export class HADeviceDashboardEditor extends LitElement {
     confirm_off: boolean | undefined;
   }>) {
     const current = this._config.device_styles?.[deviceId] ?? {};
-    const next: Record<string, unknown> = { ...current, ...patch };
-    if (next['energy_period'] === undefined) delete next['energy_period'];
-    if (next['energy_entity'] === undefined) delete next['energy_entity'];
-    if (next['bg_image'] === undefined) delete next['bg_image'];
-    if (next['bg_image_size'] === undefined) delete next['bg_image_size'];
-    if (next['color'] === undefined) delete next['color'];
-    if (next['tile_layout'] === undefined) delete next['tile_layout'];
-    if (next['profile'] === undefined) delete next['profile'];
-    if (next['tile_style'] === undefined) delete next['tile_style'];
-    if (next['power_monitor_variant'] === undefined) delete next['power_monitor_variant'];
-    if (next['tile_icon'] === undefined) delete next['tile_icon'];
-    if (next['tile_icon_off'] === undefined) delete next['tile_icon_off'];
-    if (next['tile_icon_speed'] === undefined) delete next['tile_icon_speed'];
-    if (next['tile_icon_size'] === undefined) delete next['tile_icon_size'];
-    if (next['entity_animations'] === undefined) delete next['entity_animations'];
-    if (next['input_actions'] === undefined) delete next['input_actions'];
-    if (next['extra_sensors'] === undefined) delete next['extra_sensors'];
-    if (next['sensors'] === undefined) delete next['sensors'];
-    if (next['show_graphs'] === undefined) delete next['show_graphs'];
-    if (next['elements'] === undefined) delete next['elements'];
-    if (next['confirm_off'] === undefined) delete next['confirm_off'];
+    // Every unset key goes, whatever it is called. This was a hand-kept list of
+    // deletes, and the keys it missed (theme, radio_stations) stayed behind as
+    // `key: undefined` — an entry that is empty and still counts as one.
+    const next = dropUndefined({ ...current, ...patch });
     const allStyles = { ...(this._config.device_styles ?? {}), [deviceId]: next };
     if (!Object.keys(next).length) delete allStyles[deviceId];
     this._set('device_styles', Object.keys(allStyles).length ? allStyles : undefined);
@@ -2752,10 +2832,7 @@ export class HADeviceDashboardEditor extends LitElement {
     elements: Record<string, boolean> | undefined;
   }>) {
     const current = this._config.profile_styles?.[profileType] ?? {};
-    const next: Record<string, unknown> = { ...current, ...patch };
-    for (const k of ['color', 'tile_layout', 'tile_style', 'power_monitor_variant', 'sensors', 'show_graphs', 'elements']) {
-      if (next[k] === undefined) delete next[k];
-    }
+    const next = dropUndefined({ ...current, ...patch });
     const all: Record<string, unknown> = { ...(this._config.profile_styles ?? {}), [profileType]: next };
     if (!Object.keys(next).length) delete all[profileType];
     this._set('profile_styles', Object.keys(all).length ? all : undefined);
@@ -2873,9 +2950,19 @@ export class HADeviceDashboardEditor extends LitElement {
     onVariant: (v: PowerMonitorVariant | undefined) => void,
     graphs?: boolean | undefined,
     onGraphs?: (v: boolean | undefined) => void,
+    /** Set below Global, where unset means "inherit" and not "Default". The
+     *  picker then writes an explicit `'default'` / `'big-number'`, offers
+     *  Inherit as its own choice, and shows `recommended` — the style this
+     *  layer inherits — as the one in force while nothing is set here. */
+    below?: { variantSet: boolean },
   ): TemplateResult {
-    const cur = current ?? 'default';
-    const showVariant = cur === 'power-monitor' || (!current && recommended === 'power-monitor');
+    const choices = this._tileStyleChoices();
+    const inheriting = !!below && current === undefined;
+    const cur = current ?? (below ? recommended : undefined) ?? 'default';
+    const showVariant = this._baseStyleOf(cur) === 'power-monitor' || (!current && recommended === 'power-monitor');
+    const styleLabel = (s: TileStyle) => {
+      return choices.find(o => o.v === s)?.label ?? s;
+    };
     // The Gauge (arcs) and Graph (sparklines) variants are really one choice with
     // three faces — arcs, sparklines, or both — because the gauge's companion
     // graphs are the show_graphs-gated lower body. When the caller wires a graphs
@@ -2897,17 +2984,24 @@ export class HADeviceDashboardEditor extends LitElement {
       ? PM_VARIANT_OPTIONS.filter(o => o.v !== 'gauge' && o.v !== 'graph')
       : PM_VARIANT_OPTIONS;
     return html`
+      ${below ? html`
+        <div class="pill-grp" style="margin-bottom:6px">
+          <span class="pill ${inheriting ? 'on' : ''}"
+            title="Set nothing here and take the style from the layer above"
+            @click=${() => onStyle(undefined)}>Inherit${inheriting ? ` — ${styleLabel(cur)}` : ''}</span>
+        </div>` : nothing}
       <div class="ts-style-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        ${TILE_STYLE_OPTIONS.map(opt => html`
-          <button class="ts-style-btn ${cur === opt.v ? 'on' : ''}"
-            @click=${() => onStyle(opt.v === 'default' ? undefined : opt.v)}>
+        ${choices.filter(o => !o.custom).map(opt => html`
+          <button class="ts-style-btn ${cur === opt.v ? 'on' : ''} ${inheriting ? 'inh' : ''}"
+            @click=${() => onStyle(opt.v === 'default' && !below ? undefined : opt.v)}>
             <span class="ts-style-icon">${opt.icon}</span>
             <span class="ts-style-label">${opt.label}</span>
             <span class="ts-style-desc">${opt.desc}</span>
           </button>`)}
       </div>
       ${(() => {
-        const customs = Object.entries(this._config.custom_styles ?? {});
+        const saved = this._config.custom_styles ?? {};
+        const customs = choices.filter(o => o.custom).map(o => [o.custom!, saved[o.custom!]] as const);
         if (!customs.length) return nothing;
         return html`
           <div class="field-lbl" style="margin-top:8px">Saved styles</div>
@@ -2931,7 +3025,7 @@ export class HADeviceDashboardEditor extends LitElement {
                   @focus=${(e: Event) => (e.target as HTMLInputElement).select()}
                   ${ref((el?: Element) => (el as HTMLInputElement | undefined)?.focus())}/>`;
               }
-              return html`<span class="pill ${current === val ? 'on' : ''}" @click=${() => onStyle(val)}>
+              return html`<span class="pill ${cur === val ? 'on' : ''} ${inheriting ? 'dim' : ''}" @click=${() => onStyle(val)}>
                 ${def.label || key}
                 <span title="Rename style" style="margin-left:6px;cursor:pointer;opacity:.7"
                   @click=${(e: Event) => { e.stopPropagation(); this._renamingStyle = key; }}>✎</span>
@@ -2951,9 +3045,12 @@ export class HADeviceDashboardEditor extends LitElement {
       ${showVariant ? html`
         <div class="field-lbl" style="margin-top:8px">${threeWay ? 'More layouts' : 'Power monitor variant'}</div>
         <div class="pill-grp">
+          ${below ? html`<span class="pill ${below.variantSet ? '' : 'on'}"
+            title="Set nothing here and take the layout from the layer above"
+            @click=${() => onVariant(undefined)}>Inherit</span>` : nothing}
           ${moreLayouts.map(opt => html`
-            <span class="pill ${variant === opt.v ? 'on' : ''}"
-              @click=${() => onVariant(opt.v === 'big-number' ? undefined : opt.v)}>
+            <span class="pill ${variant === opt.v ? 'on' : ''} ${below && !below.variantSet ? 'dim' : ''}"
+              @click=${() => onVariant(opt.v === 'big-number' && !below ? undefined : opt.v)}>
               ${opt.icon} ${opt.label}
             </span>`)}
         </div>` : nothing}`;
@@ -3064,6 +3161,21 @@ export class HADeviceDashboardEditor extends LitElement {
     this._layDrag = null;
   }
 
+  /**
+   * Every tile style a layer can be pointed at — the built-ins, then the saved
+   * `custom:` styles. The one list behind the Design picker and the Views
+   * tab's overrides, which had a hand-written copy that was missing
+   * `input-control` and every saved style.
+   */
+  private _tileStyleChoices(): Array<{ v: TileStyle; label: string; icon: string; desc: string; custom?: string }> {
+    return [
+      ...TILE_STYLE_OPTIONS,
+      ...Object.entries(this._config.custom_styles ?? {}).map(([key, def]) => ({
+        v: `custom:${key}` as TileStyle, label: def.label || key, icon: '★', desc: 'Saved style', custom: key,
+      })),
+    ];
+  }
+
   /** The built-in style a raw tile_style renders as, unwrapping `custom:<key>`.
    *  Only the 'default' base is composed from blocks — the rest are monolithic
    *  renderers shaped by element toggles, so the layout canvas doesn't apply. */
@@ -3162,7 +3274,8 @@ export class HADeviceDashboardEditor extends LitElement {
         <div class="hint" style="margin-top:6px">
           Blocks on the same row sit side by side. A block that doesn't apply to the
           device renders nothing, and a row of only those collapses. The graph block
-          also needs Show graphs on.
+          also needs graphs switched on — "Show graphs on tiles", in Graphs
+          &amp; Sensors → Graph Type, which is card-wide.
         </div>
       </div>`;
   }
@@ -3272,7 +3385,7 @@ export class HADeviceDashboardEditor extends LitElement {
             }}>${def.label}</span>`;
           })}
         </div>
-        <div class="hint" style="margin-top:4px">Default summary chips for every room header. Power is on by default — toggle it off to drop it. A room can override this in Per-room styling below.</div>
+        <div class="hint" style="margin-top:4px">Default summary chips for every room header. Power is on by default — toggle it off to drop it. A room can override this in Design: pick the room, then Room chrome → Header chips.</div>
       </div>`;
   }
 
@@ -3286,15 +3399,17 @@ export class HADeviceDashboardEditor extends LitElement {
     const devs = this._allDevices();
     return {
       views: (this._config.views ?? []).map(v => v.id),
-      rooms: [...new Set(devs.map(d => d.area ?? ''))],
+      // The Favourites strip is a room scope with no device behind it.
+      rooms: [...new Set([...devs.map(d => d.area ?? ''), FAVOURITES_STYLE_KEY])],
       types: [...new Set(devs.map(d => this._deviceProfile(d)))],
       devices: devs.map(d => d.device_id),
     };
   }
 
-  private _designScopeStorageKey(): string {
-    return `hdd:designScope:${this._config?.title ?? 'default'}`;
-  }
+  /** Global to the browser, like the other editor keys: it was keyed by the
+   *  card's title, so two cards sharing a name shared a scope and renaming one
+   *  lost it. `_lsGet` carries the old title-keyed entry forward. */
+  private static readonly LS_DESIGN_SCOPE = 'hdd:designScope';
 
   /** Hydrate the persisted scope once devices are known — parseScopeKey needs the
    *  current lists to decide whether the stored scope still refers to anything. */
@@ -3303,8 +3418,35 @@ export class HADeviceDashboardEditor extends LitElement {
     this._designScopeLoaded = true;
     try {
       this._designScope = parseScopeKey(
-        localStorage.getItem(this._designScopeStorageKey()), this._designKnown());
+        this._lsGet(HADeviceDashboardEditor.LS_DESIGN_SCOPE), this._designKnown());
     } catch { /* privacy mode — Global is a fine default */ }
+  }
+
+  /**
+   * Before each render: load the persisted scope once, then make sure the scope
+   * still names something. Here and not in `render()`, because both write
+   * reactive state, and a write during render schedules a second one.
+   *
+   * A scope outlives what it names — delete a view, rename its id — and the
+   * panel then drew controls whose writes went into a block nothing reads.
+   */
+  protected willUpdate(): void {
+    if (!this._config || !this.hass) return;
+    // An open detection report describes the discovery settings it was built
+    // under. Change the mode or the scope and it is a report of something else,
+    // so it closes rather than being copied or downloaded as current.
+    if (this._reportText != null && this._reportKey !== this._discoveryKey()) {
+      this._reportText = null;
+      this._reportCopy = null;
+    }
+    this._hydrateDesignScope();
+    const sc = this._designScope;
+    if (this._tab !== 'design' || sc.kind === 'global') return;
+    // With nothing discovered yet every room, type and device looks deleted.
+    if (sc.kind !== 'view' && !this._allDevices().length) return;
+    if (parseScopeKey(scopeKey(sc), this._designKnown()).kind === 'global') {
+      this._designScope = GLOBAL_SCOPE;
+    }
   }
 
   private _setDesignScope(scope: DesignScope): void {
@@ -3314,7 +3456,8 @@ export class HADeviceDashboardEditor extends LitElement {
     // picker search only the i4 after a relay had been narrowed, hiding the
     // very lights the i4 exists to control.
     this._iaAllEntities = null;
-    try { localStorage.setItem(this._designScopeStorageKey(), scopeKey(scope)); } catch { /* ignore */ }
+    this._designScopeLoaded = true;   // a deliberate pick outranks the stored one
+    try { localStorage.setItem(HADeviceDashboardEditor.LS_DESIGN_SCOPE, scopeKey(scope)); } catch { /* ignore */ }
   }
 
   private _deviceProfile(d: ReturnType<typeof getAllDevices>[number]): DeviceProfile {
@@ -3328,7 +3471,7 @@ export class HADeviceDashboardEditor extends LitElement {
     if (!this._config) return [];
     return collectOverrides(
       this._config,
-      paletteFor(this._config.theme) as Record<string, unknown> | undefined,
+      paletteFor(this._config.theme ?? DEFAULT_THEME) as Record<string, unknown> | undefined,
     );
   }
 
@@ -3425,18 +3568,34 @@ export class HADeviceDashboardEditor extends LitElement {
    * editor offered a drag canvas that the tile then ignored.
    */
   private _effectiveScopeStyle(): TileStyle {
+    const raw = (this._scopeValues()['tile_style'] as TileStyle | undefined)
+      ?? this._inheritedTileStyle();
+    return resolveStyle(this._baseStyleOf(raw)).style;
+  }
+
+  /**
+   * The tile style the selected scope gets while it sets none: the nearest
+   * layer above that names one, else — with smart tile styles on, for a device
+   * or a type — the profile's own default. The same order as
+   * `cascade.rawTileStyle`, including its rule that a card-level `'default'`
+   * is the same as no card-level style.
+   */
+  private _inheritedTileStyle(): TileStyle | undefined {
     const sc = this._designScope;
-    let raw = (this._scopeValues()['tile_style'] as TileStyle | undefined)
-      ?? (this._inheritedFrom('tile_style')?.value as TileStyle | undefined);
-    if (!raw && this._config.smart_tile_styles) {
+    const inh = this._inheritedFrom('tile_style');
+    const raw = inh?.value as TileStyle | undefined;
+    const cardFloor = !inh || (inh.card === true && raw === 'default');
+    if (cardFloor && this._config.smart_tile_styles) {
       if (sc.kind === 'device') {
         const dev = this._allDevices().find(d => d.device_id === sc.id);
-        if (dev) raw = profileDefaultTileStyle(this._deviceProfile(dev), dev);
+        const smart = dev ? profileDefaultTileStyle(this._deviceProfile(dev), dev) : undefined;
+        if (smart) return smart;
       } else if (sc.kind === 'type') {
-        raw = PROFILE_DEFAULT_TILE_STYLE[sc.profile];
+        const smart = PROFILE_DEFAULT_TILE_STYLE[sc.profile];
+        if (smart) return smart;
       }
     }
-    return resolveStyle(this._baseStyleOf(raw)).style;
+    return raw;
   }
 
   /** Global element toggles land in style_presets[<style>].elements — the
@@ -3525,10 +3684,10 @@ export class HADeviceDashboardEditor extends LitElement {
    * control saying "inherit" without saying from what is why the old editor was
    * hard to reason about.
    */
-  private _inheritedFrom(key: string): { label: string; value: unknown } | undefined {
+  private _inheritedFrom(key: string): { label: string; value: unknown; card?: boolean } | undefined {
     const c = this._config;
     const sc = this._designScope;
-    const chain: Array<{ label: string; block: Record<string, unknown> | undefined }> = [];
+    const chain: Array<{ label: string; block: Record<string, unknown> | undefined; card?: boolean }> = [];
     const dev = sc.kind === 'device' ? this._allDevices().find(d => d.device_id === sc.id) : undefined;
     if (sc.kind === 'device' && dev) {
       const prof = this._deviceProfile(dev);
@@ -3539,10 +3698,10 @@ export class HADeviceDashboardEditor extends LitElement {
       const av = (c.views ?? []).find(v => v.id === (c.default_view ?? c.views?.[0]?.id));
       if (av) chain.push({ label: `View · ${av.name || av.id}`, block: av as unknown as Record<string, unknown> });
     }
-    if (sc.kind !== 'global') chain.push({ label: 'Card', block: c as unknown as Record<string, unknown> });
+    if (sc.kind !== 'global') chain.push({ label: 'Card', block: c as unknown as Record<string, unknown>, card: true });
     for (const step of chain) {
       const val = step.block?.[key];
-      if (val !== undefined) return { label: step.label, value: val };
+      if (val !== undefined) return { label: step.label, value: val, card: step.card };
     }
     return undefined;
   }
@@ -3706,12 +3865,16 @@ export class HADeviceDashboardEditor extends LitElement {
       ${this._designRow('Tile style', 'tile_style',
         this._renderTileStylePicker(
           v['tile_style'] as TileStyle | undefined,
-          (v['power_monitor_variant'] as PowerMonitorVariant) ?? 'big-number',
-          undefined,
+          (v['power_monitor_variant'] as PowerMonitorVariant | undefined)
+            ?? (sc.kind === 'global' ? undefined
+              : this._inheritedFrom('power_monitor_variant')?.value as PowerMonitorVariant | undefined)
+            ?? 'big-number',
+          sc.kind === 'global' ? undefined : this._inheritedTileStyle(),
           (val) => this._patchScope({ tile_style: val }),
           (val) => this._patchScope({ power_monitor_variant: val }),
           v['show_graphs'] as boolean | undefined,
           (val) => this._patchScope({ show_graphs: val }),
+          sc.kind === 'global' ? undefined : { variantSet: v['power_monitor_variant'] !== undefined },
         ))}
 
       ${this._designRow('Blocks', 'tile_layout',
@@ -3766,10 +3929,20 @@ export class HADeviceDashboardEditor extends LitElement {
         ))}
 
       ${this._designRow('Energy window', 'energy_period',
-        this._renderEnergyPeriodPicker(
-          v['energy_period'] as EnergyPeriod | undefined,
-          (val) => this._patchScope({ energy_period: val }),
-        ))}`;
+        // At Global "Total" is the default and is written as unset, the same
+        // as the other two places this key is edited. Below Global unset means
+        // inherit, so Total is a real choice and Inherit is its own pill — the
+        // picker used to light "Total" on a layer that was inheriting "Week".
+        sc.kind === 'global'
+          ? this._renderEnergyPeriodPicker(
+            v['energy_period'] as EnergyPeriod | undefined,
+            (val) => this._patchScope({ energy_period: val === 'total' ? undefined : val }))
+          : this._renderEnergyPeriodPicker(
+            v['energy_period'] as EnergyPeriod | undefined,
+            (val) => this._patchScope({ energy_period: val }),
+            true,
+            this._inheritedFrom('energy_period')?.value as EnergyPeriod | undefined,
+          ))}`;
     };
 
     const containerBody = () => html`
@@ -3809,11 +3982,15 @@ export class HADeviceDashboardEditor extends LitElement {
         if (val === undefined) delete next[key]; else next[key] = val;
         this._patchScope({ style: Object.keys(next).length ? next : undefined });
       };
+      // Unset, a row shows what the view is drawing: its own theme's colour
+      // when it has one, else the card's effective palette.
+      const viewTheme = paletteFor(v['theme'] as ThemePreset | undefined) as Record<string, unknown> | undefined;
+      const inheritedPal = viewTheme ?? (this._effectivePalette() as Record<string, unknown>);
       const chromeColor = (lbl: string, key: string, def: string) => html`
         <div class="color-row">
-          <div class="color-preview-swatch" style="background:${(vs[key] as string) ?? def}"></div>
+          <div class="color-preview-swatch" style="background:${(vs[key] as string) ?? (inheritedPal[key] as string | undefined) ?? def}"></div>
           <span class="color-key">${lbl}</span>
-          ${this._wheelButton((vs[key] as string) ?? def, v => patchChrome(key, v), label)}
+          ${this._wheelButton(HADeviceDashboardEditor._wheelSeed(vs[key] ?? inheritedPal[key] ?? def, def), v => patchChrome(key, v), label)}
           ${vs[key] !== undefined
             ? html`<button class="color-reset" @click=${() => patchChrome(key, undefined)}>↺</button>`
             : nothing}
@@ -3912,7 +4089,7 @@ export class HADeviceDashboardEditor extends LitElement {
    * They had no home of their own once Device styling retired, which is how a
    * saved style became something you could create but never find again.
    *
-   * Palettes are browser-local (localStorage, keyed on the card title) while the
+   * Palettes are browser-local (localStorage, one library per browser) while the
    * other two are config — the panel says so, because "why is my saved style on
    * my phone but my palette isn't" is otherwise a mystery.
    */
@@ -3974,14 +4151,13 @@ export class HADeviceDashboardEditor extends LitElement {
             </div>
             <div class="hint" style="margin-top:4px">
               Kept in this browser, not in the config — they do not follow the dashboard
-              to another device, and are keyed to the card's title.
+              to another device, and every card on this browser shares them.
             </div>
           </div>` : nothing}
       </div>`;
   }
 
   private _renderDesignTab(): TemplateResult {
-    this._hydrateDesignScope();
     return html`
       ${this._sec('design-scope', '◈', 'rgba(129,140,248,0.1)', '#818cf8',
         'Scope — what am I editing?', nothing, this._renderDesignScopePicker())}
@@ -4177,11 +4353,7 @@ export class HADeviceDashboardEditor extends LitElement {
     // The block tile draws a per-entity icon for the primary switch and for
     // each relay channel — so the rows are this device's own switches/lights.
     const rows = (dev?.entities ?? []).filter(e => (e.domain === 'switch' || e.domain === 'light') && !e.entity_category);
-    const shortName = (id: string) => {
-      const n = this._entityName(id);
-      const p = dev?.name?.trim() ?? '';
-      return p && n.toLowerCase().startsWith(p.toLowerCase()) ? (n.slice(p.length).trim() || n) : n;
-    };
+    const shortName = (id: string) => entityLabel(this._entityName(id), dev?.name, id);
     // Both sliders are multipliers on the default (×1); the label says which.
     const slider = (label: string, val: number | undefined, min: number, max: number,
       onChange: (v: number | undefined) => void) => html`
@@ -4335,9 +4507,7 @@ export class HADeviceDashboardEditor extends LitElement {
           // Eldhús Gr.4 Eldhús"); on the device's own panel that half is noise.
           const outName = (() => {
             if (!ch.output) return '';
-            const n = this._entityName(ch.output);
-            const p = dev?.name?.trim() ?? '';
-            return p && n.toLowerCase().startsWith(p.toLowerCase()) ? (n.slice(p.length).trim() || n) : n;
+            return entityLabel(this._entityName(ch.output), dev?.name, ch.output);
           })();
           const defaultLabel = ch.output
             ? `— default: toggles ${outName} —`
@@ -4625,7 +4795,10 @@ export class HADeviceDashboardEditor extends LitElement {
   // ══════════════════════════════════════════════════════════════
 
   private _updateView(id: string, patch: Partial<ViewConfig>): void {
-    const views = (this._config.views ?? []).map(v => v.id === id ? { ...v, ...patch } : v);
+    // An unset field is an absent key, not `key: undefined` — the latter still
+    // counts in the scope's "n set here" and in every `Object.keys` walk.
+    const views = (this._config.views ?? []).map(v =>
+      v.id === id ? dropUndefined({ ...v, ...patch }) as unknown as ViewConfig : v);
     this._set('views', views);
   }
 
@@ -4718,13 +4891,28 @@ export class HADeviceDashboardEditor extends LitElement {
    */
   private _countViewMatches(
     v: ViewConfig,
-    discovered: Array<{ device_id: string; name: string; area?: string }>,
-    byId: Map<string, ReturnType<typeof getAllDevices>[number]>,
+    cardDevices: ReturnType<typeof getAllDevices>,
   ): number {
-    const full = discovered
-      .map(d => byId.get(d.device_id))
-      .filter((d): d is NonNullable<typeof d> => !!d);
-    return applyViewFilter(full, v.filter, d => getDeviceProfile(d).type).length;
+    // The profile the card filters on, forced type included: a device whose
+    // `device_styles[id].profile` says "light" is a light to the profiles gate.
+    return applyViewFilter(cardDevices, v.filter, d => this._deviceProfile(d)).length;
+  }
+
+  /**
+   * The devices the card itself would hand to a view — discovery, borrowed
+   * sensors, then the card-wide gates (rooms, `devices`, `hidden_devices`,
+   * `show_offline`). The same steps as the card's `_getDevices`, through the
+   * same function, so "n/total" counts what will be drawn.
+   */
+  private _cardDevices(): ReturnType<typeof getAllDevices> {
+    if (!this.hass) return [];
+    const c = this._config;
+    const states = this.hass.states;
+    return applyCardFilter(
+      attachExtraSensors(this._allDevices(), c.device_styles, this.hass),
+      c,
+      d => deviceIsOnline(d, states as never),
+    );
   }
 
   private _renderViewsTab(): TemplateResult {
@@ -4736,8 +4924,8 @@ export class HADeviceDashboardEditor extends LitElement {
     const DOMAIN_OPTS = ALL_DEVICE_DOMAINS;
     const allAreas = this._getAreas();
     const allDiscovered = this._getDiscoveredDevices();
-    // Build the id→device map once and share it across all view cards.
-    const byId = new Map(this._allDevices().map(d => [d.device_id, d]));
+    // Built once and shared across all view cards.
+    const cardDevices = this._cardDevices();
 
     return html`
       <div class="views-header">
@@ -4763,7 +4951,7 @@ export class HADeviceDashboardEditor extends LitElement {
         </div>
       `}
 
-      ${views.map((v, i) => this._renderViewCard(v, i, views.length, PROFILE_OPTS, DOMAIN_OPTS, allAreas, allDiscovered, byId))}
+      ${views.map((v, i) => this._renderViewCard(v, i, views.length, PROFILE_OPTS, DOMAIN_OPTS, allAreas, allDiscovered, cardDevices))}
     `;
   }
 
@@ -4771,14 +4959,14 @@ export class HADeviceDashboardEditor extends LitElement {
     v: ViewConfig, idx: number, total: number,
     profiles: DeviceProfile[], domains: string[],
     areas: Array<{ id: string; name: string }>,
-    allDevices: Array<{ device_id: string; name: string; area?: string }>,
-    byId: Map<string, ReturnType<typeof getAllDevices>[number]>,
+    allDevices: Array<{ device_id: string; name: string; area?: string; integration?: string }>,
+    cardDevices: ReturnType<typeof getAllDevices>,
   ): TemplateResult {
     const expanded = this._expandedViewIds.has(v.id);
     const filter = v.filter ?? {};
     const excludedDevices = new Set(filter.exclude_devices ?? []);
-    const matchCount = this._countViewMatches(v, allDevices, byId);
-    const totalCount = allDevices.length;
+    const matchCount = this._countViewMatches(v, cardDevices);
+    const totalCount = cardDevices.length;
     const setViewField = <K extends keyof ViewConfig>(key: K, val: ViewConfig[K]) =>
       this._updateView(v.id, { [key]: val } as Partial<ViewConfig>);
 
@@ -4815,6 +5003,10 @@ export class HADeviceDashboardEditor extends LitElement {
                   if (!newId || newId === v.id) return;
                   if ((this._config.views ?? []).some(x => x.id === newId)) { alert('ID already in use'); return; }
                   this._updateView(v.id, { id: newId });
+                  // The Design scope names a view by id, so it follows the rename.
+                  if (this._designScope.kind === 'view' && this._designScope.id === v.id) {
+                    this._setDesignScope({ kind: 'view', id: newId });
+                  }
                   if (this._config.default_view === v.id) this._set('default_view', newId);
                   { const next = new Set(this._expandedViewIds); next.delete(v.id); next.add(newId); this._expandedViewIds = next; }
                 }}/>
@@ -4891,7 +5083,7 @@ export class HADeviceDashboardEditor extends LitElement {
               // view" — and the one this filter was missing entirely.
               const counts = new Map<string, number>();
               for (const d of allDevices) {
-                const k = byId.get(d.device_id)?.integration;
+                const k = d.integration;
                 if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
               }
               if (counts.size < 2) return nothing;
@@ -4972,19 +5164,26 @@ export class HADeviceDashboardEditor extends LitElement {
 
             <div class="field">
               <div class="field-lbl">Tile style</div>
+              <!-- The same choices, written the same way, as Design at this
+                   view's scope: one list of styles for both (_tileStyleChoices),
+                   an explicit 'default', and inherit as its own pill. -->
               <div class="pill-grp">
-                ${(['default','power-monitor','light-control','climate-control','cover-control','sensor-card','scene-button'] as const).map(s => html`
-                  <span class="pill ${(v.tile_style ?? 'default') === s ? 'on' : ''}"
-                    @click=${() => setViewField('tile_style', s === 'default' ? undefined : s)}>${s}</span>`)}
+                ${this._tileStyleChoices().map(s => html`
+                  <span class="pill ${v.tile_style === s.v ? 'on' : ''}"
+                    @click=${() => setViewField('tile_style', s.v)}>${s.custom ? s.label : s.v}</span>`)}
+                <span class="pill ${v.tile_style === undefined ? 'on' : ''}"
+                  @click=${() => setViewField('tile_style', undefined)}>inherit</span>
               </div>
             </div>
-            ${v.tile_style === 'power-monitor' ? html`
+            ${this._baseStyleOf(v.tile_style) === 'power-monitor' ? html`
               <div class="field">
                 <div class="field-lbl">Power-monitor variant</div>
                 <div class="pill-grp">
-                  ${(['big-number','gauge','graph','compact','table'] as PowerMonitorVariant[]).map(pv => html`
-                    <span class="pill ${(v.power_monitor_variant ?? 'big-number') === pv ? 'on' : ''}"
-                      @click=${() => setViewField('power_monitor_variant', pv === 'big-number' ? undefined : pv)}>${pv}</span>`)}
+                  ${PM_VARIANT_OPTIONS.map(o => html`
+                    <span class="pill ${v.power_monitor_variant === o.v ? 'on' : ''}"
+                      @click=${() => setViewField('power_monitor_variant', o.v)}>${o.v}</span>`)}
+                  <span class="pill ${v.power_monitor_variant === undefined ? 'on' : ''}"
+                    @click=${() => setViewField('power_monitor_variant', undefined)}>inherit</span>
                 </div>
               </div>` : nothing}
 
@@ -5029,11 +5228,11 @@ export class HADeviceDashboardEditor extends LitElement {
       <div class="field">
         <div class="field-lbl">Columns <span class="field-note">overridden per-room / per-view</span></div>
         <div class="step-row">
-          <button class="step-btn" @click=${()=>this._set('columns',Math.max(1,(c.columns??1)-1))}>−</button>
-          <span class="step-val">${c.columns ?? 1}</span>
-          <button class="step-btn" @click=${()=>this._set('columns',Math.min(6,(c.columns??1)+1))}>+</button>
+          <button class="step-btn" @click=${()=>this._set('columns',Math.max(1,(c.columns??3)-1))}>−</button>
+          <span class="step-val">${c.columns ?? 3}</span>
+          <button class="step-btn" @click=${()=>this._set('columns',Math.min(6,(c.columns??3)+1))}>+</button>
           <input type="range" min="1" max="6" step="1" style="flex:1;margin-left:8px"
-            .value=${String(c.columns ?? 1)}
+            .value=${String(c.columns ?? 3)}
             @input=${(e:Event)=>this._set('columns',parseInt((e.target as HTMLInputElement).value,10))}/>
         </div>
       </div>`;
@@ -5051,13 +5250,17 @@ export class HADeviceDashboardEditor extends LitElement {
 
     const hStyleSet = (key: keyof StyleCfg, val: unknown) => this._set('style', { ...sty, [key]: val });
     const hStyleDel = (key: keyof StyleCfg) => { const s = { ...sty }; delete s[key]; this._set('style', s); };
+    // What a colour row shows while `style` does not set the key: the active
+    // theme's colour, not a constant. The constants are Warm Dusk's, so on any
+    // other theme every unset row showed a colour the card was not drawing.
+    const themed = this._effectivePalette() as Record<string, unknown>;
     const hColorRow = (label: string, key: keyof StyleCfg, def: string) => {
-      const cur = sty[key] ?? def;
+      const cur = sty[key] ?? themed[key] ?? def;
       return html`
         <div class="color-row">
           <div class="color-preview-swatch" style="background:${cur}"></div>
           <span class="color-key">${label}</span>
-          ${this._wheelButton(String(cur), v => hStyleSet(key, v))}
+          ${this._wheelButton(HADeviceDashboardEditor._wheelSeed(cur, def), v => hStyleSet(key, v))}
           ${sty[key] ? html`<button class="color-reset" @click=${() => hStyleDel(key)}>↺</button>` : nothing}
         </div>`;
     };
@@ -5201,12 +5404,12 @@ export class HADeviceDashboardEditor extends LitElement {
       </div>`)}`;
 
     const colorRow = (label: string, key: keyof StyleCfg, def: string) => {
-      const cur = sty[key] ?? def;
+      const cur = sty[key] ?? themed[key] ?? def;
       return html`
         <div class="color-row">
           <div class="color-preview-swatch" style="background:${cur}"></div>
           <span class="color-key">${label}</span>
-          ${this._wheelButton(String(cur), v => this._set('style', { ...sty, [key]: v }))}
+          ${this._wheelButton(HADeviceDashboardEditor._wheelSeed(cur, def), v => this._set('style', { ...sty, [key]: v }))}
           ${sty[key] ? html`<button class="color-reset" @click=${()=>{const s={...sty};delete s[key];this._set('style',s)}}>↺</button>` : nothing}
         </div>`;
     };
@@ -5596,7 +5799,7 @@ export class HADeviceDashboardEditor extends LitElement {
       ${this._renderThemeGrid()}
       <div class="hint" style="margin-top:8px">
         The card's palette. A view or a room can carry a theme of its own on top
-        — Views tab, and Per-room styling below — and rooms and devices can
+        — pick the view or the room under Scope above — and rooms and devices can
         override individual colours; Colours does that for the whole card.
       </div>`;
 
@@ -5629,7 +5832,7 @@ export class HADeviceDashboardEditor extends LitElement {
     return this._renderTabSections(tabId, this._globalSectionDescriptors(), (id, shown) => {
       const priorSensor = [...shown].some(x => SENSOR_IDS.has(x));
       return (SENSOR_IDS.has(id) && !priorSensor)
-        ? html`<div class="hint" style="margin:4px 2px 8px">Global default — override per room (Layout & Style → room) or per device (Rooms & devices).</div>`
+        ? html`<div class="hint" style="margin:4px 2px 8px">Global default — override per room, device type or device in Design, by picking it under Scope.</div>`
         : nothing;
     });
   }
@@ -5916,28 +6119,44 @@ export class HADeviceDashboardEditor extends LitElement {
 
   private _sensorSectionDescriptors(): Record<string, SectionDesc> {
     const c = this._config;
-    const selected = c.sensors ?? [];
+    // The same reading of `sensors` the card and `_chipPicker` have: unset means
+    // every chip, `[]` means none. These sections used to treat both as "all
+    // shown", so "Deselect all" hid every chip under a header that said the
+    // opposite, and the first click from unset wrote a list of one.
+    const allKeys = SENSOR_GROUPS.flatMap(g => g.items.map(i => i.key));
+    const own = c.sensors;
+    const base = own ?? allKeys;
+    const selected = new Set(base);
+    /** Everything ticked and no named entity is the default — write it as unset
+     *  rather than as a list that goes stale when a chip key is added. */
+    const write = (next: string[]) => {
+      const everything = allKeys.every(k => next.includes(k)) && !next.some(isEntityKey);
+      this._set('sensors', everything ? undefined : next);
+    };
 
     const out: Record<string, SectionDesc> = {};
     SENSOR_GROUPS.forEach(grp => {
         const grpKeys = grp.items.map(i => i.key);
-        const selectedCount = grpKeys.filter(k => selected.includes(k)).length;
-        const grpAllOn = grpKeys.every(k => selected.includes(k));
-        const badge = this._badge(`${selectedCount || 'All'} / ${grp.items.length}`, grp.iconColor, grp.iconBg);
+        const selectedCount = grpKeys.filter(k => selected.has(k)).length;
+        const grpAllOn = selectedCount === grpKeys.length;
+        const badge = this._badge(`${grpAllOn ? 'All' : selectedCount} / ${grp.items.length}`, grp.iconColor, grp.iconBg);
         const body = html`
           <div class="sensors-hdr">
-            <span class="sensors-hdr-lbl">${selectedCount === 0 ? 'All shown (default)' : `${selectedCount} of ${grp.items.length} shown`}</span>
+            <span class="sensors-hdr-lbl">${grpAllOn
+              ? (own === undefined ? 'All shown (default)' : 'All shown')
+              : selectedCount === 0 ? 'None shown' : `${selectedCount} of ${grp.items.length} shown`}</span>
             <button class="sensors-all-btn" @click=${(e:Event) => {
               e.stopPropagation();
-              const next = grpAllOn
-                ? selected.filter(k => !grpKeys.includes(k))
-                : [...new Set([...selected, ...grpKeys])];
-              this._set('sensors', next);
+              // Only this group's keys move; the other groups and any named
+              // entities stay exactly as they were.
+              write(grpAllOn
+                ? base.filter(k => !grpKeys.includes(k))
+                : [...base, ...grpKeys.filter(k => !selected.has(k))]);
             }}>${grpAllOn ? '− Deselect all' : '+ Select all'}</button>
           </div>
           <div class="sensor-grid">
             ${grp.items.map(s => {
-              const on = selected.includes(s.key);
+              const on = selected.has(s.key);
               // graph_sensors is keyed by device_class; map the chip key (e.g. 'co2').
               const graphKey = normalizeGraphKey(s.key);
               const isGraphable = !!GRAPH_SENSOR_DEFS.find(g => g.key === graphKey);
@@ -5945,8 +6164,7 @@ export class HADeviceDashboardEditor extends LitElement {
               const graphOn = graphSensors.some(k => normalizeGraphKey(k) === graphKey);
               return html`
                 <div class="sensor-item ${on ? 'active' : ''}" @click=${()=>{
-                  const next = on ? selected.filter(k=>k!==s.key) : [...selected,s.key];
-                  this._set('sensors', next);
+                  write(on ? base.filter(k => k !== s.key) : [...base, s.key]);
                 }}>
                   <div class="sensor-dot" style="background:${on ? s.defaultColor : 'var(--t3)'}"></div>
                   <div class="sensor-item-body">
@@ -5999,7 +6217,7 @@ export class HADeviceDashboardEditor extends LitElement {
     return this._renderTabSections('graphs', reg, (id, shown) => {
       const priorSensor = [...shown].some(x => SENSOR_IDS.has(x));
       return (SENSOR_IDS.has(id) && !priorSensor)
-        ? html`<div class="hint" style="margin:4px 2px 8px">Global default — override per room (Layout & Style → room) or per device (Rooms & devices).</div>`
+        ? html`<div class="hint" style="margin:4px 2px 8px">Global default — override per room, device type or device in Design, by picking it under Scope.</div>`
         : nothing;
     });
   }
@@ -6008,28 +6226,25 @@ export class HADeviceDashboardEditor extends LitElement {
   //  TAB: YAML
   // ══════════════════════════════════════════════════════════════
 
+  /** How the last YAML copy went, shown briefly beside the button. */
+  @state() private _yamlCopy: 'copied' | 'manual' | null = null;
+  private _yamlCopyTimer?: number;
+
   private _renderYamlTab(): TemplateResult {
-    const c = this._config;
-    const toYaml = (obj: any, indent = 0): string => {
-      const pad = '  '.repeat(indent);
-      return Object.entries(obj).map(([k,v]) => {
-        if (v === null || v === undefined) return '';
-        if (typeof v === 'object' && !Array.isArray(v)) {
-          return `${pad}${k}:\n${toYaml(v, indent+1)}`;
-        }
-        if (Array.isArray(v)) {
-          return `${pad}${k}:\n${v.map(item => typeof item === 'object' ? `${pad}  -\n${toYaml(item,indent+2)}` : `${pad}  - ${item}`).join('\n')}`;
-        }
-        return `${pad}${k}: ${v}`;
-      }).filter(Boolean).join('\n');
-    };
-    const yaml = toYaml(c);
+    const yaml = toYaml(this._config);
     return html`
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
         <div style="font-size:11px;color:#50505c;font-family:monospace">Generated config</div>
-        <button class="btn-copy" @click=${async ()=>{
-          await navigator.clipboard.writeText(yaml).catch((err) => { console.warn('[editor] clipboard write failed', err); });
-        }}>Copy</button>
+        <span style="display:flex;align-items:center;gap:8px">
+          ${this._yamlCopy === 'copied' ? html`<span class="report-note ok">Copied</span>` : nothing}
+          ${this._yamlCopy === 'manual' ? html`<span class="report-note warn">This browser blocked the copy. The text is selected — press Ctrl+C.</span>` : nothing}
+          <button class="btn-copy" @click=${async () => {
+            const done = await this._copyText(yaml, '.yaml-out');
+            this._yamlCopy = done ? 'copied' : 'manual';
+            clearTimeout(this._yamlCopyTimer);
+            this._yamlCopyTimer = window.setTimeout(() => { this._yamlCopy = null; }, 4000);
+          }}>Copy</button>
+        </span>
       </div>
       <pre class="yaml-out">${yaml}</pre>`;
   }
@@ -6102,7 +6317,9 @@ export class HADeviceDashboardEditor extends LitElement {
       });
     }
 
-    if (c.smart_tile_styles && c.tile_style) {
+    // A card-level 'default' is the seeded value and reads as unset in the
+    // cascade, so it masks nothing — only a real card-wide style does.
+    if (c.smart_tile_styles && c.tile_style && c.tile_style !== 'default') {
       out.push({
         title: 'Smart tile styles never apply',
         detail: `A global tile style (${c.tile_style}) outranks the per-profile defaults that smart tile styles turns on. Clear the global style, or set styles per device type instead.`,
@@ -6199,7 +6416,8 @@ export class HADeviceDashboardEditor extends LitElement {
     const customKeys = new Set(Object.keys(c.custom_styles ?? {}));
     const styleRefs = [c.tile_style, ...Object.values(c.device_styles ?? {}).map(d => d.tile_style),
       ...Object.values(c.profile_styles ?? {}).map(d => d.tile_style),
-      ...Object.values(c.area_styles ?? {}).map(a => a.tile_style)];
+      ...Object.values(c.area_styles ?? {}).map(a => a.tile_style),
+      ...(c.views ?? []).map(v => v.tile_style)];
     const missingStyles = [...new Set(styleRefs.filter(
       (v): v is `custom:${string}` =>
         typeof v === 'string' && v.startsWith('custom:') && !customKeys.has(v.slice(7))))];
@@ -6207,6 +6425,16 @@ export class HADeviceDashboardEditor extends LitElement {
       out.push({
         title: `Saved style not found: ${missingStyles.join(', ')}`,
         detail: 'Whatever points at it falls back to the default tile style.',
+      });
+    }
+
+    // The glance number opens the first view that is not a glance. With every
+    // view on glance there is none, and the tap does nothing.
+    const viewList = c.views ?? [];
+    if (viewList.length && viewList.every(v => v.layout === 'glance')) {
+      out.push({
+        title: viewList.length > 1 ? 'Every view uses the Glance layout' : 'The only view uses the Glance layout',
+        detail: 'Tapping the Needs attention number on a glance view opens the first view with the Tiles layout, and there is none — so the number does nothing and no tile is reachable. Add a view with the Tiles layout, or switch one back in Views → Layout.',
       });
     }
 
@@ -6367,9 +6595,12 @@ export class HADeviceDashboardEditor extends LitElement {
     // Applying a preset clears palette overrides, so keep what is being replaced
     // — same stash a roll does. This used to interrupt with a three-button
     // "save / apply anyway / cancel" prompt; the ★ swatch answers it better.
-    if (THEME_KEYS.some(k => sty[k] !== undefined)) this._stashColours('Before theme change');
+    const stashed = THEME_KEYS.some(k => sty[k] !== undefined);
+    if (stashed) this._stashColours('Before theme change');
     this._applyTheme(name);
-    this._rolled = `${THEME_LABELS[name] ?? name} — previous colours are under ★ Before theme change`;
+    // Only say the old colours were kept when they were: with no override in
+    // `style` nothing is stashed, and the note pointed at a swatch that is not there.
+    this._rolled = `${THEME_LABELS[name] ?? name}${stashed ? ' — previous colours are under ★ Before theme change' : ''}`;
     this._clearRolledSoon();
   }
 
@@ -6397,19 +6628,33 @@ export class HADeviceDashboardEditor extends LitElement {
     // "What to show" content (the Chips & metrics section + Header/Graphs picks):
     // these describe content, not the visual look, so "Reset look" keeps them.
     'sensors', 'graph_sensors', 'energy_period', 'header_chips', 'area_header_chips',
+    // Things the user authored or wired up, which no "look" contains: embedded
+    // cards, radio presets, which entities count as lights, what Needs
+    // attention reports, the sort order and whether rooms are drawn at all.
+    // All of these used to go in one unarmed click.
+    'header_cards', 'footer_cards', 'area_cards', 'radio_stations',
+    'light_labels', 'light_entities',
+    'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
+    'sort_by', 'show_rooms',
   ];
 
   /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode). */
   private _resetLook(): void {
+    if (!this._resetLookArmed) { this._resetLookArmed = true; this._resetArmed = false; return; }
+    this._resetLookArmed = false;
     const c = this._config as unknown as Record<string, unknown>;
     const kept: Record<string, unknown> = {};
     for (const k of HADeviceDashboardEditor._CONTENT_KEYS) if (c[k] !== undefined) kept[k] = c[k];
+    // A device's block mixes its look with what it does — input actions, the
+    // confirm-off guard, borrowed sensors, a forced type. Only the look goes.
+    const deviceContent = keepDeviceContent(this._config.device_styles);
+    if (deviceContent) kept['device_styles'] = deviceContent;
     this._emitNow({ type: 'custom:ha-device-dashboard', ...factoryLook(), ...kept } as HADeviceDashboardConfig);
   }
 
   /** Two-click: first arms, second wipes the whole card back to the factory look. */
   private _onResetEverything(): void {
-    if (!this._resetArmed) { this._resetArmed = true; return; }
+    if (!this._resetArmed) { this._resetArmed = true; this._resetLookArmed = false; return; }
     this._resetArmed = false;
     this._emitNow({ type: 'custom:ha-device-dashboard', ...factoryLook() } as HADeviceDashboardConfig);
   }
@@ -6456,7 +6701,7 @@ export class HADeviceDashboardEditor extends LitElement {
             @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') this._savePalette(this._paletteName); }}/>
           <button class="sec-toolbar-btn" @click=${() => this._savePalette(this._paletteName)}>Save</button>
         </div>` : nothing}
-      ${this._rolled ? html`<div class="cr-rolled">${this._rolled} — previous colours are under ★ Saved</div>` : nothing}
+      ${this._rolled ? html`<div class="cr-rolled">${this._rolled}</div>` : nothing}
       <div class="theme-grid">
         ${Object.entries(this._palettes).map(([name, pal]) => html`
           <div class="saved-wrap">
@@ -6566,9 +6811,11 @@ export class HADeviceDashboardEditor extends LitElement {
 
           <div class="dp-group">
             <div class="dp-title">Reset</div>
-            <div class="dp-hint-inline">Restore the built-in default look. “Reset look” keeps your rooms, devices, views, favourites and discovery settings; “Reset everything” clears the whole card back to factory.</div>
+            <div class="dp-hint-inline">Restore the built-in default look. “Reset look” keeps your rooms, devices, views, favourites, discovery settings, embedded cards and what each device does (input actions, borrowed sensors); “Reset everything” clears the whole card back to factory.</div>
             <div class="pill-grp" style="gap:8px">
-              <button class="sec-toolbar-btn" @click=${() => { this._resetArmed = false; this._resetLook(); }}>Reset look</button>
+              <button class="sec-toolbar-btn" style=${this._resetLookArmed ? 'color:#f4601e;border-color:#f4601e' : ''}
+                @click=${() => this._resetLook()}>
+                ${this._resetLookArmed ? 'Click again to reset the look' : 'Reset look'}</button>
               <button class="sec-toolbar-btn" style=${this._resetArmed ? 'color:#f4601e;border-color:#f4601e' : ''}
                 @click=${() => this._onResetEverything()}>
                 ${this._resetArmed ? 'Click again to wipe everything' : 'Reset everything'}</button>
@@ -6594,12 +6841,20 @@ export class HADeviceDashboardEditor extends LitElement {
     // real section keys.
     const allTabSectionKeys: Record<string, string[]> = {};
     EDITOR_LAYOUT.forEach(t => { allTabSectionKeys[t.id] = t.sections.map(s => s.id); });
+    // Design renders its registry sections under `design-<id>` (they share ids
+    // with Graphs & Sensors, and two tabs must not share open-state), and only
+    // at Global scope. The spec's bare ids matched nothing, so Expand all
+    // opened two sections of thirteen.
+    allTabSectionKeys['design'] = allTabSectionKeys['design']
+      .filter(id => this._designScope.kind === 'global' || id.startsWith('design-'));
+    const sectionKey = (tab: string, id: string) =>
+      tab === 'design' && !id.startsWith('design-') ? `design-${id}` : id;
     allTabSectionKeys['devices'] = ['rooms', 'lights'];
     allTabSectionKeys['views']   = [];
     allTabSectionKeys['yaml']    = [];
     const tabSectionKeys: Record<string, string[]> = Object.fromEntries(
       Object.entries(allTabSectionKeys).map(
-        ([t, keys]) => [t, this._advanced ? keys : keys.filter(k => !ADV_SECTIONS.has(k))],
+        ([t, keys]) => [t, (this._advanced ? keys : keys.filter(k => !ADV_SECTIONS.has(k))).map(k => sectionKey(t, k))],
       ),
     );
     const curKeys = tabSectionKeys[this._tab] ?? [];
@@ -7309,6 +7564,8 @@ export class HADeviceDashboardEditor extends LitElement {
     .ts-style-btn { display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 4px 7px; background:var(--s2); border:1px solid var(--border); border-radius:8px; cursor:pointer; transition:all .15s; text-align:center; }
     .ts-style-btn:hover { background:var(--s3); border-color:var(--border2); }
     .ts-style-btn.on { background:var(--accentbg); border-color:var(--accent); }
+    /* The style in force is inherited, not set at this layer. */
+    .ts-style-btn.inh.on { border-style:dashed; background:transparent; }
     .ts-style-icon  { font-size:14px; line-height:1; margin-bottom:1px; }
     .ts-style-label { font-size:10px; font-weight:600; color:var(--text); letter-spacing:0.03em; }
     .ts-style-desc  { font-size:9px; color:var(--t3); line-height:1.3; }

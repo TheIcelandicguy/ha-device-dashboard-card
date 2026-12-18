@@ -255,6 +255,14 @@ src/
                         that counts them. Records what each gate removed, so an
                         empty view can name the one that emptied it instead of
                         rendering blank. NO_AREA ('') is the No Room key.
+                        applyCardFilter() is the card-wide step before it
+                        (rooms, `devices`, `hidden_devices`, `show_offline`).
+  yaml-out.ts           toYaml() — the text on the editor's YAML tab. Quotes
+                        any string that would not parse back as itself.
+                        Tested by test:card.
+  import-guards.ts      Shape checks for values the editor did not write: a
+                        snapshot file, a localStorage entry, a style block
+                        being patched. Tested by test:card.
   glance.ts             glanceSummary() — the numbers behind a view with
                         `layout: glance`: the Needs attention count (same
                         items and muting as the full view) and lights on per
