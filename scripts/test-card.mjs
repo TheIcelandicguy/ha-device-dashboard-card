@@ -2037,6 +2037,14 @@ try {
       createScrub()('binary_sensor.shellydw2_483fda81eb54_ping'), 'binary_sensor.shellydw2_aabbcc000001_ping');
     eq('a four-part version is not an address', createScrub()('3.0.0.646'), '3.0.0.646');
     eq('ordinary words are left alone', createScrub()('sensor.kitchen_fridge_power'), 'sensor.kitchen_fridge_power');
+
+    // The fixture file is public. An entity id is mostly a name someone typed,
+    // so the harvest replaces every one; a real id reappearing here means a
+    // harvest bypassed that step.
+    const fixtureRows = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8')).devices;
+    const realIds = fixtureRows.flatMap(r => r.entities.map(e => e.entity_id))
+      .filter(id => !/^[a-z_]+\.d\d+_(?:(?:(?:switch|relay)_\d+|input|button|channel)_)*\d+$/.test(id));
+    eq('every fixture entity id is synthetic', realIds.slice(0, 5), []);
   }
 
 } finally {

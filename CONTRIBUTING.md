@@ -164,7 +164,8 @@ HA_URL=http://your-ha:8123 HA_TOKEN=... npm run fixtures:harvest
 ```
 
 **Read the diff before you commit it.** The file is published. The harvester
-replaces MACs, IPs and long hex instance ids with stable fakes, drops
+replaces every entity id with a synthetic one (`sensor.d12_3`, keeping only the
+tokens detection reads), replaces MACs, IPs and long hex instance ids with stable fakes, drops
 configuration URLs, identifiers and serial numbers, drops every attribute except
 `device_class`, and keeps device names only for `shelly` / `bthome` — the
 integrations whose detection reads them. Everything else is renamed after its
