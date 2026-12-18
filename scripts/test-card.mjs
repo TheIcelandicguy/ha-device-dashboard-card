@@ -168,7 +168,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts',
+    'src/detection-report.ts', 'src/glance.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -1810,6 +1810,58 @@ try {
     // where HA can hand us a class the catalogue has no key for.
     eq('tOr prefers the catalogue', loc.tOr('graph.power', 'Watts'), 'Power');
     eq('tOr falls back on an unknown key', loc.tOr('graph.nonsense', 'Nonsense'), 'Nonsense');
+  }
+
+  // ── glance layout ──────────────────────────────────────────────────────────
+  // The glance view shows two things and both must agree with the full view:
+  // the Needs attention count (same items, same muting) and lights per room
+  // (same "what counts as a light").
+  {
+    const gl = req(join(process.cwd(), OUT, 'glance.js'));
+    console.log('\nglance layout — one count, and lights per room');
+    const dev = (id, area, integration, entities, extra = {}) => ({
+      device_id: id, name: id, area, integration, isShelly: integration === 'shelly', entities, ...extra });
+    const e = (entity_id, attributes = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: '', attributes });
+    const devs = [
+      dev('lamp1', 'Stofa', 'shelly', [e('light.stofa_1')]),
+      dev('lamp2', 'Stofa', 'shelly', [e('light.stofa_2')]),
+      dev('relay', 'Eldhús', 'shelly', [e('switch.eldhus_ljos')], { labels: ['ljos'] }),
+      dev('plug', 'Eldhús', 'shelly', [e('switch.eldhus_ketill')]),
+      dev('door', 'Forstofa', 'bthome', [e('sensor.door_battery', { device_class: 'battery' })]),
+      dev('loose', undefined, 'hue', [e('light.loose')]),
+      dev('dead', 'Bílskúr', 'hue', [e('light.bilskur')]),
+    ];
+    const states = {
+      'light.stofa_1': { state: 'on' }, 'light.stofa_2': { state: 'off' },
+      'switch.eldhus_ljos': { state: 'on' }, 'switch.eldhus_ketill': { state: 'on' },
+      'sensor.door_battery': { state: '8', attributes: { device_class: 'battery' } },
+      'light.loose': { state: 'off' },
+      'light.bilskur': { state: 'unavailable' },
+    };
+    const g = gl.glanceSummary(devs, states, { lights: { labels: ['ljos'] } });
+    const full = att.countItems(att.splitMuted(att.groupAttention(att.attentionItems(devs, states)), undefined).shown);
+    eq('the count is the Needs attention count', g.count, full);
+    eq('which here is a flat battery and an offline lamp', [g.count, g.kinds], [2, { offline: 1, alert: 0, battery: 1, update: 0 }]);
+    eq('kinds sum to the count', Object.values(g.kinds).reduce((a, b) => a + b, 0), g.count);
+    eq('rooms with lights, in name order, No Room last — a labelled relay counts, a plug does not, a dead light is no light',
+      g.rooms, [{ area: 'Eldhús', on: 1, total: 1 }, { area: 'Stofa', on: 1, total: 2 }, { area: '', on: 0, total: 1 }]);
+    eq('the totals are the rooms added up', [g.lightsOn, g.lightsTotal], [2, 4]);
+
+    const flipped = gl.glanceSummary(devs, { ...states, 'light.stofa_1': { state: 'off' }, 'light.loose': { state: 'on' } }, { lights: { labels: ['ljos'] } });
+    eq('the room order does not move when lights change', flipped.rooms.map(r => r.area), g.rooms.map(r => r.area));
+
+    const muted = gl.glanceSummary(devs, states, { muted: ['HUE'] });
+    eq('a muted integration leaves the count', [muted.count, muted.kinds.offline], [1, 0]);
+
+    const named = gl.glanceSummary(devs, states, { lights: { entities: ['switch.eldhus_ketill', 'switch.nowhere'] } });
+    eq('a named light entity counts once, in its own room only',
+      named.rooms.find(r => r.area === 'Eldhús'), { area: 'Eldhús', on: 1, total: 1 });
+    eq('and is not added to every other room', named.rooms.find(r => r.area === 'Stofa'), { area: 'Stofa', on: 1, total: 2 });
+
+    const calm = gl.glanceSummary([devs[0]], states);
+    eq('nothing wrong is zero, not absent', [calm.count, calm.rooms.length], [0, 1]);
+    eq('no devices is an empty summary', gl.glanceSummary([], {}), {
+      count: 0, kinds: { offline: 0, alert: 0, battery: 0, update: 0 }, rooms: [], lightsOn: 0, lightsTotal: 0 });
   }
 
   // ── entity labels under their device ───────────────────────────────────────

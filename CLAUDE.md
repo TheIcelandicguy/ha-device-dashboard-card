@@ -145,6 +145,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   gates, shared by the card (to render) and the editor (to count). Pure; also
   `emptiedBy()` and `missesNoRoom()` for the empty-view explanation, and
   `NO_AREA = ''`, the key of the unassigned bucket.
+- `src/glance.ts` — `glanceSummary()`, the numbers behind a view with
+  `layout: glance`: the Needs attention count and lights on per room. Pure; it
+  composes `attentionItems` / `groupAttention` / `splitMuted` / `lightCounts`
+  rather than recounting, so a glance view cannot disagree with the full one.
 - `src/detection-report.ts` — the redacted detection report behind the editor's
   "Copy detection report" button (Discovery section): `buildDetectionReport`
   assembles each device from an allow-list of the fields detection reads, and
@@ -423,6 +427,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   call sites pass `device.model ?? ''`. Its own comments say "the name", which is
   the model string in practice — a test that passes a device name exercises a
   path production cannot reach.
+- **`views[i].layout: glance` replaces the body, not the card.** For a wall panel
+  read from across a room: `_renderGlance` draws one number and a chip per room
+  in place of `.dash-body`, and the card header and the discovery / delegate
+  notices are skipped; view tabs, `header_cards` and `footer_cards` stay. It is
+  view-only on purpose — a second card type would mean a second resource, and
+  two resources collide on `customElements.define`. Sizes are container units
+  (`cqw`) off `.glance`, so there is no breakpoint and no per-panel setting;
+  tuned so seven rooms fit a 480×480 panel without scrolling. Amber and teal
+  are fixed (`--hdd-glance-warn` / `--hdd-glance-clear`), not theme colours:
+  the colour is the reading. Room order is by name and never by state. Room
+  chips are deliberately inert; the number opens the first non-glance view.
 - **One function decides an entity's label under its device.** `entityLabel()` in
   `helpers.ts` (over `stripDevicePrefix`) removes the device name from the front
   of a friendly name, word by word, compared through `nameWords()` — lower case,

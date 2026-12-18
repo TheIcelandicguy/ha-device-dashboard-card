@@ -5,6 +5,19 @@ installs from them.
 
 ## Unreleased
 
+### A glance layout for wall panels
+
+A 4-inch wall display read from across a room is not a small monitor, and the
+tile grid there is shrunk detail. A view can now set `layout: glance` (Views →
+Layout → Glance) and draw the answer instead: one large **Needs attention**
+count — amber when something is wrong, a teal tick when nothing is — over a chip
+per room with its lights on out of lights present.
+
+The count is the one the Needs attention header shows, with the same battery
+floor, beta rule and muted integrations. Sizes follow the card's width, so one
+view fills a 480 px panel and a 10-inch one. Tapping the number opens the first
+ordinary view; room chips do nothing, because a wall panel gets brushed past.
+
 ### A device detected wrong can now be reported without sharing your house
 
 Detection is least tested on hardware we do not own, and the only way to show

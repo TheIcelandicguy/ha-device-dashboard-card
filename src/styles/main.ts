@@ -288,6 +288,51 @@ export const mainCss = css`
 
     .dash-body { padding:0 0 8px; }
 
+    /* ── Glance layout ────────────────────────────────────────────────────────
+       Sized in container units off the card's own width, so the number fills a
+       4-inch wall panel and a 10-inch one alike without a breakpoint. Amber and
+       teal are fixed rather than themed: on this layout the colour IS the
+       reading, and it has to mean the same thing on every panel in the house. */
+    .glance {
+      container-type:inline-size; display:flex; flex-direction:column; gap:clamp(6px,2cqw,18px);
+      padding:clamp(8px,2.6cqw,24px);
+      --glance-warn:var(--hdd-glance-warn,#f5a623); --glance-clear:var(--hdd-glance-clear,#38d9c0);
+    }
+    .glance-status {
+      display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;
+      gap:clamp(2px,.8cqw,8px); padding:clamp(8px,2.6cqw,28px) clamp(8px,3cqw,20px);
+      border-radius:clamp(10px,3cqw,22px); user-select:none; outline:none;
+      color:var(--glance-c); border:2px solid color-mix(in srgb,var(--glance-c) 45%,transparent);
+      background:color-mix(in srgb,var(--glance-c) 9%,transparent);
+    }
+    .glance-status.warn { --glance-c:var(--glance-warn); }
+    .glance-status.clear { --glance-c:var(--glance-clear); }
+    .glance-status.tappable { cursor:pointer; }
+    .glance-status.tappable:active { background:color-mix(in srgb,var(--glance-c) 18%,transparent); }
+    .glance-status:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb,var(--glance-c) 55%,transparent); }
+    .glance-num {
+      font-family:'DM Mono',ui-monospace,monospace; font-weight:500; line-height:.9;
+      font-size:clamp(64px,23cqw,240px); font-variant-numeric:tabular-nums;
+    }
+    .glance-lbl { font-size:clamp(18px,5.6cqw,40px); font-weight:700; letter-spacing:.01em; }
+    .glance-kinds { font-size:clamp(14px,3.8cqw,26px); color:var(--sc-text-secondary); font-weight:600; }
+    .glance-rooms { display:grid; grid-template-columns:repeat(auto-fill,minmax(clamp(120px,44cqw,220px),1fr)); gap:clamp(5px,1.5cqw,12px); }
+    .glance-room {
+      display:flex; align-items:center; justify-content:space-between; gap:8px;
+      min-height:clamp(44px,10.5cqw,76px); padding:0 clamp(10px,3.4cqw,22px);
+      border-radius:clamp(8px,2.4cqw,16px); border:1px solid var(--sc-tile-border);
+      background:var(--sc-tile-bg); color:var(--sc-text-secondary);
+    }
+    .glance-room.on {
+      color:var(--sc-text-primary);
+      border-color:color-mix(in srgb,var(--glance-clear) 55%,transparent);
+      background:color-mix(in srgb,var(--glance-clear) 12%,transparent);
+    }
+    .glance-room-name { font-size:clamp(15px,4.6cqw,30px); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .glance-room-count { font-family:'DM Mono',ui-monospace,monospace; font-size:clamp(18px,5.6cqw,38px); font-weight:500; white-space:nowrap; }
+    .glance-room.on .glance-room-count { color:var(--glance-clear); }
+    .glance-room-count small { font-size:.62em; opacity:.6; }
+
     .empty { padding:32px; text-align:center; color:var(--secondary-text-color); }
 
     .empty .hint { font-size:.85em; margin-top:4px; }
