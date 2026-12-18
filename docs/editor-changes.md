@@ -11,6 +11,22 @@ difference.
 
 ---
 
+## Unreleased — a Layout choice on every view
+
+Views → a view card now has **Layout: Tiles | Glance** under **Group by room**.
+Glance is the wall-panel layout: one large Needs attention count over a chip per
+room with its lights on.
+
+**What to look at:** the new **Layout** row and its hint. The hint changes with
+the choice — on Tiles it says what Glance is for; on Glance (the after shot) it
+says what the view now draws and that the filter still applies.
+
+| Before | After |
+|---|---|
+| ![View card before](images/editor/v1.8.0-view-layout-before.png) | ![View card with Glance selected](images/editor/v1.8.0-view-layout-after.png) |
+
+---
+
 ## Unreleased — "A device is detected wrong?" at the foot of Discovery
 
 Reporting a misdetected device used to mean pasting a device registry. Rooms &

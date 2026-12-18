@@ -4844,6 +4844,19 @@ export class HADeviceDashboardEditor extends LitElement {
                 <span class="sw-t"></span><span class="sw-b"></span></label>
             </div>
 
+            <div class="field" style="margin-top:8px">
+              <div class="field-lbl">Layout</div>
+              <div class="pill-grp">
+                <span class="pill ${v.layout !== 'glance' ? 'on' : ''}" data-ctl="view-layout-grid"
+                  @click=${() => setViewField('layout', undefined)}>Tiles</span>
+                <span class="pill ${v.layout === 'glance' ? 'on' : ''}" data-ctl="view-layout-glance"
+                  @click=${() => setViewField('layout', 'glance')}>Glance</span>
+              </div>
+              <div class="dp-hint-inline">${v.layout === 'glance'
+                ? 'For a wall panel read from across the room: one large Needs attention count, amber or teal, over a chip per room with its lights on. No tiles, graphs or card header. The filter below still decides which devices are counted.'
+                : 'Tiles is the normal grid. Glance swaps it for one large status and a chip per room — made for a small wall display.'}</div>
+            </div>
+
             <!-- Filter -->
             <div class="subgroup-lbl" style="margin-top:10px">Filter — pick what to include. A group with nothing picked includes all of it.</div>
 

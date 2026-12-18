@@ -265,6 +265,17 @@ export const EN: Translations = {
   'attention.unmute': 'Count this integration again',
   'attention.muted': 'Not counted',
 
+  // ── Glance layout ──
+  'glance.all_clear': 'All clear',
+  'glance.need_attention': 'need attention',
+  'glance.needs_attention': 'needs attention',
+  'glance.offline': 'offline',
+  'glance.alert': 'alert',
+  'glance.battery': 'battery',
+  'glance.update': 'update',
+  'glance.lights_on': 'lights on',
+  'glance.open_view': 'Open {name}',
+
   // ── Errors ──
   'error.replay_needs_admin':
     'Replaying a press needs an admin login — Home Assistant refused the event',

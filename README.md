@@ -888,6 +888,42 @@ the right preset automatically.)
 
 Filtered tabs over the same fleet. Filters are ANDed; an omitted filter means "all".
 
+### A glance view for a wall panel
+
+A 4-inch wall display read from two metres is not a small monitor: the tile grid
+there is shrunk detail. Give that panel a view with `layout: glance` and it gets
+the answer instead — one large number, the Needs attention count, amber when
+something is wrong and teal with a tick when nothing is, over a chip per room
+showing lights on out of lights present.
+
+| Something needs a look | All clear |
+|---|---|
+| ![Glance view, 8 devices need attention](docs/images/glance/glance-480-warn.png) | ![Glance view, all clear](docs/images/glance/glance-480-clear.png) |
+
+```yaml
+default_view: wall
+views:
+  - id: wall
+    name: Wall
+    layout: glance        # grid (default) | glance
+    filter:
+      areas: [Eldhús, Stofa]   # optional — count only what this panel is for
+  - id: all
+    name: All
+```
+
+- The count is the same one the **Needs attention** header shows, so it obeys
+  `attention_battery`, `include_beta_updates` and `attention_muted_integrations`.
+- A room's lights follow "What counts as a light" (`light_labels`,
+  `light_entities`). Rooms with no lights are left out; the order is by name and
+  never changes with state, so a room is always in the same place.
+- Sizes are relative to the card's width, so the same view fills a 480 px panel
+  and a 10-inch one. No tiles, graphs, card header or detail sheet are drawn.
+- Tapping the number opens the first view that is not a glance view. Room chips
+  do nothing, on purpose — a wall panel gets brushed past.
+- The two colours are fixed rather than themed. Override them with the CSS
+  variables `--hdd-glance-warn` and `--hdd-glance-clear` if you must.
+
 ```yaml
 default_view: lights
 views:

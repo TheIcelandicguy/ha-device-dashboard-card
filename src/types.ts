@@ -597,6 +597,14 @@ export interface ViewConfig {
   show_favourites?: boolean;
   /** Group devices by room (area) inside this view. Default: true. */
   show_rooms?: boolean;
+  /** What the view draws. `grid` (the default) is the tiles. `glance` is for a
+   *  screen read from across a room — a wall panel: one large number (the Needs
+   *  attention count, amber when non-zero, teal when clear) over a chip per room
+   *  with its lights on / total. No tiles, graphs, card header or detail sheet;
+   *  the view's `filter` still decides which devices are counted, and view tabs
+   *  stay so the full view is one tap away. View-only: a layout describes one
+   *  screen's job, so there is no card-wide form of it. */
+  layout?: 'grid' | 'glance';
 
   /** Filter pipeline; omitting = show all devices (subject to global hidden_devices/areas). */
   filter?: ViewFilter;

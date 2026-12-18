@@ -27,6 +27,7 @@ import {
   groupAttention, splitMuted, countItems,
   isOnline as deviceIsOnline, isBetaUpdate, isOwn, ownDevice, type AttentionItem, type AttentionKind,
 } from './attention';
+import { glanceSummary } from './glance';
 import { renderSensorCardTile } from './tiles/sensor-card';
 import { renderPowerMonitorTile } from './tiles/power-monitor';
 import { renderLightControlTile } from './tiles/light-control';
@@ -3983,7 +3984,8 @@ export class HADeviceDashboard extends LitElement {
     // A view that filters everything out used to render a blank page: no tiles,
     // no rooms, nothing saying why. Say which gate did it.
     if (activeView && !viewDevices.length) return this._renderEmptyView(viewTrace, devices, activeView);
-    const grouped = this._groupByArea(viewDevices);
+    const glance = activeView?.layout === 'glance';
+    const grouped = glance ? new Map<string, HADevice[]>() : this._groupByArea(viewDevices);
     const showFavourites = !activeView || activeView.show_favourites === true;
     // A view's own choice wins; otherwise the card's. Both default to on, so a
     // config that sets neither groups by room exactly as it always did.
@@ -4016,7 +4018,7 @@ export class HADeviceDashboard extends LitElement {
       <ha-card class=${(this._config.effects ?? false) ? '' : 'no-fx'} style=${styleMap(cardInlineStyles)} @click=${() => { if (this._cloudDetailOpen) this._cloudDetailOpen = null; }}>
         ${detailSheet}
         ${this._renderConfirmOff()}
-        ${this._config.show_header === false ? nothing : html`
+        ${this._config.show_header === false || glance ? nothing : html`
         <div class="dash-header">
           <div class="dash-header-bg"></div>
           ${this._config.header_show_title !== false ? html`
@@ -4059,9 +4061,10 @@ export class HADeviceDashboard extends LitElement {
           </div>` : nothing}
         ${this._renderHeaderDetail(viewDevices)}
         ${this._renderViewTabs()}
-        ${this._renderDiscoveryNotice()}
-        ${this._renderDelegateNotice(devices)}
+        ${glance ? nothing : this._renderDiscoveryNotice()}
+        ${glance ? nothing : this._renderDelegateNotice(devices)}
         ${this._renderExtraCards(cascade.chromeCards(this._config, activeView ?? undefined, 'header_cards'))}
+        ${glance ? this._renderGlance(viewDevices) : html`
         <div class="dash-body">
           ${this._renderAttention(viewDevices)}
           ${showFavourites ? this._renderFavoritesSection(devices) : nothing}
@@ -4073,12 +4076,61 @@ export class HADeviceDashboard extends LitElement {
             : html`<div class="device-grid" style="--cols:${activeView?.columns ?? this._config.columns ?? 3}">
                 ${repeat(viewDevices, (d) => d.device_id, (d) => this._renderTile(d, this._config.area_styles?.[d.area ?? '']?.tile_style))}
               </div>`}
-        </div>
+        </div>`}
         ${this._renderExtraCards(cascade.chromeCards(this._config, activeView ?? undefined, 'footer_cards'))}
       </ha-card>
     `;
 
     return dashboard;
+  }
+
+  /**
+   * The glance layout (`views[i].layout: glance`): the answer, not the controls.
+   * One number sized to the card's width — container units, so a 480px wall
+   * panel and a 10-inch one both fill themselves without a breakpoint — over a
+   * chip per room. The numbers are `glanceSummary`'s; nothing is decided here.
+   *
+   * Tapping the status opens the first view that is not a glance view, when
+   * there is one: "3 need attention" is a question, and the grid is its answer.
+   * Room chips do nothing on purpose — a wall panel gets brushed past, and a
+   * chip that switched a room off would make that an accident.
+   */
+  private _renderGlance(devices: HADevice[]): TemplateResult {
+    const g = glanceSummary(devices, this.hass.states as never, {
+      attention: {
+        batteryBelow: this._config.attention_battery,
+        includeBeta: this._config.include_beta_updates,
+      },
+      muted: this._config.attention_muted_integrations,
+      lights: this._lightOpts(),
+    });
+    const clear = g.count === 0;
+    const kinds = (['offline', 'alert', 'battery', 'update'] as const)
+      .filter(k => g.kinds[k] > 0)
+      .map(k => `${g.kinds[k]} ${t(`glance.${k}`)}`);
+    const detail = (this._config.views ?? []).find(v => v.layout !== 'glance');
+    const open = detail ? () => this._setActiveView(detail.id) : undefined;
+    return html`
+      <div class="glance">
+        <div class="glance-status ${clear ? 'clear' : 'warn'} ${open ? 'tappable' : ''}"
+          role=${open ? 'button' : 'status'} tabindex=${open ? '0' : '-1'}
+          aria-label=${clear ? t('glance.all_clear') : `${g.count} ${t(g.count === 1 ? 'glance.needs_attention' : 'glance.need_attention')}`}
+          title=${open && detail ? t('glance.open_view', { name: detail.name }) : ''}
+          @click=${open ?? nothing}
+          @keydown=${(e: KeyboardEvent) => { if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}>
+          <span class="glance-num">${clear ? '✓' : g.count}</span>
+          <span class="glance-lbl">${clear ? t('glance.all_clear') : t(g.count === 1 ? 'glance.needs_attention' : 'glance.need_attention')}</span>
+          ${kinds.length ? html`<span class="glance-kinds">${kinds.join(' · ')}</span>` : nothing}
+        </div>
+        ${g.rooms.length ? html`
+          <div class="glance-rooms" aria-label=${`${g.lightsOn}/${g.lightsTotal} ${t('glance.lights_on')}`}>
+            ${g.rooms.map(r => html`
+              <div class="glance-room ${r.on > 0 ? 'on' : ''}">
+                <span class="glance-room-name">${r.area || t('header.no_area')}</span>
+                <span class="glance-room-count">${r.on}<small>/${r.total}</small></span>
+              </div>`)}
+          </div>` : nothing}
+      </div>`;
   }
 
   /**

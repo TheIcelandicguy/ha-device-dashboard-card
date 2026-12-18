@@ -280,4 +280,5 @@ Views are tabs inside the card, each with its own filter and layout — useful o
 1. Views → Add view, name it, give it an icon.
 2. Filter it by room, device type, or specific devices.
 3. Override columns, tile size or tile style per view if that view needs a different density.
-4. Pin the handful of devices you touch daily with Favourites, and let a view show only those.
+4. For a small wall display, set the view's **Layout** to **Glance**: one large Needs attention count (amber, or a teal tick when clear) over a chip per room with its lights on. It sizes itself to the screen. Make it the default view on that panel and keep a normal view next to it — tapping the number opens it.
+5. Pin the handful of devices you touch daily with Favourites, and let a view show only those.

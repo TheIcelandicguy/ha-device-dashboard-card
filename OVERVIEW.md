@@ -255,6 +255,10 @@ src/
                         that counts them. Records what each gate removed, so an
                         empty view can name the one that emptied it instead of
                         rendering blank. NO_AREA ('') is the No Room key.
+  glance.ts             glanceSummary() — the numbers behind a view with
+                        `layout: glance`: the Needs attention count (same
+                        items and muting as the full view) and lights on per
+                        room. Pure; the card only draws it.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,
@@ -436,7 +440,7 @@ runtime defaults from `docs/card-reference.json` where applicable.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `views` | ViewConfig[] | — | Named dashboard views (tabs). Each has `id`, `name`, `icon`, `show_favourites` (default false), `show_rooms` (default true), a `filter`, and layout / style overrides (`theme`, `tile_style`, `power_monitor_variant`, `columns`, `tile_size`, `tile_gap`, `sort_by`, `tile_layout`, `sensors`, `elements`, `show_graphs`, `energy_period`, `header_cards` / `footer_cards`, `extra_card_style`, `area_card_placement`, a chrome `style` sub-object). |
+| `views` | ViewConfig[] | — | Named dashboard views (tabs). Each has `id`, `name`, `icon`, `show_favourites` (default false), `show_rooms` (default true), `layout` (`grid` default, or `glance` — one large Needs attention count over room light chips, for a wall panel), a `filter`, and layout / style overrides (`theme`, `tile_style`, `power_monitor_variant`, `columns`, `tile_size`, `tile_gap`, `sort_by`, `tile_layout`, `sensors`, `elements`, `show_graphs`, `energy_period`, `header_cards` / `footer_cards`, `extra_card_style`, `area_card_placement`, a chrome `style` sub-object). |
 | `views[].filter` | ViewFilter | — | `profiles` (DeviceProfile[]), `domains` (any entity's domain), `integrations` (platform slugs, case-insensitive), `areas` (room names, case-insensitive; `''` = No Room), `exclude_devices` (device ids), `entity_id_pattern` (RegExp source; any entity hit). `devices` is legacy: still honoured at runtime, no longer editable, stripped by `migrateConfig`. |
 | `default_view` | string | first | `id` of the view selected on first load. |
 

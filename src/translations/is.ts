@@ -257,6 +257,17 @@ export const IS: Translations = {
   'attention.unmute': 'Telja þessa samþættingu aftur',
   'attention.muted': 'Ekki talið',
 
+  // ── Yfirlitssýn ──
+  'glance.all_clear': 'Allt í lagi',
+  'glance.need_attention': 'þarfnast athygli',
+  'glance.needs_attention': 'þarfnast athygli',
+  'glance.offline': 'ótengt',
+  'glance.alert': 'viðvörun',
+  'glance.battery': 'rafhlaða',
+  'glance.update': 'uppfærsla',
+  'glance.lights_on': 'ljós kveikt',
+  'glance.open_view': 'Opna {name}',
+
   // ── Villur ──
   'error.replay_needs_admin':
     'Endurtekning á ýtingu krefst stjórnandaaðgangs — Home Assistant hafnaði viðburðinum',

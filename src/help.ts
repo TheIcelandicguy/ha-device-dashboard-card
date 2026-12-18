@@ -322,6 +322,7 @@ export const HELP_RECIPES: HelpTopic[] = [
       'Views → Add view, name it, give it an icon.',
       'Filter it by room, device type, or specific devices.',
       'Override columns, tile size or tile style per view if that view needs a different density.',
+      'For a small wall display, set the view\'s **Layout** to **Glance**: one large Needs attention count (amber, or a teal tick when clear) over a chip per room with its lights on. It sizes itself to the screen. Make it the default view on that panel and keep a normal view next to it — tapping the number opens it.',
       'Pin the handful of devices you touch daily with Favourites, and let a view show only those.',
     ],
   },
