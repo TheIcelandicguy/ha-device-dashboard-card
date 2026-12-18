@@ -24,7 +24,7 @@ import {
   resolveCloudImage as sciResolveImage, isStockRoomImage as sciIsStockImage,
   cloudMac as sciMac, type RegistryDeviceLike as SciRegistryDevice,
 } from './shelly-cloud-import';
-import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY } from './cascade';
+import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY } from './cascade';
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
@@ -1337,18 +1337,35 @@ export class HADeviceDashboardEditor extends LitElement {
   }
 
   // ── Area style helpers ──────────────────────────────────────────────────────
+  /** The `area_styles` key for a room. The unassigned room's NAME is `''`
+   *  everywhere else (filters, scope keys), but its style block lives under
+   *  `'No Area'` — that is the key the card and the cascade read. Writing
+   *  `area_styles['']` produced a block nothing looked at. */
+  private _areaStyleKey(name: string): string {
+    return name || NO_AREA_STYLE_KEY;
+  }
+
+  /** A room's style block, including one an older editor saved under `''`. */
+  private _areaStyleOf(name: string): AreaStyle {
+    const all = this._config.area_styles;
+    return { ...(name ? {} : all?.[''] ?? {}), ...(all?.[this._areaStyleKey(name)] ?? {}) };
+  }
+
   private _setAreaStyle(n: string, key: keyof AreaStyle, value: string|number|boolean|string[]|undefined) {
-    const cur: AreaStyle = { ...(this._config.area_styles?.[n] ?? {}) };
+    const k = this._areaStyleKey(n);
+    const cur: AreaStyle = this._areaStyleOf(n);
     if (value === undefined || value === '') delete cur[key];
     else (cur as any)[key] = value;
     const all = { ...(this._config.area_styles ?? {}) };
-    if (Object.keys(cur).length) all[n] = cur; else delete all[n];
+    if (!n) delete all[''];
+    if (Object.keys(cur).length) all[k] = cur; else delete all[k];
     this._set('area_styles', Object.keys(all).length ? all : undefined);
   }
 
   private _clearAreaStyle(n: string) {
     const all = { ...(this._config.area_styles ?? {}) };
-    delete all[n];
+    delete all[this._areaStyleKey(n)];
+    if (!n) delete all[''];
     this._set('area_styles', Object.keys(all).length ? all : undefined);
   }
 
@@ -1762,7 +1779,7 @@ export class HADeviceDashboardEditor extends LitElement {
         const devicesInArea = byArea.get(areaKey) ?? [];
         const isIncluded = isAreaOn(areaKey);
         const isExpanded = this._expandedRooms.has(areaKey);
-        const hasAreaStyle = !!(c.area_styles?.[areaKey] && Object.keys(c.area_styles[areaKey]).length);
+        const hasAreaStyle = Object.keys(this._areaStyleOf(areaKey)).length > 0;
         return html`
           <div class="room-row">
             <div class="room-dot" style="background:${isIncluded ? '#4ade80' : 'var(--t3)'}"></div>
@@ -3622,7 +3639,7 @@ export class HADeviceDashboardEditor extends LitElement {
       const dev = this._allDevices().find(d => d.device_id === sc.id);
       if (dev) {
         rungs.push(c.profile_styles?.[this._deviceProfile(dev)]?.elements);
-        if (dev.area) rungs.push(c.area_styles?.[dev.area]?.elements);
+        rungs.push(c.area_styles?.[this._areaStyleKey(dev.area ?? '')]?.elements);
       }
     }
     // At Global the preset IS this scope's own value, not an inherited one.
@@ -3672,7 +3689,7 @@ export class HADeviceDashboardEditor extends LitElement {
           : c) as unknown as Record<string, unknown>;
       }
       case 'view': return ((c.views ?? []).find(v => v.id === sc.id) ?? {}) as unknown as Record<string, unknown>;
-      case 'room': return (c.area_styles?.[sc.name] ?? {}) as unknown as Record<string, unknown>;
+      case 'room': return this._areaStyleOf(sc.name) as unknown as Record<string, unknown>;
       case 'type': return (c.profile_styles?.[sc.profile] ?? {}) as unknown as Record<string, unknown>;
       case 'device': return (c.device_styles?.[sc.id] ?? {}) as unknown as Record<string, unknown>;
     }
@@ -3692,7 +3709,7 @@ export class HADeviceDashboardEditor extends LitElement {
     if (sc.kind === 'device' && dev) {
       const prof = this._deviceProfile(dev);
       chain.push({ label: `Type · ${prof}`, block: c.profile_styles?.[prof] as unknown as Record<string, unknown> });
-      chain.push({ label: `Room · ${dev.area || 'No room'}`, block: c.area_styles?.[dev.area ?? ''] as unknown as Record<string, unknown> });
+      chain.push({ label: `Room · ${dev.area || 'No room'}`, block: c.area_styles?.[this._areaStyleKey(dev.area ?? '')] as unknown as Record<string, unknown> });
     }
     if (sc.kind !== 'global' && sc.kind !== 'view') {
       const av = (c.views ?? []).find(v => v.id === (c.default_view ?? c.views?.[0]?.id));
@@ -4627,7 +4644,7 @@ export class HADeviceDashboardEditor extends LitElement {
    *  graphs, sensor chips, energy window — are deliberately absent here: one
    *  editor per key. */
   private _renderRoomChromeBody(name: string): TemplateResult {
-    const st: AreaStyle = this._config.area_styles?.[name] ?? {};
+    const st: AreaStyle = this._areaStyleOf(name);
 
     const colorRow = (label: string, key: keyof AreaStyle, def: string) => {
       const cur = (st as any)[key] ?? def;
@@ -6448,7 +6465,7 @@ export class HADeviceDashboardEditor extends LitElement {
       });
     }
     const areas = new Set(devices.map(d => d.area ?? '').filter(Boolean));
-    const staleAreas = Object.keys(c.area_styles ?? {}).filter(a => a !== 'Favourites' && !areas.has(a));
+    const staleAreas = Object.keys(c.area_styles ?? {}).filter(a => a !== 'Favourites' && a !== NO_AREA_STYLE_KEY && !areas.has(a));
     if (staleAreas.length) {
       out.push({
         title: `Room styling for rooms with no devices: ${staleAreas.join(', ')}`,

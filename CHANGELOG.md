@@ -33,6 +33,9 @@ to the committed file without a live instance. Detection results are unchanged.
 
 ### Fixed
 
+- **Styling the unassigned room from the editor did nothing.** Design's "No room"
+  scope saved its block under an empty key, while the card reads `No Area`. It
+  writes the right key now and picks up a block saved the old way.
 - **The detail sheet showed the wrong brightness.** It divided a value that was
   already a percentage by 255, so a light at 65% read "25%", and dragging the
   slider past about 40% of its travel set the light to full. The slider now runs
