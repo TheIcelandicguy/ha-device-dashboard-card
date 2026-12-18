@@ -4070,6 +4070,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._designFamily('tile', 'Tile — device → type → room → view → card', tileBody)}
         ${this._designFamily('container', 'Container — room → view → card', containerBody)}
         ${this._designFamily('chrome', 'Card chrome — view → card', chromeBody)}
+        ${sc.kind === 'type' ? this._renderTypeColourBlock(sc.profile) : nothing}
         ${sc.kind === 'device' ? this._renderDeviceIdentityBlock(sc.id) : nothing}
         ${sc.kind === 'device' ? this._renderSafetyBlock(sc.id) : nothing}
         ${sc.kind === 'device' ? this._renderTilePhotoBlock(sc.id) : nothing}
@@ -4311,6 +4312,25 @@ export class HADeviceDashboardEditor extends LitElement {
    *  Device-only on purpose — see the doc comment on the type. */
   /** Three per-device keys the card has always read and only YAML could set:
    *  the accent colour, a forced type, and where the energy figure comes from. */
+  /** `profile_styles[type].color` — the accent for every device of one type.
+   *  The card reads it between a device's own colour and its room's. */
+  private _renderTypeColourBlock(profile: DeviceProfile): TemplateResult {
+    const set = this._config.profile_styles?.[profile]?.color;
+    const accent = set ?? this._effectivePalette().accent_color ?? '#c98a63';
+    return html`
+      <div class="dsn-family">
+        <div class="dsn-family-hdr">This type — colour</div>
+        <div class="color-row" data-ctl="type-color">
+          <div class="color-preview-swatch" style="background:${accent}"></div>
+          <span class="color-key">Accent colour</span>
+          ${this._wheelButton(accent, v => this._setProfileStyle(profile, { color: v }), 'Accent colour')}
+          ${set ? html`<button class="color-reset" data-ctl="type-color-reset"
+            @click=${() => this._setProfileStyle(profile, { color: undefined })}>↺</button>` : nothing}
+        </div>
+        <div class="field-note">every ${PROFILE_LABELS[profile]} tile, unless a device sets its own. Outranks the room's accent.</div>
+      </div>`;
+  }
+
   private _renderDeviceIdentityBlock(deviceId: string): TemplateResult {
     const st = this._config.device_styles?.[deviceId] ?? {};
     const dev = this._allDevices().find(d => d.device_id === deviceId);
