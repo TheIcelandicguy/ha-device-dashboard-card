@@ -145,6 +145,7 @@ export function getAllDevices(
         device_id:   deviceId,
         name:        devInfo.name_by_user ?? devInfo.name ?? deviceId,
         area,
+        manufacturer: devInfo.manufacturer == null ? undefined : String(devInfo.manufacturer),
         // Coerce to string: the type says `string`, but some integrations report
         // a numeric model or sw_version (e.g. a Yamaha receiver's sw_version 2.87),
         // and every downstream consumer does `.toLowerCase()` / `.match()` on these.

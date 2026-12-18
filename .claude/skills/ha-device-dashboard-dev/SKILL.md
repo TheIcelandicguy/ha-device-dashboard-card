@@ -104,6 +104,7 @@ not a stale current-version claim.
 | `src/types.ts` | Every config and data type — the option surface |
 | `src/helpers.ts` | Discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`, `deviceInUniversalScope`, `DiscoveryStats`), the `ProfileProvider` registry behind `getDeviceProfile`, `detectShellyGen`, `ALL_PROFILES` / `ALL_DEVICE_DOMAINS`, `FACTORY_DEFAULTS`, `CONFIG_KEYS`, `migrateConfig` |
 | `src/view-filter.ts` | `applyViewFilter()` — the one implementation of a view's gates; `emptiedBy`, `missesNoRoom`, `NO_AREA = ''` |
+| `src/detection-report.ts` | The redacted detection report (editor → Discovery → Copy detection report), built from an allow-list; `createScrubber()` is shared with the fixture harvest |
 | `src/room-filter.ts` | Card-wide `areas` filter as pure functions; `areaKeyUniverse` (also feeds the Views tab's room pills) |
 | `src/attention.ts` | `attentionItems`, `groupAttention`, `splitMuted`, `firmwareByIntegration` — pure |
 | `src/cascade.ts` | Every resolution cascade as pure functions (three families) |

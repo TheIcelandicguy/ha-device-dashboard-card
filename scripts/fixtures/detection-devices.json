@@ -125,37 +125,37 @@
    "manufacturer": "Browser Mod",
    "entities": [
     {
-     "entity_id": "binary_sensor.browser_mod_c1720542_88d5a8b8",
+     "entity_id": "binary_sensor.browser_mod_aabbcc000006_aabbcc000007",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "motion"
      }
     },
     {
-     "entity_id": "binary_sensor.browser_mod_c1720542_88d5a8b8_browser_charging",
+     "entity_id": "binary_sensor.browser_mod_aabbcc000006_aabbcc000007_browser_charging",
      "domain": "binary_sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "binary_sensor.browser_mod_c1720542_88d5a8b8_browser_dark_mode",
+     "entity_id": "binary_sensor.browser_mod_aabbcc000006_aabbcc000007_browser_dark_mode",
      "domain": "binary_sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "binary_sensor.browser_mod_c1720542_88d5a8b8_browser_fullykiosk",
+     "entity_id": "binary_sensor.browser_mod_aabbcc000006_aabbcc000007_browser_fullykiosk",
      "domain": "binary_sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "light.browser_mod_c1720542_88d5a8b8_screen",
+     "entity_id": "light.browser_mod_aabbcc000006_aabbcc000007_screen",
      "domain": "light"
     },
     {
-     "entity_id": "media_player.browser_mod_c1720542_88d5a8b8",
+     "entity_id": "media_player.browser_mod_aabbcc000006_aabbcc000007",
      "domain": "media_player"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_battery",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_battery",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -163,42 +163,42 @@
      }
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_height",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_height",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_id",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_id",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_path",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_path",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_user",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_user",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_useragent",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_useragent",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_visibility",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_visibility",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_browser_width",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_browser_width",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.browser_mod_c1720542_88d5a8b8_panel",
+     "entity_id": "sensor.browser_mod_aabbcc000006_aabbcc000007_panel",
      "domain": "sensor",
      "entity_category": "diagnostic"
     }
@@ -458,7 +458,7 @@
    "model": "EZCast",
    "entities": [
     {
-     "entity_id": "media_player.mirascreen_285dda0f",
+     "entity_id": "media_player.mirascreen_aabbcc000008",
      "domain": "media_player"
     }
    ]
@@ -729,24 +729,24 @@
    "hw_version": "gen1",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellydw2_483fda81eb54_ping",
+     "entity_id": "binary_sensor.shellydw2_aabbcc000009_ping",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "connectivity"
      }
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_failed_pings",
+     "entity_id": "sensor.shellydw2_aabbcc000009_failed_pings",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_last_response_time",
+     "entity_id": "sensor.shellydw2_aabbcc000009_last_response_time",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_offline_since",
+     "entity_id": "sensor.shellydw2_aabbcc000009_offline_since",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -1013,24 +1013,24 @@
    "hw_version": "gen2",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e64c94_ping",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000010_ping",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "connectivity"
      }
     },
     {
-     "entity_id": "sensor.shellyplussmoke_a0a3b3e64c94_failed_pings",
+     "entity_id": "sensor.shellyplussmoke_aabbcc000010_failed_pings",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellyplussmoke_a0a3b3e64c94_last_response_time",
+     "entity_id": "sensor.shellyplussmoke_aabbcc000010_last_response_time",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellyplussmoke_a0a3b3e64c94_offline_since",
+     "entity_id": "sensor.shellyplussmoke_aabbcc000010_offline_since",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -1154,24 +1154,24 @@
    "sw_version": "20260716-141203/2.7.2-89608341",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellywalldisplay_00a90b9ceb59_ping",
+     "entity_id": "binary_sensor.shellywalldisplay_aabbcc000011_ping",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "connectivity"
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_failed_pings",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_failed_pings",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_last_response_time",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_last_response_time",
      "domain": "sensor",
      "entity_category": "diagnostic"
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_offline_since",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_offline_since",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -3603,63 +3603,63 @@
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_0fe952ec7d964d739ca4758f40a8bda6",
+     "entity_id": "sensor.davidpc_network_aabbcc000012",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_1aa2e71547434987b4fe60f715897f28",
+     "entity_id": "sensor.davidpc_network_aabbcc000013",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_259a7e818e7e4e24b09a7327703deaac",
+     "entity_id": "sensor.davidpc_network_aabbcc000014",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_2c82edc5b22a4bbfbb1a4c492af20a20",
+     "entity_id": "sensor.davidpc_network_aabbcc000015",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_4d2e2da43ae94ad89baa4496c76fda56",
+     "entity_id": "sensor.davidpc_network_aabbcc000016",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_4dcec52959d64dc9af1dc197d1bd30bd",
+     "entity_id": "sensor.davidpc_network_aabbcc000017",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_631b7c58ebc0450593f8e9b141894be7",
+     "entity_id": "sensor.davidpc_network_aabbcc000018",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_6719b79f318c42b2b2a6570e5b1dfacc",
+     "entity_id": "sensor.davidpc_network_aabbcc000019",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_6d5e4b293a5d439986e1ad0665f136fe",
+     "entity_id": "sensor.davidpc_network_aabbcc000020",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_7427962931fc4f548f6829202ff65b95",
+     "entity_id": "sensor.davidpc_network_aabbcc000021",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_83088063b5504f17bb7b829f502bf116",
+     "entity_id": "sensor.davidpc_network_aabbcc000022",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_93bbe72eff3511f0a7b4806e6f6e6963",
+     "entity_id": "sensor.davidpc_network_aabbcc000023",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_988647497d9c4688904e19f2f4ffc9c4",
+     "entity_id": "sensor.davidpc_network_aabbcc000024",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_fa58d253edbd414ab80a34cd90bee631",
+     "entity_id": "sensor.davidpc_network_aabbcc000025",
      "domain": "sensor"
     },
     {
-     "entity_id": "sensor.davidpc_network_ffbcda89cc9d478382bc1e2c61859bcc",
+     "entity_id": "sensor.davidpc_network_aabbcc000026",
      "domain": "sensor"
     },
     {
@@ -3937,7 +3937,7 @@
    "manufacturer": "Netgear",
    "model": "RAX40v2",
    "hw_version": "RAX50",
-   "sw_version": "V1.0.17.142",
+   "sw_version": "V10.0.0.1",
    "entities": [
     {
      "entity_id": "button.rax40v2_restart",
@@ -5226,7 +5226,7 @@
    "sw_version": "20260819-101749/2.0.1-beta1-g8a88c73",
    "entities": [
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_cloud",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5234,7 +5234,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_overcurrent",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_overcurrent",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5242,7 +5242,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_overheating",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_overheating",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5250,7 +5250,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_overpowering",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_overpowering",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5258,7 +5258,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_overvoltage",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_overvoltage",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5266,7 +5266,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184e5b2c0_restart_required",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000027_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5282,7 +5282,7 @@
      "domain": "button"
     },
     {
-     "entity_id": "button.shelly1pmg3_b08184e5b2c0_reboot",
+     "entity_id": "button.shelly1pmg3_aabbcc000027_reboot",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -5290,49 +5290,49 @@
      }
     },
     {
-     "entity_id": "event.shelly1pmg3_b08184e5b2c0_input_0",
+     "entity_id": "event.shelly1pmg3_aabbcc000027_input_0",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_consumed_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_consumed_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_current",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_current",
      "domain": "sensor",
      "attributes": {
       "device_class": "current"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_frequency",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_frequency",
      "domain": "sensor",
      "attributes": {
       "device_class": "frequency"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_power",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_power",
      "domain": "sensor",
      "attributes": {
       "device_class": "power"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_returned_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_returned_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_rssi",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_rssi",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5340,7 +5340,7 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_temperature",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_temperature",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5348,14 +5348,14 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_total_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_total_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_uptime",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5363,7 +5363,7 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184e5b2c0_voltage",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000027_voltage",
      "domain": "sensor",
      "attributes": {
       "device_class": "voltage"
@@ -5375,11 +5375,11 @@
      "entity_category": "config"
     },
     {
-     "entity_id": "switch.shelly1pmg3_b08184e5b2c0",
+     "entity_id": "switch.shelly1pmg3_aabbcc000027",
      "domain": "switch"
     },
     {
-     "entity_id": "update.shelly1pmg3_b08184e5b2c0_beta_firmware",
+     "entity_id": "update.shelly1pmg3_aabbcc000027_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5387,7 +5387,7 @@
      }
     },
     {
-     "entity_id": "update.shelly1pmg3_b08184e5b2c0_firmware",
+     "entity_id": "update.shelly1pmg3_aabbcc000027_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5406,7 +5406,7 @@
    "sw_version": "20260819-101717/2.0.1-beta1-g8a88c73",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellydimmerg3_b08184f2972c_cloud",
+     "entity_id": "binary_sensor.shellydimmerg3_aabbcc000028_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5414,7 +5414,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellydimmerg3_b08184f2972c_restart_required",
+     "entity_id": "binary_sensor.shellydimmerg3_aabbcc000028_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5422,7 +5422,7 @@
      }
     },
     {
-     "entity_id": "button.shellydimmerg3_b08184f2972c_reboot",
+     "entity_id": "button.shellydimmerg3_aabbcc000028_reboot",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -5430,46 +5430,46 @@
      }
     },
     {
-     "entity_id": "event.shellydimmerg3_b08184f2972c_input_0",
+     "entity_id": "event.shellydimmerg3_aabbcc000028_input_0",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "event.shellydimmerg3_b08184f2972c_input_1",
+     "entity_id": "event.shellydimmerg3_aabbcc000028_input_1",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "light.shellydimmerg3_b08184f2972c",
+     "entity_id": "light.shellydimmerg3_aabbcc000028",
      "domain": "light"
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_current",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_current",
      "domain": "sensor",
      "attributes": {
       "device_class": "current"
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_energy",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_power",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_power",
      "domain": "sensor",
      "attributes": {
       "device_class": "power"
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_rssi",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_rssi",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5477,7 +5477,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_temperature",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_temperature",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5485,7 +5485,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_uptime",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5493,14 +5493,14 @@
      }
     },
     {
-     "entity_id": "sensor.shellydimmerg3_b08184f2972c_voltage",
+     "entity_id": "sensor.shellydimmerg3_aabbcc000028_voltage",
      "domain": "sensor",
      "attributes": {
       "device_class": "voltage"
      }
     },
     {
-     "entity_id": "update.shellydimmerg3_b08184f2972c_beta_firmware",
+     "entity_id": "update.shellydimmerg3_aabbcc000028_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5508,7 +5508,7 @@
      }
     },
     {
-     "entity_id": "update.shellydimmerg3_b08184f2972c_firmware",
+     "entity_id": "update.shellydimmerg3_aabbcc000028_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5527,7 +5527,7 @@
    "sw_version": "20260819-101749/2.0.1-beta1-g8a88c73",
    "entities": [
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_cloud",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5535,14 +5535,14 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_input_0",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_input_0",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "power"
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_overcurrent",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_overcurrent",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5550,7 +5550,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_overheating",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_overheating",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5558,7 +5558,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_overpowering",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_overpowering",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5566,7 +5566,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_overvoltage",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_overvoltage",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5574,7 +5574,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shelly1pmg3_b08184ef0d74_restart_required",
+     "entity_id": "binary_sensor.shelly1pmg3_aabbcc000029_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5582,7 +5582,7 @@
      }
     },
     {
-     "entity_id": "button.shelly1pmg3_b08184ef0d74_reboot",
+     "entity_id": "button.shelly1pmg3_aabbcc000029_reboot",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -5590,42 +5590,42 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_consumed_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_consumed_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_current",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_current",
      "domain": "sensor",
      "attributes": {
       "device_class": "current"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_frequency",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_frequency",
      "domain": "sensor",
      "attributes": {
       "device_class": "frequency"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_power",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_power",
      "domain": "sensor",
      "attributes": {
       "device_class": "power"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_returned_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_returned_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_rssi",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_rssi",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5633,7 +5633,7 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_temperature",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_temperature",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5641,14 +5641,14 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_total_energy",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_total_energy",
      "domain": "sensor",
      "attributes": {
       "device_class": "energy"
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_uptime",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5656,18 +5656,18 @@
      }
     },
     {
-     "entity_id": "sensor.shelly1pmg3_b08184ef0d74_voltage",
+     "entity_id": "sensor.shelly1pmg3_aabbcc000029_voltage",
      "domain": "sensor",
      "attributes": {
       "device_class": "voltage"
      }
     },
     {
-     "entity_id": "switch.shelly1pmg3_b08184ef0d74",
+     "entity_id": "switch.shelly1pmg3_aabbcc000029",
      "domain": "switch"
     },
     {
-     "entity_id": "update.shelly1pmg3_b08184ef0d74_beta_firmware",
+     "entity_id": "update.shelly1pmg3_aabbcc000029_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5675,7 +5675,7 @@
      }
     },
     {
-     "entity_id": "update.shelly1pmg3_b08184ef0d74_firmware",
+     "entity_id": "update.shelly1pmg3_aabbcc000029_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5694,7 +5694,7 @@
    "sw_version": "20260819-101613/2.0.1-beta1-g8a88c73",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyblugwg3_b08184e14110_cloud",
+     "entity_id": "binary_sensor.shellyblugwg3_aabbcc000030_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5702,7 +5702,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyblugwg3_b08184e14110_restart_required",
+     "entity_id": "binary_sensor.shellyblugwg3_aabbcc000030_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5710,7 +5710,7 @@
      }
     },
     {
-     "entity_id": "button.shellyblugwg3_b08184e14110_restart",
+     "entity_id": "button.shellyblugwg3_aabbcc000030_restart",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -5718,7 +5718,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellyblugwg3_b08184e14110_last_restart",
+     "entity_id": "sensor.shellyblugwg3_aabbcc000030_last_restart",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5726,7 +5726,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellyblugwg3_b08184e14110_signal_strength",
+     "entity_id": "sensor.shellyblugwg3_aabbcc000030_signal_strength",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5734,7 +5734,7 @@
      }
     },
     {
-     "entity_id": "update.shellyblugwg3_b08184e14110_beta_firmware",
+     "entity_id": "update.shellyblugwg3_aabbcc000030_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5742,7 +5742,7 @@
      }
     },
     {
-     "entity_id": "update.shellyblugwg3_b08184e14110_firmware",
+     "entity_id": "update.shellyblugwg3_aabbcc000030_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -5894,7 +5894,7 @@
    "sw_version": "20260803-150127/2.7.4-aabbcc000001",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellywalldisplay_00a90b9ceb59_cloud",
+     "entity_id": "binary_sensor.shellywalldisplay_aabbcc000011_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5902,7 +5902,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellywalldisplay_00a90b9ceb59_external_power",
+     "entity_id": "binary_sensor.shellywalldisplay_aabbcc000011_external_power",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5910,14 +5910,14 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellywalldisplay_00a90b9ceb59_input_0",
+     "entity_id": "binary_sensor.shellywalldisplay_aabbcc000011_input_0",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "power"
      }
     },
     {
-     "entity_id": "binary_sensor.shellywalldisplay_00a90b9ceb59_restart_required",
+     "entity_id": "binary_sensor.shellywalldisplay_aabbcc000011_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -5925,11 +5925,11 @@
      }
     },
     {
-     "entity_id": "button.shellywalldisplay_00a90b9ceb59_pet_mode",
+     "entity_id": "button.shellywalldisplay_aabbcc000011_pet_mode",
      "domain": "button"
     },
     {
-     "entity_id": "button.shellywalldisplay_00a90b9ceb59_restart",
+     "entity_id": "button.shellywalldisplay_aabbcc000011_restart",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -5937,40 +5937,40 @@
      }
     },
     {
-     "entity_id": "button.shellywalldisplay_00a90b9ceb59_turn_off_the_screen",
+     "entity_id": "button.shellywalldisplay_aabbcc000011_turn_off_the_screen",
      "domain": "button"
     },
     {
-     "entity_id": "button.shellywalldisplay_00a90b9ceb59_turn_on_the_screen",
+     "entity_id": "button.shellywalldisplay_aabbcc000011_turn_on_the_screen",
      "domain": "button"
     },
     {
-     "entity_id": "button.shellywalldisplay_00a90b9ceb59_utiljos",
+     "entity_id": "button.shellywalldisplay_aabbcc000011_utiljos",
      "domain": "button"
     },
     {
-     "entity_id": "event.shellywalldisplay_00a90b9ceb59_input_1",
+     "entity_id": "event.shellywalldisplay_aabbcc000011_input_1",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "event.shellywalldisplay_00a90b9ceb59_input_2",
+     "entity_id": "event.shellywalldisplay_aabbcc000011_input_2",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "event.shellywalldisplay_00a90b9ceb59_input_3",
+     "entity_id": "event.shellywalldisplay_aabbcc000011_input_3",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "event.shellywalldisplay_00a90b9ceb59_input_4",
+     "entity_id": "event.shellywalldisplay_aabbcc000011_input_4",
      "domain": "event",
      "attributes": {
       "device_class": "button"
@@ -5992,28 +5992,28 @@
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_humidity",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_humidity",
      "domain": "sensor",
      "attributes": {
       "device_class": "humidity"
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_illuminance",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_illuminance",
      "domain": "sensor",
      "attributes": {
       "device_class": "illuminance"
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_illuminance_level",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_illuminance_level",
      "domain": "sensor",
      "attributes": {
       "device_class": "enum"
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_last_restart",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_last_restart",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -6021,7 +6021,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_signal_strength",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_signal_strength",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -6029,18 +6029,18 @@
      }
     },
     {
-     "entity_id": "sensor.shellywalldisplay_00a90b9ceb59_temperature",
+     "entity_id": "sensor.shellywalldisplay_aabbcc000011_temperature",
      "domain": "sensor",
      "attributes": {
       "device_class": "temperature"
      }
     },
     {
-     "entity_id": "switch.shellywalldisplay_00a90b9ceb59",
+     "entity_id": "switch.shellywalldisplay_aabbcc000011",
      "domain": "switch"
     },
     {
-     "entity_id": "update.shellywalldisplay_00a90b9ceb59_beta_firmware",
+     "entity_id": "update.shellywalldisplay_aabbcc000011_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -6048,7 +6048,7 @@
      }
     },
     {
-     "entity_id": "update.shellywalldisplay_00a90b9ceb59_firmware",
+     "entity_id": "update.shellywalldisplay_aabbcc000011_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -6618,21 +6618,21 @@
    "hw_version": "gen1",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellydw2_483fda81eb54_door",
+     "entity_id": "binary_sensor.shellydw2_aabbcc000009_door",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "opening"
      }
     },
     {
-     "entity_id": "binary_sensor.shellydw2_483fda81eb54_vibration",
+     "entity_id": "binary_sensor.shellydw2_aabbcc000009_vibration",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "vibration"
      }
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_battery",
+     "entity_id": "sensor.shellydw2_aabbcc000009_battery",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -6640,21 +6640,21 @@
      }
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_luminosity",
+     "entity_id": "sensor.shellydw2_aabbcc000009_luminosity",
      "domain": "sensor",
      "attributes": {
       "device_class": "illuminance"
      }
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_temperature",
+     "entity_id": "sensor.shellydw2_aabbcc000009_temperature",
      "domain": "sensor",
      "attributes": {
       "device_class": "temperature"
      }
     },
     {
-     "entity_id": "sensor.shellydw2_483fda81eb54_tilt",
+     "entity_id": "sensor.shellydw2_aabbcc000009_tilt",
      "domain": "sensor"
     }
    ]
@@ -7179,7 +7179,7 @@
    "sw_version": "20250318-152132/1.5.1-g01dd7ff",
    "entities": [
     {
-     "entity_id": "binary_sensor.watervalve_e4b323290c60_cloud",
+     "entity_id": "binary_sensor.watervalve_aabbcc000031_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7187,7 +7187,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.watervalve_e4b323290c60_power_supply",
+     "entity_id": "binary_sensor.watervalve_aabbcc000031_power_supply",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7195,7 +7195,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.watervalve_e4b323290c60_restart_required",
+     "entity_id": "binary_sensor.watervalve_aabbcc000031_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7203,15 +7203,15 @@
      }
     },
     {
-     "entity_id": "button.watervalve_e4b323290c60_close",
+     "entity_id": "button.watervalve_aabbcc000031_close",
      "domain": "button"
     },
     {
-     "entity_id": "button.watervalve_e4b323290c60_open",
+     "entity_id": "button.watervalve_aabbcc000031_open",
      "domain": "button"
     },
     {
-     "entity_id": "button.watervalve_e4b323290c60_reboot",
+     "entity_id": "button.watervalve_aabbcc000031_reboot",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -7219,11 +7219,11 @@
      }
     },
     {
-     "entity_id": "number.watervalve_e4b323290c60_position",
+     "entity_id": "number.watervalve_aabbcc000031_position",
      "domain": "number"
     },
     {
-     "entity_id": "sensor.watervalve_e4b323290c60_rssi",
+     "entity_id": "sensor.watervalve_aabbcc000031_rssi",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7231,14 +7231,14 @@
      }
     },
     {
-     "entity_id": "sensor.watervalve_e4b323290c60_temperature",
+     "entity_id": "sensor.watervalve_aabbcc000031_temperature",
      "domain": "sensor",
      "attributes": {
       "device_class": "temperature"
      }
     },
     {
-     "entity_id": "sensor.watervalve_e4b323290c60_uptime",
+     "entity_id": "sensor.watervalve_aabbcc000031_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7246,7 +7246,7 @@
      }
     },
     {
-     "entity_id": "update.watervalve_e4b323290c60_beta_firmware",
+     "entity_id": "update.watervalve_aabbcc000031_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7254,7 +7254,7 @@
      }
     },
     {
-     "entity_id": "update.watervalve_e4b323290c60_firmware",
+     "entity_id": "update.watervalve_aabbcc000031_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7262,7 +7262,7 @@
      }
     },
     {
-     "entity_id": "valve.watervalve_e4b323290c60",
+     "entity_id": "valve.watervalve_aabbcc000031",
      "domain": "valve",
      "attributes": {
       "device_class": "water"
@@ -7280,7 +7280,7 @@
    "sw_version": "20250924-062721/1.7.1-gd336f31",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e64c94_cloud",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000010_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7288,7 +7288,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e64c94_restart_required",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000010_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7296,14 +7296,14 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e64c94_smoke",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000010_smoke",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "smoke"
      }
     },
     {
-     "entity_id": "sensor.shellyplussmoke_a0a3b3e64c94_battery",
+     "entity_id": "sensor.shellyplussmoke_aabbcc000010_battery",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7311,7 +7311,7 @@
      }
     },
     {
-     "entity_id": "update.shellyplussmoke_a0a3b3e64c94_beta_firmware",
+     "entity_id": "update.shellyplussmoke_aabbcc000010_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7319,7 +7319,7 @@
      }
     },
     {
-     "entity_id": "update.shellyplussmoke_a0a3b3e64c94_firmware",
+     "entity_id": "update.shellyplussmoke_aabbcc000010_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7458,7 +7458,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyi4g3_8cbfea978bd0_cloud",
+     "entity_id": "binary_sensor.shellyi4g3_aabbcc000032_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7466,7 +7466,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyi4g3_8cbfea978bd0_restart_required",
+     "entity_id": "binary_sensor.shellyi4g3_aabbcc000032_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7489,7 +7489,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellyi4g3_8cbfea978bd0_signal_strength",
+     "entity_id": "sensor.shellyi4g3_aabbcc000032_signal_strength",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7497,7 +7497,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellyi4g3_8cbfea978bd0_uptime",
+     "entity_id": "sensor.shellyi4g3_aabbcc000032_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7518,7 +7518,7 @@
      }
     },
     {
-     "entity_id": "update.shellyi4g3_8cbfea978bd0_beta_firmware",
+     "entity_id": "update.shellyi4g3_aabbcc000032_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7537,7 +7537,7 @@
    "sw_version": "20260311-095904/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyplusi4_083af2009ec0_cloud",
+     "entity_id": "binary_sensor.shellyplusi4_aabbcc000033_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7545,7 +7545,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyplusi4_083af2009ec0_restart_required",
+     "entity_id": "binary_sensor.shellyplusi4_aabbcc000033_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7553,7 +7553,7 @@
      }
     },
     {
-     "entity_id": "button.shellyplusi4_083af2009ec0_reboot",
+     "entity_id": "button.shellyplusi4_aabbcc000033_reboot",
      "domain": "button",
      "entity_category": "config",
      "attributes": {
@@ -7575,21 +7575,21 @@
      }
     },
     {
-     "entity_id": "event.shellyplusi4_083af2009ec0_input_2",
+     "entity_id": "event.shellyplusi4_aabbcc000033_input_2",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "event.shellyplusi4_083af2009ec0_input_3",
+     "entity_id": "event.shellyplusi4_aabbcc000033_input_3",
      "domain": "event",
      "attributes": {
       "device_class": "button"
      }
     },
     {
-     "entity_id": "sensor.shellyplusi4_083af2009ec0_rssi",
+     "entity_id": "sensor.shellyplusi4_aabbcc000033_rssi",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7597,7 +7597,7 @@
      }
     },
     {
-     "entity_id": "sensor.shellyplusi4_083af2009ec0_uptime",
+     "entity_id": "sensor.shellyplusi4_aabbcc000033_uptime",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7605,17 +7605,17 @@
      }
     },
     {
-     "entity_id": "switch.shellyplusi4_083af2009ec0_aioshelly_ble_integration",
+     "entity_id": "switch.shellyplusi4_aabbcc000033_aioshelly_ble_integration",
      "domain": "switch",
      "entity_category": "config"
     },
     {
-     "entity_id": "switch.shellyplusi4_083af2009ec0_dimmer_control",
+     "entity_id": "switch.shellyplusi4_aabbcc000033_dimmer_control",
      "domain": "switch",
      "entity_category": "config"
     },
     {
-     "entity_id": "update.shellyplusi4_083af2009ec0_beta_firmware",
+     "entity_id": "update.shellyplusi4_aabbcc000033_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7623,7 +7623,7 @@
      }
     },
     {
-     "entity_id": "update.shellyplusi4_083af2009ec0_firmware",
+     "entity_id": "update.shellyplusi4_aabbcc000033_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7743,7 +7743,7 @@
    "sw_version": "20250924-062721/1.7.1-gd336f31",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e65018_cloud",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000034_cloud",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7751,7 +7751,7 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e65018_restart_required",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000034_restart_required",
      "domain": "binary_sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7759,18 +7759,18 @@
      }
     },
     {
-     "entity_id": "binary_sensor.shellyplussmoke_a0a3b3e65018_smoke",
+     "entity_id": "binary_sensor.shellyplussmoke_aabbcc000034_smoke",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "smoke"
      }
     },
     {
-     "entity_id": "button.shellyplussmoke_a0a3b3e65018_mute_alarm",
+     "entity_id": "button.shellyplussmoke_aabbcc000034_mute_alarm",
      "domain": "button"
     },
     {
-     "entity_id": "sensor.shellyplussmoke_a0a3b3e65018_battery",
+     "entity_id": "sensor.shellyplussmoke_aabbcc000034_battery",
      "domain": "sensor",
      "entity_category": "diagnostic",
      "attributes": {
@@ -7778,7 +7778,7 @@
      }
     },
     {
-     "entity_id": "update.shellyplussmoke_a0a3b3e65018_beta_firmware",
+     "entity_id": "update.shellyplussmoke_aabbcc000034_beta_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7786,7 +7786,7 @@
      }
     },
     {
-     "entity_id": "update.shellyplussmoke_a0a3b3e65018_firmware",
+     "entity_id": "update.shellyplussmoke_aabbcc000034_firmware",
      "domain": "update",
      "entity_category": "config",
      "attributes": {
@@ -7932,7 +7932,7 @@
    "sw_version": "20260311-095847/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "binary_sensor.shellyplus1pm_b48a0a21ac34_input_0_input",
+     "entity_id": "binary_sensor.shellyplus1pm_aabbcc000035_input_0_input",
      "domain": "binary_sensor",
      "attributes": {
       "device_class": "power"
@@ -9005,7 +9005,7 @@
    "sw_version": "v3.0.0.6460_2605211897",
    "entities": [
     {
-     "entity_id": "device_tracker.shellywalldisplay_0008227d934e_3",
+     "entity_id": "device_tracker.shellywalldisplay_aabbcc000036_3",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9035,7 +9035,7 @@
    "sw_version": "20260311-095856/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shelly1pmg3_b08184ef0d74",
+     "entity_id": "device_tracker.shelly1pmg3_aabbcc000029",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9051,7 +9051,7 @@
    "sw_version": "20260311-095814/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shellyblugwg3_b08184e14110",
+     "entity_id": "device_tracker.shellyblugwg3_aabbcc000030",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9082,7 +9082,7 @@
    "sw_version": "20230913-114008/v1.14.0-gcb84623",
    "entities": [
     {
-     "entity_id": "device_tracker.shellydimmer2_98cdac0bf296",
+     "entity_id": "device_tracker.shellydimmer2_aabbcc000037",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9098,7 +9098,7 @@
    "sw_version": "20260311-095910/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shellydimmerg3_b08184f2972c",
+     "entity_id": "device_tracker.shellydimmerg3_aabbcc000028",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9114,7 +9114,7 @@
    "sw_version": "20231107-165058/v1.14.1-rc1-g0617c15",
    "entities": [
     {
-     "entity_id": "device_tracker.shellyix3_e8db84d6c996",
+     "entity_id": "device_tracker.shellyix3_aabbcc000038",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9162,7 +9162,7 @@
    "sw_version": "20260311-095847/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shellyplus1pm_b48a0a1d0fe4",
+     "entity_id": "device_tracker.shellyplus1pm_aabbcc000039",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9178,7 +9178,7 @@
    "sw_version": "20260311-095847/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shellyplus2pm_d48afc7ccdb0",
+     "entity_id": "device_tracker.shellyplus2pm_aabbcc000040",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9194,7 +9194,7 @@
    "sw_version": "20260311-095904/1.7.5-g9979d16",
    "entities": [
     {
-     "entity_id": "device_tracker.shellyplusi4_083af2009ec0",
+     "entity_id": "device_tracker.shellyplusi4_aabbcc000033",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9241,7 +9241,7 @@
    "sw_version": "20260609-205046/2.7.1-aabbcc000002",
    "entities": [
     {
-     "entity_id": "device_tracker.shellywalldisplay_000822956f3c",
+     "entity_id": "device_tracker.shellywalldisplay_aabbcc000041",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }
@@ -9273,7 +9273,7 @@
    "sw_version": "20250318-152132/1.5.1-g01dd7ff",
    "entities": [
     {
-     "entity_id": "device_tracker.watervalve_e4b323290c60",
+     "entity_id": "device_tracker.watervalve_aabbcc000031",
      "domain": "device_tracker",
      "entity_category": "diagnostic"
     }

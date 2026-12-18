@@ -1,0 +1,50 @@
+name: A device is detected wrong
+description: Wrong type, wrong tile, wrong generation, or a device that should be on the card and is not
+labels: [detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The card decides what each device *is* from its registry entry, and that guess is
+        least tested on hardware we do not own. The detection report below is what lets
+        us reproduce yours without your Home Assistant.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: Which device, and what should it be?
+      description: >
+        Manufacturer and model as printed on the box, what the card shows it as,
+        and what you expected — "IKEA TRADFRI bulb E27 shows as a sensor, should
+        be a dimmer".
+    validations:
+      required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: Detection report
+      description: >
+        Edit the card → Rooms & devices → Discovery → **Copy detection report**,
+        then paste here. It lists each device's integration, manufacturer, model,
+        firmware and entity types, and what the card decided it is. It contains
+        no device names, rooms, entity ids, IP or MAC addresses — the text is
+        shown before you copy it, so you can check. If it is too long to paste,
+        use **Download as file** and drag the file into the first box instead.
+      render: json
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Discovery mode
+      options:
+        - Shelly only (the default)
+        - Universal
+    validations:
+      required: true
+
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.1"

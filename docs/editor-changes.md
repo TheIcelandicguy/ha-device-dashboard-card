@@ -11,6 +11,34 @@ difference.
 
 ---
 
+## Unreleased — "A device is detected wrong?" at the foot of Discovery
+
+Reporting a misdetected device used to mean pasting a device registry. Rooms &
+devices → Discovery now ends with a **Copy detection report** button: a redacted
+description of what the card detected — integration, manufacturer, model,
+firmware and entity types per device, and what the card decided each one is —
+with no device names, rooms, entity ids, IP or MAC addresses in it.
+
+**What to look at:**
+
+- The new **A device is detected wrong?** block under **Hide entity types**: a
+  hint saying what the report holds and what it leaves out, then **Copy
+  detection report** and **Download as file**.
+- The after shot has the button pressed, so the report is open underneath.
+  It is always shown as well as copied — whoever shares it can read it first.
+- The two amber lines are both real states, caught here because the shot was
+  taken over plain http from a 122-device house: the browser has no clipboard
+  API there, so the text is selected for Ctrl+C instead; and the report is
+  longer than a GitHub issue body, so the file is the way to send it. On https
+  with a smaller fleet the line reads "Copied — n devices, n characters" in
+  green.
+
+| Before | After |
+|---|---|
+| ![Discovery section before](images/editor/v1.8.0-detection-report-before.png) | ![Discovery section with the report open](images/editor/v1.8.0-detection-report-after.png) |
+
+---
+
 ## v1.7.0 — a new "Hold to dim" toggle under Design > Tiles
 
 Narrow tiles (two-plus columns on a phone, or any tile ≤170px) stand the

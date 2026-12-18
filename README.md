@@ -188,6 +188,17 @@ A device is only counted as hidden when **none** of its entities survived, so a
 device with entities from two integrations — one denied, one kept — is on the
 card and is not reported.
 
+**When a device is detected wrong, send the detection report.** Rooms & devices →
+Discovery → **Copy detection report** puts a redacted description of your fleet
+on the clipboard, ready for a
+[detection issue](https://github.com/TheIcelandicguy/ha-device-dashboard-card/issues/new?template=device_detection.yml):
+each device's integration, manufacturer, model, firmware and entity types, what
+the card decided it is, and how many devices each discovery filter hid. It is
+built from an allow-list, so it carries no device names, rooms, entity ids, IP
+or MAC addresses, and the text is shown before it is copied. Identical devices
+share one row with a count; if a large fleet's report is still longer than an
+issue allows, **Download as file** gives you the same text to attach.
+
 If you are looking for a computer, NAS, router or Proxmox host: turning the
 filters off is necessary but not sufficient. Those machines report readings with
 no `device_class`, which is what [Sensor chips](#sensor-chips) and

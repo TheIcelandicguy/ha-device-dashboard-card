@@ -255,6 +255,12 @@ src/
                         that counts them. Records what each gate removed, so an
                         empty view can name the one that emptied it instead of
                         rendering blank. NO_AREA ('') is the No Room key.
+  detection-report.ts   The redacted "what did the card detect" report behind
+                        the editor's Copy detection report button, built from
+                        an allow-list of the fields detection reads — no names,
+                        areas, entity ids or addresses. Its rows paste straight
+                        into the detection fixtures. Also createScrubber(), the
+                        MAC / hex-id / IP rules the fixture harvest shares.
   room-filter.ts        The `areas` filter as pure functions. The unassigned
                         bucket ('' — "No Room") is a room like any other;
                         leaving it out of the key universe silently dropped

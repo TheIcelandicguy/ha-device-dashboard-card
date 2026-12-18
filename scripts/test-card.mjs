@@ -13,7 +13,7 @@
  * entity has been renamed by its owner.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
@@ -168,6 +168,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
+    'src/detection-report.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -1809,6 +1810,152 @@ try {
     // where HA can hand us a class the catalogue has no key for.
     eq('tOr prefers the catalogue', loc.tOr('graph.power', 'Watts'), 'Power');
     eq('tOr falls back on an unknown key', loc.tOr('graph.nonsense', 'Nonsense'), 'Nonsense');
+  }
+
+  // ── detection report ───────────────────────────────────────────────────────
+  // Two promises, both checked over every real fixture row rather than a few
+  // invented ones: nothing personal gets out, and nothing detection reads is
+  // lost — a report row pasted into the fixtures detects exactly like the
+  // device it was made from.
+  {
+    const dr = req(join(process.cwd(), OUT, 'detection-report.js'));
+    const { devices: rows } = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8'));
+    console.log(`\ndetection report — over ${rows.length} real device shapes`);
+
+    // Every field the report must not carry gets a value that could only have
+    // come from that field, so finding it in the output names the leak.
+    const fleetDevs = rows.map((row, i) => ({
+      device_id: `SECRETDEVID${i}x`,
+      name: `SECRETNAME${i}x ${row.name}`,
+      area: `SECRETAREA${i}x`,
+      ip: `192.168.${1 + (i >> 8)}.${i & 255}`,
+      labels: [`SECRETLABEL${i}x`],
+      integration: row.integration,
+      isShelly: h.isShellyDevice(row.manufacturer, row.integration),
+      manufacturer: row.manufacturer,
+      model: row.model,
+      model_id: row.model_id,
+      hw_version: row.hw_version,
+      sw_version: row.sw_version,
+      entities: row.entities.map((e, k) => ({
+        entity_id: e.entity_id.replace('.', `.secretobj${i}x${k}x_`),
+        domain: e.domain,
+        state: `SECRETSTATE${i}x`,
+        device_id: `SECRETDEVID${i}x`,
+        area_id: `SECRETAREA${i}x`,
+        platform: row.integration,
+        entity_category: e.entity_category,
+        attributes: { ...(e.attributes ?? {}), friendly_name: `SECRETFRIENDLY${i}x`, ip_address: '192.168.9.9' },
+      })),
+    }));
+    const stats = { notShelly: 3, byIntegration: 2, byDomain: 1, byScope: 4, integrations: ['mobile_app'] };
+    const report = dr.buildDetectionReport(fleetDevs, { build: 'vTEST', mode: 'universal', scope: 'all', stats });
+    const text = dr.formatDetectionReport(report);
+
+    // The fixtures are already one row per shape, except where two rows differ
+    // only by firmware or by words in an entity id that detection never reads.
+    ok('one row per hardware shape', report.devices.length <= rows.length && report.devices.length > rows.length * 0.8,
+      `${report.devices.length} of ${rows.length}`);
+    eq('the counts add back up to the fleet', report.devices.reduce((n, d) => n + (d.count ?? 1), 0), rows.length);
+    eq('the text is valid JSON that round-trips', JSON.parse(text), JSON.parse(JSON.stringify(report)));
+    eq('one device per line', text.split('\n').filter(l => l.startsWith('  {"name"')).length, report.devices.length);
+    for (const marker of ['SECRETNAME', 'SECRETAREA', 'SECRETDEVID', 'SECRETLABEL', 'SECRETSTATE', 'SECRETFRIENDLY', 'secretobj', '192.168.']) {
+      ok(`carries no ${marker}`, !text.includes(marker));
+    }
+    // The fixtures keep real Shelly device names. None of them may come through
+    // unless the name happens to be the model string, which is in the report on
+    // purpose.
+    const publicStrings = new Set(rows.flatMap(r => [r.model, r.manufacturer, r.model_id].filter(Boolean)));
+    const leaked = rows.filter(r => (r.integration === 'shelly' || r.integration === 'bthome')
+      && !publicStrings.has(r.name) && text.includes(`"${r.name}`));
+    eq('no real device name comes through', leaked.map(r => r.name), []);
+    const allowed = new Set(['name', 'integration', 'manufacturer', 'model', 'model_id', 'hw_version', 'sw_version', 'count', 'detected', 'entities']);
+    eq('a device row has only allow-listed keys',
+      [...new Set(report.devices.flatMap(d => Object.keys(d)))].filter(k => !allowed.has(k)), []);
+    const entAllowed = new Set(['entity_id', 'domain', 'entity_category', 'attributes', 'count']);
+    eq('an entity row has only allow-listed keys',
+      [...new Set(report.devices.flatMap(d => d.entities.flatMap(e => Object.keys(e))))].filter(k => !entAllowed.has(k)), []);
+    eq('an entity carries only the attributes detection reads',
+      [...new Set(report.devices.flatMap(d => d.entities.flatMap(e => Object.keys(e.attributes ?? {}))))].sort()
+        .filter(k => k !== 'device_class' && k !== 'supported_color_modes'), []);
+
+    // Pasteable: rebuild a device from the report row exactly as
+    // test-detection.mjs does from a fixture row, and detect it again.
+    // Every source device must detect as the row that stands for it says, and
+    // the row itself, rebuilt as a fixture, must detect that way too.
+    const tally = new Map();
+    for (const d of fleetDevs) {
+      const p = h.getDeviceProfile(d);
+      const k = `${p.type}/${p.gen}/${p.label}`;
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
+    const differs = [];
+    report.devices.forEach((row, i) => {
+      const got = h.getDeviceProfile({
+        device_id: `fixture-${i}`, name: row.name, integration: row.integration,
+        isShelly: h.isShellyDevice(row.manufacturer, row.integration),
+        manufacturer: row.manufacturer, model: row.model, model_id: row.model_id,
+        hw_version: row.hw_version, sw_version: row.sw_version,
+        entities: row.entities.map(e => ({ entity_id: e.entity_id, domain: e.domain,
+          entity_category: e.entity_category, attributes: e.attributes ?? {} })),
+      });
+      if (row.detected.profile !== got.type || row.detected.gen !== got.gen || row.detected.label !== got.label) {
+        differs.push(`${row.integration}/${row.model}: said ${row.detected.profile}/${row.detected.gen}, pasted ${got.type}/${got.gen}`);
+      }
+      const k = `${got.type}/${got.gen}/${got.label}`;
+      tally.set(k, (tally.get(k) ?? 0) - (row.count ?? 1));
+    });
+    eq('rows stand only for devices that detect the same way',
+      [...tally.entries()].filter(([, n]) => n !== 0), []);
+    eq('a pasted report row detects exactly as the device did', differs, []);
+
+    eq('the header quotes the discovery counts',
+      report.not_shown, { not_shelly: 3, by_integration: 2, by_domain: 1, by_scope: 4, integrations: ['mobile_app'] });
+    eq('and the mode, scope and build', [report.mode, report.scope, report.build, report.shown], ['universal', 'all', 'vTEST', rows.length]);
+    eq('Shelly mode reports no scope',
+      'scope' in dr.buildDetectionReport([], { build: 'x' }), false);
+
+    // The tokens detection matches on survive the synthetic id; the words around
+    // them do not.
+    const one = dr.buildDetectionReport([{
+      device_id: 'x', name: 'Davids kitchen', integration: 'shelly', isShelly: true, model: 'Shelly Plus 2PM',
+      entities: [
+        { entity_id: 'switch.davids_kitchen_oven_switch_1', domain: 'switch', state: 'on', attributes: {} },
+        { entity_id: 'binary_sensor.davids_kitchen_input_0', domain: 'binary_sensor', state: 'off', attributes: {} },
+        { entity_id: 'sensor.neighbours_meter', domain: 'sensor', state: '1', attributes: { device_class: 'power' }, borrowed_from: 'Next door' },
+      ],
+    }], { build: 'x' });
+    eq('synthetic ids keep the matched tokens only',
+      one.devices[0].entities.map(e => e.entity_id), ['binary_sensor.d1_input_2', 'switch.d1_switch_1_1']);
+    const many = dr.buildDetectionReport([{
+      device_id: 'x', name: 'TV', integration: 'cast', isShelly: false, model: 'TV',
+      entities: [
+        { entity_id: 'sensor.tv_a', domain: 'sensor', state: '1', entity_category: 'diagnostic', attributes: {} },
+        { entity_id: 'sensor.tv_b', domain: 'sensor', state: '1', entity_category: 'diagnostic', attributes: {} },
+        { entity_id: 'sensor.tv_c', domain: 'sensor', state: '1', attributes: { device_class: 'power' } },
+        { entity_id: 'switch.tv_switch_0', domain: 'switch', state: 'on', attributes: {} },
+        { entity_id: 'switch.tv_switch_1', domain: 'switch', state: 'on', attributes: {} },
+      ],
+    }], { build: 'x' });
+    eq('look-alike entities collapse to one with a count, channels do not',
+      many.devices[0].entities.map(e => [e.entity_id, e.count ?? 1]),
+      [['sensor.d1_1', 2], ['sensor.d1_3', 1], ['switch.d1_switch_0_4', 1], ['switch.d1_switch_1_5', 1]]);
+    ok('a borrowed entity is not reported as the device\'s own', one.devices[0].entities.length === 2);
+
+    const sc = dr.createScrubber();
+    const createScrub = () => { const x = dr.createScrubber(); return (t) => x.scrub(t); };
+    eq('the scrubber replaces a MAC, a bare hex id and an IP',
+      sc.scrub('shellyplus1pm-B0B21C1AEFE4 at 192.168.1.40 (aa:bb:cc:dd:ee:ff)'),
+      'shellyplus1pm-aabbcc000001 at 10.0.0.1 (aabbcc000002)');
+    eq('the same real value maps to the same fake', sc.scrub('b0b21c1aefe4'), 'aabbcc000001');
+    eq('a firmware date is not an identifier', sc.scrub('20260311-091223/1.4.4'), '20260311-091223/1.4.4');
+    eq('it counts what it replaced', [sc.macs(), sc.ips()], [2, 1]);
+    // An underscore is a word character, so a `\b`-edged pattern never fired
+    // here — and between underscores is where an entity id keeps its MAC.
+    eq('a MAC between underscores is still a MAC',
+      createScrub()('binary_sensor.shellydw2_483fda81eb54_ping'), 'binary_sensor.shellydw2_aabbcc000001_ping');
+    eq('a four-part version is not an address', createScrub()('3.0.0.646'), '3.0.0.646');
+    eq('ordinary words are left alone', createScrub()('sensor.kitchen_fridge_power'), 'sensor.kitchen_fridge_power');
   }
 
 } finally {

@@ -31,6 +31,8 @@ import { EDITOR_LAYOUT } from './editor-layout';
 import { HELP_CONCEPTS, HELP_RECIPES, HELP_INTRO, type HelpTopic } from './help';
 import { randomPalette, randomTheme } from './palette';
 import { FONT_OPTIONS, cdnFontHref } from './font-options';
+import { buildDetectionReport, formatDetectionReport, ISSUE_BODY_LIMIT } from './detection-report';
+import type { DiscoveryStats } from './helpers';
 
 /** The global `style` sub-object — typed so key access catches typos. */
 type StyleCfg = NonNullable<HADeviceDashboardConfig['style']>;
@@ -1243,6 +1245,8 @@ export class HADeviceDashboardEditor extends LitElement {
   private _devCacheHass?: HomeAssistant;
   private _devCacheKey = '';
   private _devCache: ReturnType<typeof getAllDevices> = [];
+  /** What the same discovery pass dropped — the detection report quotes it. */
+  private _devCacheStats: DiscoveryStats = { notShelly: 0, byIntegration: 0, byDomain: 0, byScope: 0, integrations: [] };
   private _allDevices(): ReturnType<typeof getAllDevices> {
     if (!this.hass) return [];
     const c = this._config;
@@ -1258,7 +1262,7 @@ export class HADeviceDashboardEditor extends LitElement {
         excludeIntegrations: c?.exclude_integrations,
         includeDomains:      c?.include_domains,
         excludeDomains:      c?.exclude_domains,
-      });
+      }, this._devCacheStats);
       this._devCacheHass = this.hass;
       this._devCacheKey = key;
     }
@@ -2565,6 +2569,81 @@ export class HADeviceDashboardEditor extends LitElement {
       </div>`;
   }
 
+  /** The text of the detection report while its panel is open, else null. */
+  @state() private _reportText: string | null = null;
+  /** How the last copy went: 'copied', or 'manual' when the browser refused. */
+  @state() private _reportCopy: 'copied' | 'manual' | null = null;
+
+  private _buildReport(): string {
+    const devices = this._allDevices();
+    const cards = (window as unknown as { customCards?: Array<{ type: string; build?: string }> }).customCards ?? [];
+    return formatDetectionReport(buildDetectionReport(devices, {
+      build: cards.find(c => c.type === 'ha-device-dashboard')?.build ?? 'unknown',
+      mode: this._config.mode,
+      scope: this._config.universal_scope,
+      stats: this._devCacheStats,
+    }));
+  }
+
+  /** Copy the report. The async clipboard API only exists on https and
+   *  localhost, and plenty of Home Assistant installs are plain http on the
+   *  LAN — so fall back to selecting the text and `execCommand('copy')`, and if
+   *  that is refused too, leave the text selected and say so. The panel stays
+   *  open either way: the report is shown, never only copied, so whoever shares
+   *  it can read what they are sharing first. */
+  private async _copyReport() {
+    const text = this._buildReport();
+    this._reportText = text;
+    this._reportCopy = null;
+    let done = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); done = true; }
+    } catch { /* fall through to the selection path */ }
+    await this.updateComplete;
+    const area = this.shadowRoot?.querySelector<HTMLTextAreaElement>('.report-out');
+    if (!done && area) {
+      area.focus();
+      area.select();
+      try { done = document.execCommand('copy'); } catch { done = false; }
+      area.scrollTop = 0;
+    }
+    this._reportCopy = done ? 'copied' : 'manual';
+  }
+
+  /** The report as a file, for a fleet whose report is too long for an issue
+   *  body — GitHub takes a .json attachment of any sensible size. */
+  private _downloadReport() {
+    const text = this._reportText ?? this._buildReport();
+    this._reportText = text;
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ha-device-dashboard-detection-report.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** "A device is detected wrong" — the redacted report a tester can paste into
+   *  an issue. Lives in Discovery because that is where "why is my device shown
+   *  like this" is already being asked. */
+  private _renderDetectionReport(): TemplateResult {
+    const open = this._reportText != null;
+    return html`
+      <div class="field">
+        <div class="field-lbl">A device is detected wrong?</div>
+        <div class="dp-hint-inline">Copy a report of what the card detected and paste it into a GitHub issue. It lists each device's integration, manufacturer, model, firmware and entity types, and what the card decided it is. It contains no device names, rooms, entity ids, IP or MAC addresses.</div>
+        <div class="report-actions">
+          <button class="btn-copy" data-ctl="detection-report" @click=${() => this._copyReport()}>Copy detection report</button>
+          <button class="btn-copy" data-ctl="detection-report-file" @click=${() => this._downloadReport()}>Download as file</button>
+          ${open ? html`<button class="btn-copy" @click=${() => { this._reportText = null; this._reportCopy = null; }}>Hide</button>` : nothing}
+          ${this._reportCopy === 'copied' ? html`<span class="report-note ok">Copied — ${this._allDevices().length} devices, ${(this._reportText ?? "").length.toLocaleString("en")} characters</span>` : nothing}
+          ${this._reportCopy === 'manual' ? html`<span class="report-note warn">This browser blocked the copy. The text is selected — press Ctrl+C.</span>` : nothing}
+        </div>
+        ${open && (this._reportText ?? '').length > ISSUE_BODY_LIMIT ? html`<div class="report-note warn" style="margin-top:6px">This report is longer than a GitHub issue allows. Use Download as file and attach the file to the issue instead.</div>` : nothing}
+        ${open ? html`<textarea class="report-out" readonly spellcheck="false" .value=${this._reportText ?? ''}></textarea>` : nothing}
+      </div>`;
+  }
+
   /** Discovery section — Shelly vs Universal mode, scope, and hide-checklists. */
   private _renderDiscoverySection(): TemplateResult {
     const c = this._config;
@@ -2601,7 +2680,8 @@ export class HADeviceDashboardEditor extends LitElement {
           c.exclude_domains ?? [],
           (next) => this._set('exclude_domains', next),
           'Tick the entity domains to drop entirely (e.g. update, camera).')}
-      ` : nothing}`;
+      ` : nothing}
+      ${this._renderDetectionReport()}`;
     const badge = this._badge(universal ? 'Universal' : 'Shelly',
       universal ? '#c98a63' : '#4ade80',
       universal ? 'rgba(201,138,99,0.12)' : 'rgba(74,222,128,0.1)');
@@ -7173,6 +7253,11 @@ export class HADeviceDashboardEditor extends LitElement {
     /* ── YAML ── */
     .yaml-out { font-family:monospace; font-size:11px; line-height:1.7; color:var(--t2); background:var(--s2); border:1px solid var(--border); border-radius:8px; padding:12px 14px; overflow-x:auto; white-space:pre; }
     .yaml-out::-webkit-scrollbar { height:4px; }
+    .report-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
+    .report-note { font-size:11px; }
+    .report-note.ok { color:#4ade80; }
+    .report-note.warn { color:#f5a623; }
+    .report-out { display:block; width:100%; box-sizing:border-box; height:180px; margin-top:8px; resize:vertical; font-family:monospace; font-size:11px; line-height:1.5; color:var(--t2); background:var(--s2); border:1px solid var(--border); border-radius:8px; padding:10px 12px; white-space:pre; }
     .yaml-out::-webkit-scrollbar-thumb { background:var(--s3); border-radius:2px; }
     .btn-copy { font-size:11px; padding:4px 10px; border-radius:20px; border:1px solid var(--border2); background:transparent; color:var(--t2); cursor:pointer; transition:all .15s; }
     .btn-copy:hover { background:var(--s3); color:var(--text); }
