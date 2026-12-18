@@ -2322,8 +2322,10 @@ export class HADeviceDashboard extends LitElement {
 
       const handleLeave = (e: MouseEvent) => {
         const svg = e.currentTarget as SVGElement;
-        (svg.querySelector('.spark-crosshair') as SVGLineElement | null)?.style && ((svg.querySelector('.spark-crosshair') as SVGLineElement).style.display = 'none');
-        (svg.querySelector('.spark-hover-dot') as SVGCircleElement | null)?.style && ((svg.querySelector('.spark-hover-dot') as SVGCircleElement).style.display = 'none');
+        const cross = svg.querySelector('.spark-crosshair') as SVGLineElement | null;
+        if (cross?.style) cross.style.display = 'none';
+        const dot = svg.querySelector('.spark-hover-dot') as SVGCircleElement | null;
+        if (dot?.style) dot.style.display = 'none';
         const tip = svg.parentElement?.querySelector('.spark-tooltip') as HTMLElement | null;
         if (tip) tip.style.display = 'none';
       };
