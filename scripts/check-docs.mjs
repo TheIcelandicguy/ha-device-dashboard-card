@@ -12,6 +12,21 @@ const ref = JSON.parse(read('docs/card-reference.json'));
 const problems = [];
 const note = (where, msg) => problems.push(`${where}: ${msg}`);
 
+/**
+ * An extraction that came back empty is a failure, not a reason to skip.
+ *
+ * Every check below reads its side of the comparison out of source with a
+ * regex, and used to be wrapped in `if (match)`. So when a declaration was
+ * renamed or reformatted the regex stopped matching, the check stopped running,
+ * and the script went on printing "docs match src". `must` records that
+ * instead, and hands the value back so the comparison still reads in one line.
+ */
+const must = (name, value) => {
+  const empty = value == null || value === '' || (Array.isArray(value) && value.length === 0);
+  if (empty) note('scripts/check-docs.mjs', `could not read ${name} — the extractor matched nothing, so its check did not run`);
+  return value;
+};
+
 const setEq = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const missing = (a, b) => a.filter((x) => !b.includes(x));
 
@@ -24,8 +39,7 @@ const union = (name) => {
   // just "s". And the repo is CRLF, so the terminator has to tolerate \r.
   const re = new RegExp('export type ' + name + ' =([\\s\\S]*?);\\r?\\n');
   const body = types.match(re)?.[1] ?? '';
-  if (!body) note('scripts/check-docs.mjs', `could not read the ${name} union — check the extractor`);
-  return [...body.matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+  return must(`the ${name} union in src/types.ts`, [...body.matchAll(/'([\w-]+)'/g)].map((m) => m[1]));
 };
 const LEGACY_STYLES = ['hero', 'ring', 'hbar', 'spark', 'list', 'command'];
 const realStyles = union('TileStyle').filter((s) => !LEGACY_STYLES.includes(s));
@@ -49,7 +63,8 @@ if (missing(refBlocks, realBlocks).length || missing(realBlocks, refBlocks).leng
 // ── profiles ──
 const refProfiles = ref.profiles.map((p) => p.key);
 const profileLabelBlock = read('src/helpers.ts').match(/PROFILE_LABELS[^{]*\{([\s\S]*?)\n\};/);
-const labelKeys = profileLabelBlock ? [...profileLabelBlock[1].matchAll(/^\s*(\w+):/gm)].map((m) => m[1]) : [];
+const labelKeys = must('PROFILE_LABELS keys in src/helpers.ts',
+  profileLabelBlock ? [...profileLabelBlock[1].matchAll(/^\s*(\w+):/gm)].map((m) => m[1]) : []);
 const unionProfiles = union('DeviceProfile');
 if (unionProfiles.length && labelKeys.length && !setEq(unionProfiles, labelKeys)) {
   note('src', `PROFILE_LABELS and the DeviceProfile union disagree: ${missing(unionProfiles, labelKeys).join(', ') || '—'}`);
@@ -61,15 +76,20 @@ if (labelKeys.length && !setEq(labelKeys, refProfiles)) {
 // ── per-profile smart style + default blocks ──
 const helpers = read('src/helpers.ts');
 const smartBlock = helpers.match(/PROFILE_DEFAULT_TILE_STYLE[^{]*\{([\s\S]*?)\n\};/);
-if (smartBlock) {
-  for (const [, k, v] of smartBlock[1].matchAll(/^\s*(\w+):\s*'([a-z-]+)'/gm)) {
+{
+  const rows = must('PROFILE_DEFAULT_TILE_STYLE rows in src/helpers.ts',
+    smartBlock ? [...smartBlock[1].matchAll(/^\s*(\w+):\s*'([a-z-]+)'/gm)] : []);
+  for (const [, k, v] of rows) {
     const entry = ref.profiles.find((p) => p.key === k);
     if (entry && entry.smartStyle !== v) note('card-reference.profiles', `${k}.smartStyle is "${entry.smartStyle}", code says "${v}"`);
   }
 }
 const blockOrder = helpers.match(/PROFILE_DEFAULT_BLOCKS[^{]*\{([\s\S]*?)\n\};/);
-if (blockOrder && ref.profileBlockOrder) {
-  for (const [, k, list] of blockOrder[1].matchAll(/^\s*(\w+):\s*\[([^\]]*)\]/gm)) {
+{
+  const rows = must('PROFILE_DEFAULT_BLOCKS rows in src/helpers.ts',
+    blockOrder ? [...blockOrder[1].matchAll(/^\s*(\w+):\s*\[([^\]]*)\]/gm)] : []);
+  must('profileBlockOrder in docs/card-reference.json', ref.profileBlockOrder);
+  for (const [, k, list] of ref.profileBlockOrder ? rows : []) {
     const code = [...list.matchAll(/'([\w]+)'/g)].map((m) => m[1]);
     const docd = ref.profileBlockOrder[k];
     if (docd && JSON.stringify(code) !== JSON.stringify(docd)) {
@@ -81,7 +101,8 @@ if (blockOrder && ref.profileBlockOrder) {
 // ── per-profile chip defaults ──
 // The JSON writes [] for a profile the code omits, and an omitted profile means
 // "show every chip", not "show none". Compare with that convention in mind.
-const chipDefaults = helpers.match(/PROFILE_DEFAULT_SENSORS[^{]*\{([\s\S]*?)\n\};/);
+const chipDefaults = must('PROFILE_DEFAULT_SENSORS in src/helpers.ts',
+  helpers.match(/PROFILE_DEFAULT_SENSORS[^{]*\{([\s\S]*?)\n\};/));
 if (chipDefaults) {
   for (const p of ref.profiles) {
     const row = chipDefaults[1].match(new RegExp(`^\\s*${p.key}:\\s*\\[([\\s\\S]*?)\\]`, 'm'));
@@ -100,10 +121,12 @@ if (chipDefaults) {
 // ELEMENTS map is hand-synced, and a style-key presence test let a new element
 // (header_chips) drift past this gate unnoticed.
 const seBlock = helpers.match(/STYLE_ELEMENTS[^{]*\{([\s\S]*?)\n\};/);
-if (seBlock) {
+{
   const presets = read('docs/tools/style-presets.html');
   const styleRe = /^\s{2}'?([\w-]+)'?:\s*\[([\s\S]*?)\],\s*$/gm;
-  for (const m of seBlock[1].matchAll(styleRe)) {
+  const styleRows = must('STYLE_ELEMENTS rows in src/helpers.ts',
+    seBlock ? [...seBlock[1].matchAll(styleRe)] : []);
+  for (const m of styleRows) {
     const st = m[1];
     if (!presets.includes(`'${st}'`)) { note('style-presets.html', `no elements listed for style "${st}"`); continue; }
     const desRow = presets.match(new RegExp(`'${st}':\\s*\\[(.*)\\],?`));
@@ -139,19 +162,24 @@ if (seBlock) {
 }
 
 // ── header chips + themes ──
-const chipKeys = [...helpers.matchAll(/\{ key: '(\w+)',\s+label: '[^']*',\s+agg:/g)].map((m) => m[1]);
+const chipKeys = must('HEADER_CHIP_DEFS keys in src/helpers.ts',
+  [...helpers.matchAll(/\{ key: '(\w+)',\s+label: '[^']*',\s+agg:/g)].map((m) => m[1]));
 if (!setEq(chipKeys, ref.headerChips.map((c) => c.key))) note('card-reference.headerChips', 'differs from HEADER_CHIP_DEFS');
-const themeKeys = [...read('src/themes.ts').matchAll(/^\s{2}(\w+):\s*\{$/gm)].map((m) => m[1]);
-const refThemes = (ref.themes ?? []).map((t) => t.key ?? t.name ?? t);
-if (refThemes.length && missing(themeKeys, refThemes).length) {
+const themeKeys = must('theme keys in src/themes.ts',
+  [...read('src/themes.ts').matchAll(/^\s{2}(\w+):\s*\{\r?$/gm)].map((m) => m[1]));
+const refThemes = must('themes in docs/card-reference.json',
+  (ref.themes ?? []).map((t) => t.key ?? t.name ?? t));
+if (missing(themeKeys, refThemes).length) {
   note('card-reference.themes', `missing ${missing(themeKeys, refThemes).join(', ')}`);
 }
 
 // ── sensor chips: editor groups vs reference vs the designers ──
 const sgBlock = read('src/editor.ts').match(/const SENSOR_GROUPS[^=]*=\s*\[([\s\S]*?)\n\];/);
-const codeChips = sgBlock ? [...sgBlock[1].matchAll(/\{ key: '(\w+)'/g)].map((m) => m[1]) : [];
-const refChips = Object.values(ref.sensorGroups ?? {}).flat().map((i) => i.key ?? i);
-if (codeChips.length && refChips.length && missing(codeChips, refChips).length) {
+const codeChips = must('SENSOR_GROUPS keys in src/editor.ts',
+  sgBlock ? [...sgBlock[1].matchAll(/\{ key: '(\w+)'/g)].map((m) => m[1]) : []);
+const refChips = must('sensorGroups in docs/card-reference.json',
+  Object.values(ref.sensorGroups ?? {}).flat().map((i) => i.key ?? i));
+if (missing(codeChips, refChips).length) {
   note('card-reference.sensorGroups', `missing ${missing(codeChips, refChips).join(', ')}`);
 }
 for (const f of ['docs/tools/config-builder.html', 'docs/tools/style-presets.html', 'docs/tools/profile-tiles.html']) {
@@ -162,8 +190,11 @@ for (const f of ['docs/tools/config-builder.html', 'docs/tools/style-presets.htm
 
 // ── factory defaults ──
 const fd = helpers.match(/FACTORY_DEFAULTS[^{]*\{([\s\S]*?)\n\}\);/);
-if (fd && ref.firstRun) {
-  for (const [, k, v] of fd[1].matchAll(/^\s*(\w+):\s*'?([\w.-]+)'?,/gm)) {
+{
+  const rows = must('FACTORY_DEFAULTS rows in src/helpers.ts',
+    fd ? [...fd[1].matchAll(/^\s*(\w+):\s*'?([\w.-]+)'?,/gm)] : []);
+  must('firstRun in docs/card-reference.json', ref.firstRun);
+  for (const [, k, v] of ref.firstRun ? rows : []) {
     const row = ref.firstRun.find((r) => (r.source ?? '').includes(k) || (r.setting ?? '').toLowerCase().includes(k.replace(/_/g, ' ')));
     if (!row) note('card-reference.firstRun', `no row for FACTORY_DEFAULTS.${k} (= ${v})`);
   }
@@ -172,14 +203,16 @@ if (fd && ref.firstRun) {
 // `[^{]*` because the interface extends LovelaceCardConfig. Without it this
 // matched nothing, and every check depending on it skipped in silence.
 const cfg = types.match(/interface HADeviceDashboardConfig[^{]*\{([\s\S]*?)\n\}/);
-const cfgKeys = cfg ? [...new Set([...cfg[1].matchAll(/^\s{2}(\w+)\??:/gm)].map((m) => m[1]))] : [];
+const cfgKeys = must('the keys of interface HADeviceDashboardConfig in src/types.ts',
+  cfg ? [...new Set([...cfg[1].matchAll(/^\s{2}(\w+)\??:/gm)].map((m) => m[1]))] : []);
 
 // ── the runtime key list vs the interface ──
 // CONFIG_KEYS drives the editor's "the card does not read this" warning, so a
 // key missing from it would be reported to the user as unknown.
 const keyList = helpers.match(/CONFIG_KEYS[^=]*=\s*\[([\s\S]*?)\];/);
-if (keyList && cfgKeys.length) {
-  const listed = [...keyList[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+{
+  const listed = must('CONFIG_KEYS in src/helpers.ts',
+    keyList ? [...keyList[1].matchAll(/'(\w+)'/g)].map((m) => m[1]) : []);
   const gone = missing(cfgKeys, listed);
   const extra = missing(listed, cfgKeys);
   if (gone.length) note('helpers.CONFIG_KEYS', `missing ${gone.join(', ')} — the editor would call them unknown`);
@@ -188,7 +221,7 @@ if (keyList && cfgKeys.length) {
 
 // ── config keys the README never mentions ──
 const readme = read('README.md');
-if (cfg) {
+{
   const keys = cfgKeys;
   const undocumented = keys.filter((k) => !readme.includes(k) && !['type'].includes(k));
   if (undocumented.length) note('README.md', `config keys never mentioned: ${undocumented.join(', ')}`);
@@ -197,13 +230,13 @@ if (cfg) {
 // ── the generated guide must match its source ──
 const help = read('src/help.ts');
 const guide = read('docs/GUIDE.md');
-for (const [, title] of help.matchAll(/title: '([^']+)'/g)) {
+for (const [, title] of must('topic titles in src/help.ts', [...help.matchAll(/title: '([^']+)'/g)])) {
   const plain = title.replace(/\\'/g, "'");
   if (!guide.includes(plain)) note('docs/GUIDE.md', `stale — missing topic "${plain}" (run npm run docs:guide)`);
 }
 
 // ── BUILD_TAG present in the shipped bundle ──
-const tag = read('src/index.ts').match(/BUILD_TAG = '([^']+)'/)?.[1];
+const tag = must('BUILD_TAG in src/index.ts', read('src/index.ts').match(/BUILD_TAG = '([^']+)'/)?.[1]);
 if (tag && !read('dist/ha-device-dashboard.js').includes(tag)) {
   note('dist', `bundle does not contain BUILD_TAG "${tag}" — dist is stale, run npm run build`);
 }
@@ -213,12 +246,21 @@ if (tag && !read('dist/ha-device-dashboard.js').includes(tag)) {
 // name the release. OVERVIEW.md sat at 1.0.0 through three of them, because
 // nothing compared them. The tag is not checked here — it is cut after this
 // runs — but the two files that ship in the repo are.
-const pkgVersion = JSON.parse(read('package.json')).version;
-const newestChangelog = read('CHANGELOG.md').match(/^## v?(\d+\.\d+\.\d+)/m)?.[1];
+const pkgVersion = must('version in package.json', JSON.parse(read('package.json')).version);
+// BUILD_TAG is what the console banner prints and what the resource's `?v=`
+// starts with, so it has to name the release it was built for. A suffix is
+// allowed (`v1.7.1-rc1`); a tag left behind by the previous release is not.
+const tagRest = tag?.startsWith(`v${pkgVersion}`) ? tag.slice(pkgVersion.length + 1) : null;
+if (tag && pkgVersion && (tagRest === null || (tagRest !== '' && !/^[-+]/.test(tagRest)))) {
+  note('src/index.ts', `BUILD_TAG is "${tag}", package.json is ${pkgVersion} — it must start with "v${pkgVersion}"`);
+}
+const newestChangelog = must('the newest release heading in CHANGELOG.md',
+  read('CHANGELOG.md').match(/^## v?(\d+\.\d+\.\d+)/m)?.[1]);
 if (newestChangelog && newestChangelog !== pkgVersion) {
   note('CHANGELOG.md', `newest heading is ${newestChangelog}, package.json is ${pkgVersion}`);
 }
-const overviewVersion = read('OVERVIEW.md').match(/version \*\*(\d+\.\d+\.\d+)\*\*/)?.[1];
+const overviewVersion = must('the version stated in OVERVIEW.md',
+  read('OVERVIEW.md').match(/version \*\*(\d+\.\d+\.\d+)\*\*/)?.[1]);
 if (overviewVersion && overviewVersion !== pkgVersion) {
   note('OVERVIEW.md', `states version ${overviewVersion}, package.json is ${pkgVersion}`);
 }

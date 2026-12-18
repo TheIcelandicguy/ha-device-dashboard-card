@@ -26,7 +26,12 @@ jobs:
     steps:
       - name: Resolve the tag
         id: tag
-        run: echo "tag=${{ github.event.release.tag_name || inputs.tag }}" >> "$GITHUB_OUTPUT"
+        # Through env, never interpolated into the script: a tag name is text
+        # someone else chose, and `${{ }}` inside `run:` is pasted in before the
+        # shell parses it.
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       # Check out the TAG, not the default branch. dist/ is committed, so the
       # bundle at the tag is exactly what that version shipped — after a release
@@ -37,6 +42,8 @@ jobs:
           ref: ${{ steps.tag.outputs.tag }}
 
       - name: The asset name must match hacs.json's filename
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           want=$(node -p "require('./hacs.json').filename")
           if [ "$want" != "ha-device-dashboard.js" ]; then
@@ -44,20 +51,22 @@ jobs:
             echo "::error::HACS matches the asset name against that field exactly, so they must agree."
             exit 1
           fi
-          test -f "dist/$want" || { echo "::error::dist/$want missing at ${{ steps.tag.outputs.tag }}"; exit 1; }
+          test -f "dist/$want" || { echo "::error::dist/$want missing at $TAG"; exit 1; }
 
       # A release is the one moment a stale bundle actually reaches users, so
       # rebuild from the tag's source and prove the committed dist matches it.
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
       - run: npm ci
       - name: The committed dist really is this tag's source
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           npm run build
           if ! git diff --quiet -- dist/; then
-            echo "::error::dist/ at ${{ steps.tag.outputs.tag }} does not match a build of its own src/."
+            echo "::error::dist/ at $TAG does not match a build of its own src/."
             echo "::error::Refusing to publish a bundle that is not what this tag's source produces."
             git diff --stat -- dist/
             exit 1
@@ -66,8 +75,9 @@ jobs:
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release upload "${{ steps.tag.outputs.tag }}" \
+          gh release upload "$TAG" \
             dist/ha-device-dashboard.js --clobber
-          gh release view "${{ steps.tag.outputs.tag }}" \
+          gh release view "$TAG" \
             --json assets --jq '.assets[] | "attached: \(.name) (\(.size) bytes)"'

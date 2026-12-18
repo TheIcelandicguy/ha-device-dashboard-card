@@ -11,12 +11,17 @@ on:
     - cron: '0 4 1 * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   hacs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: hacs/action@main
+      # Pinned to a commit: `@main` runs whatever that branch holds at the time,
+      # with this repo's token. Dependabot moves the pin.
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
         with:
           category: plugin
           # Brand images live in the home-assistant/brands repo; this card is not

@@ -1,12 +1,16 @@
 name: CI
 
-# The repo has 137 assertions, a src↔docs checker and a benchmark. Until this
-# existed, none of them ran unless someone remembered to run them.
+# The repo has several assertion suites, two doc checkers and a benchmark. Until
+# this existed, none of them ran unless someone remembered to run them.
 on:
   push:
     branches: [master]
   pull_request:
   workflow_dispatch:
+
+# Nothing here writes to the repo, and pull requests from forks run this.
+permissions:
+  contents: read
 
 jobs:
   verify:
@@ -16,7 +20,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       - run: npm ci
@@ -29,6 +33,11 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      # CLAUDE.md against the source: paths, quoted constants, the version, and
+      # the skill's frontmatter. Standard library only, so no pip step.
+      - name: CLAUDE.md matches the repo
+        run: python3 check_docs.py
 
       - name: Build
         run: npm run build

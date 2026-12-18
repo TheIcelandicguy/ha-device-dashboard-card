@@ -322,30 +322,34 @@ dist matches a rebuild of it. Release steps are in CONTRIBUTING.md.
 `npm run build` does three things (`rollup.config.mjs`): writes
 `dist/ha-device-dashboard.js` (terser-minified, no sourcemap), copies it to
 `Z:\www\community\ha-device-dashboard\ha-device-dashboard.js` via the
-`autoDeploy` plugin (silently skipped if `Z:` is not mapped), and — outside
-watch mode — runs `scripts/bump-resource.mjs`, which rewrites the Lovelace
-resource's `?v=` to the current `BUILD_TAG` over HA's WebSocket API using
+`autoDeploy` plugin (skipped unless this is Windows and `Z:\configuration.yaml`
+exists; it never creates a folder), and — outside watch mode — runs
+`scripts/bump-resource.mjs`, which rewrites the Lovelace resource's `?v=` to
+`<BUILD_TAG>-<first 8 hex of the bundle's sha256>` over HA's WebSocket API using
 `HA_TOKEN` or the gitignored `.ha-token` in the repo root (present on this
-machine). No robocopy is involved for a card; no HA restart either.
+machine). The hash is there because `BUILD_TAG` only changes at a release: with
+the tag alone, every build in between left `?v=` where it was. No robocopy is involved for a card; no HA restart either.
 
 Copying the file is only half a deploy. The registered resource is
-`/local/community/ha-device-dashboard/ha-device-dashboard.js?v=<tag>` (type
+`/local/community/ha-device-dashboard/ha-device-dashboard.js?v=<tag>-<hash>` (type
 module, id `417b646f5f42430782ba71356fe7b07c`); on 2026-08-31 a whole day of
 builds reached `Z:` without one reaching the dashboard because `?v=` never
-moved. As of 2026-10-07 it is at `?v=v1.7.0`, matching `BUILD_TAG`. If the bump
+moved. As of 2026-10-07 it was at `?v=v1.7.0`, the old tag-only form; the next
+build moves it to `?v=v1.7.0-<hash>`. If the bump
 script says it was skipped (no token, HA asleep), set the URL through the HA
 connector's `ha_config_set_dashboard_resource` — or by hand in Settings →
 Dashboards → Resources — then Ctrl+Shift+R. **Keep exactly one resource** for
 the card; two collide on `customElements.define`. `npm run deploy:bump` runs the
 bump alone; `npm run watch` rebuilds and copies but never bumps.
 
-Bump `BUILD_TAG` in `src/index.ts` on every deploy that should be
-distinguishable in the browser. `check:docs` fails if `dist` does not contain
-the tag in source, so a tag change without a rebuild is caught.
+`BUILD_TAG` in `src/index.ts` names the release: `check:docs` fails unless it
+is `v` + the `package.json` version (a `-suffix` is allowed), and fails if
+`dist` does not contain it, so a tag change without a rebuild is caught. Builds
+between releases are told apart by the hash in `?v=`, not by the tag.
 
-`.\update.ps1 [-Branch x]` = `git fetch`, `git checkout -- .` (discards
-working-tree changes, including uncommitted work — check `git status` first),
-`git checkout <branch>`, `git reset --hard origin/<branch>`, `npm run build`,
+`.\update.ps1 [-Branch x] [-Force]` = refuse (exit 1, listing them) if
+`git status` shows changes outside `dist/` unless `-Force`, then `git fetch`,
+`git checkout -- .`, `git checkout <branch>`, `git reset --hard origin/<branch>`, `npm run build`,
 then greps the deployed bundle for the banner tag. It exists because a repo that
 commits `dist/` cannot `git pull` after a local build.
 
@@ -358,7 +362,8 @@ commits `dist/` cannot `git pull` after a local build.
 2. No `customElements.define` error in the console — that is the two-resource
    collision.
 3. `ha_config_list_dashboard_resources` through the HA connector shows one
-   `/local/community/ha-device-dashboard/…` entry at the expected `?v=`.
+   `/local/community/ha-device-dashboard/…` entry at the expected `?v=`
+   (`<BUILD_TAG>-<hash>`; `npm run deploy:bump` sets it and prints the value).
 4. For a logic change, check the numbers moved the way the change predicts —
    the discovery notice count, a view's match count, the attention header.
    A change with no observable effect is unverified, not done.

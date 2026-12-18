@@ -5,8 +5,13 @@
  * but leaves that query string alone, so the browser — and HA's service worker,
  * which is the stubborn one — keep serving the previously cached response. A
  * whole day's builds can land on Z: without a single one reaching the dashboard,
- * which is exactly what happened on 2026-08-31. Rewriting `?v=` to the current
- * BUILD_TAG makes "deployed" and "loaded" the same fact.
+ * which is exactly what happened on 2026-08-31. Rewriting `?v=` makes
+ * "deployed" and "loaded" the same fact.
+ *
+ * The value is `<BUILD_TAG>-<8 hex of the bundle's sha256>`. BUILD_TAG alone
+ * only changes at a release, so every build in between reported "already at
+ * ?v=v1.7.0" and the browser kept the bundle it had; the hash moves whenever
+ * the bytes do, and stays put when a rebuild produces the same file.
  *
  * Lovelace resources are NOT in the REST API — they are a WebSocket command — so
  * this needs a long-lived access token:
@@ -22,6 +27,7 @@
  * dies because the server is asleep is worse.
  */
 import fs from 'fs';
+import { resourceUrl, resourceVersion } from './resource-version.mjs';
 
 const HA_URL = process.env.HA_URL || 'http://homeassistant.local:8123';
 
@@ -47,6 +53,15 @@ function buildTag() {
   return src.match(/const BUILD_TAG = '([^']+)'/)?.[1];
 }
 
+/** The built bundle's bytes, or undefined when there is no build to point at. */
+function bundle() {
+  try {
+    return fs.readFileSync(new URL('../dist/ha-device-dashboard.js', import.meta.url));
+  } catch {
+    return undefined;
+  }
+}
+
 function ws() {
   const url = HA_URL.replace(/^http/, 'ws').replace(/\/$/, '') + '/api/websocket';
   return new WebSocket(url);
@@ -55,9 +70,13 @@ function ws() {
 async function main() {
   const tag = buildTag();
   if (!tag) return note('no BUILD_TAG found in src/index.ts — skipped');
+  const bytes = bundle();
+  if (!bytes) return note('no dist/ha-device-dashboard.js — build first. Skipped');
+  const version = resourceVersion(tag, bytes);
+  const next = resourceUrl(RESOURCE_PATH, tag, bytes);
   if (!TOKEN) {
     note(`HA_TOKEN not set — skipped. Set the resource by hand to:`);
-    note(`  ${RESOURCE_PATH}?v=${tag}`);
+    note(`  ${next}`);
     return;
   }
 
@@ -92,8 +111,7 @@ async function main() {
         const hit = (list.result ?? []).find((r) => String(r.url).split('?')[0] === RESOURCE_PATH);
         if (!hit) { clearTimeout(timer); finish(() => note(`no resource registered for ${RESOURCE_PATH} — skipped`)); return; }
 
-        const next = `${RESOURCE_PATH}?v=${tag}`;
-        if (hit.url === next) { clearTimeout(timer); finish(() => good(`already at ?v=${tag}`)); return; }
+        if (hit.url === next) { clearTimeout(timer); finish(() => good(`already at ?v=${version}`)); return; }
 
         const upd = await send({
           type: 'lovelace/resources/update',
@@ -104,7 +122,7 @@ async function main() {
         clearTimeout(timer);
         finish(() => (upd.success === false
           ? note(`HA refused the update: ${upd.error?.message ?? 'unknown'} — skipped`)
-          : good(`resource → ?v=${tag} (hard-refresh to pick it up)`)));
+          : good(`resource → ?v=${version} (hard-refresh to pick it up)`)));
         return;
       }
 

@@ -28,3 +28,6 @@ AGENTS.md
 
 # Another coding assistant mirrors skills here; it is a generated copy
 .agents/
+
+# Python bytecode from check_docs.py / build_skill.py
+__pycache__/
