@@ -46,6 +46,11 @@ export function renderSensorCardTile(ctx: TileCtx): TemplateResult {
       const avgOld = pts.slice(0, half).reduce((a, p) => a + p.v, 0) / half;
       trend = avgNew - avgOld;
     }
+    // The newer half of the window against the older half — a difference, not
+    // a rate, so it carries the unit alone (it used to be labelled "/hr").
+    // Below the threshold it reads "stable" with no arrow and no colour: an
+    // arrow next to "stable" said two things at once.
+    const stable = Math.abs(trend) < 0.05;
     const secEnts = pickSecondarySensors(
       device, hass.states as StatesMap, primaryEnt.entity_id, 4, named);
     // header_chips (opt-in) moves the secondary chips into the name row; the
@@ -90,8 +95,8 @@ export function renderSensorCardTile(ctx: TileCtx): TemplateResult {
           <span class="ts-sensor-unit">${unit}</span>
         </div>` : nothing}
         ${ctx.showEl('trend') && pts.length >= 2 ? html`
-          <div class="ts-sensor-trend ${trend > 0 ? 'up' : trend < 0 ? 'down' : ''}">
-            ${trend > 0 ? '↑' : trend < 0 ? '↓' : '→'} ${Math.abs(trend) < 0.05 ? 'stable' : Math.abs(trend).toFixed(1) + ' ' + unit + '/hr'}
+          <div class="ts-sensor-trend ${stable ? '' : trend > 0 ? 'up' : 'down'}">
+            ${stable ? 'stable' : `${trend > 0 ? '↑' : '↓'} ${Math.abs(trend).toFixed(1)} ${unit}`}
           </div>` : nothing}
         ${ctx.showEl('graph') ? (() => {
           // Every selected graph sensor on the device, the primary one first —

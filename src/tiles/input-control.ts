@@ -81,7 +81,8 @@ function renderKey(ctx: TileCtx, device: HADevice, ch: InputChannel): TemplateRe
       title=${holdable ? `${label} — hold to dim` : label}
       @click=${(e: Event) => ctx.runInputAction(device, ch, e)}
       @pointerdown=${(e: Event) => ctx.startInputHold(device, ch, e)}
-      @pointerup=${end} @pointerleave=${end} @pointercancel=${end}>
+      @pointerup=${end} @pointerleave=${() => ctx.endInputHold('leave')}
+      @pointercancel=${() => ctx.endInputHold('cancel')}>
       <span class="ts-key-pip"></span>
       <span class="ts-key-label">${label}</span>
       ${dim ? html`<span class="ts-key-sub ts-key-dim">${dim.dir > 0 ? '▲' : '▼'} ${dim.pct}%</span>`

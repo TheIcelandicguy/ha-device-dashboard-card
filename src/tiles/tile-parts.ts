@@ -55,13 +55,26 @@ export function renderInputRow(
   const open = hasAction ? undefined : (e: Event) => { e.stopPropagation(); ctx.fireMoreInfo(ch.entityId); };
   return html`
     <div class="input-row ${ch.kind === 'button' ? 'btn-mode' : 'sw-mode'} ${ch.isOn ? 'active' : ''} ${open ? 'tappable' : ''}"
-      title=${open ? t('action.show_history') : ''} @click=${open}>
+      role=${open ? 'button' : nothing} tabindex=${open ? '0' : nothing}
+      title=${open ? t('action.show_history') : ''} @click=${open}
+      @keydown=${open ? onActivateKey(open) : undefined}>
       <span class="${ch.kind === 'button' ? 'input-btn-dot' : 'input-row-dot'}"></span>
       <span class="input-row-name">${ch.label}</span>
       <span class="input-row-event ${ch.kind === 'switch' ? (ch.isOn ? 'is-on' : 'is-off') : ''}">${status}</span>
       <span class="input-row-time">${ctx.timeAgo(ch.lastChanged)}</span>
       <span class="input-row-act">${renderInputAction(ctx, device, ch)}</span>
     </div>`;
+}
+
+/** Enter / Space on a `role="button"` element that is not a <button>: run its
+ *  click action. Only when the element itself has focus — a key pressed on a
+ *  real control inside it belongs to that control. */
+export function onActivateKey(run: (e: Event) => void): (e: KeyboardEvent) => void {
+  return (e: KeyboardEvent) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.target !== e.currentTarget) return;
+    e.preventDefault();   // Space would scroll the page
+    run(e);
+  };
 }
 
 /** Action button on an input-channel row. Input hardware (i3/i4, UNI) has no
@@ -85,7 +98,8 @@ export function renderInputAction(
       title=${hold ? `${label} — hold to dim` : label}
       @click=${(e: Event) => ctx.runInputAction(device, ch, e)}
       @pointerdown=${(e: Event) => ctx.startInputHold(device, ch, e)}
-      @pointerup=${end} @pointerleave=${end} @pointercancel=${end}
+      @pointerup=${end} @pointerleave=${() => ctx.endInputHold('leave')}
+      @pointercancel=${() => ctx.endInputHold('cancel')}
       >${dim ? `${dim.dir > 0 ? '▲' : '▼'} ${dim.pct}%` : label}</button>
     ${chip ? renderInputSelectChip(ctx, chip) : nothing}`;
 }

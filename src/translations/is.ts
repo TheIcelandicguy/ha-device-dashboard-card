@@ -150,6 +150,8 @@ export const IS: Translations = {
   'action.previous': 'Fyrra',
   'action.stop': 'Stöðva',
   'action.next': 'Næsta',
+  'action.decrease': 'Lækka',
+  'action.increase': 'Hækka',
   'media.no_favourites': 'Engin eftirlæti — stjörnumerktu stöðvar á skjánum',
   'media.volume': 'Hljóðstyrkur {n}%',
   'state.on_short': 'Á',

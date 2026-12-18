@@ -20,6 +20,10 @@ export interface PrimarySwitch {
 }
 export interface TrvInfo {
   entityId: string;
+  /** The mode the on/off button switches to: heat, else heat_cool, cool, auto,
+   *  else the first mode that is not off. Undefined = the entity cannot be
+   *  switched on from here (no modes, or only `off`), and no button is drawn. */
+  onMode: string | undefined;
   currentTemp: number | undefined;
   targetTemp: number | undefined;
   minTemp: number;
@@ -201,8 +205,13 @@ export interface TileCtx {
   } | null;
   setInputSelectOption: (entityId: string, option: string) => void;
   runInputAction: (d: HADevice, ch: InputChannel, e: Event) => void;
+  /** A service call nobody awaits. Goes through the card's one helper, so a
+   *  refused call is logged instead of becoming an unhandled rejection. */
+  callService: (domain: string, service: string, data?: Record<string, unknown>) => void;
   startInputHold: (d: HADevice, ch: InputChannel, e: Event) => void;
-  endInputHold: () => void;
+  /** No argument = released. 'leave' / 'cancel' = the press ended some other
+   *  way, and no click follows a cancel or a leave with the pointer down. */
+  endInputHold: (why?: 'leave' | 'cancel') => void;
   handleScenePress: (d: HADevice) => void;
   adjustTrvTemp: (trv: TrvInfo, direction: -1 | 1) => void;
   requestGraphData: (entityId: string, hours?: number) => void;

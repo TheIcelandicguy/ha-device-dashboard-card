@@ -110,3 +110,19 @@ export function missesNoRoom(filter: ViewFilter | undefined, unassignedCount: nu
   const areas = filter?.areas;
   return unassignedCount > 0 && !!areas?.length && !areas.includes(NO_AREA);
 }
+
+/**
+ * Which view is showing: the viewer's stored choice, else `default_view`, else
+ * the first. Each candidate is checked against the views that exist — a stored
+ * id outlives the view it named (renamed, deleted, another card with the same
+ * title), and it used to fall straight to the first view, past `default_view`.
+ */
+export function pickActiveView<V extends { id: string }>(
+  views: readonly V[] | undefined,
+  storedId: string | null | undefined,
+  defaultId: string | undefined,
+): V | null {
+  if (!views?.length) return null;
+  const byId = (id: string | null | undefined) => (id ? views.find(v => v.id === id) : undefined);
+  return byId(storedId) ?? byId(defaultId) ?? views[0];
+}

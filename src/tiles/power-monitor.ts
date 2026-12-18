@@ -196,7 +196,10 @@ function renderPMGraph(ctx: TileCtx): TemplateResult {
     const mn = psr.min ?? Math.min(...hist), mx = psr.max ?? Math.max(...hist), rng = mx - mn || 1;
     const ptX = (_: unknown, i: number) => (i / (sparks.length - 1)) * W;
     const ptY = (v: number) => H - pad - ((v - mn) / rng) * (H - pad * 2);
-    const maxIdx = vals.indexOf(mx); peakX = ptX(null, Math.max(0, maxIdx)); peakY = ptY(mx);
+    // -1 when `mx` is a manual sensor_ranges max rather than a value in the
+    // series: there is no peak to mark then, and index 0 was marked instead.
+    const maxIdx = vals.indexOf(mx);
+    if (maxIdx >= 0) { peakX = ptX(null, maxIdx); peakY = ptY(mx); }
     const coords = sparks.map((p, i) => `${ptX(null, i).toFixed(1)},${ptY(p.v).toFixed(1)}`).join(' ');
     const gId = `pm-gr-${device.device_id.replace(/\W/g, '')}`;
     return svg`<defs><linearGradient id="${gId}" x1="0" y1="0" x2="0" y2="1">
@@ -205,7 +208,7 @@ function renderPMGraph(ctx: TileCtx): TemplateResult {
     </linearGradient></defs>
     <polygon points="${coords} ${W},${H - pad} 0,${H - pad}" fill="url(#${gId})"/>
     <polyline points="${coords}" fill="none" stroke="${lineColor}" stroke-width="${lw}" stroke-linecap="round"/>
-    ${mx > mn ? svg`<circle cx="${peakX.toFixed(1)}" cy="${peakY.toFixed(1)}" r="3" fill="${lineColor}"/>
+    ${mx > mn && maxIdx >= 0 ? svg`<circle cx="${peakX.toFixed(1)}" cy="${peakY.toFixed(1)}" r="3" fill="${lineColor}"/>
       <line x1="${peakX.toFixed(1)}" x2="${peakX.toFixed(1)}" y1="${peakY.toFixed(1)}" y2="${H}" stroke="${lineColor}" stroke-width="0.5" stroke-dasharray="2,2" opacity="0.4"/>` : nothing}`;
   })() : nothing;
   return html`
