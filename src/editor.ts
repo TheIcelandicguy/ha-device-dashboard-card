@@ -10,7 +10,7 @@ import { selectAllKeys, entityKeys, classKeys, isEntityKey, namedEntitiesInForce
 import { areaKeyUniverse, toggleAreaSelection, isAreaOn as isAreaSelected, setDevicesHidden, NO_AREA_KEY } from './room-filter';
 import { attentionItems, groupAttention, isOnline as deviceIsOnline } from './attention';
 import { applyViewFilter, applyCardFilter } from './view-filter';
-import { ALL_PROFILES, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile, attachExtraSensors,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, entityLabel, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
+import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile, attachExtraSensors,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, entityLabel, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
   CONFIG_KEYS, LOVELACE_KEYS } from './helpers';
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
@@ -4070,6 +4070,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._designFamily('tile', 'Tile — device → type → room → view → card', tileBody)}
         ${this._designFamily('container', 'Container — room → view → card', containerBody)}
         ${this._designFamily('chrome', 'Card chrome — view → card', chromeBody)}
+        ${sc.kind === 'device' ? this._renderDeviceIdentityBlock(sc.id) : nothing}
         ${sc.kind === 'device' ? this._renderSafetyBlock(sc.id) : nothing}
         ${sc.kind === 'device' ? this._renderTilePhotoBlock(sc.id) : nothing}
         ${sc.kind === 'device' ? this._renderAnimIconsBlock(sc.id) : nothing}
@@ -4308,6 +4309,63 @@ export class HADeviceDashboardEditor extends LitElement {
    *  Shelly Cloud import could still write it, the editor could not. */
   /** Ask before switching this device off (`device_styles[id].confirm_off`).
    *  Device-only on purpose — see the doc comment on the type. */
+  /** Three per-device keys the card has always read and only YAML could set:
+   *  the accent colour, a forced type, and where the energy figure comes from. */
+  private _renderDeviceIdentityBlock(deviceId: string): TemplateResult {
+    const st = this._config.device_styles?.[deviceId] ?? {};
+    const dev = this._allDevices().find(d => d.device_id === deviceId);
+    if (!dev) return html``;
+    const detected = getDeviceProfile(dev).type;
+    const accent = st.color ?? this._effectivePalette().accent_color ?? '#c98a63';
+    // Any energy meter in Home Assistant, not only this device's: the usual
+    // reason to set this is a Utility Meter helper, which belongs to no device.
+    const own = new Set(dev.entities.map(e => e.entity_id));
+    const meters = Object.keys(this.hass?.states ?? {})
+      .filter(id => id.startsWith('sensor.')
+        && (this.hass.states[id].attributes as Record<string, unknown>)?.device_class === 'energy')
+      .sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || a.localeCompare(b));
+    const meterName = (id: string) =>
+      String((this.hass.states[id].attributes as Record<string, unknown>)?.friendly_name ?? id);
+    return html`
+      <div class="dsn-family">
+        <div class="dsn-family-hdr">This device — colour, type and energy source</div>
+        <div class="color-row">
+          <div class="color-preview-swatch" style="background:${accent}"></div>
+          <span class="color-key">Accent colour</span>
+          ${this._wheelButton(accent, v => this._setDeviceStyle(deviceId, { color: v }), 'Accent colour')}
+          ${st.color ? html`<button class="color-reset" data-ctl="device-color-reset"
+            @click=${() => this._setDeviceStyle(deviceId, { color: undefined })}>↺</button>` : nothing}
+        </div>
+        <div class="tog-row" style="border:none;padding:6px 0;flex-wrap:wrap">
+          <div class="tog-lbl">Type
+            <span class="field-note">what the card treats this device as — its tile, its controls, its view pills. Change it only when detection got it wrong</span></div>
+          <select class="inline-text" data-ctl="device-profile" style="flex:1 0 100%;margin-top:6px"
+            @change=${(e: Event) => {
+              const v = (e.target as HTMLSelectElement).value as DeviceProfile | '';
+              this._setDeviceStyle(deviceId, { profile: v && v !== detected ? v : undefined });
+            }}>
+            <option value="" ?selected=${!st.profile}>Detected (${PROFILE_LABELS[detected]})</option>
+            ${ALL_PROFILES.filter(pr => pr !== detected).map(pr => html`
+              <option value=${pr} ?selected=${st.profile === pr}>${PROFILE_LABELS[pr]}</option>`)}
+          </select>
+        </div>
+        <div class="tog-row" style="border:none;padding:0 0 6px;flex-wrap:wrap">
+          <div class="tog-lbl">Energy source
+            <span class="field-note">the meter behind this tile's kWh. Leave on the device's own unless a Utility Meter helper should supply it</span></div>
+          <select class="inline-text" data-ctl="device-energy-entity" style="flex:1 0 100%;margin-top:6px"
+            @change=${(e: Event) => this._setDeviceStyle(deviceId, {
+              energy_entity: (e.target as HTMLSelectElement).value || undefined,
+            })}>
+            <option value="" ?selected=${!st.energy_entity}>The device's own</option>
+            ${st.energy_entity && !meters.includes(st.energy_entity)
+              ? html`<option value=${st.energy_entity} selected>${st.energy_entity} (not found)</option>` : nothing}
+            ${meters.map(id => html`
+              <option value=${id} ?selected=${st.energy_entity === id}>${meterName(id)}</option>`)}
+          </select>
+        </div>
+      </div>`;
+  }
+
   private _renderSafetyBlock(deviceId: string): TemplateResult {
     const st = this._config.device_styles?.[deviceId] ?? {};
     const dev = this._allDevices().find(d => d.device_id === deviceId);
