@@ -28,15 +28,13 @@
  *   - `friendly_name` and every other attribute except `device_class` and
  *     `unit_of_measurement` → dropped.
  *
- * Device names are kept ONLY for the integrations whose detection actually reads
- * them — `shelly` and `bthome`, where the BLU-by-name rule lives and where the
- * second bug was. Every other integration gets `<model> N`, because a phone or a
- * laptop is usually named after a person and no detection rule reads it. Pass
- * --anonymise-names to do the same to Shelly names too, at the cost of the
- * name-based cases.
+ * Device names are not kept. Every row is named `<model> N`: a name is a room,
+ * a function or a person someone typed, and detection is handed the model and
+ * never the display name. Shelly and BTHome names used to be kept in the belief
+ * that the BLU-by-name rule read them; renaming all of them changed no result.
  *
- * Check the output before committing regardless: a Shelly named after someone
- * would still come through.
+ * Check the output before committing regardless: a model string is free text
+ * too.
  *
  * ── Deduplication ────────────────────────────────────────────────────────────
  *
@@ -52,7 +50,6 @@ import { dirname, join } from 'node:path';
 
 const HA_URL = process.env.HA_URL || 'http://homeassistant.local:8123';
 const OUT = join('scripts', 'fixtures', 'detection-devices.json');
-const ANON = process.argv.includes('--anonymise-names');
 
 function token() {
   if (process.env.HA_TOKEN) return process.env.HA_TOKEN.trim();
@@ -173,13 +170,9 @@ for (const dev of reg[2]) {
   if (seen.has(shape)) continue;
   seen.add(shape);
 
-  const rawName = dev.name_by_user ?? dev.name ?? dev.id;
-  // Only Shelly/BTHome detection reads the display name. Everywhere else the
-  // name is dead weight in a public fixture and is usually someone's first name.
-  const nameIsRead = platform === 'shelly' || platform === 'bthome';
-  const name = (nameIsRead && !ANON)
-    ? scrub(rawName)
-    : `${dev.model ?? dev.manufacturer ?? platform ?? 'Device'} ${++anonIndex}`;
+  // No display name is kept: detection never reads one, and it is a room, a
+  // function or someone's first name.
+  const name = `${dev.model ?? dev.manufacturer ?? platform ?? 'Device'} ${++anonIndex}`;
   rows.push({
     name,
     integration: platform,

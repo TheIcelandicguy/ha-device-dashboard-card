@@ -277,7 +277,7 @@
    ]
   },
   {
-   "name": "BTHome sensor AD09",
+   "name": "BTHome sensor 184",
    "integration": "bthome",
    "manufacturer": "Shelly",
    "model": "BTHome sensor",
@@ -323,7 +323,7 @@
    ]
   },
   {
-   "name": "BTHome sensor B7A2",
+   "name": "BTHome sensor 185",
    "integration": "bthome",
    "model": "BTHome sensor",
    "entities": [
@@ -356,7 +356,7 @@
    ]
   },
   {
-   "name": "Hiti úti",
+   "name": "BTHome sensor 186",
    "integration": "bthome",
    "model": "BTHome sensor",
    "entities": [
@@ -398,7 +398,7 @@
    ]
   },
   {
-   "name": "Shelly BLU H&T CFB7",
+   "name": "BLU H&T 187",
    "integration": "bthome",
    "manufacturer": "Shelly",
    "model": "BLU H&T",
@@ -5217,7 +5217,7 @@
    ]
   },
   {
-   "name": "Bílskúr Forstofa",
+   "name": "Shelly 1PM Gen3 188",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly 1PM Gen3",
@@ -5397,7 +5397,7 @@
    ]
   },
   {
-   "name": "Bílskúr Ljós stofa",
+   "name": "Shelly Dimmer Gen3 189",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Dimmer Gen3",
@@ -5518,7 +5518,7 @@
    ]
   },
   {
-   "name": "Bílskúr Svefnherbergi",
+   "name": "Shelly 1PM Gen3 190",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly 1PM Gen3",
@@ -5685,7 +5685,7 @@
    ]
   },
   {
-   "name": "BLU Gateway Ofnastillir Bílskúr",
+   "name": "Shelly BLU Gateway Gen3 191",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly BLU Gateway Gen3",
@@ -5752,7 +5752,7 @@
    ]
   },
   {
-   "name": "Display Eldhús",
+   "name": "Shelly Wall Display 192",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Wall Display",
@@ -5885,7 +5885,7 @@
    ]
   },
   {
-   "name": "Display Forstofa",
+   "name": "Shelly Wall Display XL 193",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Wall Display XL",
@@ -6058,7 +6058,7 @@
    ]
   },
   {
-   "name": "Display stofa",
+   "name": "Shelly Wall Display 194",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Wall Display",
@@ -6187,7 +6187,7 @@
    ]
   },
   {
-   "name": "Gólfhiti stofa/Hjón",
+   "name": "Shelly Plus 2PM 195",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 2PM",
@@ -6273,7 +6273,7 @@
    ]
   },
   {
-   "name": "Gólfhiti WC",
+   "name": "Shelly Plus 2PM 196",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 2PM",
@@ -6375,7 +6375,7 @@
    ]
   },
   {
-   "name": "Gr. Bílskúr Helluborð",
+   "name": "Shelly Plus 1PM 197",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 1PM",
@@ -6459,7 +6459,7 @@
    ]
   },
   {
-   "name": "Gr.2 Bakaraofn 1",
+   "name": "Shelly Plus 1PM 198",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 1PM",
@@ -6610,7 +6610,7 @@
    ]
   },
   {
-   "name": "Hurðanemi Svalahurð",
+   "name": "Shelly Door/Window 2 199",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Door/Window 2",
@@ -6660,7 +6660,7 @@
    ]
   },
   {
-   "name": "Ljós hjónaherbergi ",
+   "name": "Shelly Dimmer 2 200",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Dimmer 2",
@@ -6789,7 +6789,7 @@
    ]
   },
   {
-   "name": "Ljós þvottur/geymsla",
+   "name": "Shelly 1PM Gen3 201",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly 1PM Gen3",
@@ -6956,7 +6956,7 @@
    ]
   },
   {
-   "name": "Ofnastillir Bílskúr",
+   "name": "Shelly BLU TRV 202",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly BLU TRV",
@@ -7012,7 +7012,7 @@
    ]
   },
   {
-   "name": "Outdoor led string",
+   "name": "Shelly Plus 1PM 203",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 1PM",
@@ -7170,7 +7170,7 @@
    ]
   },
   {
-   "name": "Pottadæla",
+   "name": "Smart water valve 204",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Smart water valve",
@@ -7271,7 +7271,7 @@
    ]
   },
   {
-   "name": "Reyks Búr",
+   "name": "Shelly Plus Smoke 205",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus Smoke",
@@ -7329,7 +7329,7 @@
    ]
   },
   {
-   "name": "Rofi bílskúr Stofa",
+   "name": "Shelly i3 206",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly i3",
@@ -7409,7 +7409,7 @@
    ]
   },
   {
-   "name": "Rofi fyrir pottadælu",
+   "name": "Shelly Button1 207",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Button1",
@@ -7428,7 +7428,7 @@
    ]
   },
   {
-   "name": "Rofi Hjóna",
+   "name": "Shelly I4 Gen3 208",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly I4 Gen3",
@@ -7528,7 +7528,7 @@
    ]
   },
   {
-   "name": "Rofi í Stofu",
+   "name": "Shelly Plus I4 209",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus I4",
@@ -7633,7 +7633,7 @@
    ]
   },
   {
-   "name": "shellyplug-s-20AFA7",
+   "name": "Shelly Plug S 210",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plug S",
@@ -7734,7 +7734,7 @@
    ]
   },
   {
-   "name": "shellyplussmoke-aabbcc000005",
+   "name": "Shelly Plus Smoke 211",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus Smoke",
@@ -7796,7 +7796,7 @@
    ]
   },
   {
-   "name": "Undirskápaljós",
+   "name": "Shelly RGBW2 212",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly RGBW2",
@@ -7896,7 +7896,7 @@
    ]
   },
   {
-   "name": "Undirskápaljós Channel 2",
+   "name": "Shelly RGBW2 213",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly RGBW2",
@@ -7923,7 +7923,7 @@
    ]
   },
   {
-   "name": "Útiljós vestur",
+   "name": "Shelly Plus 1PM 214",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus 1PM",
@@ -8069,7 +8069,7 @@
    ]
   },
   {
-   "name": "Veggljós ",
+   "name": "Shelly Dimmer 2 215",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Dimmer 2",
