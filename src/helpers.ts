@@ -48,6 +48,18 @@ function toEntity(
 }
 
 /**
+ * Whether a registry device is a Shelly: its manufacturer says so, or its entity
+ * came from the `shelly` platform. This decides which ProfileProvider classifies
+ * the device, so anything that builds an HADevice by hand — the detection
+ * fixtures do — must ask here rather than leave `isShelly` unset, which routes
+ * every row to the generic provider without complaint.
+ */
+export function isShellyDevice(manufacturer: unknown, platform: string | undefined): boolean {
+  return String(manufacturer ?? '').toLowerCase().includes('shelly')
+    || (platform ?? '').toLowerCase() === 'shelly';
+}
+
+/**
  * Returns all Shelly devices, each with all their entities attached.
  */
 export function getAllDevices(
@@ -118,8 +130,7 @@ export function getAllDevices(
 
       const configUrl: string = devInfo.configuration_url ?? '';
       const ipMatch = configUrl.match(/https?:\/\/((?:\d{1,3}\.){3}\d{1,3})/);
-      const mfr: string = (devInfo.manufacturer ?? '').toLowerCase();
-      const isShelly = mfr.includes('shelly') || platform === 'shelly';
+      const isShelly = isShellyDevice(devInfo.manufacturer, platform);
       // In Shelly mode, BTHome devices from other vendors (Tuya, generic BLE)
       // aren't ours — skip. In universal mode they're legitimate devices.
       if (!universal && platform === 'bthome' && !isShelly) {
