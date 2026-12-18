@@ -70,6 +70,7 @@ export const HELP_CONCEPTS: HelpTopic[] = [
       '**Universal mode** discovers every device in Home Assistant, then narrows it three ways: a *scope* (real devices / controllable only / everything), a built-in deny-list of things that are not really devices (phones, browsers, routers, the supervisor), and your own Hide integrations / Hide entity types lists on top.',
       'The two hide lists resolve in opposite directions, which is worth knowing: for domains, excluding wins; for integrations, `include_integrations` is a force-include that overrides the deny-list. That is how you bring one router back without unhiding all of them.',
       'Shelly devices keep their full-fidelity detection in universal mode — model, generation, per-channel merging — so switching modes never downgrades them.',
+      'If a device shows up as the wrong kind of thing, **Copy detection report** at the foot of the Discovery section gives you something to paste into a GitHub issue: each device\'s integration, manufacturer, model, firmware and entity types, and what the card decided it is. It carries no device names, rooms, entity ids, IP or MAC addresses, and it is shown to you before it is copied.',
     ],
   },
   {

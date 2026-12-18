@@ -18,5 +18,6 @@ window.customCards.push({
   name:             'HA Device Dashboard',
   description:      'Universal device fleet overview — Shelly, ZHA, Hue, ESPHome, Matter and more.',
   preview:          true,
+  build:            BUILD_TAG,
   documentationURL: 'https://github.com/TheIcelandicguy/ha-device-dashboard-card',
 });

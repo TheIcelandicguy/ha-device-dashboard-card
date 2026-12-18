@@ -148,7 +148,16 @@ part a machine cannot regenerate.
 
 ### Contributing fixtures for hardware we do not own
 
-This is the most useful thing you can send. Run:
+This is the most useful thing you can send. The quick way needs no checkout:
+edit the card → Rooms & devices → Discovery → **Copy detection report**, and
+paste it into a "A device is detected wrong" issue. Each row of its `devices`
+list is already in the fixture format — a maintainer can append the row to
+`detection-devices.json`, re-bless, and add a `why`. The report is assembled
+from an allow-list (`src/detection-report.ts`): no names, rooms, entity ids or
+addresses, and entity ids are replaced by synthetic ones that keep only the
+tokens detection matches on.
+
+To harvest a whole instance instead, run:
 
 ```bash
 HA_URL=http://your-ha:8123 HA_TOKEN=... npm run fixtures:harvest

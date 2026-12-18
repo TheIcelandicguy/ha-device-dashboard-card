@@ -3,6 +3,31 @@
 All notable changes to HA Device Dashboard. Versions are git tags; HACS
 installs from them.
 
+## Unreleased
+
+### A device detected wrong can now be reported without sharing your house
+
+Detection is least tested on hardware we do not own, and the only way to show
+us yours was to paste a device registry. **Rooms & devices → Discovery → Copy
+detection report** produces a redacted description instead: each device's
+integration, manufacturer, model, firmware and entity types, what the card
+decided it is, and how many devices each discovery filter hid.
+
+It is built from an allow-list rather than scrubbed, so device names, rooms,
+entity ids, friendly names, states, IP and MAC addresses are never read into it.
+The report is shown before it is copied, and there is a new "A device is
+detected wrong" issue template that asks for it. Each row is in the format of
+the detection fixtures, so a report becomes a regression test directly.
+
+### The fixture scrubber missed MAC addresses inside entity ids
+
+The published detection fixtures replace MACs and long hex ids with fakes. The
+pattern was edged with `\b`, and an underscore is a word character — so an id
+like `shellydw2_<mac>_ping` was never matched. 36 identifiers in the committed
+fixtures came through whole. The pattern now treats anything that is not a
+letter or digit as an edge, the fixtures have been re-scrubbed in place, and a
+four-part version string (`3.0.0.646`) is no longer mistaken for an IP address.
+
 ## v1.7.0 — 2026-10-05
 
 ### A narrow tile had nowhere good to put a brightness slider

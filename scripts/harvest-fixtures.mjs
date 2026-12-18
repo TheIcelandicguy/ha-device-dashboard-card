@@ -45,7 +45,9 @@
  * prove nothing forty times; the fixture's value is breadth.
  */
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
 const HA_URL = process.env.HA_URL || 'http://homeassistant.local:8123';
@@ -80,40 +82,23 @@ async function registries(tok) {
 }
 
 // ── Scrubbing ────────────────────────────────────────────────────────────────
-// Stable per run: the same real value always maps to the same fake, so entities
-// of one device keep sharing a suffix and nothing about detection changes.
-const macMap = new Map();
-const ipMap = new Map();
-const fakeMac = (real) => {
-  if (!macMap.has(real)) {
-    const n = macMap.size + 1;
-    macMap.set(real, 'aabbcc' + String(n).padStart(6, '0'));
-  }
-  return macMap.get(real);
-};
-const fakeIp = (real) => {
-  if (!ipMap.has(real)) ipMap.set(real, `10.0.0.${ipMap.size + 1}`);
-  return ipMap.get(real);
-};
-
-/**
- * A MAC (12 hex, bare or separated) or any other long hex identifier — the
- * per-instance ids browser_mod and music_assistant put in entity ids are 8 hex
- * chars and just as unique as a MAC.
- *
- * The run must contain a letter, so a pure-digit firmware date like `20260311`
- * survives: it identifies a build, not a device, and scrubbing it would churn
- * the fixture for nothing.
- */
-const MAC_RE = /\b([0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|\b(?=[0-9a-f]*[a-f])[0-9a-f]{8,}\b/gi;
-const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
-
-function scrub(text) {
-  if (typeof text !== 'string') return text;
-  return text
-    .replace(MAC_RE, (m) => fakeMac(m.toLowerCase().replace(/[:-]/g, '')))
-    .replace(IP_RE, (m) => fakeIp(m));
-}
+// The rules live in src/detection-report.ts, which the editor's "Copy detection
+// report" button also uses — one definition of what counts as an identifier, so
+// a fixture and a report cannot disagree about it. Compiled the way the tests
+// compile the pure modules. Stable per run: the same real value always maps to
+// the same fake, so entities of one device keep sharing a suffix.
+const TMP = '.tmp-harvest';
+rmSync(TMP, { recursive: true, force: true });
+mkdirSync(TMP, { recursive: true });
+execFileSync(process.execPath, [
+  join('node_modules', 'typescript', 'bin', 'tsc'), 'src/detection-report.ts',
+  '--outDir', TMP, '--module', 'commonjs', '--target', 'es2020',
+  '--skipLibCheck', '--moduleResolution', 'node',
+], { stdio: 'inherit' });
+writeFileSync(join(TMP, 'package.json'), '{"type":"commonjs"}');
+const scrubber = createRequire(import.meta.url)(join(process.cwd(), TMP, 'detection-report.js')).createScrubber();
+rmSync(TMP, { recursive: true, force: true });
+const scrub = (text) => scrubber.scrub(text);
 
 const tok = token();
 const reg = await registries(tok);
@@ -189,6 +174,6 @@ writeFileSync(OUT, JSON.stringify({
 
 const byInt = rows.reduce((m, r) => m.set(r.integration, (m.get(r.integration) ?? 0) + 1), new Map());
 console.log(`${rows.length} distinct device shapes → ${OUT}`);
-console.log(`scrubbed ${macMap.size} MACs, ${ipMap.size} IPs`);
+console.log(`scrubbed ${scrubber.macs()} MACs, ${scrubber.ips()} IPs`);
 console.log([...byInt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
   .map(([k, v]) => `  ${String(v).padStart(3)}  ${k}`).join('\n'));

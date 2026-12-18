@@ -145,6 +145,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   gates, shared by the card (to render) and the editor (to count). Pure; also
   `emptiedBy()` and `missesNoRoom()` for the empty-view explanation, and
   `NO_AREA = ''`, the key of the unassigned bucket.
+- `src/detection-report.ts` — the redacted detection report behind the editor's
+  "Copy detection report" button (Discovery section): `buildDetectionReport`
+  assembles each device from an allow-list of the fields detection reads, and
+  `createScrubber` holds the MAC / hex-id / IP rules that
+  `scripts/harvest-fixtures.mjs` compiles and reuses. Pure.
 - `src/room-filter.ts` — the card-wide `areas` filter as pure functions
   (`areaKeyUniverse`, `toggleAreaSelection`, `setDevicesHidden`). The Views tab
   reuses `areaKeyUniverse` so its room pills can name No Room.
@@ -418,6 +423,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   call sites pass `device.model ?? ''`. Its own comments say "the name", which is
   the model string in practice — a test that passes a device name exercises a
   path production cannot reach.
+- **The detection report is an allow-list, not a scrub.** A row is built field by
+  field, so a key added to `HADevice` stays out of reports until someone adds it
+  in `detection-report.ts`. Entity ids are replaced by synthetic ones that keep
+  only the tokens `detectTypeByDomain` matches on (`switch_0`, `input`,
+  `button`, `channel`); add a token to detection and it must be added to
+  `ID_TOKEN_RE`, which a test over all fixture rows enforces by re-detecting
+  each report row. The button shows the text as well as copying it, because
+  `navigator.clipboard` does not exist on plain-http Home Assistant — the
+  fallback is select + `execCommand('copy')`. The scrubber's edges are "not a
+  letter or digit", never `\b`: an underscore is a word character, so `\b`
+  let every MAC sitting between underscores in an entity id through.
 - `src/index.ts` prints a `BUILD_TAG` to the browser console — use it to confirm
   which bundle HA actually loaded after a deploy + hard-refresh.
 - `dist/ha-device-dashboard.js` is committed. `.gitattributes` keeps it from showing

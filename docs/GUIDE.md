@@ -66,6 +66,8 @@ The two hide lists resolve in opposite directions, which is worth knowing: for d
 
 Shelly devices keep their full-fidelity detection in universal mode — model, generation, per-channel merging — so switching modes never downgrades them.
 
+If a device shows up as the wrong kind of thing, **Copy detection report** at the foot of the Discovery section gives you something to paste into a GitHub issue: each device's integration, manufacturer, model, firmware and entity types, and what the card decided it is. It carries no device names, rooms, entity ids, IP or MAC addresses, and it is shown to you before it is copied.
+
 ### Profiles, tile styles and blocks are three different things
 
 A **profile** is what the card decides a device *is* — relay, dimmer, cover, sensor, input, and so on — from its entities, refined by Shelly model. It drives the badge, the default chips and the default layout. You can override it per device if the guess is wrong.

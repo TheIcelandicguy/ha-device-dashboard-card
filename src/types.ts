@@ -984,6 +984,9 @@ export interface HADevice {
   device_id: string;
   name: string;
   area?: string;
+  /** Registry `manufacturer`, as the integration reported it. Read by the
+   *  detection report; `isShelly` is the already-decided form the card uses. */
+  manufacturer?: string;
   model?: string;
   /** Registry `model_id` — the manufacturer's machine-readable model key
    *  (`SNSW-001P16EU`), where `model` is the display name ("Shelly Plus 1PM").
@@ -1069,6 +1072,7 @@ declare global {
       name: string;
       description: string;
       preview?: boolean;
+      build?: string;
       documentationURL?: string;
     }>;
   }
