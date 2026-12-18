@@ -9,7 +9,8 @@
  * Scopes are the rungs of the family ladders in `cascade.ts`. They are not the
  * same set for every family, and `scopeCanSet` is the single place that says so.
  */
-import type { HADevice, DeviceProfile, HADeviceDashboardConfig } from './types';
+import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } from './types';
+import { FACTORY_DEFAULTS } from './helpers';
 
 /** Where the user is editing. */
 export type DesignScope =
@@ -212,6 +213,39 @@ export const DEVICE_ONLY_KEYS: string[] = [
   'confirm_off',
 ];
 
+/**
+ * The keys of a device's block that are its LOOK — what "Reset look" clears.
+ *
+ * Everything else in the block is what the device does or shows: its input
+ * actions, the confirm-off guard, borrowed sensors, a forced type, the energy
+ * entity, hidden entities, radio presets, which chips it lists. An allow-list
+ * of look keys rather than of content keys, so a key added to `DeviceStyle`
+ * later survives a reset until someone decides it is a look.
+ */
+export const DEVICE_LOOK_KEYS: string[] = [
+  'theme', 'color', 'tile_style', 'power_monitor_variant', 'tile_layout',
+  'show_graphs', 'elements',
+  'bg_image', 'bg_image_size',
+  'tile_icon', 'tile_icon_off', 'tile_icon_speed', 'tile_icon_size', 'entity_animations',
+];
+
+/** `device_styles` with every look key removed — undefined when nothing is left. */
+export function keepDeviceContent(
+  styles: Record<string, DeviceStyle> | undefined,
+): Record<string, DeviceStyle> | undefined {
+  if (!styles) return undefined;
+  const out: Record<string, DeviceStyle> = {};
+  for (const [id, block] of Object.entries(styles)) {
+    if (!block || typeof block !== 'object') continue;
+    const kept: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(block)) {
+      if (v !== undefined && !DEVICE_LOOK_KEYS.includes(k)) kept[k] = v;
+    }
+    if (Object.keys(kept).length) out[id] = kept as DeviceStyle;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export const ALL_DESIGN_KEYS: string[] = [
   ...DESIGN_KEYS.tile, ...DESIGN_KEYS.container, ...DESIGN_KEYS.chrome,
 ];
@@ -254,8 +288,17 @@ export function collectOverrides(
   // Card level: the design keys, minus `style` — its palette keys are compared
   // against the theme below rather than counted wholesale, or every themed card
   // would report one permanent "change".
-  push(GLOBAL_SCOPE, config as unknown as Record<string, unknown>,
-    ALL_DESIGN_KEYS.filter(k => k !== 'style' && k !== 'theme' && k !== 'tileGap'));
+  //
+  // A value equal to the factory default is not a change either. A card made
+  // in the GUI is seeded with the factory look (`tile_style: 'default'`,
+  // `tile_size: 'md'`, `columns: 3`), so a card nobody had touched opened on
+  // "◆ 3 changes". Card level only: lower down, the same value is an override
+  // of whatever the card says.
+  const factory = FACTORY_DEFAULTS as Record<string, unknown>;
+  const card = config as unknown as Record<string, unknown>;
+  push(GLOBAL_SCOPE, card,
+    ALL_DESIGN_KEYS.filter(k => k !== 'style' && k !== 'theme' && k !== 'tileGap'
+      && !(factory[k] !== undefined && card[k] === factory[k])));
 
   const style = (config.style ?? {}) as Record<string, unknown>;
   for (const [k, v] of Object.entries(style)) {

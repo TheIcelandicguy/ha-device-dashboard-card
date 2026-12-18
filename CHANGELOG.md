@@ -33,6 +33,9 @@ to the committed file without a live instance. Detection results are unchanged.
 
 ### Fixed
 
+- **Styling the unassigned room from the editor did nothing.** Design's "No room"
+  scope saved its block under an empty key, while the card reads `No Area`. It
+  writes the right key now and picks up a block saved the old way.
 - **The detail sheet showed the wrong brightness.** It divided a value that was
   already a percentage by 255, so a light at 65% read "25%", and dragging the
   slider past about 40% of its travel set the light to full. The slider now runs
@@ -106,6 +109,51 @@ to the committed file without a live instance. Detection results are unchanged.
   the detail sheet is a dialog and closes on Escape, its entity rows and the
   tappable input rows act on Enter and Space, and the icon-only buttons (cover
   ▲ ■ ▼, thermostat − +, ‹ ›, ✕) have names.
+- **"Deselect all" in the editor's sensor chip sections hid every chip while
+  the section said "All shown".** Electrical, Environmental, Device info and
+  Alerts read an empty list as "everything"; the card reads it as "nothing".
+  They now show what is really selected, and unticking one chip from the
+  default removes that chip instead of leaving only it.
+- **Editing an embedded card in its form lost earlier fields.** Each change was
+  built on the config the form was first given.
+- **The YAML tab's text did not always parse back.** A hex colour came out as a
+  comment, a title containing `: ` broke the document, and a list inside a list
+  was written as a map. Strings are quoted where they need it, and Copy works
+  on plain-http Home Assistant.
+- **"Reset look" deleted more than the look,** in one click: input actions,
+  confirm-off, borrowed sensors and the other per-device settings, embedded
+  cards, radio stations, light labels and the Needs attention settings. It
+  keeps those now and asks for a second click, like "Reset everything".
+- **A view's "n/total" in the editor counted devices the card does not show.**
+  It ignored `show_offline`, the `devices` list, `hidden_devices` and a
+  device's forced type. The card and the editor share that step now.
+- **"Smart tile styles" did nothing on a card made in the editor,** because the
+  seeded `tile_style: default` counted as a card-wide style. A card-level
+  `default` now reads as unset. A new card also no longer opens on
+  "3 changes".
+- **A tile style could not be set back to Default below the card.** Picking
+  Default on a view, room, type or device cleared the override, so the layer
+  went back to whatever it inherited. Default is now a real choice there, with
+  Inherit beside it, and the inherited style is the one shown as in force. The
+  energy window and the Views tab's overrides work the same way, and the Views
+  tab offers the same styles as Design, saved ones included.
+- **Jumping to a Design section from a notice** landed on the last scope used
+  instead of Global, where the section is. And Design kept editing a view that
+  had been deleted or whose id had changed.
+- **Cleared settings left empty entries behind** in `device_styles`,
+  `profile_styles`, `style` and views, which the editor then counted as set.
+- **Colour rows showed Warm Dusk's colours on every theme** for anything not
+  overridden, and saving or stashing a palette on a card with no `theme` key
+  stored nothing.
+- **Expand all on the Design tab** opened two sections of thirteen.
+- **Download as file** saved the detection report from before a change of
+  discovery mode or scope, when the report panel was open.
+- **A Shelly Cloud reply or a snapshot file with the wrong shape** could break
+  the editor. Cloud images are taken from `https` only, and a file is checked
+  before it replaces the card's config.
+- The editor remembers the Design scope per browser instead of per card title,
+  warns when every view uses the Glance layout or names a deleted saved style,
+  and no longer leaves a stylesheet in the edit dialog after it closes.
 
 ### A glance layout for wall panels
 

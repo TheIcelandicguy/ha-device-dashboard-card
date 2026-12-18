@@ -74,14 +74,24 @@ const LEGACY_VARIANT: Partial<Record<string, PowerMonitorVariant>> = {
   hero: 'big-number', ring: 'gauge', spark: 'graph', hbar: 'compact', list: 'table',
 };
 
-/** device → type → room → view → card → the profile default (smart styles only). */
+/**
+ * device → type → room → view → card → the profile default (smart styles only).
+ *
+ * A card-level `'default'` counts as no card-level style. It is what a card
+ * created in the GUI is seeded with, so reading it as a choice meant "Smart
+ * tile styles" did nothing on every card not written by hand. Below the card
+ * `'default'` is still a real answer — a room can force its tiles back to the
+ * adaptive style — because those layers start out unset.
+ */
 export function rawTileStyle(i: CascadeInput): TileStyle | undefined {
-  return deviceStyle(i)?.tile_style
+  const above = deviceStyle(i)?.tile_style
     ?? profileStyle(i)?.tile_style
     ?? areaStyle(i)?.tile_style
-    ?? i.view?.tile_style
-    ?? i.config.tile_style
-    ?? (i.config.smart_tile_styles ? profileDefaultTileStyle(i.profile, i.device) : undefined);
+    ?? i.view?.tile_style;
+  if (above !== undefined) return above;
+  const card = i.config.tile_style;
+  if (card !== undefined && card !== 'default') return card;
+  return (i.config.smart_tile_styles ? profileDefaultTileStyle(i.profile, i.device) : undefined) ?? card;
 }
 
 /** Unwrap a `custom:<key>` into the built-in style it renders as, plus its def. */
