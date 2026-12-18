@@ -1812,6 +1812,35 @@ try {
     eq('tOr falls back on an unknown key', loc.tOr('graph.nonsense', 'Nonsense'), 'Nonsense');
   }
 
+  // ── entity labels under their device ───────────────────────────────────────
+  // HA composes "<device> <entity>". On the device's own tile the first half is
+  // noise, so it is stripped — by whole word, compared without case or accents.
+  {
+    console.log('\nentity labels — the device name is not said twice');
+    const strip = h.stripDevicePrefix;
+    eq('the device half goes', strip('Oven relay Power', 'Oven relay'), 'Power');
+    eq('case does not matter', strip('OVEN RELAY Power', 'oven relay'), 'Power');
+    eq('a prefix of a WORD is not a prefix', strip('Backpack light', 'Back'), 'Backpack light');
+    eq('nor a prefix of the last word', strip('Kitchen lights Power', 'Kitchen light'), 'Kitchen lights Power');
+    eq('an Icelandic name matches itself', strip('Bílskúr ljós yfir eyju Afl', 'Bílskúr ljós yfir eyju'), 'Afl');
+    eq('with or without its accents', strip('Bilskur ljos yfir eyju Afl', 'Bílskúr ljós yfir eyju'), 'Afl');
+    eq('þ, ð and æ fold the way entity ids do', strip('Thvottahus Baedi Afl', 'Þvottahús Bæði'), 'Afl');
+    eq('the entity named as its device reads once, not twice',
+      strip('Bílskúr ljós yfir eyju Bílskúr Ljós yfir eyju', 'Bílskúr ljós yfir eyju'), 'Bílskúr Ljós yfir eyju');
+    eq('whatever joined the halves goes too', strip('Oven relay - Power', 'Oven relay'), 'Power');
+    eq('a bracketed remainder keeps its bracket', strip('Oven relay (channel 2)', 'Oven relay'), '(channel 2)');
+    eq('nothing left is reported as nothing', strip('Oven relay', 'Oven relay'), '');
+    eq('an unrelated name is untouched', strip('Hall sensor Temperature', 'Oven relay'), 'Hall sensor Temperature');
+    eq('no device name, no change', strip('Hall sensor', undefined), 'Hall sensor');
+    eq('a longer device name than the label is no match', strip('Oven', 'Oven relay'), 'Oven');
+
+    const label = h.entityLabel;
+    eq('entityLabel strips', label('Oven relay Power', 'Oven relay', 'sensor.x'), 'Power');
+    eq('entityLabel never returns empty — the name stays', label('Oven relay', 'Oven relay', 'switch.x'), 'Oven relay');
+    eq('entityLabel falls back when there is no friendly name', label(undefined, 'Oven relay', 'switch.x'), 'switch.x');
+    eq('and when it is blank', label('  ', 'Oven relay', 'switch.x'), 'switch.x');
+  }
+
   // ── detection report ───────────────────────────────────────────────────────
   // Two promises, both checked over every real fixture row rather than a few
   // invented ones: nothing personal gets out, and nothing detection reads is

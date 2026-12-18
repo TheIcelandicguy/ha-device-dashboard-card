@@ -1,7 +1,7 @@
 import { html, nothing, TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import { renderAnimSvg } from '../anim-icons';
-import { formatPower, getIntegrationLabel, isPrivateIp, delegatableEntities, DELEGATE_FEATURES, genLabel } from '../helpers';
+import { formatPower, getIntegrationLabel, isPrivateIp, delegatableEntities, DELEGATE_FEATURES, genLabel, entityLabel } from '../helpers';
 import type { EntityAnimationType, TileBlockId, HassAttrs } from '../types';
 import type { TileCtx, SensorChip } from './tile-context';
 import { renderInputRow, renderEffectPicker } from './tile-parts';
@@ -329,7 +329,7 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
           ${relayEnts.map(e => {
             const s = hass.states[e.entity_id];
             const on = s?.state === 'on';
-            const name = (s?.attributes as HassAttrs)?.friendly_name ?? e.entity_id;
+            const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, e.entity_id);
             return html`
               <div class="relay-ch-row">
                 <span class="relay-ch-dot ${on ? 'on' : ''}"></span>

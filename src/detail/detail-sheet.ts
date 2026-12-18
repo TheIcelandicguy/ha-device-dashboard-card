@@ -2,6 +2,7 @@ import { html, nothing, TemplateResult } from 'lit';
 import {
   formatCurrent, formatEnergy, formatPower, formatTemp, formatUptime, formatVoltage, rssiToQuality,
   entityTier,
+  entityLabel,
 } from '../helpers';
 import type { HassAttrs, HAEntity } from '../types';
 import type { TileCtx } from '../tiles/tile-context';
@@ -104,7 +105,7 @@ function renderSheetEntityList(ctx: TileCtx): TemplateResult {
 
   const row = (e: HAEntity, secondary: boolean) => {
     const s = hass.states[e.entity_id];
-    const name = (s?.attributes as HassAttrs)?.friendly_name ?? e.entity_id;
+    const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, e.entity_id);
     const state = s?.state ?? 'unknown';
     const unit = (s?.attributes as HassAttrs)?.unit_of_measurement ?? '';
     const isToggle = e.domain === 'switch' || e.domain === 'light' || e.domain === 'input_boolean';
@@ -203,7 +204,7 @@ function renderSheetRelay(ctx: TileCtx): TemplateResult {
           ${channels.map(ch => {
             const s = hass.states[ch.entity_id];
             const isOn = s?.state === 'on';
-            const name = (s?.attributes as HassAttrs)?.friendly_name ?? ch.entity_id;
+            const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, ch.entity_id);
             // Match this channel's own power sensor by its `_switch_N`/`_relay_N`
             // token, not a bare digit (which also hits digits in the MAC slug and
             // could return another channel's reading).
@@ -416,7 +417,7 @@ function renderSheetUni(ctx: TileCtx): TemplateResult {
           const s = hass.states[e.entity_id];
           const val = s?.state ?? '—';
           const unit = (s?.attributes as HassAttrs)?.unit_of_measurement ?? '';
-          const name = (s?.attributes as HassAttrs)?.friendly_name ?? e.entity_id;
+          const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, e.entity_id);
           return html`<div class="ds-channel-row"><span class="ds-channel-name">${name}</span><span>${val} ${unit}</span></div>`;
         })}
       </div>` : nothing}
@@ -427,7 +428,7 @@ function renderSheetUni(ctx: TileCtx): TemplateResult {
           ${outputs.map(ch => {
             const s = hass.states[ch.entity_id];
             const isOn = s?.state === 'on';
-            const name = (s?.attributes as HassAttrs)?.friendly_name ?? ch.entity_id;
+            const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, ch.entity_id);
             return html`
               <div class="ds-channel-row">
                 <span class="ds-channel-name">${name}</span>
@@ -476,7 +477,7 @@ function renderSheetGeneric(ctx: TileCtx): TemplateResult {
         <div class="ds-section-title">${t('detail.controls')}</div>
         ${virtuals.map(e => {
           const s = hass.states[e.entity_id];
-          const name = (s?.attributes as HassAttrs)?.friendly_name ?? e.entity_id;
+          const name = entityLabel((s?.attributes as HassAttrs)?.friendly_name, device.name, e.entity_id);
           const state = s?.state ?? 'unknown';
           return html`<div class="ds-channel-row"><span class="ds-channel-name">${name}</span><span>${state}</span></div>`;
         })}

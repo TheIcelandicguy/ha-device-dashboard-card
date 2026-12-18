@@ -1917,18 +1917,56 @@ function pairedOutput(device: HADevice, inputNum: number | null, profile: Device
   return undefined;
 }
 
+/** A name reduced to the words it is compared by: lower case, accents folded
+ *  (á → a, ö → o), and the letters that have no accent to strip spelled out
+ *  (þ → th, ð → d, æ → ae, ß → ss). Home Assistant builds entity ids from a
+ *  name the same way, so "Bílskúr" and "bilskur" are the same word here — and a
+ *  device renamed with or without its accents still matches its entities. */
+export function nameWords(name: string): Array<{ word: string; end: number }> {
+  const out: Array<{ word: string; end: number }> = [];
+  for (const m of (name ?? '').matchAll(/[\p{L}\p{N}]+/gu)) {
+    const word = m[0].toLowerCase()
+      .replace(/þ/g, 'th').replace(/ð/g, 'd').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/ø/g, 'o')
+      .normalize('NFD').replace(/\p{M}+/gu, '');
+    out.push({ word, end: (m.index ?? 0) + m[0].length });
+  }
+  return out;
+}
+
 /** HA's friendly name is "<device> <entity>", so on the device's own tile the
  *  device half is noise ("Oven relay Oven relay"). Strip it. One definition —
  *  the tile label, the chip, the editor's rows and the channel row had five
  *  near-copies that could disagree. Returns '' when nothing is left, so each
- *  caller picks its own fallback. */
+ *  caller picks its own fallback; `entityLabel` is the caller for the common
+ *  case.
+ *
+ *  Matched word by word, never as a substring: a device called "Back" must not
+ *  eat the front of "Backpack light" and leave "pack light", which a plain
+ *  startsWith did. Words are compared folded (see `nameWords`), so case and
+ *  accents do not matter. It strips once: when the entity's own name repeats
+ *  the device's ("Garage light Garage Light"), what is left is that name, read
+ *  once — not nothing. */
 export function stripDevicePrefix(friendly: string, deviceName: string | undefined): string {
   const label = (friendly ?? '').trim();
-  const prefix = (deviceName ?? '').trim();
-  if (prefix && label.toLowerCase().startsWith(prefix.toLowerCase())) {
-    return label.slice(prefix.length).trim();
+  const prefix = nameWords(deviceName ?? '');
+  if (!prefix.length) return label;
+  const words = nameWords(label);
+  if (words.length < prefix.length) return label;
+  for (let i = 0; i < prefix.length; i++) {
+    if (words[i].word !== prefix[i].word) return label;
   }
-  return label;
+  // Cut after the last matched word, then drop whatever joined the two halves.
+  return label.slice(words[prefix.length - 1].end).replace(/^[^\p{L}\p{N}([]+/u, '').trim();
+}
+
+/** The label for one of a device's entities, shown under that device: its
+ *  friendly name without the device's name in front. Never empty — when the
+ *  entity is named exactly as the device, the name stays; with no friendly name
+ *  at all, `fallback` (usually the entity id). */
+export function entityLabel(friendly: unknown, deviceName: string | undefined, fallback: string): string {
+  const full = typeof friendly === 'string' ? friendly.trim() : '';
+  if (!full) return fallback;
+  return stripDevicePrefix(full, deviceName) || full;
 }
 
 /** Row label: whatever HA calls the entity, minus the device-name prefix, so a

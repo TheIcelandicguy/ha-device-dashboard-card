@@ -40,7 +40,7 @@ import {
   formatUptime, formatApparentPower, formatReactivePower,
   formatFrequency, formatHumidity, formatIlluminance, formatPpm, formatPercent,
   detectInputChannels, detectShellyGen, shellyClickTypes, shellyInputChannel, shellyHostname,
-  deviceSensorValues, attachExtraSensors, stripDevicePrefix, colorAt, formatReading,
+  deviceSensorValues, attachExtraSensors, stripDevicePrefix, entityLabel, colorAt, formatReading,
   getIntegrationLabel, genLabel,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
@@ -2528,7 +2528,7 @@ export class HADeviceDashboard extends LitElement {
         return {
           entityId: e.entity_id,
           domain: e.domain as 'select' | 'number' | 'button' | 'text' | 'switch',
-          label: (attrs.friendly_name as string) ?? e.entity_id.split('.').pop()!.replace(/_/g, ' '),
+          label: entityLabel(attrs.friendly_name, device.name, e.entity_id.split('.').pop()!.replace(/_/g, ' ')),
           value: s?.state ?? 'unavailable',
           options: attrs.options as string[] | undefined,
           min: attrs.min as number | undefined,
