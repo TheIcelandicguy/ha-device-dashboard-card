@@ -167,12 +167,16 @@ export class HddCard extends LitElement {
       const loader = (window as unknown as { loadCardHelpers?: () => Promise<any> }).loadCardHelpers;
       const helpers = loader ? await loader() : undefined;
       // config changed again while awaiting — abandon this build
-      if (!helpers || JSON.stringify(this.config) !== key) return;
+      if (JSON.stringify(this.config) !== key) return;
+      // Helpers not there yet (Lovelace still loading): forget the attempt, or
+      // `_builtKey` would say this config is done and nothing would ever retry.
+      if (!helpers) { this._builtKey = ''; return; }
       const el: HTMLElement = helpers.createCardElement(this.config);
       if (this.hass) (el as unknown as { hass: unknown }).hass = this.hass;
       this._el = el;
     } catch {
       this._el = undefined;
+      if (this._builtKey === key) this._builtKey = '';
     }
   }
 

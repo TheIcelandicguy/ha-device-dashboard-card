@@ -28,6 +28,21 @@ to set it is a Utility Meter helper that belongs to no device.
 
 ---
 
+## Unreleased — a device type's accent colour
+
+Design → pick a device type. `profile_styles[type].color` could only be set in
+YAML.
+
+**What to look at:** the new **This type — colour** block under Card chrome. The
+swatch shows the colour in force; the reset arrow appears once the type has its
+own.
+
+| Before | After |
+|---|---|
+| ![Type scope before](images/editor/v1.8.0-type-colour-before.png) | ![Type scope with the colour block](images/editor/v1.8.0-type-colour-after.png) |
+
+---
+
 ## Unreleased — scopes below Global can say "Inherit", and "Default" means Default
 
 Design → pick a room (or a view, a type, a device) → Tile. The tile-style picker
