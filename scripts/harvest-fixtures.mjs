@@ -121,10 +121,9 @@ const NOTE = 'Real registry rows, scrubbed. Regenerate with scripts/harvest-fixt
 // instance. For when a rule changes and the hardware is not to hand.
 if (process.argv.includes('--rescrub')) {
   const data = JSON.parse(readFileSync(OUT, 'utf8'));
-  for (const row of data.devices) {
-    row.name = scrub(row.name);
-    if (row.sw_version) row.sw_version = scrub(row.sw_version);
-  }
+  // Ids only. Names and versions are already scrubbed, and scrubbing a fake
+  // again renumbers it, which re-keys the rows detection-expected.json
+  // is recorded against.
   synthesiseIds(data.devices);
   writeFileSync(OUT, JSON.stringify({ ...data, note: NOTE }, null, 1) + '\n');
   console.log(`re-scrubbed ${data.devices.length} rows in ${OUT}`);

@@ -1082,7 +1082,7 @@
    "model": "Shelly Wall Display",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260609-205046/2.7.1-aabbcc000001",
+   "sw_version": "20260609-205046/2.7.1-aabbcc000002",
    "entities": [
     {
      "entity_id": "binary_sensor.d33_1",
@@ -4327,7 +4327,7 @@
    "manufacturer": "Shelly",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260609-205046/2.7.1-aabbcc000001",
+   "sw_version": "20260609-205046/2.7.1-aabbcc000002",
    "entities": [
     {
      "entity_id": "device_tracker.d127_1",
@@ -4420,7 +4420,7 @@
    "manufacturer": "Shelly",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260729-151641/2.7.3-aabbcc000002",
+   "sw_version": "20260729-151641/2.7.3-aabbcc000004",
    "entities": [
     {
      "entity_id": "device_tracker.d133_1",
@@ -5758,7 +5758,7 @@
    "model": "Shelly Wall Display",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260803-150127/2.7.4-aabbcc000003",
+   "sw_version": "20260803-150127/2.7.4-aabbcc000001",
    "entities": [
     {
      "entity_id": "binary_sensor.d153_1",
@@ -5891,7 +5891,7 @@
    "model": "Shelly Wall Display XL",
    "model_id": "SAWD-3A1XE10EU2",
    "hw_version": "gen2",
-   "sw_version": "20260803-150127/2.7.4-aabbcc000003",
+   "sw_version": "20260803-150127/2.7.4-aabbcc000001",
    "entities": [
     {
      "entity_id": "binary_sensor.d154_1",
@@ -6064,7 +6064,7 @@
    "model": "Shelly Wall Display",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260803-150127/2.7.4-aabbcc000003",
+   "sw_version": "20260803-150127/2.7.4-aabbcc000001",
    "entities": [
     {
      "entity_id": "binary_sensor.d155_1",
@@ -7734,7 +7734,7 @@
    ]
   },
   {
-   "name": "shellyplussmoke-aabbcc000004",
+   "name": "shellyplussmoke-aabbcc000005",
    "integration": "shelly",
    "manufacturer": "Shelly",
    "model": "Shelly Plus Smoke",
@@ -9238,7 +9238,7 @@
    "model": "Shelly Wall Display",
    "model_id": "SAWD-0A1XX10EU1",
    "hw_version": "gen2",
-   "sw_version": "20260609-205046/2.7.1-aabbcc000001",
+   "sw_version": "20260609-205046/2.7.1-aabbcc000002",
    "entities": [
     {
      "entity_id": "device_tracker.d200_1",
