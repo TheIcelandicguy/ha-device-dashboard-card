@@ -6,8 +6,9 @@ Python backend). TypeScript + Lit 3, bundled by Rollup to a single committed fil
 `hass` object — Shelly/BTHome by default, or every HA device in universal mode —
 and renders a device-centric fleet dashboard.
 
-Current version **1.7.0** (`package.json`; `BUILD_TAG` in `src/index.ts` and the
-Lovelace resource's `?v=` follow it). Repo
+Current version **1.7.0** (`package.json`; `BUILD_TAG` in `src/index.ts` follows
+it — `check:docs` fails otherwise — and the Lovelace resource's `?v=` starts
+with it). Repo
 `TheIcelandicguy/ha-device-dashboard-card`, local folder
 `E:\shelly-dashboard-card`, trunk `master`.
 
@@ -56,7 +57,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 
 ## Commands
 
-- `npm run build` — production bundle (also auto-deploys to `Z:\www\community\ha-device-dashboard\` if `Z:` is mapped).
+- `npm run build` — production bundle (also auto-deploys to `Z:\www\community\ha-device-dashboard\` on Windows when `Z:\configuration.yaml` exists; anywhere else the deploy is skipped and nothing is created).
 - `npm run watch` — rebuild + auto-deploy on change.
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — ESLint over `src`.
@@ -105,6 +106,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
 - `.\update.ps1` — git-sync (`reset --hard origin/<branch>`) + build + report build tag.
+  Refuses to run while `git status` shows changes outside `dist/`; `-Force` overrides.
 
 ## Source of truth
 
@@ -491,8 +493,12 @@ Module). Hard-refresh HA after deploying.
 and HA's service worker keep serving the response they cached under that same URL.
 On 2026-08-31 a full day of builds reached `Z:` without one of them reaching the
 dashboard, and it read as "the feature didn't work". `npm run build` now runs
-`scripts/bump-resource.mjs`, which rewrites `?v=` to the current `BUILD_TAG` over
-HA's WebSocket API (Lovelace resources are not in the REST API). For the token it
+`scripts/bump-resource.mjs`, which rewrites `?v=` over HA's WebSocket API
+(Lovelace resources are not in the REST API). The value is
+`<BUILD_TAG>-<first 8 hex of the bundle's sha256>` (`scripts/resource-version.mjs`),
+e.g. `?v=v1.7.0-5dbe7a51`: `BUILD_TAG` alone only changes at a release, so every
+build in between used to report "already at ?v=v1.7.0" and the browser kept the
+bundle it had. The hash moves whenever the built bytes do. For the token it
 reads `HA_TOKEN`, or failing that a **`.ha-token`** file in the repo root —
 gitignored, and it keeps the secret off the command line and out of shell history
 the way `setx HA_TOKEN <value>` does not. (`HA_URL` defaults to
@@ -500,4 +506,6 @@ the way `setx HA_TOKEN <value>` does not. (`HA_URL` defaults to
 without a token — it prints the URL to set by hand instead. It is skipped in `npm run watch`. `npm run deploy:bump` runs it alone.
 
 So: if a change is definitely in `dist` but not on screen, check the console
-`BUILD_TAG` against the `?v=` on the resource before debugging the code.
+`BUILD_TAG` against the start of the `?v=` on the resource before debugging the
+code — and, between releases, the hash after it against the build
+(`npm run deploy:bump` sets it and prints the value).

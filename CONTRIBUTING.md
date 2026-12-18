@@ -2,11 +2,18 @@
 
 ## Getting set up
 
+Node 22 or newer (`engines` in `package.json`; the scripts use the built-in
+`WebSocket`).
+
 ```bash
 npm ci
-npm run build     # bundles to dist/ (and copies to Z:\www\community\… if mapped)
+npm run build     # bundles to dist/
 npm run watch     # rebuild on change
 ```
+
+The build also copies the bundle into a Home Assistant config, but only on
+Windows with that config mapped to `Z:` (it looks for `Z:\configuration.yaml`).
+Everywhere else that step is skipped and writes nothing.
 
 `dist/ha-device-dashboard.js` is **committed** — it is what HACS serves. Build
 and commit it with your change, or CI will fail on a stale bundle.
@@ -18,6 +25,7 @@ npm run typecheck
 npm run lint
 npm test          # card logic, detection, palette, config-builder, + the docs checker
 npm run check:docs
+python check_docs.py   # CLAUDE.md against the source (standard library only)
 ```
 
 CI runs all of these plus a build and a stale-`dist` check.
@@ -87,7 +95,9 @@ Three things worth knowing before you start:
 1. `CHANGELOG.md`: turn **Unreleased** into `## vX.Y.Z — YYYY-MM-DD`.
 2. `package.json`: bump `version` to match. `npm run check:docs` fails if the two
    disagree, or if `OVERVIEW.md` still names the old one.
-3. `src/index.ts`: set a fresh `BUILD_TAG`, then `npm run build`.
+3. `src/index.ts`: set `BUILD_TAG` to `vX.Y.Z`, then `npm run build`.
+   `npm run check:docs` fails if it does not start with `v` + the `package.json`
+   version.
 4. Commit, tag `vX.Y.Z`, push both.
 5. `gh release create vX.Y.Z --notes-file ...`
 6. Nothing — `.github/workflows/release-asset.yml` attaches the bundle for you
@@ -134,7 +144,10 @@ matched every device named "Shelly…", and the BLU Gateway — a mains WiFi Gen
 unit whose name says Bluetooth — resolving to `ble`.
 
 **`detection-expected.json` records what the code does today, not what is
-correct.** A failure means detection changed. Read the diff and decide:
+correct.** A failure means detection changed. Read the diff and decide. The
+suite also fails when it has nothing to compare: no expected file, a fixture row
+with no recorded expectation (re-bless to record it), a hand-checked row whose
+fixture has gone, or a fixture file under 100 rows.
 
 ```bash
 npm run test:detection            # compare

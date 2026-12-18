@@ -36,9 +36,19 @@ const FIXTURES = join('scripts', 'fixtures', 'detection-devices.json');
 const EXPECTED = join('scripts', 'fixtures', 'detection-expected.json');
 const BLESS = process.argv.includes('--bless');
 const OUT = '.tmp-detectiontest';
+/** The fixtures hold 200+ rows. Far fewer means the file was truncated or
+ *  replaced, and a suite that compares three rows proves nothing. */
+const MIN_ROWS = 100;
 
 if (!existsSync(FIXTURES)) {
   console.error(`No ${FIXTURES}. Harvest one with: node scripts/harvest-fixtures.mjs`);
+  process.exit(1);
+}
+// Without the record there is nothing to compare against, and every row would
+// count as merely "new" — a run that checks nothing must not print OK.
+if (!existsSync(EXPECTED) && !BLESS) {
+  console.error(`No ${EXPECTED} — nothing to compare against.`);
+  console.error('Record one with: npm run test:detection -- --bless');
   process.exit(1);
 }
 
@@ -55,6 +65,10 @@ try {
   const h = createRequire(import.meta.url)(join(process.cwd(), OUT, 'helpers.js'));
 
   const { devices } = JSON.parse(readFileSync(FIXTURES, 'utf8'));
+  if (!Array.isArray(devices) || devices.length < MIN_ROWS) {
+    throw new Error(`${FIXTURES} has ${Array.isArray(devices) ? devices.length : 'no'} rows; `
+      + `expected at least ${MIN_ROWS}. Truncated, or not the harvested file?`);
+  }
   const prior = existsSync(EXPECTED) ? JSON.parse(readFileSync(EXPECTED, 'utf8')) : { devices: {} };
   const priorRows = prior.devices ?? {};
 
@@ -118,10 +132,10 @@ try {
   } else {
     const checked = [];
     const drifted = [];
-    let missing = 0;
+    const missing = [];
     for (const [key, got] of Object.entries(now)) {
       const want = priorRows[key];
-      if (!want) { missing++; continue; }
+      if (!want) { missing.push(key); continue; }
       const same = want.profile === got.profile && want.gen === got.gen
         && want.label === got.label && want.shellyGen === got.shellyGen;
       if (same) continue;
@@ -145,8 +159,26 @@ try {
       console.log(drifted.join('\n'));
       console.log('\n  If these are improvements: npm run test:detection -- --bless');
     }
-    if (missing) console.log(`  ${missing} new row(s) with no recorded expectation — re-bless to record them.`);
-    if (gone.length) console.log(`  ${gone.length} recorded row(s) no longer in the fixtures.`);
+    // A row with no expectation is a row nothing checks. Failing here is what
+    // makes "add a fixture" and "record what it detects as" one step.
+    if (missing.length) {
+      failures += missing.length;
+      console.log(`\n  ${missing.length} fixture row(s) with no recorded expectation — nothing checks them:`);
+      console.log(missing.map(k => `  ${k}`).join('\n'));
+      console.log('\n  Record them with: npm run test:detection -- --bless');
+    }
+    // A hand-checked expectation whose fixture row is gone is a regression test
+    // that silently stopped running. A plain recorded row going away is only
+    // drift in the record, so it is reported and left to the next bless.
+    const goneChecked = gone.filter(k => priorRows[k]?.why);
+    if (goneChecked.length) {
+      failures += goneChecked.length;
+      console.log(`\n  ${goneChecked.length} HAND-CHECKED case(s) no longer have a fixture row:`);
+      console.log(goneChecked.map(k => `  ${k}\n      checked: ${priorRows[k].why}`).join('\n'));
+      console.log('\n  Restore the row (or its key: integration/name), or drop the note deliberately by re-blessing.');
+    }
+    const goneOther = gone.length - goneChecked.length;
+    if (goneOther) console.log(`  ${goneOther} recorded row(s) no longer in the fixtures — re-bless to drop them.`);
     if (!failures) console.log(`  ✓ every device detects as recorded`);
 
     // A coverage line, because the point of this file is breadth.
