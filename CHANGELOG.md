@@ -5,6 +5,26 @@ installs from them.
 
 ## Unreleased
 
+### Fixed
+
+- **The detail sheet showed the wrong brightness.** It divided a value that was
+  already a percentage by 255, so a light at 65% read "25%", and dragging the
+  slider past about 40% of its travel set the light to full. The slider now runs
+  1 to 100 and agrees with the tile.
+- **Needs attention had no colour.** Its border, tint, count badge and offline
+  icon read a custom property that nothing defined, which left the badge
+  near-invisible on dark themes. They follow the offline colour again, and the
+  TRV preset buttons get their border back for the same reason.
+- **`show_offline: false` did not follow the devices.** The filter was applied
+  once and cached, so a device that came back online stayed missing and one
+  that dropped off kept its tile until the config or the registry changed.
+- **Room cards on the unassigned room vanished in other languages.**
+  `area_cards` and the room's energy window were looked up under the translated
+  heading instead of the `No Area` key, so they only worked in English.
+- **Tapping a scene tile also opened the detail sheet,** and its press ripple
+  never played. The tile is now a control in its own right, reachable by
+  keyboard.
+
 ### A glance layout for wall panels
 
 A 4-inch wall display read from across a room is not a small monitor, and the

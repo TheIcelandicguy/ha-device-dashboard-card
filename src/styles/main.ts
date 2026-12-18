@@ -1271,7 +1271,7 @@ export const mainCss = css`
 
     .trv-presets { display:flex; flex-wrap:wrap; gap:4px; justify-content:center; margin-top:6px; }
 
-    .trv-preset-btn { font-size:11px; padding:3px 8px; border-radius:12px; border:1px solid var(--sc-border); background:transparent; color:var(--sc-text-primary); cursor:pointer; white-space:nowrap; }
+    .trv-preset-btn { font-size:11px; padding:3px 8px; border-radius:12px; border:1px solid var(--sc-tile-border); background:transparent; color:var(--sc-text-primary); cursor:pointer; white-space:nowrap; }
 
     .trv-preset-btn.active { background:var(--sc-accent,#e67e22); border-color:var(--sc-accent,#e67e22); color:#fff; }
 
@@ -1401,15 +1401,15 @@ export const mainCss = css`
 
     /* One-time notice: native controls available but off by default */
     /* Needs attention — fleet summary above the rooms. */
-    .attention { margin:0 0 10px; border:1px solid color-mix(in srgb,var(--sc-offline-color) 30%,transparent);
-      border-radius:12px; background:color-mix(in srgb,var(--sc-offline-color) 7%,transparent); overflow:hidden; }
+    .attention { margin:0 0 10px; border:1px solid color-mix(in srgb,var(--sc-offline-dot) 30%,transparent);
+      border-radius:12px; background:color-mix(in srgb,var(--sc-offline-dot) 7%,transparent); overflow:hidden; }
     .att-hdr { display:flex; align-items:center; gap:8px; padding:9px 12px; cursor:pointer; user-select:none; }
-    .att-hdr:hover { background:color-mix(in srgb,var(--sc-offline-color) 10%,transparent); }
+    .att-hdr:hover { background:color-mix(in srgb,var(--sc-offline-dot) 10%,transparent); }
     .att-caret { color:var(--sc-text-muted); font-size:11px; }
     .att-title { font-size:13px; font-weight:700; color:var(--sc-text-primary); }
     .att-count { min-width:20px; height:20px; padding:0 6px; border-radius:10px; display:inline-flex;
       align-items:center; justify-content:center; font-size:11px; font-weight:800;
-      background:var(--sc-offline-color); color:#1e1a17; }
+      background:var(--sc-offline-dot); color:#1e1a17; }
     .att-fw-chip { margin-left:auto; font-size:11px; color:var(--sc-text-secondary); }
     /* Grouping by integration. Only rendered once a fleet spans more than one,
        so a Shelly-only card looks exactly as it always did. */
@@ -1436,7 +1436,7 @@ export const mainCss = css`
       background:rgba(255,255,255,.03); color:var(--sc-text-primary); }
     .att-row:hover { background:rgba(255,255,255,.07); border-color:rgba(255,255,255,.10); }
     .att-icon { width:14px; text-align:center; font-size:11px; }
-    .att-offline .att-icon { color:var(--sc-offline-color); }
+    .att-offline .att-icon { color:var(--sc-offline-dot); }
     .att-alert .att-icon, .att-battery .att-icon { color:var(--sc-power-color); }
     .att-update .att-icon { color:var(--sc-accent); }
     .att-name { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
