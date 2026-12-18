@@ -52,7 +52,7 @@
   "bthome/Shelly BLU H&T CFB7": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other",
+   "gen": "ble",
    "shellyGen": "ble",
    "why": "A BLU sensor reaching HA through BTHome, not the Shelly integration. ble by name because BTHome supplies no Shelly model_id."
   },
@@ -92,99 +92,99 @@
    "gen": "other"
   },
   "device_pulse/Shelly 1PM Gen3 115": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 3
   },
   "device_pulse/Shelly BLU Gateway Gen3 123": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "device_pulse/Shelly Button1 54": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 1
   },
   "device_pulse/Shelly Dimmer 2 13": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "dimmer",
+   "label": "Dimmer",
+   "gen": 1
   },
   "device_pulse/Shelly Dimmer Gen3 112": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "dimmer",
+   "label": "Dimmer",
+   "gen": 3
   },
   "device_pulse/Shelly Door/Window 2 42": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "device_pulse/Shelly i3 109": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 1
   },
   "device_pulse/Shelly I4 Gen3 167": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 3
   },
   "device_pulse/Shelly Plug S 67": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "plug",
+   "label": "Plug",
+   "gen": 1
   },
   "device_pulse/Shelly Plus 1PM 183": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 2
   },
   "device_pulse/Shelly Plus 1PM 39": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 2
   },
   "device_pulse/Shelly Plus 2PM 64": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 2
   },
   "device_pulse/Shelly Plus I4 61": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 2
   },
   "device_pulse/Shelly Plus Smoke 92": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "device_pulse/Shelly RGBW2 26": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "rgb",
+   "label": "RGB",
+   "gen": 1
   },
   "device_pulse/Shelly Wall Display 16": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2
   },
   "device_pulse/Shelly Wall Display 182": {
-   "profile": "sensor",
-   "label": "Sensor",
+   "profile": "wall_display",
+   "label": "Display",
    "gen": "other"
   },
   "device_pulse/Shelly Wall Display XL 127": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2
   },
   "device_pulse/Smart water valve 106": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "valve",
+   "label": "Valve",
+   "gen": 3
   },
   "gecko/inYT 61 v46.0 150": {
    "profile": "climate",
@@ -594,102 +594,102 @@
   "netgear/Shelly 108": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 111": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 114": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 117": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 118": {
    "profile": "plug",
    "label": "Plug",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 125": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 129": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 15": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 165": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "netgear/Shelly 18": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 19": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 28": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 41": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 43": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 55": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 60": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 63": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 66": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Shelly 69": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 1
   },
   "netgear/Shelly 93": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "netgear/Signify Netherlands B.V. 46": {
    "profile": "sensor",
@@ -748,173 +748,173 @@
   },
   "shelly/Bílskúr Forstofa": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/Bílskúr Ljós stofa": {
    "profile": "dimmer",
    "label": "Dimmer",
-   "gen": "other",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/Bílskúr Svefnherbergi": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/BLU Gateway Ofnastillir Bílskúr": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other",
+   "gen": 3,
    "shellyGen": 3,
    "why": "A mains WiFi Gen3 unit whose NAME contains \"BLU\". Resolved to ble until the name test was moved below the authoritative fields and gateways excluded from it."
   },
   "shelly/Display Eldhús": {
-   "profile": "media",
-   "label": "Media",
-   "gen": "other",
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Display Forstofa": {
-   "profile": "media",
-   "label": "Media",
-   "gen": "other",
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Display stofa": {
-   "profile": "media",
-   "label": "Media",
-   "gen": "other",
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Gólfhiti stofa/Hjón": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Gólfhiti WC": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Gr. Bílskúr Helluborð": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Gr.2 Bakaraofn 1": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Hurðanemi Svalahurð": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Ljós hjónaherbergi ": {
    "profile": "dimmer",
    "label": "Dimmer",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Ljós þvottur/geymsla": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/Ofnastillir Bílskúr": {
    "profile": "climate",
-   "label": "Climate",
-   "gen": "other",
+   "label": "TRV",
+   "gen": "ble",
    "shellyGen": "ble",
    "why": "A real BLU TRV: ble is correct here, and it is the case the gateway above must not be confused with."
   },
   "shelly/Outdoor led string": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Pottadæla": {
    "profile": "valve",
    "label": "Valve",
-   "gen": "other",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/Reyks Búr": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Rofi bílskúr Stofa": {
    "profile": "input",
    "label": "Input",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Rofi fyrir pottadælu": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other",
+   "profile": "input",
+   "label": "Input",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Rofi Hjóna": {
    "profile": "input",
    "label": "Input",
-   "gen": "other",
+   "gen": 3,
    "shellyGen": 3
   },
   "shelly/Rofi í Stofu": {
    "profile": "input",
    "label": "Input",
-   "gen": "other",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/shellyplug-s-20AFA7": {
    "profile": "plug",
    "label": "Plug",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1,
    "why": "Gen1 by its SH model_id. A /^sh/i rule on the display name once made every device named \"Shelly...\" report Gen1, i.e. the whole unrecognised long tail."
   },
   "shelly/shellyplussmoke-aabbcc000005": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Undirskápaljós": {
    "profile": "dimmer",
    "label": "Dimmer",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Undirskápaljós Channel 2": {
    "profile": "dimmer",
    "label": "Dimmer",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "shelly/Útiljós vestur": {
    "profile": "relay",
-   "label": "Switch",
-   "gen": "other",
+   "label": "Relay",
+   "gen": 2,
    "shellyGen": 2
   },
   "shelly/Veggljós ": {
    "profile": "dimmer",
    "label": "Dimmer",
-   "gen": "other",
+   "gen": 1,
    "shellyGen": 1
   },
   "spotifyplus/Spotify Premium Account 99": {
@@ -968,84 +968,84 @@
    "gen": "other"
   },
   "tplink_router/Shelly 1PM Gen3 116": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 3
   },
   "tplink_router/Shelly BLU Gateway Gen3 124": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 3
   },
   "tplink_router/Shelly Button1 56": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 1
   },
   "tplink_router/Shelly Dimmer 2 14": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "dimmer",
+   "label": "Dimmer",
+   "gen": 1
   },
   "tplink_router/Shelly Dimmer Gen3 113": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "dimmer",
+   "label": "Dimmer",
+   "gen": 3
   },
   "tplink_router/Shelly i3 110": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 1
   },
   "tplink_router/Shelly I4 Gen3 166": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 3
   },
   "tplink_router/Shelly Plug S 68": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "plug",
+   "label": "Plug",
+   "gen": 1
   },
   "tplink_router/Shelly Plus 1PM 40": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 2
   },
   "tplink_router/Shelly Plus 2PM 65": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "relay",
+   "label": "Relay",
+   "gen": 2
   },
   "tplink_router/Shelly Plus I4 62": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "input",
+   "label": "Input",
+   "gen": 2
   },
   "tplink_router/Shelly Plus Smoke 95": {
    "profile": "sensor",
    "label": "Sensor",
-   "gen": "other"
+   "gen": 2
   },
   "tplink_router/Shelly RGBW2 27": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "rgb",
+   "label": "RGB",
+   "gen": 1
   },
   "tplink_router/Shelly Wall Display 17": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2
   },
   "tplink_router/Shelly Wall Display XL 128": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "wall_display",
+   "label": "Display",
+   "gen": 2
   },
   "tplink_router/Smart water valve 107": {
-   "profile": "sensor",
-   "label": "Sensor",
-   "gen": "other"
+   "profile": "valve",
+   "label": "Valve",
+   "gen": 3
   },
   "tplink_router/tplink_router 147": {
    "profile": "sensor",

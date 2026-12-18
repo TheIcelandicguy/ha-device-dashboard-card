@@ -63,6 +63,10 @@ try {
     device_id: `fixture-${i}`,
     name: row.name,
     integration: row.integration,
+    // Discovery sets this, and it is what routes a device to ShellyProvider.
+    // Left unset, every row here was classified by the generic provider — so
+    // the model reclassification and the profile's own `gen` were never run.
+    isShelly: h.isShellyDevice(row.manufacturer, row.integration),
     manufacturer: row.manufacturer,
     model: row.model,
     model_id: row.model_id,

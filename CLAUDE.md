@@ -83,7 +83,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `detection-expected.json`, which records what the code does *today* — a diff
   means detection changed, not that it broke. Re-bless with
   `npm run test:detection -- --bless`. Rows carrying a `why` were checked against
-  real hardware; changing one is a regression until argued otherwise.
+  real hardware; changing one is a regression until argued otherwise. The
+  harness builds each `HADevice` by hand, so it sets `isShelly` through
+  `isShellyDevice()` — the same predicate discovery uses. Until that was added
+  every row went to `GenericProvider` and the Shelly path was never exercised.
 - `npm run fixtures:harvest` — regenerate the fixtures from a running HA. Scrubs
   MACs, IPs and long hex ids, drops config URLs / identifiers / serial numbers,
   and keeps device names only for `shelly` / `bthome` (the integrations whose
