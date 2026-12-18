@@ -497,7 +497,7 @@ export class HADeviceDashboard extends LitElement {
     let p = this._profileCache.get(device.device_id);
     if (!p) {
       p = getDeviceProfile(device);
-      // Per-device profile override (`device_styles[id].profile`, YAML-only) wins over detection.
+      // Per-device profile override (`device_styles[id].profile`, the editor's Type dropdown at device scope) wins over detection.
       const override = this._config.device_styles?.[device.device_id]?.profile;
       if (override && override !== p.type) p = { ...p, type: override, label: PROFILE_LABELS[override] };
       this._profileCache.set(device.device_id, p);
