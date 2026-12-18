@@ -119,6 +119,9 @@ function fleet() {
     'update.bare_firmware': ent('bare', 'shelly'),
     'sensor.blu_temp': ent('blu', 'bthome'),
     'sensor.dimmer_hidden': ent('dimmer', 'shelly', { hidden_by: 'user' }),
+    // The shape `hass.entities` actually carries: a display entry says
+    // `hidden: true` and has no `hidden_by` at all.
+    'sensor.dimmer_hidden_display': ent('dimmer', 'shelly', { hidden: true }),
   };
 
   const states = {
@@ -153,6 +156,7 @@ function fleet() {
     'update.bare_firmware': st('off', { friendly_name: 'Bare device Firmware' }),
     'sensor.blu_temp': st('19.5', { device_class: 'temperature', friendly_name: 'Tuya BLE Temperature' }),
     'sensor.dimmer_hidden': st('1', { device_class: 'power' }),
+    'sensor.dimmer_hidden_display': st('1', { device_class: 'power' }),
   };
 
   return { states, entities, devices, areas: { bed: { name: 'Bedroom' }, garage: { name: 'Garage' }, hall: { name: 'Hall' } } };
@@ -417,6 +421,18 @@ try {
   console.log('\nhidden entities');
   ok('a hidden entity is not collected',
     !byName(all, 'Bedroom dimmer').entities.some(e => e.entity_id === 'sensor.dimmer_hidden'));
+  ok('nor one hidden the way the frontend says it (hidden: true)',
+    !byName(all, 'Bedroom dimmer').entities.some(e => e.entity_id === 'sensor.dimmer_hidden_display'));
+  ok('and the editor\'s discovery sources skip both the same way',
+    (() => {
+      const only = { entities: {
+        'lock.a': ent('x', 'nuki', { hidden: true }),
+        'fan.b': ent('x', 'tuya', { hidden_by: 'user' }),
+        'light.c': ent('x', 'hue'),
+      } };
+      const src = h.getDiscoverySources(only);
+      return JSON.stringify([src.integrations, src.domains]) === JSON.stringify([['hue'], ['light']]);
+    })());
 
   console.log('\nShelly mode vendor filtering');
   ok('BTHome from another vendor is dropped in Shelly mode', !byName(shelly, 'Tuya BLE'));
@@ -1002,6 +1018,19 @@ try {
 
     eq('a config change always renders', run({ changedKeys: ['_config'] }).reason, 'local-state');
     eq('so does UI state', run({ changedKeys: ['_detailDevice'] }).reason, 'local-state');
+    // Batched with a hass push that touches nothing of ours, a key missing from
+    // the list falls through to the state diff and the render is skipped: the
+    // confirm prompt, the attention list and a dismissed notice all could.
+    eq('UI state arriving with an unrelated hass push still renders',
+      ['_confirmOff', '_attentionOpen', '_dimFeedback', '_delegateNoticeDismissed', '_discoveryNoticeDismissed']
+        .filter(k => !run({ changedKeys: ['hass', k] }).render), []);
+    // An energy_entity override (a Utility Meter helper) and a light_entities id
+    // belong to no discovered device; the card hands them in with the input targets.
+    eq('a watched entity outside the device list renders', run({
+      inputTargets: ['sensor.meter_today'],
+      oldStates: { 'sensor.meter_today': '1.2' },
+      newStates: { 'sensor.meter_today': '1.3' },
+    }).render, true);
     eq('a non-hass property renders rather than guessing',
       run({ changedKeys: ['somethingNew'] }).reason, 'non-hass');
 
@@ -2045,6 +2074,106 @@ try {
     const realIds = fixtureRows.flatMap(r => r.entities.map(e => e.entity_id))
       .filter(id => !/^[a-z_]+\.d\d+_(?:(?:(?:switch|relay)_\d+|input|button|channel)_)*\d+$/.test(id));
     eq('every fixture entity id is synthetic', realIds.slice(0, 5), []);
+  }
+
+  // ── review fixes ───────────────────────────────────────────────────────────
+  {
+    console.log('\ncascade — the area key a tile is drawn under');
+    const fav = byName(all, 'Bedroom dimmer');
+    const loose = { ...fav, device_id: 'loose', area: undefined };
+    const cfg = {
+      area_styles: {
+        Bedroom: { tile_style: 'power-monitor', elements: { toggle: false }, sensors: ['power'] },
+        Favourites: { tile_style: 'light-control', elements: { brightness: false } },
+        'No Area': { tile_style: 'sensor-card', sensors: [], energy_period: 'week' },
+      },
+    };
+    const at = (device, areaKey) => ({ config: cfg, device, profile: 'dimmer', areaKey });
+    eq('with no key it is the device\'s own room', cas.effectiveStyle(at(fav)), 'power-monitor');
+    eq('the Favourites strip resolves against its own block', cas.effectiveStyle(at(fav, cas.FAVOURITES_STYLE_KEY)), 'light-control');
+    eq('and so do the parts of that style',
+      [cas.elementVisible(at(fav, 'Favourites'), 'brightness'), cas.elementVisible(at(fav, 'Favourites'), 'toggle')],
+      [false, true]);
+    eq('the room\'s own parts still apply in the room', cas.elementVisible(at(fav), 'toggle'), false);
+    eq('a pinned tile does not take its room\'s style when the strip sets none',
+      cas.rawTileStyle({ config: { area_styles: { Bedroom: { tile_style: 'power-monitor' } }, tile_style: 'default' },
+        device: fav, profile: 'dimmer', areaKey: 'Favourites' }), 'default');
+    eq('a device with no room resolves against the No Area block', cas.effectiveStyle(at(loose)), 'sensor-card');
+    eq('for every tile-family key, not only the style',
+      [cas.sensorSelection(at(loose)), cas.energyPeriod(at(loose))], [[], 'week']);
+    eq('the key is the config key, whatever the language', cas.NO_AREA_STYLE_KEY, 'No Area');
+
+    console.log('\ncascade — room energy window and tile gap');
+    eq('a room header takes the view\'s window', cas.roomEnergyPeriod({ energy_period: 'month' }, { id: 'v', energy_period: 'today' }), 'today');
+    eq('the room\'s own wins over it', cas.roomEnergyPeriod({}, { id: 'v', energy_period: 'today' }, { energy_period: 'week' }), 'week');
+    eq('then the card, then the lifetime total',
+      [cas.roomEnergyPeriod({ energy_period: 'month' }), cas.roomEnergyPeriod({})], ['month', 'total']);
+    eq('tile gap: room, then view, then card', [
+      cas.tileGapFor({ style: { tile_gap: 4 } }, { id: 'v', tile_gap: 8 }, { tileGap: 12 }),
+      cas.tileGapFor({ style: { tile_gap: 4 } }, { id: 'v', tile_gap: 8 }),
+      cas.tileGapFor({ style: { tile_gap: 4 } }, { id: 'v' }),
+      cas.tileGapFor({}, undefined, {}),
+    ], [12, 8, 4, undefined]);
+    eq('a gap of zero is a gap', cas.tileGapFor({ style: { tile_gap: 4 } }, { id: 'v', tile_gap: 0 }), 0);
+
+    console.log('\nactive view — a stored id is checked against the views that exist');
+    const views = [{ id: 'all' }, { id: 'wall' }, { id: 'energy' }];
+    eq('the stored view wins', vf.pickActiveView(views, 'energy', 'wall').id, 'energy');
+    eq('a stored view that is gone falls to default_view, not to the first', vf.pickActiveView(views, 'deleted', 'wall').id, 'wall');
+    eq('nothing stored is default_view', vf.pickActiveView(views, null, 'wall').id, 'wall');
+    eq('a default_view that is gone too is the first', vf.pickActiveView(views, 'deleted', 'gone').id, 'all');
+    eq('no views is no view', [vf.pickActiveView([], 'all', 'all'), vf.pickActiveView(undefined, null, undefined)], [null, null]);
+
+    console.log('\nglance — light entities that belong to no device');
+    const gl = req(join(process.cwd(), OUT, 'glance.js'));
+    const e = (entity_id) => ({ entity_id, domain: entity_id.split('.')[0], state: '', attributes: {} });
+    const roomed = [{ device_id: 'a', name: 'a', area: 'Stofa', integration: 'shelly', entities: [e('light.stofa')] }];
+    const gStates = { 'light.stofa': { state: 'on' }, 'switch.lamp_plug': { state: 'on' }, 'switch.gone': { state: 'unavailable' } };
+    const lights = { entities: ['switch.lamp_plug', 'switch.gone', 'switch.never_existed'] };
+    const g = gl.glanceSummary(roomed, gStates, { lights });
+    const whole = att.lightCounts(roomed, gStates, lights);
+    eq('a deviceless light is counted, under No Room', g.rooms,
+      [{ area: 'Stofa', on: 1, total: 1 }, { area: '', on: 1, total: 1 }]);
+    eq('so the rooms add up to the full view\'s count', [g.lightsOn, g.lightsTotal], [whole.on, whole.total]);
+    const mixed = [...roomed, { device_id: 'b', name: 'b', area: undefined, integration: 'hue', entities: [e('light.loose')] }];
+    const g2 = gl.glanceSummary(mixed, { ...gStates, 'light.loose': { state: 'off' } }, { lights });
+    eq('and joins an existing No Room bucket rather than making a second', g2.rooms.filter(r => r.area === ''), [{ area: '', on: 1, total: 2 }]);
+    eq('with none configured there is no phantom room', gl.glanceSummary(roomed, gStates).rooms.length, 1);
+
+    console.log('\nlights — on/off only is not dimmable');
+    eq('onoff only', h.lightIsDimmable({ supported_color_modes: ['onoff'] }), false);
+    eq('a plain dimmer', h.lightIsDimmable({ supported_color_modes: ['brightness'] }), true);
+    eq('a colour light', h.lightIsDimmable({ supported_color_modes: ['color_temp', 'xy'] }), true);
+    eq('no modes listed: goes by whether it reports a brightness',
+      [h.lightIsDimmable({ brightness: 128 }), h.lightIsDimmable({}), h.lightIsDimmable(undefined)], [true, false, false]);
+
+    console.log('\nmigrateConfig — two rewrites of style_presets in one pass');
+    const both = h.migrateConfig({
+      tile_style: 'power-monitor',
+      elements: { graph: false },
+      style_presets: {
+        default: { tile_layout: ['name_row', 'delegated_controls'] },
+        'power-monitor': { elements: { toggle: false } },
+      },
+    });
+    eq('the stray elements key is relocated into its preset',
+      [both.elements, both.style_presets['power-monitor'].elements], [undefined, { graph: false, toggle: false }]);
+    eq('and the layout rewrite of another preset survives it',
+      both.style_presets.default.tile_layout, ['name_row', 'media_controls', 'delegated_controls']);
+
+    console.log('\ndetection report — a version is not an address');
+    const dr = req(join(process.cwd(), OUT, 'detection-report.js'));
+    const sv = dr.createScrubber();
+    eq('a four-part version that fits in bytes survives', sv.scrubVersion('1.0.10.0'), '1.0.10.0');
+    eq('a MAC inside a version string still goes', sv.scrubVersion('fw-b0b21c1aefe4/1.0.10.0'), 'fw-aabbcc000001/1.0.10.0');
+    eq('and nothing was counted as an address', sv.ips(), 0);
+    const rep = dr.buildDetectionReport([{
+      device_id: 'x', name: 'x', integration: 'tuya', manufacturer: 'Tuya', model: 'TS011F',
+      sw_version: '1.0.10.0', hw_version: '1.0.0.1', entities: [],
+    }], { build: 'x' });
+    eq('the report keeps both versions as written',
+      [rep.devices[0].sw_version, rep.devices[0].hw_version], ['1.0.10.0', '1.0.0.1']);
+    eq('while a model string is still scrubbed for one', dr.createScrubber().scrub('cam at 192.168.1.9'), 'cam at 10.0.0.1');
   }
 
 } finally {

@@ -18,7 +18,10 @@ export function renderLightControlTile(ctx: TileCtx): TemplateResult {
 
   // Non-light devices (plug/relay/switch) assigned light-control style:
   // just show a large on/off button — no sliders or colour wheel
-  if (sw.entityId.startsWith('switch.') || (profile.type !== 'dimmer' && profile.type !== 'rgb')) {
+  // …and so does a light that is on/off only (`brightness` undefined): its
+  // profile is still `dimmer`, because profiles go by domain.
+  if (sw.entityId.startsWith('switch.') || sw.brightness === undefined
+      || (profile.type !== 'dimmer' && profile.type !== 'rgb')) {
     return html`
       <div class="ts-light" style="--ts-accent:${accent}">
         <div class="ts-light-top">
@@ -45,9 +48,21 @@ export function renderLightControlTile(ctx: TileCtx): TemplateResult {
   const effectList: string[] = attrs.effect_list ?? [];
   const currentEffect: string = attrs.effect ?? '';
   const supportsColorTemp = (attrs.supported_color_modes as string[] ?? []).some(m => m === 'color_temp');
-  const colorTempMin: number = attrs.min_mireds ?? 153;
-  const colorTempMax: number = attrs.max_mireds ?? 500;
-  const colorTempCur: number = attrs.color_temp ?? colorTempMin;
+  // Kelvin. `color_temp` / `min_mireds` / `max_mireds` and the `color_temp`
+  // service parameter are deprecated; mireds are read only when the kelvin
+  // attributes are absent (an old core), and converted, so the slider and the
+  // call below deal in one unit.
+  const kelvinOf = (mired: unknown): number | undefined => {
+    const m = Number(mired);
+    return m > 0 ? Math.round(1_000_000 / m) : undefined;
+  };
+  const kelvin = (v: unknown): number | undefined => {
+    const k = Number(v);
+    return v != null && k > 0 ? k : undefined;
+  };
+  const colorTempMin = kelvin(attrs.min_color_temp_kelvin) ?? kelvinOf(attrs.max_mireds) ?? 2000;
+  const colorTempMax = kelvin(attrs.max_color_temp_kelvin) ?? kelvinOf(attrs.min_mireds) ?? 6535;
+  const colorTempCur = kelvin(attrs.color_temp_kelvin) ?? kelvinOf(attrs.color_temp) ?? colorTempMin;
 
   const dotR = hasColor && sw.rgbColor
     ? (() => {
@@ -89,7 +104,7 @@ export function renderLightControlTile(ctx: TileCtx): TemplateResult {
     const sat = Math.min(1, dist / maxDist);
     const f = (n: number) => { const k = (n + hDeg / 60) % 6; return 1 - sat * Math.max(0, Math.min(k, 4 - k, 1)); };
     const rr = Math.round(f(5) * 255), gg = Math.round(f(3) * 255), bb = Math.round(f(1) * 255);
-    hass.callService('light', 'turn_on', { entity_id: sw.entityId, rgb_color: [rr, gg, bb] });
+    ctx.callService('light', 'turn_on', { entity_id: sw.entityId, rgb_color: [rr, gg, bb] });
   };
 
   const gradId = `wsat-${device.device_id.replace(/\W/g, '')}`;
@@ -136,8 +151,8 @@ export function renderLightControlTile(ctx: TileCtx): TemplateResult {
           <div style="display:flex;align-items:center;gap:6px;flex:1">
             <input type="range" class="dim-slider ts-light-slider ts-light-ct" min="${colorTempMin}" max="${colorTempMax}"
               .value=${String(colorTempCur)} ?disabled=${!isOn}
-              @change=${(e: Event) => { hass.callService('light', 'turn_on', { entity_id: sw.entityId, color_temp: parseInt((e.target as HTMLInputElement).value, 10) }); }}/>
-            <span class="ts-light-pct">${Math.round(1000000 / colorTempCur)}K</span>
+              @change=${(e: Event) => { ctx.callService('light', 'turn_on', { entity_id: sw.entityId, color_temp_kelvin: parseInt((e.target as HTMLInputElement).value, 10) }); }}/>
+            <span class="ts-light-pct">${Math.round(colorTempCur)}K</span>
           </div>
         </div>` : nothing}
       ${isRgbw && ctx.showEl('white') ? html`
@@ -152,7 +167,7 @@ export function renderLightControlTile(ctx: TileCtx): TemplateResult {
         </div>` : nothing}
       ${ctx.showEl('effects')
         ? renderEffectPicker(effectList, currentEffect,
-            fx => hass.callService('light', 'turn_on', { entity_id: sw.entityId, effect: fx }))
+            fx => ctx.callService('light', 'turn_on', { entity_id: sw.entityId, effect: fx }))
         : nothing}
       ${s.power != null && ctx.showEl('power') ? html`<div style="font-size:.72em;color:var(--sc-text-muted);margin-top:6px">${formatPower(s.power)}</div>` : nothing}
       ${ctx.showEl('graphs') && ctx.getGraphEntities(device).length

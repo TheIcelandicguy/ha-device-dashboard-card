@@ -50,6 +50,62 @@ to the committed file without a live instance. Detection results are unchanged.
 - **Tapping a scene tile also opened the detail sheet,** and its press ripple
   never played. The tile is now a control in its own right, reachable by
   keyboard.
+- **Embedded cards went stale.** `header_cards`, `footer_cards` and
+  `area_cards` only received new states when the dashboard itself re-rendered,
+  which it skips when none of its own devices changed. They now get every
+  update. An `energy_entity` override and `light_entities` that belong to no
+  discovered device trigger a render too.
+- **Entities hidden in Home Assistant were still shown.** Discovery tested a
+  field the frontend's entity list does not carry.
+- **A Favourites or No Room tile could draw one tile style and resolve its
+  parts against another.** The renderer picked the style with its own ladder;
+  it now asks the same cascade as everything else. A pinned tile takes
+  `area_styles.Favourites`, a device with no room takes `area_styles["No Area"]`
+  — for elements, chips and layout as well as the style.
+- **Dragging one thermostat or valve dial moved them all,** and tapping + on
+  two thermostats in quick succession sent the first one's temperature to the
+  second. Each dial keeps its own value now.
+- **The glance view left out `light_entities` that belong to no device.** They
+  are counted under No Room, so the rooms add up to the full view's number.
+- **A settings switch could become a tile's on/off button.** A switch marked as
+  configuration or diagnostic (child lock, LED mode) is never the toggle, so a
+  sensor with only such a switch has none.
+- **A remembered view that no longer exists** fell to the first view instead of
+  `default_view`. And opening a view from a glance panel's number is no longer
+  remembered, so the panel reloads into the glance.
+- **A view's energy window did not reach the room header chip,** and
+  `views[i].tile_gap` did nothing at all.
+- **Devices could stay missing after a restart** in universal mode, when the
+  entity list arrived before the states and the scope decision was made on
+  nothing.
+- **A reconnecting card could exceed its own request limit** for history and
+  energy fetches, and draw results that arrived after it was removed.
+- **The detection report rewrote four-part firmware versions as IP addresses**
+  (`1.0.10.0` became `10.0.0.1`).
+- **A config with a stray top-level `elements` key and an old media layout in
+  a preset** lost the layout fix on load.
+- **Replaying a press kept guessing the button number** for the whole session
+  after one failed registry lookup.
+- **A refused service call** logged an unhandled error; it is now a warning.
+- **A hold on an input button could swallow the next tap.**
+- **Hold-to-dim could start with no button held,** after a mouse press
+  released outside the tile.
+- **On/off-only lights got a brightness slider.**
+- **Colour temperature used the deprecated mired attributes;** it now reads and
+  sends kelvin. The slider runs warm to cool, matching its gradient.
+- **Number and select rows** sent `NaN` or nothing when the entity's state was
+  unknown; their buttons are disabled then.
+- **The sensor card's trend said "/hr"** for what is a difference across the
+  graph window, and showed an arrow next to "stable".
+- **The thermostat button always sent `heat`.** It now picks a mode the entity
+  supports, reads any mode but off as on, and is hidden when there is none. A
+  battery at 0 % is shown instead of dropped.
+- **A manual power graph maximum drew a peak marker** at the left edge.
+- **A native control that failed to load** never tried again.
+- **Keyboard and screen readers:** tiles can be focused and opened with Enter,
+  the detail sheet is a dialog and closes on Escape, its entity rows and the
+  tappable input rows act on Enter and Space, and the icon-only buttons (cover
+  ▲ ■ ▼, thermostat − +, ‹ ›, ✕) have names.
 
 ### A glance layout for wall panels
 

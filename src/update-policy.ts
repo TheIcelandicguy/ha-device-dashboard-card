@@ -29,6 +29,11 @@ export const LOCAL_RENDER_KEYS: readonly string[] = [
   '_activeViewId',
   '_cloudDetailOpen',
   '_areaChipOpen',
+  '_confirmOff',
+  '_attentionOpen',
+  '_dimFeedback',
+  '_delegateNoticeDismissed',
+  '_discoveryNoticeDismissed',
   'preview',
 ];
 
@@ -61,7 +66,8 @@ export interface UpdatePolicyInput {
   newStates: Record<string, unknown> | null | undefined;
   /** The discovered devices, or null before the first discovery. */
   devices: readonly HADevice[] | null | undefined;
-  /** Entity ids that input actions drive. */
+  /** Entity ids the card reads that may belong to no discovered device: what
+   *  input actions drive, `energy_entity` overrides and `light_entities`. */
   inputTargets: Iterable<string>;
   now: number;
   lastSensorRender: number;

@@ -48,6 +48,30 @@ function toEntity(
 }
 
 /**
+ * Whether the user (or an integration) hid this entity. `hass.entities` holds
+ * the frontend's DISPLAY entries, which say `hidden: true`; `hidden_by` is the
+ * full registry entry's field and is absent there. Testing only the latter
+ * filtered nothing in a live dashboard. Both are read so either shape works.
+ */
+const isHiddenEntry = (reg: { hidden?: unknown; hidden_by?: unknown }): boolean =>
+  !!(reg.hidden || reg.hidden_by);
+
+/**
+ * Can this light be dimmed? Read off the state's attributes.
+ *
+ * `supported_color_modes` of only `onoff` is a plain switch wearing the light
+ * domain — nothing to dim. Every tile treats "has a brightness" as "draw the
+ * slider", so this one test decides the slider, the hold-to-dim gesture and
+ * the dimmer block together. A state that lists no modes at all (an old or
+ * custom integration) counts as dimmable only if it reports a brightness.
+ */
+export function lightIsDimmable(attrs: Record<string, unknown> | undefined): boolean {
+  const modes = attrs?.supported_color_modes;
+  if (Array.isArray(modes) && modes.length) return !modes.every(m => m === 'onoff');
+  return attrs?.brightness != null;
+}
+
+/**
  * Whether a registry device is a Shelly: its manufacturer says so, or its entity
  * came from the `shelly` platform. This decides which ProfileProvider classifies
  * the device, so anything that builds an HADevice by hand — the detection
@@ -103,7 +127,7 @@ export function getAllDevices(
   // Iterate entity registry (indexed, fast) instead of hass.states (array, slow)
   for (const [entityId, regEntry] of Object.entries(entityRegistry)) {
     if (!regEntry?.device_id) continue;
-    if (regEntry.hidden_by) continue;
+    if (isHiddenEntry(regEntry)) continue;
 
     const domain = entityId.split('.')[0];
     if (!DEVICE_DOMAINS.has(domain)) continue;
@@ -242,8 +266,9 @@ export function getAllDevices(
     for (let hops = 0; hwMerged.has(cur) && hops < 8; hops++) cur = hwMerged.get(cur)!;
     return cur;
   };
-  // Which row wins: the one with a configuration URL (real integrations set it,
-  // sidecars don't), then a Shelly row over a non-Shelly one — same precedent as
+  // Which row wins: the one with an IP-addressed configuration URL — `ip` is
+  // only filled from a URL whose host is an IPv4 address, so a hostname URL
+  // does not score — (real integrations set it, sidecars don't), then a Shelly row over a non-Shelly one — same precedent as
   // the `integration` rule above — then whichever carries more entities.
   const rowScore = (d: HADevice) => (d.ip ? 4 : 0) + (d.integration === 'shelly' ? 2 : 0);
   for (const group of byHardware.values()) {
@@ -444,11 +469,10 @@ export const PROFILE_LABELS: Record<DeviceProfile, string> = {
  * rather than typed out again.
  *
  * The editor's view filter had its own hand-written list of twelve, and
- * detection produces seventeen: `ble`, `generic`, `lock`, `media` and `other`
- * had no pill at all. So ticking **All** selected twelve of seventeen and
- * silently dropped every device of the missing five — thirty-four of them on one
- * real fleet — which is exactly what made the pills look like they *exclude*
- * rather than include.
+ * detection produces fifteen: `generic`, `lock` and `media` had no pill at
+ * all. So ticking **All** selected twelve of fifteen and silently dropped every
+ * device of the missing three — thirty-four of them on one real fleet — which
+ * is exactly what made the pills look like they *exclude* rather than include.
  */
 export const ALL_PROFILES = Object.keys(PROFILE_LABELS) as DeviceProfile[];
 
@@ -468,8 +492,10 @@ export const PROFILE_DEFAULT_TILE_STYLE: Partial<Record<DeviceProfile, TileStyle
   cover:        'cover-control',
   sensor:       'sensor-card',
   input:        'input-control',
-  // wall_display is intentionally NOT here — its default is entity-aware, see
-  // profileDefaultTileStyle. valve, uni, generic → 'default'.
+  // wall_display's entry is only its type-level default: profileDefaultTileStyle
+  // overrides it per device (climate-control only when the Display actually has
+  // a climate entity). Read this table through that function, not directly.
+  // valve, lock, media, uni, generic → 'default'.
 };
 
 /**
@@ -1277,7 +1303,7 @@ export function getDiscoverySources(hass: HomeAssistant): { integrations: string
   const integrations = new Set<string>();
   const domains = new Set<string>();
   for (const [entityId, regEntry] of Object.entries(entityRegistry)) {
-    if (!regEntry?.device_id || regEntry.hidden_by) continue;
+    if (!regEntry?.device_id || isHiddenEntry(regEntry)) continue;
     const domain = entityId.split('.')[0];
     if (!DEVICE_DOMAINS.has(domain)) continue;
     domains.add(domain);
@@ -1567,7 +1593,7 @@ export function migrateConfig<T extends {
     custom_styles?: Record<string, { base?: TileStyle }>;
     style_presets?: Record<string, { elements?: Record<string, boolean> }>;
   };
-  let relocatedPresets: typeof cfgEls.style_presets;
+  let relocation: { styleKey: string; elements: Record<string, boolean> } | undefined;
   let dropElements = false;
   if (cfgEls.elements && typeof cfgEls.elements === 'object') {
     let base = cfgEls.tile_style;
@@ -1581,11 +1607,10 @@ export function migrateConfig<T extends {
       hbar: 'power-monitor', list: 'power-monitor', command: 'scene-button',
     };
     const styleKey = (base && LEGACY[base]) || base;
-    if (styleKey && STYLE_ELEMENTS[styleKey]) {
-      const entry = { ...(cfgEls.style_presets?.[styleKey] ?? {}) };
-      entry.elements = { ...cfgEls.elements, ...(entry.elements ?? {}) };
-      relocatedPresets = { ...(cfgEls.style_presets ?? {}), [styleKey]: entry };
-    }
+    // Only noted here. The presets object is built at the end, on top of
+    // whatever the layout rewrite below made of `style_presets` — built from
+    // the original, it overwrote that rewrite and one pass lost it.
+    if (styleKey && STYLE_ELEMENTS[styleKey]) relocation = { styleKey, elements: cfgEls.elements };
     dropElements = true;
     changed = true;
   }
@@ -1687,7 +1712,13 @@ export function migrateConfig<T extends {
   if (graphColors)  out.graph_sensor_colors = graphColors;
   if (dropElements) {
     delete (out as { elements?: unknown }).elements;
-    if (relocatedPresets) (out as { style_presets?: unknown }).style_presets = relocatedPresets;
+    if (relocation) {
+      const presets = (nextStylePresets ?? cfgEls.style_presets ?? {}) as
+        Record<string, { elements?: Record<string, boolean> }>;
+      const entry = { ...(presets[relocation.styleKey] ?? {}) };
+      entry.elements = { ...relocation.elements, ...(entry.elements ?? {}) };
+      (out as { style_presets?: unknown }).style_presets = { ...presets, [relocation.styleKey]: entry };
+    }
   }
   return out;
 }

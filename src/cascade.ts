@@ -44,11 +44,30 @@ export interface CascadeInput {
   profile: DeviceProfile;
   /** The active view, when one is selected. */
   view?: ViewConfig;
+  /**
+   * The `area_styles` key the tile is drawn under. Omitted, it is the device's
+   * own room, or `NO_AREA_STYLE_KEY` when it has none. The Favourites strip
+   * passes `FAVOURITES_STYLE_KEY`: it spans rooms, so a pinned tile takes the
+   * strip's style block and not its room's.
+   *
+   * It is an input because the renderer used to pick the style with its own
+   * ladder and this key, while everything resolved here knew only
+   * `device.area` — so a Favourites or No Room tile drew one style and
+   * resolved its elements, preset and variant against another.
+   */
+  areaKey?: string;
 }
+
+/** The unassigned bucket's key in `area_styles` / `area_cards`. A config key,
+ *  so it stays English whatever the viewer's language is. */
+export const NO_AREA_STYLE_KEY = 'No Area';
+/** The Favourites strip's key in `area_styles`. */
+export const FAVOURITES_STYLE_KEY = 'Favourites';
 
 const deviceStyle = (i: CascadeInput) => i.config.device_styles?.[i.device.device_id];
 const profileStyle = (i: CascadeInput) => i.config.profile_styles?.[i.profile];
-const areaStyle = (i: CascadeInput) => (i.device.area ? i.config.area_styles?.[i.device.area] : undefined);
+const areaStyle = (i: CascadeInput) =>
+  i.config.area_styles?.[i.areaKey ?? (i.device.area || NO_AREA_STYLE_KEY)];
 
 /** Legacy style aliases, remapped to a power-monitor variant at render time. */
 const LEGACY_VARIANT: Partial<Record<string, PowerMonitorVariant>> = {
@@ -353,4 +372,18 @@ export function tileGapFor(
   area?: { tileGap?: number },
 ): number | undefined {
   return area?.tileGap ?? view?.tile_gap ?? config.style?.tile_gap;
+}
+
+/**
+ * The energy window a ROOM's header chip sums over: room → view → card →
+ * lifetime total. The Tile ladder minus its device and type rungs — a room
+ * total is not one device's — and it had skipped the view, so a view set to
+ * "Today" showed today's energy on every tile under a lifetime room total.
+ */
+export function roomEnergyPeriod(
+  config: HADeviceDashboardConfig,
+  view?: ViewConfig,
+  area?: { energy_period?: EnergyPeriod },
+): EnergyPeriod {
+  return area?.energy_period ?? view?.energy_period ?? config.energy_period ?? 'total';
 }

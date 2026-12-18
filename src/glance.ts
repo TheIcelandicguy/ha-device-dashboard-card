@@ -67,6 +67,13 @@ export function glanceSummary(devices: HADevice[], states: States, opts: GlanceO
     byArea.get(key)!.push(d);
   }
   const extra = opts.lights?.entities ?? [];
+  // `light_entities` that belong to no discovered device — a lamp on a plug HA
+  // knows only as an entity. The full view's count includes them, so they need
+  // a room here or the two disagree; with no device they have no area, which
+  // makes them No Room's.
+  const owned = new Set(devices.flatMap(d => d.entities.map(e => e.entity_id)));
+  const loose = extra.filter(id => !owned.has(id));
+  if (loose.length && !byArea.has('')) byArea.set('', []);
   const rooms: GlanceRoom[] = [];
   for (const [area, list] of byArea) {
     // `lightCounts` also counts explicit entities that belong to no device. Per
@@ -74,7 +81,7 @@ export function glanceSummary(devices: HADevice[], states: States, opts: GlanceO
     const own = new Set(list.flatMap(d => d.entities.map(e => e.entity_id)));
     const { on, total } = lightCounts(list, states, {
       labels: opts.lights?.labels,
-      entities: extra.filter(id => own.has(id)),
+      entities: [...extra.filter(id => own.has(id)), ...(area === '' ? loose : [])],
     });
     if (total > 0) rooms.push({ area, on, total });
   }
