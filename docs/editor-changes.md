@@ -11,6 +11,23 @@ difference.
 
 ---
 
+## Unreleased — a device's colour, type and energy source get controls
+
+Design → pick a device. Three per-device keys the card has always read could
+only be set in YAML: `color`, `profile` and `energy_entity`.
+
+**What to look at:** the new **This device — colour, type and energy source**
+block above **Safety**. *Type* lists every profile and leads with what was
+detected; choosing that again clears the override. *Energy source* lists every
+energy meter in Home Assistant, the device's own first, because the usual reason
+to set it is a Utility Meter helper that belongs to no device.
+
+| Before | After |
+|---|---|
+| ![Device scope before](images/editor/v1.8.0-device-identity-before.png) | ![Device scope with the new block](images/editor/v1.8.0-device-identity-after.png) |
+
+---
+
 ## Unreleased — scopes below Global can say "Inherit", and "Default" means Default
 
 Design → pick a room (or a view, a type, a device) → Tile. The tile-style picker

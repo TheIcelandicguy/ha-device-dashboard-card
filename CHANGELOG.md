@@ -5,6 +5,14 @@ installs from them.
 
 ## Unreleased
 
+### A device's colour, type and energy source can be set in the editor
+
+`device_styles[id].color`, `.profile` and `.energy_entity` were read by the card
+and counted in the editor's badges, but only YAML could set them. Design → a
+device now has a block for the three: an accent colour, a **Type** dropdown for
+when detection got a device wrong, and an **Energy source** dropdown for
+pointing a tile's kWh at a Utility Meter helper.
+
 ### Build, test and CI tooling
 
 - **The `?v=` on the Lovelace resource now moves with every build.** It was the
