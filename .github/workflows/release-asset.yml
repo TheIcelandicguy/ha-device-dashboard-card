@@ -37,7 +37,7 @@ jobs:
       # bundle at the tag is exactly what that version shipped — after a release
       # master usually carries a newer BUILD_TAG, and uploading that would put a
       # different build behind the released version's name.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
