@@ -11,7 +11,7 @@ difference.
 
 ---
 
-## Unreleased — a device's colour, type and energy source get controls
+## v1.8.0 — a device's colour, type and energy source get controls
 
 Design → pick a device. Three per-device keys the card has always read could
 only be set in YAML: `color`, `profile` and `energy_entity`.
@@ -28,7 +28,7 @@ to set it is a Utility Meter helper that belongs to no device.
 
 ---
 
-## Unreleased — a device type's accent colour
+## v1.8.0 — a device type's accent colour
 
 Design → pick a device type. `profile_styles[type].color` could only be set in
 YAML.
@@ -43,7 +43,7 @@ own.
 
 ---
 
-## Unreleased — scopes below Global can say "Inherit", and "Default" means Default
+## v1.8.0 — scopes below Global can say "Inherit", and "Default" means Default
 
 Design → pick a room (or a view, a type, a device) → Tile. The tile-style picker
 used to light **Default** whenever the scope set nothing, even when the card
@@ -67,7 +67,7 @@ window lit **Total** the same way.
 
 ---
 
-## Unreleased — the sensor groups report what the card will draw
+## v1.8.0 — the sensor groups report what the card will draw
 
 Design → Global → Electrical / Environmental / Device info / Alerts. With
 `sensors: []` — which is what **Deselect all** writes — the card shows no chips,
@@ -83,7 +83,7 @@ shown".
 
 ---
 
-## Unreleased — the YAML tab writes YAML that parses
+## v1.8.0 — the YAML tab writes YAML that parses
 
 The YAML tab printed values bare. `accent_color: #f4601e` is a comment to a YAML
 reader, a title containing `: ` is a syntax error, and the No Room entry of
@@ -106,7 +106,7 @@ show the active theme's colour; a fresh card no longer reports "3 changes";
 
 ---
 
-## Unreleased — a Layout choice on every view
+## v1.8.0 — a Layout choice on every view
 
 Views → a view card now has **Layout: Tiles | Glance** under **Group by room**.
 Glance is the wall-panel layout: one large Needs attention count over a chip per
@@ -122,7 +122,7 @@ says what the view now draws and that the filter still applies.
 
 ---
 
-## Unreleased — "A device is detected wrong?" at the foot of Discovery
+## v1.8.0 — "A device is detected wrong?" at the foot of Discovery
 
 Reporting a misdetected device used to mean pasting a device registry. Rooms &
 devices → Discovery now ends with a **Copy detection report** button: a redacted

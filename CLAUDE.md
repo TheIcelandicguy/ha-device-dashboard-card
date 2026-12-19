@@ -6,7 +6,7 @@ Python backend). TypeScript + Lit 3, bundled by Rollup to a single committed fil
 `hass` object — Shelly/BTHome by default, or every HA device in universal mode —
 and renders a device-centric fleet dashboard.
 
-Current version **1.7.0** (`package.json`; `BUILD_TAG` in `src/index.ts` follows
+Current version **1.8.0** (`package.json`; `BUILD_TAG` in `src/index.ts` follows
 it — `check:docs` fails otherwise — and the Lovelace resource's `?v=` starts
 with it). Repo
 `TheIcelandicguy/ha-device-dashboard-card`, local folder
@@ -519,8 +519,8 @@ dashboard, and it read as "the feature didn't work". `npm run build` now runs
 `scripts/bump-resource.mjs`, which rewrites `?v=` over HA's WebSocket API
 (Lovelace resources are not in the REST API). The value is
 `<BUILD_TAG>-<first 8 hex of the bundle's sha256>` (`scripts/resource-version.mjs`),
-e.g. `?v=v1.7.0-5dbe7a51`: `BUILD_TAG` alone only changes at a release, so every
-build in between used to report "already at ?v=v1.7.0" and the browser kept the
+e.g. `?v=v1.8.0-5dbe7a51`: `BUILD_TAG` alone only changes at a release, so every
+build in between used to report "already at ?v=v1.8.0" and the browser kept the
 bundle it had. The hash moves whenever the built bytes do. For the token it
 reads `HA_TOKEN`, or failing that a **`.ha-token`** file in the repo root —
 gitignored, and it keeps the secret off the command line and out of shell history

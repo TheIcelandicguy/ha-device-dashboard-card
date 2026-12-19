@@ -3,7 +3,7 @@
 All notable changes to HA Device Dashboard. Versions are git tags; HACS
 installs from them.
 
-## Unreleased
+## v1.8.0 — 2026-12-19
 
 ### A device type's accent colour can be set in the editor
 
