@@ -33,6 +33,10 @@ to the committed file without a live instance. Detection results are unchanged.
 
 ### Fixed
 
+- **A pinned tile's accent, size and detail sheet followed its own room.** The
+  rest of a tile in the Favourites strip already resolved against
+  `area_styles.Favourites`; these three now do too, and the unassigned room's
+  accent and tile size come from `area_styles["No Area"]`.
 - **Styling the unassigned room from the editor did nothing.** Design's "No room"
   scope saved its block under an empty key, while the card reads `No Area`. It
   writes the right key now and picks up a block saved the old way.

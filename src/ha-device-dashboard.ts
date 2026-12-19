@@ -125,6 +125,10 @@ export class HADeviceDashboard extends LitElement {
   /** Which header drill-down is open: 'on'/'off'/'unavailable' (cloud chips) or 'm:<metric>' (stat chips). */
   @state() private _cloudDetailOpen: string | null = null;
   @state() private _detailDevice: string | null = null;
+  /** The area key of the tile the sheet was opened from, so a sheet opened
+   *  from the Favourites strip resolves like that tile and not like the
+   *  device's tile in its own room. Unset when opened from anywhere else. */
+  private _detailAreaKey: string | undefined;
   /** A turn-off waiting on the `confirm_off` prompt: the entity to switch and
    *  the device name to put in the question. Null when nothing is pending. */
   @state() private _confirmOff: { entityId: string; name: string } | null = null;
@@ -2414,7 +2418,7 @@ export class HADeviceDashboard extends LitElement {
       </div>`;
   }
 
-  private _closeDetailSheet(): void { this._detailDevice = null; }
+  private _closeDetailSheet(): void { this._detailDevice = null; this._detailAreaKey = undefined; }
 
   // ── Tile block renderer ───────────────────────────────────────────────────
 
@@ -2663,7 +2667,7 @@ export class HADeviceDashboard extends LitElement {
     profile: DeviceProfileResult,
     ctx?: TileCtx,
   ): TemplateResult {
-    const c = ctx ?? this._buildTileCtx(device, profile, this._tileAccent(device, device.area ?? ''));
+    const c = ctx ?? this._buildTileCtx(device, profile, this._tileAccent(device));
     return renderBlockTile(c, blockId);
   }
 
@@ -2976,13 +2980,21 @@ export class HADeviceDashboard extends LitElement {
       </div>`;
   }
 
+  /** The `area_styles` block a tile is drawn under: the one named by `areaKey`
+   *  (the Favourites strip), else its own room's, else the unassigned room's.
+   *  The same rule as `cascade.areaStyle`, for the few reads that are not a
+   *  cascade — accent, tile size — so they cannot pick a different room. */
+  private _areaStyleFor(device: HADevice, areaKey?: string) {
+    return this._config.area_styles?.[areaKey ?? (device.area || cascade.NO_AREA_STYLE_KEY)];
+  }
+
   /** Accent colour: device override → area accent → global accent → orange fallback */
-  private _tileAccent(device: HADevice, areaLabel: string): string {
+  private _tileAccent(device: HADevice, areaKey?: string): string {
     const devClr = this._config.device_styles?.[device.device_id]?.color;
     if (devClr) return devClr;
     const profClr = this._profileStyle(device)?.color;
     if (profClr) return profClr;
-    const areaStyle = this._config.area_styles?.[areaLabel];
+    const areaStyle = this._areaStyleFor(device, areaKey);
     if (areaStyle?.accentColor) return areaStyle.accentColor;
     return this._styleTokens().accent_color ?? 'var(--sc-accent)';
   }
@@ -3010,7 +3022,7 @@ export class HADeviceDashboard extends LitElement {
     // Build ONE shared ctx for the sub-blocks below (lazily — only if one is
     // shown) instead of rebuilding it inside every _renderBlock call.
     let _lctx: TileCtx | null = null;
-    const lctx = () => (_lctx ??= this._buildTileCtx(device, profile, this._tileAccent(device, device.area ?? ''), areaKey));
+    const lctx = () => (_lctx ??= this._buildTileCtx(device, profile, this._tileAccent(device, areaKey), areaKey));
 
     // ── Graphs ──────────────────────────────────────────────────
     const graphEntities = this._getGraphEntities(device, areaKey);
@@ -3323,7 +3335,7 @@ export class HADeviceDashboard extends LitElement {
     const activeView = this._getActiveView();
     const tileSize = cascade.tileSizeFor(
       this._config, activeView ?? undefined,
-      device.area ? this._config.area_styles?.[device.area] : undefined);
+      this._areaStyleFor(device, areaKey));
 
     // Accent / border override
     const accentColor = this._config.device_styles?.[device.device_id]?.color ?? profStyle?.color;
@@ -3365,14 +3377,14 @@ export class HADeviceDashboard extends LitElement {
     if (style === 'default' || !style) {
       const blockLayout: TileLayout = this._blockLayout(device, profile, areaKey);
       const blockRows = normalizeTileLayout(blockLayout)!;
-      const areaAccent = this._tileAccent(device, device.area ?? '');
+      const areaAccent = this._tileAccent(device, areaKey);
       const blockCtx = this._buildTileCtx(device, profile, areaAccent, areaKey);
       return html`
         <div class="tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}" style=${styleMap(tileStyleObj)}
           tabindex="0"
-          @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e)}
+          @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
           @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-          @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e)}
+          @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
           @pointercancel=${() => this._onTilePointerCancel()}
           @pointerleave=${() => this._onTilePointerLeave()}
           @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
@@ -3383,16 +3395,15 @@ export class HADeviceDashboard extends LitElement {
     }
 
     // Alt styles — shared setup
-    const areaLabel = device.area ?? '';
-    const accent    = this._tileAccent(device, areaLabel);
+    const accent    = this._tileAccent(device, areaKey);
     const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
     const altCtx    = () => this._buildTileCtx(device, profile, accent, areaKey);
 
     return html`<div class="${base}" style=${styleMap(tileStyleObj)}
       tabindex="0"
-      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e)}
+      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
       @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e)}
+      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
       @pointercancel=${() => this._onTilePointerCancel()}
       @pointerleave=${() => this._onTilePointerLeave()}
       @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
@@ -3556,7 +3567,7 @@ export class HADeviceDashboard extends LitElement {
     if (commit && d.pct !== d.lastSent) void this._setBrightness(d.entityId, d.pct);
   }
 
-  private _onTilePointerUp(device: HADevice, e: PointerEvent): void {
+  private _onTilePointerUp(device: HADevice, e: PointerEvent, areaKey?: string): void {
     this._clearDimHoldTimer();
     if (this._tileTapIsControl(e)) return;
     const start = this._lpStart;
@@ -3576,6 +3587,7 @@ export class HADeviceDashboard extends LitElement {
       }));
       if (!unhandled) return;
     }
+    this._detailAreaKey = areaKey;
     this._detailDevice = device.device_id;
     this._detailHistoryRange = 24;
   }
@@ -3583,9 +3595,10 @@ export class HADeviceDashboard extends LitElement {
   /** Enter on a focused tile opens its detail sheet — the keyboard's tap. Only
    *  when the tile itself has focus: Enter on a button inside it is that
    *  button's. */
-  private _onTileKeydown(device: HADevice, e: KeyboardEvent): void {
+  private _onTileKeydown(device: HADevice, e: KeyboardEvent, areaKey?: string): void {
     if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
     e.preventDefault();
+    this._detailAreaKey = areaKey;
     this._detailDevice = device.device_id;
     this._detailHistoryRange = 24;
   }
@@ -4181,7 +4194,7 @@ export class HADeviceDashboard extends LitElement {
       ? this._getDevices().find(d => d.device_id === this._detailDevice) ?? null
       : null;
     const detailSheet = detailDev
-      ? renderDetailSheet(this._buildTileCtx(detailDev, this._profile(detailDev), this._tileAccent(detailDev, detailDev.area ?? '')))
+      ? renderDetailSheet(this._buildTileCtx(detailDev, this._profile(detailDev), this._tileAccent(detailDev, this._detailAreaKey), this._detailAreaKey))
       : nothing;
 
     const dashboard = html`
