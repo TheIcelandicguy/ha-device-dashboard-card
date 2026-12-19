@@ -2,20 +2,28 @@ import resolve   from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
 import terser     from '@rollup/plugin-terser';
 import fs         from 'fs';
-import path       from 'path';
 import { spawnSync } from 'child_process';
 
 const dev = process.env.ROLLUP_WATCH === 'true';
 
 const HA_DEST = 'Z:/www/community/ha-device-dashboard/ha-device-dashboard.js';
 
+// Only where Z: can be a drive, and only when it is the Home Assistant config
+// (the shared deploy tool's own precondition). Anywhere else `Z:/…` is a
+// relative path, and the mkdir this used to do created a literal `Z:` folder
+// in the checkout on Linux, macOS and CI.
+const canDeploy = () =>
+  process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
+
 function autoDeploy() {
   return {
     name: 'auto-deploy',
     writeBundle(options) {
       const src = options.file;
+      if (!canDeploy()) return;
       try {
-        fs.mkdirSync(path.dirname(HA_DEST), { recursive: true });
+        // No mkdir: a missing folder means the card is not installed there, and
+        // the copy failing says so.
         fs.copyFileSync(src, HA_DEST);
         console.log(`\x1b[32m[auto-deploy] → ${HA_DEST}\x1b[0m`);
         // Copying the file is only half a deploy: HA's resource URL pins a `?v=`

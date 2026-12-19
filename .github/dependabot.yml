@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # The workflows pin actions (hacs/action to a commit), so something has to
+  # move the pins.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+
+  # Build tooling only — the card ships as one committed bundle. Minor and patch
+  # updates monthly; a major is a decision, not a routine PR. Security updates
+  # are raised separately by GitHub and are not held back by this.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

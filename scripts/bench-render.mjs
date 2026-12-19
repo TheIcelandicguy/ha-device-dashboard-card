@@ -65,6 +65,31 @@ function token() {
 }
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+// Read before Chrome starts: token() exits when there is none, and an exit
+// from inside the try below would skip the cleanup.
+const TOKEN = token();
+
+/**
+ * Stop Chrome and delete its profile. The profile holds the HA token (it is
+ * written to localStorage below), so leaving it in the temp dir leaves a
+ * long-lived credential on disk after every run. Best effort: Chrome can hold
+ * files for a moment after it is killed, and a failed delete must not turn a
+ * finished benchmark into an error — but it is said out loud.
+ */
+async function cleanup(chromeProc) {
+  if (chromeProc && chromeProc.exitCode === null) {
+    const exited = new Promise(r => chromeProc.once('exit', r));
+    chromeProc.kill();
+    await Promise.race([exited, sleep(3000)]);
+  }
+  try {
+    rmSync(PROFILE, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (e) {
+    console.warn(`Could not remove the Chrome profile at ${PROFILE} (${e.code ?? e.message}).`
+      + ' It contains the HA token — delete it by hand.');
+  }
+}
+
 rmSync(PROFILE, { recursive: true, force: true });
 mkdirSync(PROFILE, { recursive: true });
 const chrome = spawn(CHROME, [
@@ -79,7 +104,7 @@ for (let i = 0; i < 40 && !wsUrl; i++) {
   try { wsUrl = (await (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json()).webSocketDebuggerUrl; }
   catch { /* not up yet */ }
 }
-if (!wsUrl) { chrome.kill(); throw new Error('Chrome did not start — set CHROME to its path.'); }
+if (!wsUrl) { await cleanup(chrome); throw new Error('Chrome did not start — set CHROME to its path.'); }
 
 const { WebSocket } = await import('ws').catch(() => ({ WebSocket: globalThis.WebSocket }));
 const ws = new WebSocket(wsUrl, { maxPayload: 512 * 1024 * 1024 });
@@ -109,7 +134,7 @@ try {
   await sleep(2500);
   await S('Runtime.evaluate', {
     expression: `localStorage.setItem('hassTokens', JSON.stringify({
-      access_token: ${JSON.stringify(token())}, token_type:'Bearer', expires_in:315360000,
+      access_token: ${JSON.stringify(TOKEN)}, token_type:'Bearer', expires_in:315360000,
       hassUrl: ${JSON.stringify(HA_URL)}, clientId:null, expires: Date.now()+315360000000 })); 'ok'`,
     returnByValue: true,
   });
@@ -242,6 +267,6 @@ try {
   console.log('\nupdate is the number that matters: first happens once, update happens'
     + '\nevery time a state push gets through shouldUpdate (~2s on a Shelly fleet).');
 } finally {
-  ws.close();
-  chrome.kill();
+  try { ws.close(); } catch { /* already gone */ }
+  await cleanup(chrome);
 }
