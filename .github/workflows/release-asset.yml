@@ -55,7 +55,7 @@ jobs:
 
       # A release is the one moment a stale bundle actually reaches users, so
       # rebuild from the tag's source and prove the committed dist matches it.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
