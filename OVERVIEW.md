@@ -36,7 +36,7 @@ icons, and a full visual (GUI) config editor.
 - **Card type string:** `custom:ha-device-dashboard`
 - **Custom elements:** `ha-device-dashboard` (the card) and
   `ha-device-dashboard-editor` (its visual editor), registered from `src/index.ts`.
-- **Package:** `ha-device-dashboard`, version **1.7.0** (`package.json`, kept in
+- **Package:** `ha-device-dashboard`, version **1.8.0** (`package.json`, kept in
   step with the newest `CHANGELOG.md` heading and the git tag — `npm run
   check:docs` fails if they drift), MIT, author `TheIcelandicguy`.
 - **Stack:** Lit 3, TypeScript 5, bundled with Rollup to a single ES-module file

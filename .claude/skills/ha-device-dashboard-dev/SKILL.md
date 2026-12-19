@@ -1,6 +1,6 @@
 ---
 name: ha-device-dashboard-dev
-description: Reference for developing Davíð's HA Device Dashboard — the Home Assistant Lovelace custom card (TypeScript + Lit 3, Rollup, v1.7.0). Repo TheIcelandicguy/ha-device-dashboard-card, local folder E:\shelly-dashboard-card, element and bundle ha-device-dashboard, deployed to Z:\www\community\ha-device-dashboard\. Use whenever working on the card — universal discovery and universal_scope, the integration deny-list, views and filter pills, Needs attention and muting, the five-tab editor and EDITOR_LAYOUT, the dimmer_hold hold-to-dim gesture, detection fixtures, tests and CI — and whenever building or deploying it, bumping the resource ?v=, or checking which BUILD_TAG the browser loaded. Trigger even when the user just says "the card", "device dashboard", "shelly dashboard card", "ha-device-dashboard", "the editor" or "the dimmer". Read it before answering from memory; the folder, repo and element names all differ and have caused confusion.
+description: Reference for developing Davíð's HA Device Dashboard — the Home Assistant Lovelace custom card (TypeScript + Lit 3, Rollup, v1.8.0). Repo TheIcelandicguy/ha-device-dashboard-card, local folder E:\shelly-dashboard-card, element and bundle ha-device-dashboard, deployed to Z:\www\community\ha-device-dashboard\. Use whenever working on the card — universal discovery and universal_scope, the integration deny-list, views and filter pills, Needs attention and muting, the five-tab editor and EDITOR_LAYOUT, the dimmer_hold hold-to-dim gesture, detection fixtures, tests and CI — and whenever building or deploying it, bumping the resource ?v=, or checking which BUILD_TAG the browser loaded. Trigger even when the user just says "the card", "device dashboard", "shelly dashboard card", "ha-device-dashboard", "the editor" or "the dimmer". Read it before answering from memory; the folder, repo and element names all differ and have caused confusion.
 ---
 
 # HA Device Dashboard — card development
@@ -29,13 +29,12 @@ as a project: it is a stray folder holding only a `.gitignore`, not a repo
 (the global CLAUDE.md names `Shelly- card`, an abandoned Vite prototype, as the
 decoy). Do not work in either; the real repo is on `E:`.
 
-## Repo state (verified 2026-10-07)
+## Repo state (verified 2026-12-19)
 
-- **Version 1.7.0**, tagged `v1.7.0` and released 2026-10-06 (the CHANGELOG heading says
-  2026-10-05; `package.json`, `CHANGELOG.md`, `BUILD_TAG` in `src/index.ts` all
-  agree on 1.7.0). The bundle on `Z:` is
-  1.7.0 and the registered resource is `?v=v1.7.0`. `npm run check:docs` fails if
-  package.json and the changelog disagree.
+- **Version 1.8.0** (`package.json`, `CHANGELOG.md` and `BUILD_TAG` in
+  `src/index.ts` all agree). The bundle on `Z:` is 1.8.0 and the registered
+  resource is `?v=v1.8.0-<hash>`. `npm run check:docs` fails if package.json and
+  the changelog disagree.
 - **`master` is the trunk** and is what other people's dashboards load. Branch
   and open a PR, even for a one-line fix; CI is the only gate. Local
   branches besides `master`: `chore/repo-hygiene` and
