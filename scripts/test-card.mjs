@@ -172,7 +172,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -488,8 +488,18 @@ try {
   })), 'scene-button');
   eq('smart styles apply when nothing is set',
     cas.rawTileStyle(cin({ smart_tile_styles: true })), 'light-control');
-  eq('but a card-wide style masks them (documented, and the trap people hit)',
-    cas.rawTileStyle(cin({ smart_tile_styles: true, tile_style: 'default' })), 'default');
+  // A GUI-created card is seeded with tile_style: 'default'. Read as a choice,
+  // that masked the smart fallback on every card not written by hand.
+  eq('a card-level "default" is the seeded value and does not mask them',
+    cas.rawTileStyle(cin({ smart_tile_styles: true, tile_style: 'default' })), 'light-control');
+  eq('a real card-wide style still masks them (documented, and the trap people hit)',
+    cas.rawTileStyle(cin({ smart_tile_styles: true, tile_style: 'sensor-card' })), 'sensor-card');
+  eq('with smart styles off a card-level "default" is still what resolves',
+    cas.rawTileStyle(cin({ tile_style: 'default' })), 'default');
+  eq('below the card "default" is a real answer and stops the fallback',
+    cas.rawTileStyle(cin({ smart_tile_styles: true, area_styles: { Bedroom: { tile_style: 'default' } } })), 'default');
+  eq('a view can force it back too',
+    cas.rawTileStyle(cin({ smart_tile_styles: true }, { id: 'v', name: 'V', tile_style: 'default' })), 'default');
 
   console.log('\ncascade — blocks');
   const blocksOf = (config) => JSON.stringify(cas.blockLayout(cin(config)));
@@ -669,6 +679,34 @@ try {
   console.log('\ndesign scope - what have I customised?');
   const pal = { accent_color: '#c98a63', card_bg: '#1e1a17', text_primary: '#ece5dc' };
   eq('a bare card has changed nothing', ds.collectOverrides({}, pal).length, 0);
+  // What "Add card" seeds. It used to open on "3 changes".
+  eq('nor has a card holding only the factory look',
+    ds.collectOverrides({ type: 'custom:ha-device-dashboard', ...h.factoryLook() }, pal).length, 0);
+  eq('a value away from the factory default is a change',
+    ds.collectOverrides({ ...h.factoryLook(), columns: 4, tile_style: 'sensor-card' }, pal).map(o => o.key).sort(),
+    ['columns', 'tile_style']);
+  eq('below the card the factory value is an override of the card, so it counts',
+    ds.collectOverrides({ columns: 5, area_styles: { Hall: { columns: 3 } } }, pal).map(o => [o.scope.kind, o.key]),
+    [['global', 'columns'], ['room', 'columns']]);
+
+  console.log('\ndesign scope - Reset look keeps what a device does');
+  eq('look keys go, behaviour stays', ds.keepDeviceContent({
+    a: { theme: 'nordic_warm', tile_style: 'power-monitor', bg_image: 'x', elements: { toggle: false },
+      input_actions: { 0: { action: 'toggle' } }, confirm_off: true, extra_sensors: ['sensor.t'],
+      energy_entity: 'sensor.e', profile: 'light', hidden_entities: ['sensor.h'],
+      radio_stations: [{ name: 'R', url: 'u' }] },
+  }), { a: { input_actions: { 0: { action: 'toggle' } }, confirm_off: true, extra_sensors: ['sensor.t'],
+    energy_entity: 'sensor.e', profile: 'light', hidden_entities: ['sensor.h'],
+    radio_stations: [{ name: 'R', url: 'u' }] } });
+  eq('a device with only a look drops out', ds.keepDeviceContent({ a: { color: '#fff' }, b: { confirm_off: true } }),
+    { b: { confirm_off: true } });
+  eq('nothing left is unset, not an empty map', ds.keepDeviceContent({ a: { color: '#fff' } }), undefined);
+  eq('no map in, none out', ds.keepDeviceContent(undefined), undefined);
+  {
+    const src = { a: { color: '#fff', confirm_off: true } };
+    ds.keepDeviceContent(src);
+    eq('the config passed in is not touched', src, { a: { color: '#fff', confirm_off: true } });
+  }
   // A themed card must not report a permanent "change" just for having a theme.
   eq('palette keys equal to the theme are not changes',
     ds.collectOverrides({ theme: 'warm_dusk', style: { accent_color: '#c98a63' } }, pal).length, 0);
@@ -970,6 +1008,34 @@ try {
     'https://shelly-59-eu.shelly.cloud/shelly_files/assets/user_images/hash/room/abc.jpg');
   eq('unknown path shapes resolve to nothing', sci.resolveCloudImage('weird/thing.png', SRV), undefined);
   ok('stock detector', sci.isStockRoomImage('images/room_def/x.jpg') && !sci.isStockRoomImage('assets/user_images/h/room/t.jpg'));
+
+  console.log('\nshelly-cloud-import — a reply is not trusted to have the documented shape');
+  eq('an https URL passes through', sci.resolveCloudImage('https://cdn.example/x.png', SRV), 'https://cdn.example/x.png');
+  eq('plain http does not', sci.resolveCloudImage('http://cdn.example/x.png', SRV), undefined);
+  eq('nor any other scheme',
+    ['javascript:alert(1)', 'data:image/png;base64,AA', '//cdn.example/x.png', 'file:///etc/passwd']
+      .map(p => sci.resolveCloudImage(p, SRV)), [undefined, undefined, undefined, undefined]);
+  eq('a non-string image resolves to nothing instead of throwing',
+    [42, {}, null, ['images/x.png']].map(p => sci.resolveCloudImage(p, SRV)), [undefined, undefined, undefined, undefined]);
+  eq('and is not a stock image', [sci.isStockRoomImage(42), sci.isStockRoomImage({})], [false, false]);
+  eq('a non-string device id has no MAC', [sci.cloudMac(12), sci.cloudMac(null)], [undefined, undefined]);
+  {
+    const lists = sci.sanitizeCloudLists(
+      { 1: { id: 1, name: 'Stofa', image: 'images/room_def/a_m.jpg', floor: 0 },
+        2: { id: 2, name: 7, image: { url: 'x' } },
+        3: { id: 'three', name: 'no numeric id' }, 4: null, 5: 'junk' },
+      { a: { id: 'aabbcc000001', name: ['x'], image: 5, type: 'SNSW-001P16EU', room_id: '1' },
+        b: { name: 'no id' }, c: 3 });
+    eq('rooms keep their good fields, lose the bad ones, and rows without an id go',
+      lists.rooms, [{ id: 1, name: 'Stofa', image: 'images/room_def/a_m.jpg', floor: 0 }, { id: 2, name: '' }]);
+    eq('devices likewise', lists.devices, [{ id: 'aabbcc000001', type: 'SNSW-001P16EU' }]);
+    eq('lists that are not objects come back empty', sci.sanitizeCloudLists(null, 'x'), { rooms: [], devices: [] });
+    eq('matching survives a room with no usable name',
+      [...sci.matchCloudRooms(lists.rooms, ['Stofa', 'Eldhús'])], [[1, 'Stofa'], [2, undefined]]);
+    eq('and a registry row with a malformed connection',
+      [...sci.matchCloudDevices(lists.devices, [{ id: 'd1', connections: [['mac', 5], ['mac', 'aa:bb:cc:00:00:01']], identifiers: [['shelly', 9]] }])],
+      [['aabbcc000001', ['d1']]]);
+  }
 
   console.log('\nshelly-cloud-import — room + device matching');
   const rooms = [
@@ -2174,6 +2240,126 @@ try {
     eq('the report keeps both versions as written',
       [rep.devices[0].sw_version, rep.devices[0].hw_version], ['1.0.10.0', '1.0.0.1']);
     eq('while a model string is still scrubbed for one', dr.createScrubber().scrub('cam at 192.168.1.9'), 'cam at 10.0.0.1');
+  }
+
+  // ── the card-wide gates a view's count starts from ──────────────────────────
+  {
+    console.log('\nview filter - the card-wide gates, shared by the card and the editor count');
+    const devs = [
+      { device_id: 'a', area: 'Hall' }, { device_id: 'b', area: 'hall' },
+      { device_id: 'c', area: 'Bedroom' }, { device_id: 'd' },
+    ];
+    const ids = (list) => list.map(d => d.device_id);
+    eq('no gates keeps everything', ids(vf.applyCardFilter(devs, {})), ['a', 'b', 'c', 'd']);
+    eq('rooms match case-insensitively', ids(vf.applyCardFilter(devs, { areas: ['HALL'] })), ['a', 'b']);
+    eq('an empty room list shows nothing', ids(vf.applyCardFilter(devs, { areas: [] })), []);
+    eq('the No Room bucket is the empty string', ids(vf.applyCardFilter(devs, { areas: [''] })), ['d']);
+    eq('the devices whitelist narrows', ids(vf.applyCardFilter(devs, { devices: ['a', 'c'] })), ['a', 'c']);
+    eq('an empty whitelist is no whitelist', ids(vf.applyCardFilter(devs, { devices: [] })), ['a', 'b', 'c', 'd']);
+    eq('hidden wins over named', ids(vf.applyCardFilter(devs, { devices: ['a', 'c'], hidden_devices: ['a'] })), ['c']);
+    const online = (d) => d.device_id !== 'c';
+    eq('show_offline: false drops the offline ones',
+      ids(vf.applyCardFilter(devs, { show_offline: false }, online)), ['a', 'b', 'd']);
+    eq('unset, offline devices stay', ids(vf.applyCardFilter(devs, {}, online)), ['a', 'b', 'c', 'd']);
+    eq('without an online test the step is left to the caller',
+      ids(vf.applyCardFilter(devs, { show_offline: false })), ['a', 'b', 'c', 'd']);
+    eq('the input list is not reordered or mutated', ids(devs), ['a', 'b', 'c', 'd']);
+    // The count on a view card: the card's list, then the view's gates, with a
+    // forced type honoured.
+    const fleetDevs = h.getAllDevices(hass, { universal: true, scope: 'all' });
+    const hue = byName(fleetDevs, 'Hue lamp');
+    const forced = { [hue.device_id]: { profile: 'sensor' } };
+    const profileOf = (d) => forced[d.device_id]?.profile ?? h.getDeviceProfile(d).type;
+    const card = vf.applyCardFilter(fleetDevs, { hidden_devices: [byName(fleetDevs, 'Bedroom dimmer').device_id] });
+    ok('a hidden device is out of the total', !card.some(d => d.name === 'Bedroom dimmer') && card.length === fleetDevs.length - 1);
+    ok('a forced type decides the profiles gate',
+      vf.applyViewFilter(card, { profiles: ['sensor'] }, profileOf).some(d => d.name === 'Hue lamp')
+      && !vf.applyViewFilter(card, { profiles: ['sensor'] }, d => h.getDeviceProfile(d).type).some(d => d.name === 'Hue lamp'));
+  }
+
+  // ── YAML tab ────────────────────────────────────────────────────────────────
+  {
+    console.log('\nyaml-out — what the YAML tab shows parses back to the config');
+    const y = req(join(process.cwd(), OUT, 'yaml-out.js'));
+    eq('a hex colour is quoted, or it is a comment', y.toYaml({ accent_color: '#f4601e' }), 'accent_color: "#f4601e"');
+    eq('a title holding ": " is quoted', y.toYaml({ title: 'Home: upstairs' }), 'title: "Home: upstairs"');
+    eq('" #" mid-string is quoted', y.toYaml({ t: 'a #b' }), 't: "a #b"');
+    eq('a "#" with no space before it is not a comment', y.toYaml({ t: 'a#b' }), 't: a#b');
+    eq('an empty string is written, not dropped', y.toYaml({ t: '' }), 't: ""');
+    eq('an empty-string list item too', y.toYaml({ areas: ['', 'Hall'] }), 'areas:\n  - ""\n  - Hall');
+    eq('leading and trailing space is kept', y.toYaml({ t: ' x ' }), 't: " x "');
+    eq('strings that look like something else are quoted',
+      ['true', 'False', 'null', '~', 'yes', 'No', 'on', 'OFF', '12', '-3.5', '1e3', '0x1F', '.5', '12:30', '2026-01-02']
+        .map(s => y.yamlString(s)),
+      ['"true"', '"False"', '"null"', '"~"', '"yes"', '"No"', '"on"', '"OFF"', '"12"', '"-3.5"', '"1e3"', '"0x1F"', '".5"', '"12:30"', '"2026-01-02"']);
+    // Home Assistant reads YAML 1.1, where these are booleans, numbers and a
+    // merge key. js-yaml below reads 1.2 and would pass them bare, so the
+    // quoting is asserted directly.
+    eq('what only YAML 1.1 retypes is quoted too',
+      ['y', 'N', '1_000', '0o17', '017', '<<', '=', '+.inf', '.NaN'].every(s => y.yamlString(s) === JSON.stringify(s)), true);
+    eq('special first characters are quoted',
+      ['- x', '[a]', '{a}', '*a', '&a', '!a', '|', '>', '@a', '`a', '%a', "'a", '"a', '?a', ': a', ',a']
+        .every(s => y.yamlString(s) === JSON.stringify(s)), true);
+    eq('ordinary strings stay bare',
+      ['warm_dusk', 'custom:my-style', 'light.kitchen', 'Eldhús', 'rgba(0,0,0,0.1)', 'mdi:home', '1.7.0', 'a-b'].map(s => y.yamlString(s)),
+      ['warm_dusk', 'custom:my-style', 'light.kitchen', 'Eldhús', 'rgba(0,0,0,0.1)', 'mdi:home', '1.7.0', 'a-b']);
+    eq('a line break survives inside quotes', y.yamlString('a\nb'), '"a\\nb"');
+    eq('numbers, booleans and null are bare', y.toYaml({ a: 3, b: false, c: null, d: 0.5 }), 'a: 3\nb: false\nc: null\nd: 0.5');
+    eq('undefined keys are skipped', y.toYaml({ a: 1, b: undefined }), 'a: 1');
+    eq('empty collections are flow-style', y.toYaml({ areas: [], style: {} }), 'areas: []\nstyle: {}');
+    eq('a list of maps', y.toYaml({ views: [{ id: 'a', name: 'A' }, { id: 'b' }] }),
+      'views:\n  - id: a\n    name: A\n  - id: b');
+    eq('a list inside a list is a list, not a map', y.toYaml({ tile_layout: [['name_row', 'badges'], ['sensors']] }),
+      'tile_layout:\n  - - name_row\n    - badges\n  - - sensors');
+    eq('maps nest', y.toYaml({ a: { b: { c: [1, { d: 'x' }] } } }), 'a:\n  b:\n    c:\n      - 1\n      - d: x');
+    eq('a key that needs quoting gets it', y.toYaml({ 'a: b': 1, '': 2 }), '"a: b": 1\n"": 2');
+    eq('a nested empty list in a list', y.toYaml({ r: [[], {}] }), 'r:\n  - []\n  - {}');
+    eq('a bare scalar or empty root', [y.toYaml('#x'), y.toYaml({}), y.toYaml([])], ['"#x"', '{}', '[]']);
+    // The real check, when a YAML parser is on hand (js-yaml arrives with ESLint).
+    let jsYaml = null;
+    try { jsYaml = req('js-yaml'); } catch { jsYaml = null; }
+    if (jsYaml) {
+      const cfg = {
+        type: 'custom:ha-device-dashboard', title: 'Heima: efri hæð # 2', theme: 'warm_dusk',
+        style: { accent_color: '#f4601e', tile_radius: 12, font_family: '' },
+        areas: ['', 'Eldhús', 'Bílskúr', 'on', '007', '1:30'], show_offline: false, columns: 3,
+        tile_layout: [['name_row', 'badges'], ['sensors'], []],
+        views: [{ id: 'v1', name: ' Yfirlit ', filter: { areas: [''], entity_id_pattern: '^light\\..*: x' }, header_cards: [] },
+          { id: 'null', name: 'a\nb', style: {} }],
+        device_styles: { abc123: { input_actions: { 0: { action: 'toggle', target: 'light.x' } }, color: 'rgba(1,2,3,0.5)' } },
+        header_cards: [{ type: 'markdown', content: '# Title\n- item: one' }],
+        odd: { '- k': 'v', 'k: k': '{x}', n: null, e: '~', neg: -1.5, q: 'say "hi"', back: 'a\\b', tab: 'a\tb' },
+      };
+      eq('a whole config round-trips through a real YAML parser', jsYaml.load(y.toYaml(cfg)), cfg);
+      const retyped = ['y', 'N', 'yes', 'off', '1_000', '0o17', '017', '<<', '=', '+.inf', '.NaN'];
+      eq('so do the strings only a YAML 1.1 reader retypes', jsYaml.load(y.toYaml({ a: retyped })), { a: retyped });
+    } else {
+      console.log('  - js-yaml not installed; round-trip check skipped');
+    }
+  }
+
+  // ── values the editor did not write ─────────────────────────────────────────
+  {
+    console.log('\nimport guards — a file or a stored value is not trusted to be a config');
+    const ig = req(join(process.cwd(), OUT, 'import-guards.js'));
+    const T = 'custom:ha-device-dashboard';
+    eq('a stored null falls back', ig.plainObjectOr(null, {}), {});
+    eq('so does a number, a string and an array',
+      [ig.plainObjectOr(3, {}), ig.plainObjectOr('x', {}), ig.plainObjectOr([1], {})], [{}, {}, {}]);
+    eq('a real object is kept', ig.plainObjectOr({ a: 1 }, {}), { a: 1 });
+    eq('an exported config loads', ig.snapshotConfigFrom({ type: T, title: 'x' }), { type: T, title: 'x' });
+    eq('so does the { card: … } backup shape', ig.snapshotConfigFrom({ card: { type: T } }), { type: T });
+    eq('another card\'s config does not', ig.snapshotConfigFrom({ type: 'entities' }), undefined);
+    eq('nor a root that is not an object',
+      [null, 3, 'x', [{ type: T }]].map(v => ig.snapshotConfigFrom(v)), [undefined, undefined, undefined, undefined]);
+    eq('nor a card field that is not an object', ig.snapshotConfigFrom({ card: [1] }), undefined);
+    eq('views must be a list', ig.snapshotConfigFrom({ type: T, views: 'all' }), undefined);
+    eq('of objects', ig.snapshotConfigFrom({ type: T, views: [{ id: 'a' }, null] }), undefined);
+    eq('a proper views list passes', ig.snapshotConfigFrom({ type: T, views: [{ id: 'a' }] }), { type: T, views: [{ id: 'a' }] });
+    eq('unset keys are dropped from a block', ig.dropUndefined({ a: 1, theme: undefined, b: null, c: false, d: '' }),
+      { a: 1, b: null, c: false, d: '' });
+    eq('a block of only unset keys is empty, so its entry can go',
+      Object.keys(ig.dropUndefined({ theme: undefined, radio_stations: undefined })).length, 0);
   }
 
 } finally {

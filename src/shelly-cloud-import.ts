@@ -80,8 +80,13 @@ export function resolveCloudImage(
   server: string,
   fullSize = false,
 ): string | undefined {
-  if (!path) return undefined;
-  if (/^https?:\/\//i.test(path)) return path;
+  // The path comes from an API reply, so it is whatever the server sent: only a
+  // string is a path, and of absolute URLs only https passes through — the
+  // result is written into the config as a background image, and `http:`,
+  // `javascript:` or `data:` have no business arriving there from a cloud.
+  if (typeof path !== 'string' || !path) return undefined;
+  if (/^https:\/\//i.test(path)) return path;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('//')) return undefined;
   if (path.startsWith('images/')) {
     const p = fullSize ? path.replace(/_m\.(jpe?g|png)$/i, '_l.$1') : path;
     return CLOUD_IMAGE_CDN + p;
@@ -96,18 +101,18 @@ export function resolveCloudImage(
 /** True when a room image is one of Shelly's generic stock pictures rather
  *  than something the user uploaded. */
 export function isStockRoomImage(path: string | undefined): boolean {
-  return !!path && path.startsWith('images/room_def/');
+  return typeof path === 'string' && path.startsWith('images/room_def/');
 }
 
 /** The bare 12-hex MAC a cloud device id carries (channel suffix stripped),
  *  or undefined when the id isn't MAC-shaped (virtual groups etc.). */
 export function cloudMac(id: string): string | undefined {
-  const m = /^([0-9a-f]{12})(?:_\d+)?$/i.exec(id ?? '');
+  const m = /^([0-9a-f]{12})(?:_\d+)?$/i.exec(typeof id === 'string' ? id : '');
   return m ? m[1].toLowerCase() : undefined;
 }
 
-const normName = (s: string) =>
-  s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const normName = (s: unknown) =>
+  (typeof s === 'string' ? s : '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 /**
  * Auto-pair cloud rooms with HA area names by normalized name (case,
@@ -145,10 +150,10 @@ export function matchCloudDevices(
   for (const dev of registry) {
     const macs = new Set<string>();
     for (const [type, value] of dev.connections ?? []) {
-      if (type === 'mac') macs.add(value.replace(/[:-]/g, '').toLowerCase());
+      if (type === 'mac' && typeof value === 'string') macs.add(value.replace(/[:-]/g, '').toLowerCase());
     }
     for (const [domain, ident] of dev.identifiers ?? []) {
-      if (domain === 'shelly' && /^[0-9a-f]{12}$/i.test(ident)) macs.add(ident.toLowerCase());
+      if (domain === 'shelly' && typeof ident === 'string' && /^[0-9a-f]{12}$/i.test(ident)) macs.add(ident.toLowerCase());
     }
     for (const mac of macs) {
       const list = byMac.get(mac) ?? [];
@@ -194,8 +199,40 @@ export async function fetchCloudLists(server: string, authKey: string): Promise<
   if (typeof rooms !== 'object' || typeof devices !== 'object' || rooms === null || devices === null) {
     throw new Error('Shelly Cloud answered without room/device lists — the API may have changed.');
   }
+  return sanitizeCloudLists(rooms, devices);
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const rows = (v: unknown): Array<Record<string, unknown>> =>
+  (v && typeof v === 'object' ? Object.values(v as Record<string, unknown>) : [])
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r));
+
+/**
+ * The reply's room and device maps as typed lists, with every field checked.
+ *
+ * The interfaces above describe what the API sends today; nothing makes it
+ * keep doing so. A room whose `name` or `image` arrived as a number used to
+ * reach the editor as-is and throw inside a render (`.startsWith` on a
+ * number), taking the whole import panel with it. A row without a usable id is
+ * dropped; any other field of the wrong type is read as absent.
+ */
+export function sanitizeCloudLists(rooms: unknown, devices: unknown): CloudLists {
   return {
-    rooms: Object.values(rooms as Record<string, CloudRoom>).filter(r => r && typeof r.id === 'number'),
-    devices: Object.values(devices as Record<string, CloudDevice>).filter(d => d && typeof d.id === 'string'),
+    rooms: rows(rooms).filter(r => num(r.id) !== undefined).map(r => ({
+      id: r.id as number,
+      name: str(r.name) ?? '',
+      image: str(r.image),
+      floor: num(r.floor),
+      position: num(r.position),
+    })),
+    devices: rows(devices).filter(d => !!str(d.id)).map(d => ({
+      id: d.id as string,
+      name: str(d.name),
+      type: str(d.type),
+      image: str(d.image),
+      room_id: num(d.room_id),
+      category: str(d.category),
+    })),
   };
 }
