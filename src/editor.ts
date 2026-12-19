@@ -1721,7 +1721,7 @@ export class HADeviceDashboardEditor extends LitElement {
               @click=${(e:Event)=>{
                 e.stopPropagation();
                 const next = new Set(this._expandedRooms);
-                next.has(FAV_KEY) ? next.delete(FAV_KEY) : next.add(FAV_KEY);
+                if (next.has(FAV_KEY)) next.delete(FAV_KEY); else next.add(FAV_KEY);
                 this._expandedRooms = next;
               }}>▼</button>
           </div>
@@ -1797,7 +1797,7 @@ export class HADeviceDashboardEditor extends LitElement {
             <button class="room-expand-btn ${isExpanded ? 'open' : ''}" @click=${(e:Event)=>{
               e.stopPropagation();
               const next = new Set(this._expandedRooms);
-              next.has(areaKey) ? next.delete(areaKey) : next.add(areaKey);
+              if (next.has(areaKey)) next.delete(areaKey); else next.add(areaKey);
               this._expandedRooms = next;
             }}>▼</button>
           </div>
