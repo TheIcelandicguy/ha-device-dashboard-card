@@ -5,6 +5,14 @@ installs from them.
 
 ## Unreleased
 
+### Detection fixtures no longer carry Shelly device names
+
+Shelly and BTHome rows kept their display names — rooms and functions from the
+instance they were harvested on — on the belief that detection read them. It is
+handed the model, never the name: renaming all 32 rows to `<model> N` changed
+no detection result. The harvester now names every row that way and the
+`--anonymise-names` flag is gone.
+
 ### A device's colour, type and energy source can be set in the editor
 
 `device_styles[id].color`, `.profile` and `.energy_entity` were read by the card

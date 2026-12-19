@@ -93,8 +93,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   every entity id with a synthetic one that keeps only the tokens detection
   reads — an id is mostly a name someone typed. Scrubs
   MACs, IPs and long hex ids, drops config URLs / identifiers / serial numbers,
-  and keeps device names only for `shelly` / `bthome` (the integrations whose
-  detection reads them). Read the output before committing it — it goes public.
+  and names every row `<model> N` — no display name is kept, Shelly included,
+  since detection never reads one. Read the output before committing it — it
+  goes public.
 - `npm test` — check:docs + the test scripts.
 - `npm run bench:render` — the cost of actually DRAWING the card, measured in
   headless Chrome against a live HA (needs a token, like the other browser

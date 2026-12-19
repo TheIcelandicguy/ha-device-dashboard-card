@@ -31,25 +31,25 @@
    "label": "Media",
    "gen": "other"
   },
-  "bthome/BTHome sensor AD09": {
+  "bthome/BTHome sensor 184": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": "other",
    "shellyGen": "other"
   },
-  "bthome/BTHome sensor B7A2": {
+  "bthome/BTHome sensor 185": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": "other",
    "shellyGen": "other"
   },
-  "bthome/Hiti úti": {
+  "bthome/BTHome sensor 186": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": "other",
    "shellyGen": "other"
   },
-  "bthome/Shelly BLU H&T CFB7": {
+  "bthome/BLU H&T 187": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": "ble",
@@ -746,172 +746,172 @@
    "label": "Plug",
    "gen": "other"
   },
-  "shelly/Bílskúr Forstofa": {
+  "shelly/Shelly 1PM Gen3 188": {
    "profile": "relay",
    "label": "Relay",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/Bílskúr Ljós stofa": {
+  "shelly/Shelly Dimmer Gen3 189": {
    "profile": "dimmer",
    "label": "Dimmer",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/Bílskúr Svefnherbergi": {
+  "shelly/Shelly 1PM Gen3 190": {
    "profile": "relay",
    "label": "Relay",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/BLU Gateway Ofnastillir Bílskúr": {
+  "shelly/Shelly BLU Gateway Gen3 191": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": 3,
    "shellyGen": 3,
    "why": "A mains WiFi Gen3 unit whose NAME contains \"BLU\". Resolved to ble until the name test was moved below the authoritative fields and gateways excluded from it."
   },
-  "shelly/Display Eldhús": {
+  "shelly/Shelly Wall Display 192": {
    "profile": "wall_display",
    "label": "Display",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Display Forstofa": {
+  "shelly/Shelly Wall Display XL 193": {
    "profile": "wall_display",
    "label": "Display",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Display stofa": {
+  "shelly/Shelly Wall Display 194": {
    "profile": "wall_display",
    "label": "Display",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Gólfhiti stofa/Hjón": {
+  "shelly/Shelly Plus 2PM 195": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Gólfhiti WC": {
+  "shelly/Shelly Plus 2PM 196": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Gr. Bílskúr Helluborð": {
+  "shelly/Shelly Plus 1PM 197": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Gr.2 Bakaraofn 1": {
+  "shelly/Shelly Plus 1PM 198": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Hurðanemi Svalahurð": {
+  "shelly/Shelly Door/Window 2 199": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Ljós hjónaherbergi ": {
+  "shelly/Shelly Dimmer 2 200": {
    "profile": "dimmer",
    "label": "Dimmer",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Ljós þvottur/geymsla": {
+  "shelly/Shelly 1PM Gen3 201": {
    "profile": "relay",
    "label": "Relay",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/Ofnastillir Bílskúr": {
+  "shelly/Shelly BLU TRV 202": {
    "profile": "climate",
    "label": "TRV",
    "gen": "ble",
    "shellyGen": "ble",
    "why": "A real BLU TRV: ble is correct here, and it is the case the gateway above must not be confused with."
   },
-  "shelly/Outdoor led string": {
+  "shelly/Shelly Plus 1PM 203": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Pottadæla": {
+  "shelly/Smart water valve 204": {
    "profile": "valve",
    "label": "Valve",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/Reyks Búr": {
+  "shelly/Shelly Plus Smoke 205": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Rofi bílskúr Stofa": {
+  "shelly/Shelly i3 206": {
    "profile": "input",
    "label": "Input",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Rofi fyrir pottadælu": {
+  "shelly/Shelly Button1 207": {
    "profile": "input",
    "label": "Input",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Rofi Hjóna": {
+  "shelly/Shelly I4 Gen3 208": {
    "profile": "input",
    "label": "Input",
    "gen": 3,
    "shellyGen": 3
   },
-  "shelly/Rofi í Stofu": {
+  "shelly/Shelly Plus I4 209": {
    "profile": "input",
    "label": "Input",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/shellyplug-s-20AFA7": {
+  "shelly/Shelly Plug S 210": {
    "profile": "plug",
    "label": "Plug",
    "gen": 1,
    "shellyGen": 1,
    "why": "Gen1 by its SH model_id. A /^sh/i rule on the display name once made every device named \"Shelly...\" report Gen1, i.e. the whole unrecognised long tail."
   },
-  "shelly/shellyplussmoke-aabbcc000005": {
+  "shelly/Shelly Plus Smoke 211": {
    "profile": "sensor",
    "label": "Sensor",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Undirskápaljós": {
+  "shelly/Shelly RGBW2 212": {
    "profile": "dimmer",
    "label": "Dimmer",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Undirskápaljós Channel 2": {
+  "shelly/Shelly RGBW2 213": {
    "profile": "dimmer",
    "label": "Dimmer",
    "gen": 1,
    "shellyGen": 1
   },
-  "shelly/Útiljós vestur": {
+  "shelly/Shelly Plus 1PM 214": {
    "profile": "relay",
    "label": "Relay",
    "gen": 2,
    "shellyGen": 2
   },
-  "shelly/Veggljós ": {
+  "shelly/Shelly Dimmer 2 215": {
    "profile": "dimmer",
    "label": "Dimmer",
    "gen": 1,

@@ -180,10 +180,9 @@ HA_URL=http://your-ha:8123 HA_TOKEN=... npm run fixtures:harvest
 replaces every entity id with a synthetic one (`sensor.d12_3`, keeping only the
 tokens detection reads), replaces MACs, IPs and long hex instance ids with stable fakes, drops
 configuration URLs, identifiers and serial numbers, drops every attribute except
-`device_class`, and keeps device names only for `shelly` / `bthome` — the
-integrations whose detection reads them. Everything else is renamed after its
-model, because a phone is usually named after its owner. That is thorough, not
-exhaustive: a Shelly you named after someone will still come through.
+`device_class`, and renames every device after its model (`Shelly 1PM Gen3 12`),
+because a name is a room, a function or its owner, and detection never reads it.
+That is thorough, not exhaustive: a model string is free text too.
 
 One gotcha if you write a detection test by hand: `detectShellyGen` is never
 handed a display name. Both call sites pass `device.model ?? ''`, so the "name"
