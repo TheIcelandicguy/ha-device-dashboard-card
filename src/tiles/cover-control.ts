@@ -29,9 +29,9 @@ export function renderCoverControlTile(ctx: TileCtx): TemplateResult {
         ${moving && ctx.showEl('moving_label') ? html`<span class="ts-cover-state">${cover.state === 'opening' ? '▲ Opening…' : '▼ Closing…'}</span>` : nothing}
       </div>` : nothing}
       ${ctx.showEl('buttons') ? html`<div class="ts-cover-btns">
-        <button class="ts-cover-btn" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'open',  e)}>▲</button>
-        <button class="ts-cover-btn ts-cover-stop" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'stop', e)}>■</button>
-        <button class="ts-cover-btn" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'close', e)}>▼</button>
+        <button class="ts-cover-btn" aria-label=${t('action.open')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'open',  e)}>▲</button>
+        <button class="ts-cover-btn ts-cover-stop" aria-label=${t('action.stop')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'stop', e)}>■</button>
+        <button class="ts-cover-btn" aria-label=${t('action.close')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'close', e)}>▼</button>
       </div>` : nothing}
       ${cover.position != null && ctx.showEl('position_slider') ? html`
         <input type="range" class="ts-cover-slider" min="0" max="100" .value=${String(Math.round(pos))}

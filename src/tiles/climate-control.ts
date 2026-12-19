@@ -15,7 +15,10 @@ export function renderClimateControlTile(ctx: TileCtx): TemplateResult {
   const isHeating = trv.hvacAction === 'heating';
   const battEnt = device.entities.find(e => e.domain === 'sensor' &&
     (hass.states[e.entity_id]?.attributes as HassAttrs)?.device_class === 'battery');
-  const battPct = battEnt ? parseFloat(hass.states[battEnt.entity_id]?.state ?? '') || null : null;
+  // A NaN check, not `|| null`: a flat battery reads 0, and 0 is the reading
+  // that most needs showing.
+  const battRaw = battEnt ? parseFloat(hass.states[battEnt.entity_id]?.state ?? '') : NaN;
+  const battPct = isNaN(battRaw) ? null : battRaw;
 
   return html`
     <div class="ts-climate" style="--ts-accent:${accent}" @click=${(e: Event) => e.stopPropagation()}>
@@ -29,9 +32,9 @@ export function renderClimateControlTile(ctx: TileCtx): TemplateResult {
       </div>
       ${ctx.showEl('dial') ? ctx.renderTrvDial(trv) : nothing}
       ${ctx.showEl('adjust_buttons') ? html`<div class="trv-dial-btns">
-        <button class="trv-step" @click=${() => ctx.adjustTrvTemp(trv, -1)}>−</button>
+        <button class="trv-step" aria-label=${t('action.decrease')} @click=${() => ctx.adjustTrvTemp(trv, -1)}>−</button>
         <span class="trv-flame">${isHeating ? '🔥' : ''}</span>
-        <button class="trv-step" @click=${() => ctx.adjustTrvTemp(trv, 1)}>+</button>
+        <button class="trv-step" aria-label=${t('action.increase')} @click=${() => ctx.adjustTrvTemp(trv, 1)}>+</button>
       </div>` : nothing}
       ${ctx.showEl('stats') ? html`<div class="trv-stat-row">
         <div class="trv-stat"><span class="trv-stat-lbl">${t('tile.now')}</span><span class="trv-stat-val">${trv.currentTemp != null ? `${trv.currentTemp}°` : '—'}</span></div>

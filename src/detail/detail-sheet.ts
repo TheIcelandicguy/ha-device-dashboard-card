@@ -6,6 +6,7 @@ import {
 } from '../helpers';
 import type { HassAttrs, HAEntity } from '../types';
 import type { TileCtx } from '../tiles/tile-context';
+import { onActivateKey } from '../tiles/tile-parts';
 import { t } from '../localize';
 
 
@@ -13,7 +14,8 @@ import { t } from '../localize';
 export function renderDetailSheet(ctx: TileCtx): TemplateResult {
   return html`
     <div class="ds-backdrop" @click=${() => ctx.closeDetailSheet()}>
-      <div class="ds-sheet" @click=${(e: Event) => e.stopPropagation()}>
+      <div class="ds-sheet" role="dialog" aria-modal="true" aria-label=${ctx.device.name}
+        @click=${(e: Event) => e.stopPropagation()}>
         ${renderSheetHeader(ctx)}
         <div class="ds-body ds-body--${ctx.profile.type}">
           ${renderSheetProfile(ctx)}
@@ -53,7 +55,7 @@ function renderSheetHeader(ctx: TileCtx): TemplateResult {
           <span class="dot ${online ? 'online' : 'offline'}"></span>
           <span class="ds-device-name">${device.name}</span>
         </div>
-        <button class="ds-close" @click=${() => ctx.closeDetailSheet()}>✕</button>
+        <button class="ds-close" aria-label=${t('action.close')} @click=${() => ctx.closeDetailSheet()}>✕</button>
       </div>
       <div class="ds-header-meta">
         ${device.area ? html`<span class="ds-chip ds-chip--room">${device.area}</span>` : nothing}
@@ -111,7 +113,9 @@ function renderSheetEntityList(ctx: TileCtx): TemplateResult {
     const isOn = state === 'on';
     const lc = s?.last_changed ? ctx.timeAgo(s.last_changed) : '';
     return html`
-      <div class="ds-entity-row ${secondary ? 'is-secondary' : ''}" @click=${() => ctx.fireMoreInfo(e.entity_id)}>
+      <div class="ds-entity-row ${secondary ? 'is-secondary' : ''}" role="button" tabindex="0"
+        @click=${() => ctx.fireMoreInfo(e.entity_id)}
+        @keydown=${onActivateKey(() => ctx.fireMoreInfo(e.entity_id))}>
         <span class="ds-ent-icon">${domainIcon(e.domain)}</span>
         <span class="ds-ent-name">${name}</span>
         <span class="ds-ent-state">${state}${unit ? ` ${unit}` : ''}</span>
@@ -251,7 +255,7 @@ function renderSheetDimmer(ctx: TileCtx): TemplateResult {
       <div class="ds-section-title">${t('detail.brightness')}</div>
       <div class="ds-dimmer-control">
         <span class="ds-dimmer-pct">${pct}%</span>
-        <input type="range" min="1" max="100" .value=${String(pct)} ?disabled=${!sw}
+        <input type="range" min="1" max="100" .value=${String(pct)} ?disabled=${!sw || sw.brightness === undefined}
           @change=${(e: Event) => { if (sw) ctx.setBrightness(sw.entityId, parseInt((e.target as HTMLInputElement).value, 10)); }}
           class="ds-slider">
         ${sw ? html`<button class="tog ${isOn ? 'on' : 'off'}" @click=${(ev: Event) => ctx.toggle(sw.entityId, isOn, ev)}>${isOn ? t('state.on_short') : t('state.off_short')}</button>` : nothing}

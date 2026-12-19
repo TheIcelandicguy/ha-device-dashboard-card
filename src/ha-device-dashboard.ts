@@ -35,17 +35,17 @@ import { renderBlockTile } from './tiles/block-tile';
 import { renderDetailSheet } from './detail/detail-sheet';
 import {
   getAllDevices, getDeviceProfile, migrateConfig, factoryLook, delegatableEntities,
-  normalizeTileLayout, DEFAULT_GRAPH_SENSORS, profileDefaultTileStyle, PROFILE_LABELS, GRAPH_DC_LABELS, GRAPH_SENSOR_DEFS,
+  normalizeTileLayout, DEFAULT_GRAPH_SENSORS, PROFILE_LABELS, GRAPH_DC_LABELS, GRAPH_SENSOR_DEFS,
   HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, downsamplePoints, normalizeGraphKey,
   formatPower, formatEnergy, formatVoltage, formatCurrent, formatTemp,
   formatUptime, formatApparentPower, formatReactivePower,
   formatFrequency, formatHumidity, formatIlluminance, formatPpm, formatPercent,
   detectInputChannels, detectShellyGen, shellyClickTypes, shellyInputChannel, shellyHostname,
   deviceSensorValues, attachExtraSensors, stripDevicePrefix, entityLabel, colorAt, formatReading,
-  getIntegrationLabel, genLabel,
+  getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
-import { applyViewFilter, emptiedBy, missesNoRoom } from './view-filter';
+import { applyViewFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
 import { renderAnimSvg } from './anim-icons';
@@ -102,9 +102,26 @@ export class HADeviceDashboard extends LitElement {
   /** When the last `statistics_during_period` call for a key failed. Gates retries
    *  so a persistently failing entity doesn't re-fire on every render. */
   @state() private _periodEnergyErrAt = new Map<string, number>();
-  @state() private _valveDragPos: number | null = null;
-  @state() private _trvDragTemp: number | null = null;
-  private _trvBtnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Dial previews while a drag or a +/- burst is in progress, keyed by entity.
+   *  One card-wide value painted every dial with the one being dragged. The
+   *  maps are replaced, never mutated, so Lit sees the change. */
+  @state() private _valveDragPos = new Map<string, number>();
+  @state() private _trvDragTemp = new Map<string, number>();
+  /** Pending +/- writes, one per TRV: a tap on a second TRV must neither take
+   *  the first one's value nor cancel its write. */
+  private _trvBtnTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  private _setTrvDrag(entityId: string, temp: number | null): void {
+    const next = new Map(this._trvDragTemp);
+    if (temp == null) next.delete(entityId); else next.set(entityId, temp);
+    this._trvDragTemp = next;
+  }
+
+  private _setValveDrag(entityId: string, pos: number | null): void {
+    const next = new Map(this._valveDragPos);
+    if (pos == null) next.delete(entityId); else next.set(entityId, pos);
+    this._valveDragPos = next;
+  }
   /** Which header drill-down is open: 'on'/'off'/'unavailable' (cloud chips) or 'm:<metric>' (stat chips). */
   @state() private _cloudDetailOpen: string | null = null;
   @state() private _detailDevice: string | null = null;
@@ -156,6 +173,25 @@ export class HADeviceDashboard extends LitElement {
   private _cacheConfigRef: HADeviceDashboardConfig | null = null;
   /** How many `extra_sensors` ids had a state last time the list was built. */
   private _cacheBorrowedReady = -1;
+  /** How many discovered-domain entities had a state last time it was built. */
+  private _cacheStatesReady = -1;
+
+  /** Registry entities of discoverable domains that currently have a state.
+   *  Discovery snapshots each entity's attributes, and the scope and profile
+   *  decisions read `device_class` off that snapshot. After a restart the
+   *  registries arrive before the states, and a state arriving later replaces
+   *  neither registry object — so a device judged on `{}` stayed out of scope
+   *  until an unrelated rebuild. One property read per registry row. */
+  private _statesReadyCount(): number {
+    const reg = (this.hass as unknown as { entities?: Record<string, unknown> }).entities;
+    if (!reg) return 0;
+    const states = this.hass.states;
+    let n = 0;
+    for (const id in reg) {
+      if (states[id] && DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) n++;
+    }
+    return n;
+  }
 
   /** Borrowed ids that currently resolve to a state. Cheap: nearly every config
    *  borrows nothing, and the loop then never runs. */
@@ -235,6 +271,7 @@ export class HADeviceDashboard extends LitElement {
     // tested without a DOM. What stays here is the part that needs one: starting
     // the coalescing timer and stamping the clock.
     const oldHass = changed.get('hass') as HomeAssistant | undefined;
+    if (changed.has('hass')) this._pushHassToEmbedded();
     const decision = computeUpdateReason({
       changedKeys: changed.keys(),
       oldStates: oldHass?.states,
@@ -262,16 +299,30 @@ export class HADeviceDashboard extends LitElement {
   private _lastSensorRender = 0;
   private _sensorRenderTimer: number | null = null;
 
-  /** Every entity an input action points at — toggle/service targets, dim targets
-   *  and select chips. Cached per config object, like the CSS-var map, because
+  /** Hand the new `hass` to the embedded cards (header / footer / room cards)
+   *  directly. They read entities this card never discovered, so the gate above
+   *  usually answers "nothing of ours changed" — and a card that only received
+   *  `hass` through our render sat on stale states until an unrelated one. */
+  private _pushHassToEmbedded(): void {
+    this.renderRoot?.querySelectorAll?.('hdd-card').forEach(el => {
+      (el as unknown as { hass: HomeAssistant }).hass = this.hass;
+    });
+  }
+
+  /** Every entity the card reads that need not belong to a discovered device:
+   *  what an input action points at (toggle/service targets, dim targets, select
+   *  chips), an `energy_entity` override (typically a Utility Meter helper) and
+   *  `light_entities`. Cached per config object, like the CSS-var map, because
    *  shouldUpdate runs on every hass push. */
   private _inputTargetsRef: HADeviceDashboardConfig | null = null;
   private _cachedInputTargets = new Set<string>();
   private _inputTargets(): Set<string> {
     if (this._inputTargetsRef === this._config) return this._cachedInputTargets;
     const out = new Set<string>();
+    for (const id of this._config?.light_entities ?? []) if (id) out.add(id);
     for (const ds of Object.values(this._config?.device_styles ?? {})) {
-      for (const act of Object.values(ds.input_actions ?? {})) {
+      if (ds?.energy_entity) out.add(ds.energy_entity);
+      for (const act of Object.values(ds?.input_actions ?? {})) {
         for (const id of entityList(act.entity)) out.add(id);
         for (const id of entityList(act.hold_action?.entity)) out.add(id);
         for (const id of entityList(act.double_tap_action?.entity)) out.add(id);
@@ -289,7 +340,15 @@ export class HADeviceDashboard extends LitElement {
     super.connectedCallback();
     this._loadActiveView();
     this._loadCustomizations();
+    window.addEventListener('keydown', this._onWindowKeydown);
   }
+
+  /** Escape closes the detail sheet. On the window because the sheet is a
+   *  plain overlay: focus stays wherever it was when the tile was tapped, so a
+   *  listener on the sheet itself would never hear the key. */
+  private _onWindowKeydown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && this._detailDevice) this._closeDetailSheet();
+  };
 
   protected willUpdate(): void {
     // Point t() at the viewer's language before anything renders. Set here
@@ -324,11 +383,16 @@ export class HADeviceDashboard extends LitElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    window.removeEventListener('keydown', this._onWindowKeydown);
     // A hold in progress when the card is torn down would keep ramping, and a
     // pending single tap would fire into a dead element.
     this._endInputHold();
     this._endDimDrag(false);
     this._clearTapTimers();
+    // Queued fetches are dropped; ones already in flight are left to finish and
+    // balance their own counters in `finally` — zeroing a counter under them
+    // sent it negative, which lifted the concurrency cap after a reconnect.
+    this._fetchQueue = [];
     this._graphFetching.clear();
     this._graphFetchedAt.clear();
     this._graphData = new Map();
@@ -339,7 +403,6 @@ export class HADeviceDashboard extends LitElement {
     this._graphCommitPending = null;
     this._periodEnergyFetching.clear();
     this._periodEnergyQueue = [];
-    this._periodEnergyInFlight = 0;
     this._periodEnergyPending.clear();
     if (this._periodEnergyCommitTimer != null) {
       clearTimeout(this._periodEnergyCommitTimer);
@@ -349,10 +412,8 @@ export class HADeviceDashboard extends LitElement {
       clearTimeout(this._sensorRenderTimer);
       this._sensorRenderTimer = null;
     }
-    if (this._trvBtnTimer != null) {
-      clearTimeout(this._trvBtnTimer);
-      this._trvBtnTimer = null;
-    }
+    for (const timer of this._trvBtnTimers.values()) clearTimeout(timer);
+    this._trvBtnTimers.clear();
   }
 
   // ── Device data ───────────────────────────────────────────────────────────
@@ -367,12 +428,14 @@ export class HADeviceDashboard extends LitElement {
     // reading stayed missing until an unrelated rebuild. Count the ones that
     // currently resolve; the count changes the moment one shows up.
     const borrowedReady = this._borrowedReadyCount();
+    const statesReady = this._statesReadyCount();
     if (
       this._cachedDevices &&
       entitiesRef === this._cacheEntitiesRef &&
       devicesRef  === this._cacheDevicesRef  &&
       this._config === this._cacheConfigRef  &&
-      borrowedReady === this._cacheBorrowedReady
+      borrowedReady === this._cacheBorrowedReady &&
+      statesReady === this._cacheStatesReady
     ) {
       return this._withoutOffline(this._cachedDevices);
     }
@@ -380,6 +443,7 @@ export class HADeviceDashboard extends LitElement {
     this._cacheDevicesRef  = devicesRef;
     this._cacheConfigRef   = this._config;
     this._cacheBorrowedReady = borrowedReady;
+    this._cacheStatesReady = statesReady;
     this._profileCache.clear();
 
     let devices = getAllDevices(this.hass, {
@@ -451,13 +515,7 @@ export class HADeviceDashboard extends LitElement {
 
   /** Returns the currently-active view, or null if the card has no `views` configured. */
   private _getActiveView(): ViewConfig | null {
-    const views = this._config.views;
-    if (!views?.length) return null;
-    const targetId =
-      this._activeViewId
-      ?? this._config.default_view
-      ?? views[0].id;
-    return views.find(v => v.id === targetId) ?? views[0];
+    return pickActiveView(this._config.views, this._activeViewId, this._config.default_view);
   }
 
   /** Apply a view's filter on top of the baseline device list. No-op if no filter present. */
@@ -839,8 +897,11 @@ export class HADeviceDashboard extends LitElement {
       if (/_switch_\d|_relay|_output/i.test(e.entity_id)) return 1;
       return 2;
     };
+    // An entity_category marks a setting or a diagnostic (child lock, LED mode),
+    // never the load: it is not a candidate at all, so a sensor-only device
+    // whose one switch is a config toggle gets no on/off button.
     const candidates = device.entities
-      .filter(e => (e.domain === 'switch' || e.domain === 'light') && this.hass.states[e.entity_id])
+      .filter(e => (e.domain === 'switch' || e.domain === 'light') && !e.entity_category && this.hass.states[e.entity_id])
       .sort((a, b) => rank(a) - rank(b));
     for (const e of candidates) {
       const s = this.hass.states[e.entity_id];
@@ -852,9 +913,13 @@ export class HADeviceDashboard extends LitElement {
       let whiteValue: number | undefined;
 
       if (e.domain === 'light') {
-        brightness = s.state === 'on' && attrs.brightness != null
-          ? Math.round(((attrs.brightness as number) / HADeviceDashboard.BRIGHTNESS_MAX) * 100)
-          : 0;
+        // `brightness !== undefined` is what every tile reads as "dimmable", so
+        // an on/off-only light must leave it unset or it grows a dead slider.
+        if (lightIsDimmable(attrs)) {
+          brightness = s.state === 'on' && attrs.brightness != null
+            ? Math.round(((attrs.brightness as number) / HADeviceDashboard.BRIGHTNESS_MAX) * 100)
+            : 0;
+        }
         const modes = (attrs.supported_color_modes as string[]) ?? [];
         if (modes.some(m => ['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(m))) colorModes = modes;
         if (attrs.rgbw_color) {
@@ -880,8 +945,14 @@ export class HADeviceDashboard extends LitElement {
       const ve = device.entities.find(e => e.domain === 'sensor' && e.entity_id.includes('valve'));
       if (ve) { const v = parseFloat(this.hass.states[ve.entity_id]?.state ?? ''); if (!isNaN(v)) valvePosition = v; }
     }
+    // What "on" means for this entity. `heat` was assumed, which a cool-only
+    // or heat_cool unit rejects.
+    const modes = Array.isArray(attrs.hvac_modes) ? (attrs.hvac_modes as string[]) : [];
+    const onMode = ['heat', 'heat_cool', 'cool', 'auto'].find(m => modes.includes(m))
+      ?? modes.find(m => m !== 'off');
     return {
       entityId: ent.entity_id,
+      onMode,
       currentTemp: attrs.current_temperature as number | undefined,
       targetTemp: attrs.temperature as number | undefined,
       minTemp: (attrs.min_temp as number) ?? 4,
@@ -935,9 +1006,9 @@ export class HADeviceDashboard extends LitElement {
     // Prefer number entity — valve.set_valve_position can fail on Shelly devices
     // even when supported_features reports SET_POSITION support
     if (numEntityId) {
-      await this.hass.callService('number', 'set_value', { entity_id: numEntityId, value: clamped });
+      await this._call('number', 'set_value', { entity_id: numEntityId, value: clamped });
     } else {
-      await this.hass.callService('valve', 'set_valve_position', { entity_id: entityId, position: clamped });
+      await this._call('valve', 'set_valve_position', { entity_id: entityId, position: clamped });
     }
   }
 
@@ -987,14 +1058,14 @@ export class HADeviceDashboard extends LitElement {
   }
 
   /** Chip visibility cascade: device override → area override → global filter. */
-  private _sensorSelection(device: HADevice): string[] | undefined {
-    return cascade.sensorSelection(this._cascade(device));
+  private _sensorSelection(device: HADevice, areaKey?: string): string[] | undefined {
+    return cascade.sensorSelection(this._cascade(device, undefined, areaKey));
   }
 
-  private _getSensors(device: HADevice, ignoreSelection = false): SensorChip[] {
+  private _getSensors(device: HADevice, ignoreSelection = false, areaKey?: string): SensorChip[] {
     // Selection semantics: undefined = "show all" (no restriction); an empty
     // array = "no chips" (explicit Deselect-all); a list = whitelist.
-    const sel = this._sensorSelection(device);
+    const sel = this._sensorSelection(device, areaKey);
     const allowed = ignoreSelection
       ? null
       : (sel === undefined ? null : new Set(sel));
@@ -1221,15 +1292,21 @@ export class HADeviceDashboard extends LitElement {
   private _dimDirs = new Map<string, 1 | -1>();
   /** Set once a hold has acted, so the click that follows it is swallowed. */
   private _holdFired = false;
+  /** The current press ended with a pointerup (so its click is still to come). */
+  private _holdReleased = false;
   /** What the ramp is doing right now, for the row/key being held: nothing on
    *  screen moved while a light dimmed, so a hold read as "is it working?". */
   @state() private _dimFeedback: { key: string; dir: 1 | -1; pct: number } | null = null;
 
   private _startInputHold(device: HADevice, ch: InputChannel, _e: Event): void {
+    // Cleared before the early return: a hold whose release never reached this
+    // channel's click (pointer slid off, gesture cancelled) left the flag set,
+    // and it then swallowed the next tap — on any channel, hold or not.
+    this._holdFired = false;
+    this._holdReleased = false;
     const cfg = this._inputAction(device, ch);
     const hold = cfg?.hold_action;
     if (!cfg || !hold || hold.action === 'none') return;
-    this._holdFired = false;
     if (this._holdTimer) clearTimeout(this._holdTimer);
     this._holdTimer = window.setTimeout(() => this._beginInputHold(device, ch, cfg, hold), 400);
   }
@@ -1266,7 +1343,7 @@ export class HADeviceDashboard extends LitElement {
       if (!this._dimEntity) return;
       this._dimLevel = Math.max(MIN_DIM, Math.min(255, this._dimLevel + dir * step));
       this._dimFeedback = { key: ch.entityId, dir, pct: Math.round((this._dimLevel / 255) * 100) };
-      this.hass.callService('light', 'turn_on', { entity_id: this._dimTargets, brightness: this._dimLevel });
+      this._call('light', 'turn_on', { entity_id: this._dimTargets, brightness: this._dimLevel });
       // Hitting an end stops the ramp; the release still flips direction, so the
       // next hold walks back the other way.
       if (this._dimLevel >= 255 || this._dimLevel <= MIN_DIM) this._stopDim();
@@ -1279,7 +1356,13 @@ export class HADeviceDashboard extends LitElement {
     if (this._dimTimer) { clearInterval(this._dimTimer); this._dimTimer = null; }
   }
 
-  private _endInputHold(): void {
+  /** `why` is how the press ended. A plain release is followed by a click, which
+   *  `_holdFired` swallows. A cancel, or the pointer leaving while still down,
+   *  is followed by none — so the flag is dropped here instead. (On touch a
+   *  `pointerleave` also follows every release; that one must not drop it.) */
+  private _endInputHold(why?: 'leave' | 'cancel'): void {
+    if (why === 'cancel' || (why === 'leave' && !this._holdReleased)) this._holdFired = false;
+    if (!why) this._holdReleased = true;
     if (this._holdTimer) { clearTimeout(this._holdTimer); this._holdTimer = null; }
     if (this._dimEntity) {
       const dir = this._dimDirs.get(this._dimEntity) ?? 1;
@@ -1366,7 +1449,7 @@ export class HADeviceDashboard extends LitElement {
     if (cfg.action === 'toggle') {
       const targets = entityList(cfg.entity);
       if (!targets.length) return;
-      this.hass.callService('homeassistant', 'toggle', { entity_id: targets });
+      this._call('homeassistant', 'toggle', { entity_id: targets });
       return;
     }
     if (cfg.action === 'perform-action' && cfg.perform_action) {
@@ -1375,7 +1458,7 @@ export class HADeviceDashboard extends LitElement {
       const data: Record<string, unknown> = { ...(cfg.data ?? {}) };
       const targets = entityList(cfg.entity);
       if (targets.length) data.entity_id = targets;
-      this.hass.callService(domain, service, data);
+      this._call(domain, service, data);
     }
   }
 
@@ -1432,7 +1515,9 @@ export class HADeviceDashboard extends LitElement {
     if (!p) {
       p = ((this.hass as any).callWS({ type: 'config/entity_registry/get', entity_id: entityId }) as Promise<{ unique_id?: string }>)
         .then(r => r?.unique_id ?? null)
-        .catch(() => null);
+        // Forget a failed lookup, or one dropped connection would pin this
+        // entity to the entity-id fallback for the rest of the session.
+        .catch(() => { this._uniqueIds.delete(entityId); return null; });
       this._uniqueIds.set(entityId, p);
     }
     return p;
@@ -1479,6 +1564,24 @@ export class HADeviceDashboard extends LitElement {
 
   // ── Actions ───────────────────────────────────────────────────────────────
 
+  /** Every service call the card makes. Most are fired from a tap handler with
+   *  nothing awaiting them, so a refusal (entity gone, not permitted, HA
+   *  restarting) surfaced as an unhandled promise rejection. Home Assistant
+   *  shows its own toast for a failed call; this only keeps it out of the
+   *  console's error stream. Never rejects. */
+  private _call(domain: string, service: string, data?: Record<string, unknown>): Promise<void> {
+    const warn = (err: unknown): void => {
+      console.warn(`[ha-device-dashboard] ${domain}.${service} failed`, err);
+    };
+    try {
+      // Sent synchronously, as before — a dim ramp's ticks must not reorder.
+      return Promise.resolve(this.hass.callService(domain, service, data)).then(() => undefined, warn);
+    } catch (err) {
+      warn(err);
+      return Promise.resolve();
+    }
+  }
+
   /**
    * The one place the card switches something on or off — every tile style, the
    * per-channel relay rows and the detail sheet all reach it through
@@ -1500,7 +1603,7 @@ export class HADeviceDashboard extends LitElement {
 
   private async _applyToggle(entityId: string, isOn: boolean) {
     const domain = entityId.split('.')[0];
-    await this.hass.callService(domain, isOn ? 'turn_off' : 'turn_on', { entity_id: entityId });
+    await this._call(domain, isOn ? 'turn_off' : 'turn_on', { entity_id: entityId });
   }
 
   /**
@@ -1533,7 +1636,7 @@ export class HADeviceDashboard extends LitElement {
   }
 
   private async _setBrightness(entityId: string, pct: number) {
-    await this.hass.callService('light', 'turn_on', { entity_id: entityId, brightness_pct: Math.max(1, Math.min(100, pct)) });
+    await this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: Math.max(1, Math.min(100, pct)) });
   }
 
   private _rgbToHex(r: number, g: number, b: number): string {
@@ -1547,57 +1650,57 @@ export class HADeviceDashboard extends LitElement {
   private async _setColor(entityId: string, hex: string, whiteValue?: number, isRgbw = false) {
     const rgb = this._hexToRgb(hex);
     if (isRgbw && whiteValue !== undefined) {
-      await this.hass.callService('light', 'turn_on', { entity_id: entityId, rgbw_color: [...rgb, whiteValue] });
+      await this._call('light', 'turn_on', { entity_id: entityId, rgbw_color: [...rgb, whiteValue] });
     } else {
-      await this.hass.callService('light', 'turn_on', { entity_id: entityId, rgb_color: rgb });
+      await this._call('light', 'turn_on', { entity_id: entityId, rgb_color: rgb });
     }
   }
 
   private async _coverAction(entityId: string, action: 'open' | 'close' | 'stop', e: Event) {
     e.stopPropagation();
     const svc = { open: 'open_cover', close: 'close_cover', stop: 'stop_cover' } as const;
-    await this.hass.callService('cover', svc[action], { entity_id: entityId });
+    await this._call('cover', svc[action], { entity_id: entityId });
   }
 
   private async _setCoverPosition(entityId: string, pos: number) {
-    await this.hass.callService('cover', 'set_cover_position', { entity_id: entityId, position: Math.round(Math.max(0, Math.min(100, pos))) });
+    await this._call('cover', 'set_cover_position', { entity_id: entityId, position: Math.round(Math.max(0, Math.min(100, pos))) });
   }
 
   private async _valveAction(entityId: string, action: 'open' | 'close' | 'stop', e: Event) {
     e.stopPropagation();
     const svc = { open: 'open_valve', close: 'close_valve', stop: 'stop_valve' } as const;
-    await this.hass.callService('valve', svc[action], { entity_id: entityId });
+    await this._call('valve', svc[action], { entity_id: entityId });
   }
 
   private async _setTemp(entityId: string, temp: number) {
-    await this.hass.callService('climate', 'set_temperature', { entity_id: entityId, temperature: Math.round(temp * 2) / 2 });
+    await this._call('climate', 'set_temperature', { entity_id: entityId, temperature: Math.round(temp * 2) / 2 });
   }
 
   private async _setHvacMode(entityId: string, mode: string, e: Event) {
     e.stopPropagation();
-    await this.hass.callService('climate', 'set_hvac_mode', { entity_id: entityId, hvac_mode: mode });
+    await this._call('climate', 'set_hvac_mode', { entity_id: entityId, hvac_mode: mode });
   }
 
   private _setPresetMode(entityId: string, preset: string) {
-    this.hass.callService('climate', 'set_preset_mode', { entity_id: entityId, preset_mode: preset });
+    this._call('climate', 'set_preset_mode', { entity_id: entityId, preset_mode: preset });
   }
 
   private async _installUpdate(entityId: string, e: Event) {
     e.stopPropagation();
-    await this.hass.callService('update', 'install', { entity_id: entityId });
+    await this._call('update', 'install', { entity_id: entityId });
   }
 
   private async _selectOption(entityId: string, option: string) {
-    await this.hass.callService('select', 'select_option', { entity_id: entityId, option });
+    await this._call('select', 'select_option', { entity_id: entityId, option });
   }
 
   private async _setNumberValue(entityId: string, value: number) {
-    await this.hass.callService('number', 'set_value', { entity_id: entityId, value: String(value) });
+    await this._call('number', 'set_value', { entity_id: entityId, value: String(value) });
   }
 
   private async _pressButton(entityId: string, e: Event) {
     e.stopPropagation();
-    await this.hass.callService('button', 'press', { entity_id: entityId });
+    await this._call('button', 'press', { entity_id: entityId });
   }
 
 
@@ -1605,14 +1708,14 @@ export class HADeviceDashboard extends LitElement {
 
   /** Whether tile sparkline graphs are shown for this device — the single gate
    *  every graph path flows through. device → area → global → default (off). */
-  private _showGraphs(device: HADevice): boolean {
-    return cascade.showGraphs(this._cascade(device));
+  private _showGraphs(device: HADevice, areaKey?: string): boolean {
+    return cascade.showGraphs(this._cascade(device, undefined, areaKey));
   }
 
   /** The selected graph sensors, gated by Show graphs — what a tile's companion
    *  rows and the block tile's graph block draw. */
-  private _getGraphEntities(device: HADevice): GraphEntity[] {
-    if (!this._showGraphs(device)) return [];
+  private _getGraphEntities(device: HADevice, areaKey?: string): GraphEntity[] {
+    if (!this._showGraphs(device, areaKey)) return [];
     return this._graphSensorEntities(device);
   }
 
@@ -1822,8 +1925,8 @@ export class HADeviceDashboard extends LitElement {
   /** Resolve the energy window for a device: device → area → global → 'total'. */
   /** device → type → room → view → global → lifetime total. Carries the same
    *  layers as every other per-device setting; it used to skip type and view. */
-  private _energyPeriod(device: HADevice): EnergyPeriod {
-    return cascade.energyPeriod(this._cascade(device));
+  private _energyPeriod(device: HADevice, areaKey?: string): EnergyPeriod {
+    return cascade.energyPeriod(this._cascade(device, undefined, areaKey));
   }
 
   /** The entities whose energy values make up this device's consumption — the
@@ -1961,6 +2064,9 @@ export class HADeviceDashboard extends LitElement {
   /** Buffer a resolved value and schedule ONE reactive commit for the batch, so a
    *  burst of resolutions is a single render, not one per fetch. */
   private _commitPeriodEnergy(key: string, kwh: number): void {
+    // A fetch that outlived the card: nothing to draw into, and its timer would
+    // not be cleared by a disconnect that has already happened.
+    if (!this.isConnected) return;
     this._periodEnergyAt.set(key, Date.now());
     this._periodEnergyPending.set(key, kwh);
     if (this._periodEnergyCommitTimer != null) return;
@@ -2048,6 +2154,7 @@ export class HADeviceDashboard extends LitElement {
   private readonly _graphCommitWindowMs = 150;
 
   private _commitGraphPoints(key: string, points: Array<{ t: number; v: number }>) {
+    if (!this.isConnected) return; // late result for a torn-down card
     const work = this._graphCommitPending ?? new Map(this._graphData);
     work.set(key, points);
     this._capGraphMap(work, key);
@@ -2082,15 +2189,15 @@ export class HADeviceDashboard extends LitElement {
       console.warn('[ha-device-dashboard] history fetch failed', entityId, err);
       this._commitGraphPoints(key, []);
     } finally {
-      this._graphFetchedAt.set(key, Date.now());
+      if (this.isConnected) this._graphFetchedAt.set(key, Date.now());
       this._graphFetching.delete(key);
     }
   }
 
-  private _renderSparklines(device: HADevice, expanded = false, hours?: number): TemplateResult {
+  private _renderSparklines(device: HADevice, expanded = false, hours?: number, areaKey?: string): TemplateResult {
     // Expanded = the detail sheet, which exists to show history: it draws the
     // selection whether or not tiles are showing graphs.
-    const ents = expanded ? this._graphSensorEntities(device) : this._getGraphEntities(device);
+    const ents = expanded ? this._graphSensorEntities(device) : this._getGraphEntities(device, areaKey);
     return this._renderSparklinesFiltered(device, ents, expanded, hours);
   }
 
@@ -2332,8 +2439,8 @@ export class HADeviceDashboard extends LitElement {
    *
    *  Specific wins: device → device-type → the saved custom style → that style's
    *  preset → global → the profile's built-in blocks. Areas have no tile_layout. */
-  private _blockLayout(device: HADevice, profile: DeviceProfileResult): TileLayout {
-    return cascade.blockLayout(this._cascade(device, profile));
+  private _blockLayout(device: HADevice, profile: DeviceProfileResult, areaKey?: string): TileLayout {
+    return cascade.blockLayout(this._cascade(device, profile, areaKey));
   }
 
   private _trvColor(ratio: number): string {
@@ -2357,7 +2464,7 @@ export class HADeviceDashboard extends LitElement {
   private _renderTrvDial(trv: TrvInfo) {
     const { minTemp, maxTemp, targetTemp, currentTemp, step, entityId } = trv;
     const cx = 80, cy = 70, r = 54;
-    const display = this._trvDragTemp ?? targetTemp ?? minTemp;
+    const display = this._trvDragTemp.get(entityId) ?? targetTemp ?? minTemp;
     const tSpan = (maxTemp - minTemp) || 1;  // guard against a TRV reporting min === max
     const displayRatio = Math.max(0, Math.min(1, (display - minTemp) / tSpan));
     const toAngle = (v: number) => 210 + ((v - minTemp) / tSpan) * 300;
@@ -2385,7 +2492,7 @@ export class HADeviceDashboard extends LitElement {
       svgEl.setPointerCapture(e.pointerId);
       const onMove = (ev: PointerEvent) => {
         const t = this._trvTempFromEvent(ev, svgEl, minTemp, maxTemp, step);
-        if (t != null) this._trvDragTemp = t;
+        if (t != null) this._setTrvDrag(entityId, t);
       };
       const detach = () => {
         svgEl.removeEventListener('pointermove', onMove);
@@ -2393,14 +2500,14 @@ export class HADeviceDashboard extends LitElement {
         svgEl.removeEventListener('pointercancel', onCancel);
       };
       const onUp = (ev: PointerEvent) => {
-        const t = this._trvTempFromEvent(ev, svgEl, minTemp, maxTemp, step) ?? this._trvDragTemp;
-        this._trvDragTemp = null;
-        if (t != null) this._setTemp(entityId, t);
+        const t = this._trvTempFromEvent(ev, svgEl, minTemp, maxTemp, step) ?? this._trvDragTemp.get(entityId);
+        this._setTrvDrag(entityId, null);
+        if (t != null) void this._setTemp(entityId, t);
         detach();
       };
       // A cancelled gesture (mobile scroll, OS interruption) must clear the drag
       // preview and detach — otherwise the dial sticks on a stale target.
-      const onCancel = () => { this._trvDragTemp = null; detach(); };
+      const onCancel = () => { this._setTrvDrag(entityId, null); detach(); };
       svgEl.addEventListener('pointermove', onMove);
       svgEl.addEventListener('pointerup', onUp);
       svgEl.addEventListener('pointercancel', onCancel);
@@ -2472,11 +2579,12 @@ export class HADeviceDashboard extends LitElement {
       return `M ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2}`;
     };
     const canSetPos = vc.supportsPosition || !!vc.numEntityId;
-    const displayPos = this._valveDragPos ?? pos;
+    const dragPos = this._valveDragPos.get(vc.entityId);
+    const displayPos = dragPos ?? pos;
     const posAngle = toAngle(displayPos);
     const [hx, hy] = toXY(posAngle, r);
     const handleColor = `hsl(${200 + displayPos * 0.2}, ${40 + displayPos * 0.55}%, ${38 + displayPos * 0.18}%)`;
-    const stateLabel = this._valveDragPos != null ? `${Math.round(this._valveDragPos)}%`
+    const stateLabel = dragPos != null ? `${Math.round(dragPos)}%`
       : vc.state === 'opening' ? t('state.opening') : vc.state === 'closing' ? t('state.closing')
       : pos === 100 ? t('state.open') : pos === 0 ? t('state.closed') : t('state.partial');
 
@@ -2486,7 +2594,7 @@ export class HADeviceDashboard extends LitElement {
       svgEl.setPointerCapture(e.pointerId);
       const onMove = (ev: PointerEvent) => {
         const pct = this._valvePosFromEvent(ev, svgEl);
-        if (pct != null) this._valveDragPos = pct; // visual preview only
+        if (pct != null) this._setValveDrag(vc.entityId, pct); // visual preview only
       };
       const detach = () => {
         svgEl.removeEventListener('pointermove', onMove);
@@ -2494,12 +2602,12 @@ export class HADeviceDashboard extends LitElement {
         svgEl.removeEventListener('pointercancel', onCancel);
       };
       const onUp = (ev: PointerEvent) => {
-        const pct = this._valvePosFromEvent(ev, svgEl) ?? this._valveDragPos;
-        this._valveDragPos = null;
-        if (pct != null) this._setValvePosition(vc.entityId, pct, vc.numEntityId);
+        const pct = this._valvePosFromEvent(ev, svgEl) ?? this._valveDragPos.get(vc.entityId);
+        this._setValveDrag(vc.entityId, null);
+        if (pct != null) void this._setValvePosition(vc.entityId, pct, vc.numEntityId);
         detach();
       };
-      const onCancel = () => { this._valveDragPos = null; detach(); };
+      const onCancel = () => { this._setValveDrag(vc.entityId, null); detach(); };
       svgEl.addEventListener('pointermove', onMove);
       svgEl.addEventListener('pointerup', onUp);
       svgEl.addEventListener('pointercancel', onCancel);
@@ -2584,7 +2692,7 @@ export class HADeviceDashboard extends LitElement {
   // ── Tile render ───────────────────────────────────────────────────────────
 
   /** Quick sensor snapshot used by alternative tile styles */
-  private _tileSensors(device: HADevice): {
+  private _tileSensors(device: HADevice, areaKey?: string): {
     power: number | null; voltage: number | null; current: number | null;
     temp: number | null; energy: number | null; energyLabel: string;
     rssi: number | null; uptime: number | null;
@@ -2621,7 +2729,7 @@ export class HADeviceDashboard extends LitElement {
       const ov = os && os.state !== 'unavailable' && os.state !== 'unknown' ? parseFloat(os.state) : NaN;
       energy = isNaN(ov) ? null : ov;
     }
-    const ePeriod = this._energyPeriod(device);
+    const ePeriod = this._energyPeriod(device, areaKey);
     if (ePeriod !== 'total') {
       const eid = eOverride ?? this._energyEntitiesFor(device)[0];
       if (eid) {
@@ -2903,7 +3011,8 @@ export class HADeviceDashboard extends LitElement {
   private _renderTileLowerBody(
     device: HADevice,
     profile: DeviceProfileResult,
-    opts: { skipGraphs?: boolean; skipPowerGraph?: boolean } = {}
+    opts: { skipGraphs?: boolean; skipPowerGraph?: boolean } = {},
+    areaKey?: string,
   ): TemplateResult {
     const sw     = this._getPrimarySwitch(device);
     const trv    = this._getTrv(device);
@@ -2913,10 +3022,10 @@ export class HADeviceDashboard extends LitElement {
     // Build ONE shared ctx for the sub-blocks below (lazily — only if one is
     // shown) instead of rebuilding it inside every _renderBlock call.
     let _lctx: TileCtx | null = null;
-    const lctx = () => (_lctx ??= this._buildTileCtx(device, profile, this._tileAccent(device, device.area ?? '')));
+    const lctx = () => (_lctx ??= this._buildTileCtx(device, profile, this._tileAccent(device, device.area ?? ''), areaKey));
 
     // ── Graphs ──────────────────────────────────────────────────
-    const graphEntities = this._getGraphEntities(device);
+    const graphEntities = this._getGraphEntities(device, areaKey);
     const visibleEntities = opts.skipGraphs
       ? []
       : opts.skipPowerGraph
@@ -2971,7 +3080,7 @@ export class HADeviceDashboard extends LitElement {
           </div>
         ` : nothing}
         ${renderEffectPicker(effectList, currentEffect,
-          fx => this.hass.callService('light', 'turn_on', { entity_id: sw!.entityId, effect: fx }))}
+          fx => this._call('light', 'turn_on', { entity_id: sw!.entityId, effect: fx }))}
       </div>
     ` : nothing;
 
@@ -3057,12 +3166,15 @@ export class HADeviceDashboard extends LitElement {
 
   /** Inputs for the pure cascade resolvers in `cascade.ts`. The viewer's own
    *  localStorage tweaks are applied by the callers, not there. */
-  private _cascade(device: HADevice, profile?: DeviceProfileResult): cascade.CascadeInput {
+  private _cascade(device: HADevice, profile?: DeviceProfileResult, areaKey?: string): cascade.CascadeInput {
     return {
       config: this._config,
       device,
       profile: (profile ?? this._profile(device)).type,
       view: this._getActiveView() ?? undefined,
+      // Only the Favourites strip passes one; elsewhere the cascade's default
+      // (the device's own room, or the No Area block) is the right key.
+      areaKey,
     };
   }
 
@@ -3088,28 +3200,31 @@ export class HADeviceDashboard extends LitElement {
       return;
     }
     for (const e of buttonEnts) {
-      this.hass.callService('button', 'press', { entity_id: e.entity_id });
+      this._call('button', 'press', { entity_id: e.entity_id });
     }
     const el = this.renderRoot?.querySelector(`.ts-scene[data-dev="${device.device_id}"] .ts-scene-ripple`) as HTMLElement | null;
     if (el) { el.classList.add('active'); setTimeout(() => el.classList.remove('active'), 600); }
   }
 
   private _adjustTrvTemp(trv: TrvInfo, direction: -1 | 1): void {
-    const cur = this._trvDragTemp ?? trv.targetTemp;
+    const id = trv.entityId;
+    const cur = this._trvDragTemp.get(id) ?? trv.targetTemp;
     if (cur == null) return;
     const raw = cur + direction * trv.step;
     const next = direction > 0
       ? Math.min(trv.maxTemp, Math.round(raw * 100) / 100)
       : Math.max(trv.minTemp, Math.round(raw * 100) / 100);
-    this._trvDragTemp = next;
-    if (this._trvBtnTimer) clearTimeout(this._trvBtnTimer);
-    this._trvBtnTimer = setTimeout(() => {
-      this._setTemp(trv.entityId, this._trvDragTemp ?? next);
-      this._trvDragTemp = null;
-    }, 600);
+    this._setTrvDrag(id, next);
+    const pending = this._trvBtnTimers.get(id);
+    if (pending != null) clearTimeout(pending);
+    this._trvBtnTimers.set(id, setTimeout(() => {
+      this._trvBtnTimers.delete(id);
+      void this._setTemp(id, this._trvDragTemp.get(id) ?? next);
+      this._setTrvDrag(id, null);
+    }, 600));
   }
 
-  private _buildTileCtx(device: HADevice, profile: DeviceProfileResult, accent: string): TileCtx {
+  private _buildTileCtx(device: HADevice, profile: DeviceProfileResult, accent: string, areaKey?: string): TileCtx {
     // Per-ctx memo: a fresh ctx is built once per tile per render, so caching
     // here collapses the repeated getX(device) calls each block/renderer makes
     // (renderBlockTile re-derives all of these at the top of every block).
@@ -3127,7 +3242,7 @@ export class HADeviceDashboard extends LitElement {
     // Per-element visibility for this tile's style: device → area → style preset →
     // the element's default from STYLE_ELEMENTS (opt-in elements declare
     // `def: false` there — the one table owns the default, not the call sites).
-    const _cin = this._cascade(device, profile);
+    const _cin = this._cascade(device, profile, areaKey);
     const showEl = (id: string): boolean => cascade.elementVisible(_cin, id);
     return {
       showEl,
@@ -3143,10 +3258,10 @@ export class HADeviceDashboard extends LitElement {
       getCover: memo((d) => this._getCover(d)),
       getValve: memo((d) => this._getValve(d)),
       getPower: memo((d) => this._getPower(d)),
-      tileSensors: memo((d) => this._tileSensors(d)),
+      tileSensors: memo((d) => this._tileSensors(d, areaKey)),
       sensorValues: memo((d) => deviceSensorValues(d, this.hass.states as never)),
-      sensorSelection: memo((d) => this._sensorSelection(d)),
-      getGraphEntities: memo((d) => this._getGraphEntities(d)),
+      sensorSelection: memo((d) => this._sensorSelection(d, areaKey)),
+      getGraphEntities: memo((d) => this._getGraphEntities(d, areaKey)),
       getGraphSensors: memo((d) => this._graphSensorEntities(d)),
       requestBrowse: (id) => this._requestBrowse(id),
       getBrowseGroups: (id) => this._getBrowseGroups(id),
@@ -3154,7 +3269,7 @@ export class HADeviceDashboard extends LitElement {
       ensureGraphData: (d) => this._ensureGraphData(d),
       renderEntityAnim: (id, on, devId) => this._renderEntityAnim(id, on, devId),
       renderSparklinesFiltered: (d, ents) => this._renderSparklinesFiltered(d, ents),
-      renderTileLowerBody: (d, p, opts) => this._renderTileLowerBody(d, p, opts),
+      renderTileLowerBody: (d, p, opts) => this._renderTileLowerBody(d, p, opts, areaKey),
       renderTrvDial: (trv) => this._renderTrvDial(trv),
       renderValveDial: (vc) => this._renderValveDial(vc),
       setTemp: (id, t) => this._setTemp(id, t),
@@ -3183,10 +3298,11 @@ export class HADeviceDashboard extends LitElement {
       getInputActionState: (d, ch) => this._inputActionState(d, ch),
       getInputSelectChip: (d, ch) => this._inputSelectChip(d, ch),
       setInputSelectOption: (entityId, option) =>
-        this.hass.callService('select', 'select_option', { entity_id: entityId, option }),
+        this._call('select', 'select_option', { entity_id: entityId, option }),
       runInputAction: (d, ch, e) => this._runInputAction(d, ch, e),
+      callService: (domain, service, data) => { void this._call(domain, service, data); },
       startInputHold: (d, ch, e) => this._startInputHold(d, ch, e),
-      endInputHold: () => this._endInputHold(),
+      endInputHold: (why) => this._endInputHold(why),
       handleScenePress: (d) => this._handleScenePress(d),
       setCoverPosition: (id, pos) => { void this._setCoverPosition(id, pos); },
       installUpdate: (id, e) => { void this._installUpdate(id, e); },
@@ -3198,9 +3314,9 @@ export class HADeviceDashboard extends LitElement {
       setColor: (id, hex, w, rgbw) => this._setColor(id, hex, w, rgbw),
       getAlerts: memo((d) => this._getAlerts(d)),
       getFirmware: memo((d) => this._getFirmware(d)),
-      getSensors: memo((d) => this._getSensors(d)),
+      getSensors: memo((d) => this._getSensors(d, false, areaKey)),
       getVirtualControls: memo((d) => this._getVirtualControls(d)),
-      renderSparklines: (d) => this._renderSparklines(d),
+      renderSparklines: (d) => this._renderSparklines(d, false, undefined, areaKey),
       renderSparklinesExpanded: (d, h) => this._renderSparklines(d, true, h),
       renderPowerBar: (d) => this._renderPowerBar(d),
       closeDetailSheet: () => this._closeDetailSheet(),
@@ -3210,7 +3326,9 @@ export class HADeviceDashboard extends LitElement {
     };
   }
 
-  private _renderTile(device: HADevice, areaTileStyle?: TileStyle): TemplateResult {
+  /** `areaKey` is the `area_styles` block the tile is drawn under when that is
+   *  not its own room — the Favourites strip. See `CascadeInput.areaKey`. */
+  private _renderTile(device: HADevice, areaKey?: string): TemplateResult {
     const online  = this._isOnline(device);
     const profile = this._profile(device);
     const profStyle = this._profileStyle(device);   // per-device-TYPE overrides ("all relays")
@@ -3226,7 +3344,8 @@ export class HADeviceDashboard extends LitElement {
     // FIRST so the accent override below still wins, and so a device that sets
     // no theme costs nothing — it just inherits the room/view/card variables
     // already in scope.
-    this._applyTileTheme(tileStyleObj, this._cascade(device, profile));
+    const cin = this._cascade(device, profile, areaKey);
+    this._applyTileTheme(tileStyleObj, cin);
     if (accentColor) {
       tileStyleObj['borderColor'] = accentColor;
       tileStyleObj['boxShadow']   = `0 0 12px ${accentColor}50`;
@@ -3242,27 +3361,32 @@ export class HADeviceDashboard extends LitElement {
 
     // Priority: device tile_style → type → area tile_style → active view → global
     // default → per-profile default (only when smart_tile_styles is enabled).
-    const devStyle = this._config.device_styles?.[device.device_id];
-    const rawStyle = devStyle?.tile_style ?? profStyle?.tile_style ?? areaTileStyle ?? activeView?.tile_style ?? this._config.tile_style
-      ?? (this._config.smart_tile_styles ? profileDefaultTileStyle(profile.type, device) : undefined);
+    // Resolved by the cascade, from the same input showEl / the preset / the
+    // variant below use: this was an inline copy of that ladder with its own
+    // idea of the area, so a Favourites or No Room tile could draw one style
+    // and resolve its parts against another.
+    const rawStyle = cascade.rawTileStyle(cin);
     // Saved custom style → its base built-in style + config layer.
     const { base: baseStyle } = this._resolveCustomStyle(rawStyle);
 
     // Resolve variant — device → type → area → view → global → custom → preset → legacy
     const { style, variant: legacyVariant } = this._resolveStyle(baseStyle, profile);
     const variant: PowerMonitorVariant =
-      cascade.powerMonitorVariant(this._cascade(device, profile), legacyVariant);
+      cascade.powerMonitorVariant(cin, legacyVariant);
 
     if (style === 'default' || !style) {
-      const blockLayout: TileLayout = this._blockLayout(device, profile);
+      const blockLayout: TileLayout = this._blockLayout(device, profile, areaKey);
       const blockRows = normalizeTileLayout(blockLayout)!;
       const areaAccent = this._tileAccent(device, device.area ?? '');
-      const blockCtx = this._buildTileCtx(device, profile, areaAccent);
+      const blockCtx = this._buildTileCtx(device, profile, areaAccent, areaKey);
       return html`
         <div class="tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}" style=${styleMap(tileStyleObj)}
+          tabindex="0"
+          @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e)}
           @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
           @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e)}
           @pointercancel=${() => this._onTilePointerCancel()}
+          @pointerleave=${() => this._onTilePointerLeave()}
           @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
           ${repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
             ? renderBlockTile(blockCtx, r[0])
@@ -3274,19 +3398,23 @@ export class HADeviceDashboard extends LitElement {
     const areaLabel = device.area ?? '';
     const accent    = this._tileAccent(device, areaLabel);
     const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
+    const altCtx    = () => this._buildTileCtx(device, profile, accent, areaKey);
 
     return html`<div class="${base}" style=${styleMap(tileStyleObj)}
+      tabindex="0"
+      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e)}
       @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
       @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e)}
       @pointercancel=${() => this._onTilePointerCancel()}
+      @pointerleave=${() => this._onTilePointerLeave()}
       @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
-      ${style === 'power-monitor'   ? renderPowerMonitorTile(this._buildTileCtx(device, profile, accent), variant)
-      : style === 'light-control'   ? renderLightControlTile(this._buildTileCtx(device, profile, accent))
-      : style === 'climate-control' ? renderClimateControlTile(this._buildTileCtx(device, profile, accent))
-      : style === 'cover-control'   ? renderCoverControlTile(this._buildTileCtx(device, profile, accent))
-      : style === 'sensor-card'     ? renderSensorCardTile(this._buildTileCtx(device, profile, accent))
-      : style === 'input-control'   ? renderInputControlTile(this._buildTileCtx(device, profile, accent))
-      : style === 'scene-button'    ? renderSceneButtonTile(this._buildTileCtx(device, profile, accent))
+      ${style === 'power-monitor'   ? renderPowerMonitorTile(altCtx(), variant)
+      : style === 'light-control'   ? renderLightControlTile(altCtx())
+      : style === 'climate-control' ? renderClimateControlTile(altCtx())
+      : style === 'cover-control'   ? renderCoverControlTile(altCtx())
+      : style === 'sensor-card'     ? renderSensorCardTile(altCtx())
+      : style === 'input-control'   ? renderInputControlTile(altCtx())
+      : style === 'scene-button'    ? renderSceneButtonTile(altCtx())
       : nothing}
     </div>`;
   }
@@ -3330,13 +3458,11 @@ export class HADeviceDashboard extends LitElement {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const sw = this._getPrimarySwitch(device);
     if (!sw || !sw.entityId.startsWith('light.')) return;
-    // Brightness support has to be read off the live state, not sw.colorModes
-    // (which only tracks color-capable modes, for the color-picker UI) —
-    // a plain dimmer reports supported_color_modes: ['brightness'] and would
-    // otherwise never match. Checked regardless of on/off: an 'onoff'-only
-    // light has nothing to dim either way.
-    const modes = (this.hass.states[sw.entityId]?.attributes.supported_color_modes as string[] | undefined) ?? [];
-    if (!modes.length || modes.every(m => m === 'onoff')) return;
+    // Brightness support is read off the live state by `lightIsDimmable`, the
+    // same test that decides whether the tile draws a slider — not
+    // sw.colorModes, which only tracks colour-capable modes for the picker.
+    // Checked regardless of on/off: an 'onoff'-only light has nothing to dim.
+    if (sw.brightness === undefined) return;
     const tile = e.currentTarget as HTMLElement | null;
     if (!tile) return;
     const { entityId } = sw;
@@ -3373,7 +3499,13 @@ export class HADeviceDashboard extends LitElement {
     // non-passive touchmove listener — touch-action is read at touchstart, too
     // late by now.
     const block = (ev: Event) => { if (ev.cancelable) ev.preventDefault(); };
-    const move = (ev: PointerEvent) => { if (ev.pointerId === pointerId) this._dimDragMove(ev.clientY); };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      // A mouse moving with no button down means the release was missed (it
+      // happened over another window or frame). End the drag, send nothing.
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) { this._endDimDrag(false); return; }
+      this._dimDragMove(ev.clientY);
+    };
     const up = (ev: PointerEvent) => { if (ev.pointerId === pointerId) this._endDimDrag(true); };
     const cancel = (ev: PointerEvent) => { if (ev.pointerId === pointerId) this._endDimDrag(false); };
     const swallowClick = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
@@ -3460,9 +3592,28 @@ export class HADeviceDashboard extends LitElement {
     this._detailHistoryRange = 24;
   }
 
+  /** Enter on a focused tile opens its detail sheet — the keyboard's tap. Only
+   *  when the tile itself has focus: Enter on a button inside it is that
+   *  button's. */
+  private _onTileKeydown(device: HADevice, e: KeyboardEvent): void {
+    if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
+    e.preventDefault();
+    this._detailDevice = device.device_id;
+    this._detailHistoryRange = 24;
+  }
+
   private _onTilePointerCancel(): void {
     this._lpStart = null;
     // A drag in progress owns its own pointercancel; this only disarms the wait.
+    this._clearDimHoldTimer();
+  }
+
+  /** The pointer left the tile before the hold matured: whatever happens next
+   *  is not a press on this tile. Without this a mouse press released outside
+   *  left the timer running, and the drag it started had no button held. A
+   *  drag already under way listens on the window and is not affected. */
+  private _onTilePointerLeave(): void {
+    this._lpStart = null;
     this._clearDimHoldTimer();
   }
 
@@ -3484,6 +3635,14 @@ export class HADeviceDashboard extends LitElement {
     }
   }
 
+  /** `;--tile-gap:Npx` for a grid with no room around it (the flat grid, the
+   *  Favourites strip) when the active view sets a gap; '' otherwise, and the
+   *  card-wide gap already on the card applies. */
+  private _viewTileGap(): string {
+    const view = this._getActiveView() ?? undefined;
+    return view?.tile_gap != null ? `;--tile-gap:${cascade.tileGapFor(this._config, view)}px` : '';
+  }
+
   // ── Favourites section ───────────────────────────────────────────────────
 
   private _renderFavoritesSection(allDevices: HADevice[]): TemplateResult {
@@ -3502,7 +3661,7 @@ export class HADeviceDashboard extends LitElement {
     const onlineCount = favDevices.filter(d => this._isOnline(d)).length;
     // Favourites spans rooms, so there is no area layer.
     const cols        = cascade.columnsFor(this._config, this._getActiveView() ?? undefined);
-    const tileStyle   = this._config.area_styles?.['Favourites']?.tile_style;
+    const gap         = this._viewTileGap();
 
     return html`
       <div class="fav-section">
@@ -3514,11 +3673,11 @@ export class HADeviceDashboard extends LitElement {
             ${totalPower > 0 ? html`<span class="fav-chip fav-chip-power">${formatPower(totalPower)}</span>` : nothing}
           </div>
         </div>
-        <div class="device-grid fav-grid" style="--cols:${cols}">
+        <div class="device-grid fav-grid" style="--cols:${cols}${gap}">
           ${repeat(favDevices, (d) => d.device_id, (d) => html`
             <div class="fav-tile-wrap">
               ${d.area ? html`<span class="tile-room-badge">${d.area}</span>` : nothing}
-              ${this._renderTile(d, tileStyle)}
+              ${this._renderTile(d, cascade.FAVOURITES_STYLE_KEY)}
             </div>
           `)}
         </div>
@@ -3526,6 +3685,14 @@ export class HADeviceDashboard extends LitElement {
   }
 
   // ── Area section ──────────────────────────────────────────────────────────
+
+  /** A room header's energy window: room → view → card. One resolver for the
+   *  chip and its drill-down, so the two cannot name different windows. */
+  private _roomEnergyPeriod(areaName?: string): EnergyPeriod {
+    return cascade.roomEnergyPeriod(
+      this._config, this._getActiveView() ?? undefined,
+      areaName ? this._config.area_styles?.[areaName] : undefined);
+  }
 
   private _getAreaChips(devices: HADevice[], areaName?: string): Array<{ key: string; label: string; value: string }> {
     // Precedence: per-room header_chips → global area_header_chips → the built-in
@@ -3560,9 +3727,7 @@ export class HADeviceDashboard extends LitElement {
     }
     // Room energy window (area → global → total). When not total, the Energy chip
     // shows the summed period consumption from statistics instead of raw totals.
-    const areaPeriod: EnergyPeriod =
-      (areaName ? this._config.area_styles?.[areaName]?.energy_period : undefined)
-      ?? this._config.energy_period ?? 'total';
+    const areaPeriod = this._roomEnergyPeriod(areaName);
 
     const chips: Array<{ key: string; label: string; value: string }> = [];
     for (const def of AREA_CHIP_DEFS) {
@@ -3608,8 +3773,7 @@ export class HADeviceDashboard extends LitElement {
     // consumption, so the drill-down matches the chip instead of showing raw
     // lifetime totals. 'total' falls through to the generic lifetime sum below.
     if (key === 'energy') {
-      const period = (areaName ? this._config.area_styles?.[areaName]?.energy_period : undefined)
-        ?? this._config.energy_period ?? 'total';
+      const period = this._roomEnergyPeriod(areaName);
       if (period !== 'total') {
         const rows: Array<{ name: string; value: number }> = [];
         for (const device of devices) {
@@ -3785,7 +3949,7 @@ export class HADeviceDashboard extends LitElement {
     // room block that does not exist and silently lose its styling. Only the
     // text on screen is localized. Real area names are user data and are never
     // touched either way.
-    const styleKey = area || 'No Area';
+    const styleKey = area || cascade.NO_AREA_STYLE_KEY;
     const label = area || t('header.no_area');
     const isClosed = this._closedAreas.has(area);
     const onlineCount = devices.filter(d => this._isOnline(d)).length;
@@ -3838,7 +4002,6 @@ export class HADeviceDashboard extends LitElement {
       if (areaStyle.tileBgColor)     styleObj['--sc-tile-bg']           = areaStyle.tileBgColor;
       if (areaStyle.tileBorderColor) styleObj['--sc-tile-border']    = areaStyle.tileBorderColor;
       if (areaStyle.tileBorderRadius != null) styleObj['--tile-radius'] = `${areaStyle.tileBorderRadius}px`;
-      if (areaStyle.tileGap != null) styleObj['--tile-gap']          = `${areaStyle.tileGap}px`;
       if (areaStyle.tileTextColor)   styleObj['--sc-text-primary']   = areaStyle.tileTextColor;
       if (areaStyle.accentColor) {
         styleObj['--sc-accent']      = areaStyle.accentColor;
@@ -3885,8 +4048,14 @@ export class HADeviceDashboard extends LitElement {
       }
     }
 
-    // Flat grid — no expanded panel
-    const areaTileStyle: TileStyle | undefined = areaStyle?.tile_style;
+    // Container family: room → view → card. The card-wide gap is already on
+    // the card; restate it here only when the room or the view sets its own
+    // (`views[i].tile_gap` was typed and documented, and read by nothing).
+    const view = this._getActiveView() ?? undefined;
+    if (areaStyle?.tileGap != null || view?.tile_gap != null) {
+      styleObj['--tile-gap'] = `${cascade.tileGapFor(this._config, view, areaStyle)}px`;
+    }
+
     const areaChips = this._getAreaChips(devices, styleKey);
 
     return html`
@@ -3947,7 +4116,7 @@ export class HADeviceDashboard extends LitElement {
             ${inGrid ? nothing : this._renderExtraCards(roomCards)}
             <div class="device-grid" style="--cols:${cols}">
               ${inGrid ? this._renderGridCards(roomCards, cols) : nothing}
-              ${repeat(devices, (d) => d.device_id, (d) => this._renderTile(d, areaTileStyle))}
+              ${repeat(devices, (d) => d.device_id, (d) => this._renderTile(d))}
             </div>`;
         })()}
       </div>
@@ -4086,8 +4255,8 @@ export class HADeviceDashboard extends LitElement {
             : nothing}
           ${showRooms
             ? repeat([...grouped.entries()], ([area]) => area, ([area, areaDevices]) => this._renderAreaSection(area, areaDevices))
-            : html`<div class="device-grid" style="--cols:${activeView?.columns ?? this._config.columns ?? 3}">
-                ${repeat(viewDevices, (d) => d.device_id, (d) => this._renderTile(d, this._config.area_styles?.[d.area ?? '']?.tile_style))}
+            : html`<div class="device-grid" style="--cols:${activeView?.columns ?? this._config.columns ?? 3}${this._viewTileGap()}">
+                ${repeat(viewDevices, (d) => d.device_id, (d) => this._renderTile(d))}
               </div>`}
         </div>`}
         ${this._renderExtraCards(cascade.chromeCards(this._config, activeView ?? undefined, 'footer_cards'))}
@@ -4122,7 +4291,9 @@ export class HADeviceDashboard extends LitElement {
       .filter(k => g.kinds[k] > 0)
       .map(k => `${g.kinds[k]} ${t(`glance.${k}`)}`);
     const detail = (this._config.views ?? []).find(v => v.layout !== 'glance');
-    const open = detail ? () => this._setActiveView(detail.id) : undefined;
+    // Not persisted: the stored view is where the card reloads to, and a wall
+    // panel that was tapped once must come back as the glance it was set up as.
+    const open = detail ? () => { this._activeViewId = detail.id; } : undefined;
     return html`
       <div class="glance">
         <div class="glance-status ${clear ? 'clear' : 'warn'} ${open ? 'tappable' : ''}"

@@ -60,6 +60,10 @@ const IP_RE = /(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9.])/g;
 export interface Scrubber {
   /** Replace every MAC, long hex id and IPv4 address in `text`. */
   scrub<T>(text: T): T;
+  /** The same for a version string (`sw_version`, `hw_version`): MACs and hex
+   *  ids only. Four dotted numbers there are a version — `1.0.10.0` — and the
+   *  address rule turned every such firmware into `10.0.0.n`. */
+  scrubVersion<T>(text: T): T;
   /** How many distinct MACs / hex ids were replaced so far. */
   macs(): number;
   /** How many distinct IP addresses were replaced so far. */
@@ -81,11 +85,15 @@ export function createScrubber(): Scrubber {
     if (!ipMap.has(real)) ipMap.set(real, `10.0.0.${ipMap.size + 1}`);
     return ipMap.get(real)!;
   };
+  const scrubMacs = (text: string): string =>
+    text.replace(MAC_RE, (m) => fakeMac(m.toLowerCase().replace(/[:-]/g, '')));
   return {
+    scrubVersion<T>(text: T): T {
+      return (typeof text === 'string' ? scrubMacs(text) : text) as T;
+    },
     scrub<T>(text: T): T {
       if (typeof text !== 'string') return text;
-      return text
-        .replace(MAC_RE, (m) => fakeMac(m.toLowerCase().replace(/[:-]/g, '')))
+      return scrubMacs(text)
         // Four dotted numbers are only an address when each fits in a byte;
         // `3.0.0.646` is a firmware version.
         .replace(IP_RE, (m) => m.split('.').every(o => Number(o) <= 255) ? fakeIp(m) : m) as unknown as T;
@@ -214,6 +222,8 @@ export function buildDetectionReport(devices: HADevice[], ctx: ReportContext): D
   const s = createScrubber();
   const text = (v: unknown): string | undefined =>
     v == null || v === '' ? undefined : s.scrub(String(v));
+  const version = (v: unknown): string | undefined =>
+    v == null || v === '' ? undefined : s.scrubVersion(String(v));
 
   const ordered = [...devices].sort((a, b) =>
     `${a.integration}|${a.model ?? ''}|${a.model_id ?? ''}`.localeCompare(
@@ -249,8 +259,8 @@ export function buildDetectionReport(devices: HADevice[], ctx: ReportContext): D
       ...(manufacturer ? { manufacturer } : {}),
       ...(model ? { model } : {}),
       ...(text(d.model_id) ? { model_id: text(d.model_id) } : {}),
-      ...(text(d.hw_version) ? { hw_version: text(d.hw_version) } : {}),
-      ...(text(d.sw_version) ? { sw_version: text(d.sw_version) } : {}),
+      ...(version(d.hw_version) ? { hw_version: version(d.hw_version) } : {}),
+      ...(version(d.sw_version) ? { sw_version: version(d.sw_version) } : {}),
       ...(count > 1 ? { count } : {}),
       detected: { profile: p.type, label: p.label, gen: p.gen },
       entities: collapseEntities(own.map((e, k) => reportEntity(e, n, k + 1))),

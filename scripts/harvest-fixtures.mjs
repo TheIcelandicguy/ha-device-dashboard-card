@@ -187,7 +187,7 @@ for (const dev of reg[2]) {
     ...(dev.model ? { model: String(dev.model) } : {}),
     ...(dev.model_id ? { model_id: String(dev.model_id) } : {}),
     ...(dev.hw_version ? { hw_version: String(dev.hw_version) } : {}),
-    ...(dev.sw_version ? { sw_version: scrub(String(dev.sw_version)) } : {}),
+    ...(dev.sw_version ? { sw_version: scrubber.scrubVersion(String(dev.sw_version)) } : {}),
     entities,
   });
 }

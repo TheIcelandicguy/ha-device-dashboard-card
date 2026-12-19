@@ -152,6 +152,8 @@ export const EN: Translations = {
   'action.previous': 'Previous',
   'action.stop': 'Stop',
   'action.next': 'Next',
+  'action.decrease': 'Decrease',
+  'action.increase': 'Increase',
   'media.no_favourites': 'No favourites — star stations on the display',
   'media.volume': 'Volume {n}%',
   'state.on_short': 'ON',

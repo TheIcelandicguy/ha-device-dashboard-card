@@ -27,7 +27,9 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
   const hasColor = !!sw?.colorModes?.length;
   const hexColor = sw?.rgbColor ? ctx.rgbToHex(...sw.rgbColor) : '#ffffff';
   const isRgbw = !!sw?.colorModes?.some(m => m === 'rgbw' || m === 'rgbww');
-  const isHeating = trv?.hvacMode === 'heat';
+  // Any mode but off is "on": a heat-pump in `cool` or `auto` is running too,
+  // and the button used to read OFF for it and offer to switch it to `heat`.
+  const isHeating = !!trv && trv.hvacMode !== 'off' && trv.hvacMode !== 'unavailable' && trv.hvacMode !== 'unknown';
   const genBadge = genLabel(profile.gen);
   const intLabel = getIntegrationLabel(device.integration);
 
@@ -76,9 +78,9 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
           @click=${(e: Event) => ctx.toggle(sw.entityId, isOn, e)}>
           ${isOn ? t('state.on_short') : t('state.off_short')}
         </button>
-      ` : trv ? html`
+      ` : trv && trv.onMode ? html`
         <button class="tog ${isHeating ? 'on' : 'off'}"
-          @click=${(e: Event) => ctx.setHvacMode(trv.entityId, isHeating ? 'off' : 'heat', e)}>
+          @click=${(e: Event) => ctx.setHvacMode(trv.entityId, isHeating ? 'off' : trv.onMode!, e)}>
           ${isHeating ? t('action.heat') : t('action.off')}
         </button>
       ` : nothing;
@@ -94,9 +96,9 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
           </div>
           ${cover ? html`
             <div class="cov-btns" @click=${(e: Event) => e.stopPropagation()}>
-              <button class="cov-btn" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'open', e)}>▲</button>
-              <button class="cov-btn stop" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'stop', e)}>■</button>
-              <button class="cov-btn" @click=${(e: Event) => ctx.coverAction(cover.entityId, 'close', e)}>▼</button>
+              <button class="cov-btn" aria-label=${t('action.open')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'open', e)}>▲</button>
+              <button class="cov-btn stop" aria-label=${t('action.stop')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'stop', e)}>■</button>
+              <button class="cov-btn" aria-label=${t('action.close')} @click=${(e: Event) => ctx.coverAction(cover.entityId, 'close', e)}>▼</button>
             </div>
           ` : nothing}
         </div>
@@ -197,7 +199,7 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
           </div>
         ` : nothing}
         ${renderEffectPicker(effectList, currentEffect,
-          fx => hass.callService('light', 'turn_on', { entity_id: sw.entityId, effect: fx }))}
+          fx => ctx.callService('light', 'turn_on', { entity_id: sw.entityId, effect: fx }))}
       ` : html``;
     }
 
@@ -214,15 +216,17 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
     case 'trv_control': {
       const battEnt = device.entities.find(e => e.domain === 'sensor' &&
         (hass.states[e.entity_id]?.attributes as HassAttrs)?.device_class === 'battery');
-      const batteryPct = battEnt != null ? parseFloat(hass.states[battEnt.entity_id]?.state ?? '') || null : null;
+      // NaN check, not `|| null`: 0 % is a reading, and the one worth seeing.
+      const battRaw = battEnt != null ? parseFloat(hass.states[battEnt.entity_id]?.state ?? '') : NaN;
+      const batteryPct = isNaN(battRaw) ? null : battRaw;
       const PRESET_ICONS: Record<string, string> = { comfort: '🏠', eco: '🌿', boost: '🚀', away: '🌙', none: '❄️' };
       return trv ? html`
         <div class="tile-trv-dial" @click=${(e: Event) => e.stopPropagation()}>
           ${ctx.renderTrvDial(trv)}
           <div class="trv-dial-btns">
-            <button class="trv-step" @click=${() => ctx.adjustTrvTemp(trv, -1)}>−</button>
+            <button class="trv-step" aria-label=${t('action.decrease')} @click=${() => ctx.adjustTrvTemp(trv, -1)}>−</button>
             <span class="trv-flame">${trv.hvacAction === 'heating' ? '🔥' : ''}</span>
-            <button class="trv-step" @click=${() => ctx.adjustTrvTemp(trv, 1)}>+</button>
+            <button class="trv-step" aria-label=${t('action.increase')} @click=${() => ctx.adjustTrvTemp(trv, 1)}>+</button>
           </div>
           <div class="trv-stat-row">
             <div class="trv-stat"><span class="trv-stat-lbl">${t('tile.now')}</span><span class="trv-stat-val">${trv.currentTemp != null ? `${trv.currentTemp}°` : '—'}</span></div>
@@ -260,17 +264,22 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
             if (v.value === 'unavailable') return nothing;
             if (v.domain === 'select') {
               const opts = v.options ?? [];
-              const cur = opts.indexOf(v.value);
+              // A state that is not one of the options (unknown, or a value the
+              // list no longer has) steps from the first option. indexOf's -1
+              // made ‹ pick the second-to-last, and with no options at all both
+              // arrows sent `undefined`.
+              const cur = Math.max(0, opts.indexOf(v.value));
+              const none = opts.length === 0;
               return html`
                 <div class="virt-row">
                   <span class="virt-lbl">${v.label}</span>
                   <div class="virt-select">
-                    <button class="virt-arr" @click=${() => {
+                    <button class="virt-arr" aria-label=${t('action.previous')} ?disabled=${none} @click=${() => {
                       const next = opts[(cur - 1 + opts.length) % opts.length];
                       ctx.selectOption(v.entityId, next);
                     }}>‹</button>
                     <span class="virt-val">${v.value.replace(/_/g, ' ')}</span>
-                    <button class="virt-arr" @click=${() => {
+                    <button class="virt-arr" aria-label=${t('action.next')} ?disabled=${none} @click=${() => {
                       const next = opts[(cur + 1) % opts.length];
                       ctx.selectOption(v.entityId, next);
                     }}>›</button>
@@ -281,13 +290,15 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
               const num = parseFloat(v.value);
               const step = v.step ?? 1;
               const decimals = step < 1 ? String(step).split('.')[1]?.length ?? 1 : 0;
+              // 'unknown' parses to NaN, and NaN ± step was sent as the value.
+              const noNum = isNaN(num);
               return html`
                 <div class="virt-row">
                   <span class="virt-lbl">${v.label}</span>
                   <div class="virt-num">
-                    <button class="virt-arr" @click=${() => ctx.setNumberValue(v.entityId, Math.max(v.min ?? 0, +(num - step).toFixed(decimals)))}>−</button>
+                    <button class="virt-arr" aria-label=${t('action.decrease')} ?disabled=${noNum} @click=${() => ctx.setNumberValue(v.entityId, Math.max(v.min ?? 0, +(num - step).toFixed(decimals)))}>−</button>
                     <span class="virt-val">${isNaN(num) ? v.value : num.toFixed(decimals)}</span>
-                    <button class="virt-arr" @click=${() => ctx.setNumberValue(v.entityId, Math.min(v.max ?? 100, +(num + step).toFixed(decimals)))}>+</button>
+                    <button class="virt-arr" aria-label=${t('action.increase')} ?disabled=${noNum} @click=${() => ctx.setNumberValue(v.entityId, Math.min(v.max ?? 100, +(num + step).toFixed(decimals)))}>+</button>
                   </div>
                 </div>`;
             }
@@ -351,7 +362,7 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
           ${ctx.renderValveDial(vc)}
           <div class="valve-dial-btns">
             <button class="valve-btn close" @click=${(e: Event) => ctx.valveAction(vc.entityId, 'close', e)}>${t('action.close')}</button>
-            <button class="valve-btn stop" @click=${(e: Event) => ctx.valveAction(vc.entityId, 'stop', e)}>■</button>
+            <button class="valve-btn stop" aria-label=${t('action.stop')} @click=${(e: Event) => ctx.valveAction(vc.entityId, 'stop', e)}>■</button>
             <button class="valve-btn open" @click=${(e: Event) => ctx.valveAction(vc.entityId, 'open', e)}>${t('action.open')}</button>
           </div>
         </div>
@@ -378,7 +389,7 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
       const vol = typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : null;
       const muted = a.is_volume_muted === true;
       const call = (svc: string, data: Record<string, unknown> = {}) =>
-        hass.callService('media_player', svc, { entity_id: mp.entity_id, ...data });
+        ctx.callService('media_player', svc, { entity_id: mp.entity_id, ...data });
       const stateLabel = playing ? t('media.playing') : state === 'paused' ? t('media.paused')
         : state === 'idle' ? t('media.idle')
         : state === 'unavailable' ? t('media.unavailable') : isOff ? t('media.off') : state;

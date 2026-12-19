@@ -51,7 +51,10 @@ export class HddDelegated extends LitElement {
       const loader = (window as unknown as { loadCardHelpers?: () => Promise<any> }).loadCardHelpers;
       const helpers = loader ? await loader() : undefined;
       // entity changed again while we awaited — abandon this build
-      if (!helpers || this.entity !== entity) return;
+      if (this.entity !== entity) return;
+      // Helpers not there yet (Lovelace still loading): forget the attempt, or
+      // `_built` would say this entity is done and nothing would ever retry.
+      if (!helpers) { this._built = ''; return; }
       const el: HTMLElement = helpers.createCardElement({
         type: 'tile',
         entity,
@@ -61,6 +64,7 @@ export class HddDelegated extends LitElement {
       this._el = el;
     } catch {
       this._el = undefined;
+      if (this._built === entity) this._built = '';
     }
   }
 
