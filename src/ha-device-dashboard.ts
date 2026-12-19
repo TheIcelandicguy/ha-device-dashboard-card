@@ -185,16 +185,25 @@ export class HADeviceDashboard extends LitElement {
    *  decisions read `device_class` off that snapshot. After a restart the
    *  registries arrive before the states, and a state arriving later replaces
    *  neither registry object — so a device judged on `{}` stayed out of scope
-   *  until an unrelated rebuild. One property read per registry row. */
+   *  until an unrelated rebuild.
+   *
+   *  The ones carrying a `device_class` are counted as well: an entity can have
+   *  a state first (`unavailable`, with no attributes) and its class a moment
+   *  later, which moves no count of states. Two reads per registry row. */
   private _statesReadyCount(): number {
     const reg = (this.hass as unknown as { entities?: Record<string, unknown> }).entities;
     if (!reg) return 0;
     const states = this.hass.states;
     let n = 0;
+    let classed = 0;
     for (const id in reg) {
-      if (states[id] && DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) n++;
+      const st = states[id];
+      if (!st || !DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
+      n++;
+      if (st.attributes?.device_class) classed++;
     }
-    return n;
+    // One number for the cache key; a registry has far fewer than a million rows.
+    return n * 1_000_000 + classed;
   }
 
   /** Borrowed ids that currently resolve to a state. Cheap: nearly every config

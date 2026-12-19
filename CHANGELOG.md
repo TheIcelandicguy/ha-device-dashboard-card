@@ -5,6 +5,19 @@ installs from them.
 
 ## Unreleased
 
+### A device type's accent colour can be set in the editor
+
+`profile_styles[type].color` was read by the card but only YAML could set it.
+Design → a device type now ends with a **This type — colour** block.
+
+### Fixed
+
+- A sensor that had a state before it had a `device_class` (`unavailable` first,
+  its attributes a moment later) stayed out of scope until an unrelated rebuild.
+  The device cache now follows the number of classed states as well.
+- An embedded card built on the fallback path was never retried when Lovelace's
+  card helpers were not loaded yet, or when building it threw.
+
 ### Detection fixtures no longer carry Shelly device names
 
 Shelly and BTHome rows kept their display names — rooms and functions from the
