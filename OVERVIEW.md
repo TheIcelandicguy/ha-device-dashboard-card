@@ -247,6 +247,18 @@ src/
                         simpleDesign (the starter) and newDesignId. Pure.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one. Pure.
+  designer-ui/store.ts  createUserStore, the DesignStore for designs not yet
+                        published: the user's Home Assistant storage
+                        (frontend/get|set_user_data, key
+                        ha_device_dashboard_designs), localStorage when HA
+                        refuses. save says where it went; list merges both,
+                        newest per id; unknown shapes are skipped, never lost.
+                        hass and storage are injected, so it is tested.
+  designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf:
+                        immutable edits of designs and the rungs' design key
+                        (an id added before a none, never twice; a list of one
+                        is a string; an emptied key, block or map is removed).
+                        Never touches the private copy. Pure.
   ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,

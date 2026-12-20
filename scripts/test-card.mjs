@@ -176,6 +176,7 @@ try {
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
+    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -204,6 +205,8 @@ try {
   const uh  = req(join(process.cwd(), OUT, 'designer-ui', 'history.js'));
   const upl = req(join(process.cwd(), OUT, 'designer-ui', 'palette.js'));
   const upp = req(join(process.cwd(), OUT, 'designer-ui', 'preview-pick.js'));
+  const co  = req(join(process.cwd(), OUT, 'designer-ui', 'config-ops.js'));
+  const ust = req(join(process.cwd(), OUT, 'designer-ui', 'store.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3563,6 +3566,290 @@ try {
     eq('no device of the chosen kind gives an empty list', upp.pickPreviewDevices(all, states, ['cover'], []), []);
     eq('the order of the input does not matter',
       names(upp.pickPreviewDevices([pm1, pm2a, pm2b, plug, ht], states, profs, [])), ['Eldhúsljós', 'Stofa A', 'Útiinnstunga']);
+  }
+
+  console.log('\ndesigner config — publish, unpublish, use on');
+  {
+    const deepFreeze = (o) => {
+      if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); }
+      return o;
+    };
+    const D = (text) => ({ root: { type: 'text', text } });
+    const base = () => deepFreeze({
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', columns: 3,
+      design: ['ljos', 'hiti'],
+      designs: { ljos: D('Ljós'), hiti: D('Hiti') },
+      views: [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: 'Eldhús', design: 'ljos' }],
+      area_styles: { Stofa: { design: 'ljos', columns: 4 }, Eldhús: { design: 'ljos' } },
+      profile_styles: { relay: { design: ['hiti', 'ljos'] } },
+      device_styles: { dev_lampi: { design: 'ljos' }, dev_ofn: { design: ['none', 'ljos'], confirm_off: true } },
+    });
+
+    // publishDesign
+    const c0 = base();
+    const p1 = co.publishDesign(c0, 'nytt', D('Nýtt'));
+    eq('publishDesign sets designs[id]', p1.designs.nytt, D('Nýtt'));
+    const { designs: _d0, ...rest0 } = c0;
+    const { designs: _d1, ...rest1 } = p1;
+    eq('publishDesign leaves every other key identical', rest1, rest0);
+    eq('publishDesign keeps the other designs', Object.keys(p1.designs), ['ljos', 'hiti', 'nytt']);
+    ok('publishDesign returns a new object and leaves the input alone', p1 !== c0 && !('nytt' in c0.designs));
+    ok('publishing the same design again is a no-op (same object)', co.publishDesign(p1, 'nytt', D('Nýtt')) === p1);
+    ok('publishing changed content replaces it', co.publishDesign(p1, 'nytt', D('Annað')).designs.nytt.root.text === 'Annað');
+    for (const bad of ['none', '__proto__', 'constructor', 'prototype', 'toString', '', ' bil']) {
+      ok(`publishDesign refuses the id ${JSON.stringify(bad)}`, co.publishDesign(c0, bad, D('x')) === c0);
+    }
+    ok('publishDesign refuses a design that fails validateDesign', co.publishDesign(c0, 'brotid', { root: { type: 'nope' } }) === c0);
+    ok('whyNotPublishable says why', typeof co.whyNotPublishable('brotid', { root: { type: 'nope' } }) === 'string'
+      && co.whyNotPublishable('gott', D('x')) === undefined && /none/.test(co.whyNotPublishable('none', D('x'))));
+    eq('publishDesign creates designs when the card has none',
+      co.publishDesign(deepFreeze({ type: 'custom:ha-device-dashboard' }), 'ljos', D('Ljós')),
+      { type: 'custom:ha-device-dashboard', designs: { ljos: D('Ljós') } });
+    eq('publishedStatus: unpublished / same / differs',
+      [co.publishedStatus(c0, 'nytt', D('Nýtt')), co.publishedStatus(p1, 'nytt', D('Nýtt')), co.publishedStatus(p1, 'nytt', D('Annað'))],
+      ['unpublished', 'same', 'differs']);
+    ok('PUBLISH_NOTE names saving the dashboard', /saved/.test(co.PUBLISH_NOTE));
+
+    // unpublishDesign
+    const u = co.unpublishDesign(c0, 'ljos');
+    eq('unpublish removes designs[id] only', u.config.designs, { hiti: D('Hiti') });
+    eq('a card list loses the id and a single id left is a string', u.config.design, 'hiti');
+    eq('a view holding only the id loses the key', u.config.views, [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: 'Eldhús' }]);
+    eq('a room keeps its other keys; a room left empty is removed', u.config.area_styles, { Stofa: { columns: 4 } });
+    eq('a type list loses the id', u.config.profile_styles, { relay: { design: 'hiti' } });
+    eq('none is kept; a device left empty is removed', u.config.device_styles, { dev_ofn: { design: 'none', confirm_off: true } });
+    eq('removedFrom names every rung, card first',
+      u.removedFrom.map(ds.scopeKey),
+      ['global', 'view:eldhus', 'room:Stofa', 'room:Eldhús', 'type:relay', 'device:dev_lampi', 'device:dev_ofn']);
+    eq('unpublish leaves keys it does not own identical', [u.config.title, u.config.theme, u.config.columns], ['Heimili', 'midnight', 3]);
+    {
+      const two = deepFreeze({ design: ['a', 'b'], area_styles: { Stofa: { design: 'a' } }, designs: { a: D('A'), b: D('B') } });
+      const r = co.unpublishDesign(two, 'a');
+      eq('unpublish of an id at card (list) and room (string) removes both', [r.config.design, r.config.area_styles], ['b', undefined]);
+      eq('…and reports both', r.removedFrom.map(ds.scopeKey), ['global', 'room:Stofa']);
+      eq('the last design gone removes designs', 'designs' in co.unpublishDesign(deepFreeze({ designs: { a: D('A') } }), 'a').config, false);
+    }
+    {
+      const r = co.unpublishDesign(c0, 'none');
+      ok('unpublish never removes none', r.config === c0 && r.removedFrom.length === 0);
+      const r2 = co.unpublishDesign(c0, 'ekkert');
+      ok('unpublishing an unknown id returns the same config', r2.config === c0 && r2.removedFrom.length === 0);
+    }
+
+    // setUseOn
+    const bare = deepFreeze({ type: 'custom:ha-device-dashboard', designs: { ljos: D('Ljós'), hiti: D('Hiti') }, views: [{ id: 'allt', name: 'Allt' }] });
+    const s1 = co.setUseOn(bare, 'ljos', { kind: 'everywhere' }, true);
+    eq('everywhere sets the card rung, as a string', s1.design, 'ljos');
+    ok('setUseOn twice is idempotent (same object back)', co.setUseOn(s1, 'ljos', { kind: 'everywhere' }, true) === s1);
+    const s2 = co.setUseOn(s1, 'hiti', { kind: 'everywhere' }, true);
+    eq('a second id extends the rung to a list, keeping the first', s2.design, ['ljos', 'hiti']);
+    eq('removing one of two leaves a string', co.setUseOn(s2, 'ljos', { kind: 'everywhere' }, false).design, 'hiti');
+    const s3 = co.setUseOn(s1, 'ljos', { kind: 'everywhere' }, false);
+    ok('removing the last id deletes the key rather than leaving []', !('design' in s3));
+    eq('…and the rest of the config is as it was', s3, bare);
+    eq('added before none, so the lookup reaches it',
+      co.setUseOn(deepFreeze({ design: 'none' }), 'ljos', { kind: 'everywhere' }, true).design, ['ljos', 'none']);
+    eq('added before the first none of a list',
+      co.setUseOn(deepFreeze({ design: ['a', 'none', 'b'] }), 'ljos', { kind: 'everywhere' }, true).design, ['a', 'ljos', 'none', 'b']);
+    eq('removing leaves none alone',
+      co.setUseOn(deepFreeze({ design: ['ljos', 'none'] }), 'ljos', { kind: 'everywhere' }, false).design, 'none');
+    const r1 = co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Eldhús' }, true);
+    eq('a room rung is created when needed', r1.area_styles, { 'Eldhús': { design: 'ljos' } });
+    ok('…and removing it again takes the block and the map it created', !('area_styles' in co.setUseOn(r1, 'ljos', { kind: 'room', area: 'Eldhús' }, false)));
+    eq('the No room bucket (area "") is a room like any other',
+      co.setUseOn(bare, 'ljos', { kind: 'room', area: '' }, true).area_styles, { '': { design: 'ljos' } });
+    eq('a room keeps its other keys when the design goes',
+      co.setUseOn(deepFreeze({ area_styles: { Stofa: { design: 'ljos', columns: 4 }, Bílskúr: { columns: 2 } } }), 'ljos', { kind: 'room', area: 'Stofa' }, false).area_styles,
+      { Stofa: { columns: 4 }, 'Bílskúr': { columns: 2 } });
+    const dv1 = co.setUseOn(bare, 'ljos', { kind: 'device', id: 'dev_lampi' }, true);
+    eq('a device rung', dv1.device_styles, { dev_lampi: { design: 'ljos' } });
+    ok('removing it leaves no empty device_styles', !('device_styles' in co.setUseOn(dv1, 'ljos', { kind: 'device', id: 'dev_lampi' }, false)));
+    const v1 = co.setUseOn(bare, 'hiti', { kind: 'view', id: 'allt' }, true);
+    eq('a view rung', v1.views, [{ id: 'allt', name: 'Allt', design: 'hiti' }]);
+    ok('a view that does not exist is not created', co.setUseOn(bare, 'hiti', { kind: 'view', id: 'engin' }, true) === bare);
+    ok('setUseOn(…, false) where the id is not set is a no-op', co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Stofa' }, false) === bare);
+    ok('setUseOn refuses none and __proto__',
+      co.setUseOn(bare, 'none', { kind: 'everywhere' }, true) === bare
+      && co.setUseOn(bare, '__proto__', { kind: 'everywhere' }, true) === bare
+      && co.setUseOn(bare, 'ljos', { kind: 'room', area: '__proto__' }, true) === bare);
+    ok('a room block that is not an object is not rewritten',
+      co.setUseOn(deepFreeze({ area_styles: { Stofa: 'rusl' } }), 'ljos', { kind: 'room', area: 'Stofa' }, true).area_styles.Stofa === 'rusl');
+
+    // usesOf
+    eq('usesOf lists card, views, rooms, devices (no type rung)', co.usesOf(c0, 'ljos'), [
+      { kind: 'everywhere' }, { kind: 'view', id: 'eldhus' },
+      { kind: 'room', area: 'Stofa' }, { kind: 'room', area: 'Eldhús' },
+      { kind: 'device', id: 'dev_lampi' }, { kind: 'device', id: 'dev_ofn' },
+    ]);
+    eq('usesOf of an unused id is empty', co.usesOf(c0, 'ekkert'), []);
+    eq('usesOf never answers for none', co.usesOf(c0, 'none'), []);
+  }
+
+  console.log('\ndesigner store — account storage with a browser fallback');
+  {
+    const KEY = 'ha_device_dashboard_designs';
+    const D = (text) => ({ root: { type: 'text', text } });
+    const P = (id, updated, text = id) => ({ id, design: D(text), updated });
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const fakeHass = (value, opts = {}) => {
+      const h = {
+        value, failGet: !!opts.failGet, failSet: !!opts.failSet, sets: 0, calls: [],
+        callWS(msg) {
+          h.calls.push(msg.type);
+          if (opts.throwSync) throw new Error('not connected');
+          if (msg.type === 'frontend/get_user_data') {
+            if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
+            return h.failGet ? Promise.reject(new Error('no')) : Promise.resolve({ value: clone(h.value) });
+          }
+          if (msg.type === 'frontend/set_user_data') {
+            if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
+            if (h.failSet) return Promise.reject(new Error('refused'));
+            h.sets++; h.value = clone(msg.value); return Promise.resolve(null);
+          }
+          return Promise.reject(new Error('unknown'));
+        },
+      };
+      return h;
+    };
+    const fakeStorage = (text, opts = {}) => {
+      const s = {
+        text: text ?? null, failGet: !!opts.failGet, failSet: !!opts.failSet,
+        getItem(k) { if (s.failGet) throw new Error('SecurityError'); return k === KEY ? s.text : null; },
+        setItem(k, v) { if (s.failSet) throw new Error('QuotaExceededError'); if (k === KEY) s.text = String(v); },
+      };
+      return s;
+    };
+    const ids = (list) => list.map(d => d.id);
+    const browserIds = (s) => (JSON.parse(s.text).designs || []).map(d => d.id);
+
+    {
+      const h = fakeHass(null), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('save with Home Assistant answering → where: account', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'account' });
+      eq('…stored as { version: 1, designs }', [h.value.version, h.value.designs.map(d => d.id)], [1, ['ljos']]);
+      eq('…and the browser is left alone', s.text, null);
+      eq('list returns it', ids(await store.list()), ['ljos']);
+    }
+    {
+      // Review focus 3: Home Assistant refuses the write.
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('set_user_data rejects → where: browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      eq('…the design is in storage', browserIds(s), ['nytt']);
+      eq('…the earlier account copy is untouched', h.value.designs.map(d => d.id), ['eldra']);
+      eq('…and both are listed, newest first', ids(await store.list()), ['nytt', 'eldra']);
+      h.failSet = false;
+      eq('Home Assistant answering again still lists the browser-only design', ids(await store.list()), ['nytt', 'eldra']);
+      await store.save(P('thridja', '2026-12-20T11:00:00Z'));
+      eq('a later account save does not drop it', ids(await store.list()), ['thridja', 'nytt', 'eldra']);
+      eq('…and the browser copy is still there', browserIds(s), ['nytt']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failGet: true });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('a failed read is not followed by a write (no clobbering) → browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      ok('…set_user_data was never called', !h.calls.includes('frontend/set_user_data') && h.value.designs[0].id === 'eldra');
+      eq('list still answers from the browser', ids(await store.list()), ['nytt']);
+    }
+    {
+      const h = fakeHass(null, { throwSync: true }), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('callWS throwing synchronously falls back too', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'browser' });
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-18T09:00:00Z')] }), { failSet: true });
+      const store = ust.createUserStore(h, s);
+      let err;
+      try { await store.save(P('nytt', '2026-12-20T10:00:00Z')); } catch (e) { err = e; }
+      ok('neither place takes it → save rejects with a message', err instanceof Error && /could not be saved/.test(err.message));
+      eq('…and nothing already saved is lost', ids(await store.list()), ['eldra', 'vafri']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] });
+      const s = fakeStorage('x', { failGet: true });
+      const store = ust.createUserStore(h, s);
+      eq('localStorage throwing on read: list still answers from the account', ids(await store.list()), ['eldra']);
+      let threw = false;
+      try { await store.remove('eldra'); } catch { threw = true; }
+      ok('…and remove does not throw', !threw);
+      eq('…and removed it from the account', h.value.designs, []);
+    }
+    {
+      for (const garbage of ['{not json', 'null', '[1,2]', '"text"', '{"version":1,"designs":"nope"}', '42']) {
+        const store = ust.createUserStore(fakeHass(null), fakeStorage(garbage));
+        eq(`garbage in storage (${garbage}) is ignored`, await store.list(), []);
+      }
+      const mixed = {
+        version: 1,
+        designs: [null, 5, 'x', [],
+          { id: '__proto__', design: D('a'), updated: '2026-12-20T10:00:00Z' },
+          { id: 'none', design: D('a'), updated: '2026-12-20T10:00:00Z' },
+          { id: 'strengur', design: 'ekki hönnun', updated: '2026-12-20T10:00:00Z' },
+          { id: 'tima_vantar', design: D('a') },
+          { id: 'gott', design: D('Gott'), updated: '2026-12-20T10:00:00Z', publishedAs: 'gott' },
+          { id: 'brotid', design: { root: { type: 'nope' } }, updated: '2026-12-20T09:00:00Z', publishedAs: 'none' },
+        ],
+      };
+      const h = fakeHass(mixed), s = fakeStorage('{"version":1,"designs":[{"id":7}]}');
+      const store = ust.createUserStore(h, s);
+      const listed = await store.list();
+      eq('a corrupt entry does not take the others down', ids(listed), ['gott', 'brotid']);
+      eq('publishedAs is kept when usable and dropped when not', listed.map(d => d.publishedAs), ['gott', undefined]);
+      ok('a design that fails validateDesign is still listed', !dv.validateDesign(listed[1].design).ok);
+      await store.save(P('nytt', '2026-12-20T11:00:00Z'));
+      eq('entries the store does not recognise are carried over on a write', h.value.designs.length, mixed.designs.length + 1);
+      eq('account garbage (not an object) reads as empty', ids(await ust.createUserStore(fakeHass('rusl'), fakeStorage(null)).list()), []);
+    }
+    {
+      const h = fakeHass({ version: 2, designs: [{ whatever: true }] });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('a value of another version is never overwritten → browser', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      eq('…the account value is as it was', h.value, { version: 2, designs: [{ whatever: true }] });
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('ljos', '2026-12-20T10:00:00Z', 'Reikningur')] });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('ljos', '2026-12-20T11:00:00Z', 'Vafri')] }));
+      const store = ust.createUserStore(h, s);
+      eq('newest updated wins per id', (await store.list()).map(d => d.design.root.text), ['Vafri']);
+      h.value.designs[0].updated = '2026-12-20T12:00:00Z';
+      eq('…either way round', (await store.list()).map(d => d.design.root.text), ['Reikningur']);
+      await store.save(P('ljos', '2026-12-20T13:00:00Z', 'Nýjast'));
+      eq('an account save of an id drops its stale browser copy', browserIds(s), []);
+      eq('…and replaces the account entry rather than adding one', h.value.designs.map(d => d.design.root.text), ['Nýjast']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('a', '2026-12-20T10:00:00Z'), P('b', '2026-12-20T10:00:00Z')] });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('a', '2026-12-20T09:00:00Z'), P('c', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      await store.remove('a');
+      eq('remove takes the id out of both places', [h.value.designs.map(d => d.id), browserIds(s)], [['b'], ['c']]);
+      h.failSet = true;
+      let threw = false;
+      try { await store.remove('b'); } catch { threw = true; }
+      ok('remove never rejects when Home Assistant refuses', !threw);
+    }
+    {
+      // Review focus 4: publish, then cancel the dashboard's edit dialog.
+      const h = fakeHass(null), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      const mine = { ...P('ljos', '2026-12-20T10:00:00Z'), publishedAs: 'ljos' };
+      await store.save(mine);
+      const card = Object.freeze({ type: 'custom:ha-device-dashboard' });
+      const published = co.publishDesign(card, 'ljos', mine.design);
+      ok('publish returns a config carrying the design', published.designs.ljos === mine.design);
+      // Cancel: the published config is thrown away; the card keeps `card`.
+      eq('…cancelling leaves the private copy in the store', ids(await store.list()), ['ljos']);
+      eq('…and saving the dashboard leaves it too', (co.unpublishDesign(published, 'ljos'), ids(await store.list())), ['ljos']);
+    }
+    {
+      let threw = false;
+      try { await ust.createUserStore(fakeHass(null), fakeStorage(null)).save({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
+      ok('save refuses an entry that could never be listed (id none)', threw);
+    }
   }
 
 } finally {
