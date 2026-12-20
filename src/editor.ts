@@ -15,7 +15,7 @@ import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designAssignments,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import {
@@ -6589,62 +6589,19 @@ export class HADeviceDashboardEditor extends LitElement {
       });
     }
 
-    // Tile designs. `design` is an id into `designs`: the card draws normally
-    // where the id is not there, and draws the errors where the design is broken.
+    // Tile designs: the checks live in design-scope.ts, where they are tested.
     {
-      const designs = isPlainObject(c.designs) ? c.designs : undefined;
-      const has = (id: string) => !!designs && Object.prototype.hasOwnProperty.call(designs, id);
       const devs = this._allDevices();
-      const layer = (sc: DesignScope) => (sc.kind === 'global' ? 'Card' : scopeLabel(sc, {
-        viewName: (id) => (c.views ?? []).find(x => x.id === id)?.name || id,
-        deviceName: (id) => devs.find(d => d.device_id === id)?.name ?? id,
+      out.push(...designConflicts(c, {
+        layerName: (sc: DesignScope) => (sc.kind === 'global' ? 'Card' : scopeLabel(sc, {
+          viewName: (id) => (c.views ?? []).find(x => x?.id === id)?.name || id,
+          deviceName: (id) => devs.find(d => d.device_id === id)?.name ?? id,
+        })),
+        profileOf: (id) => {
+          const d = devs.find(x => x.device_id === id);
+          return d ? this._deviceProfile(d) : undefined;
+        },
       }));
-      // `none` undoes a design set above; it names no design, so it cannot dangle.
-      const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
-      if (!designs || !Object.keys(designs).length) {
-        if (assigned.length) {
-          out.push({
-            title: 'A tile design is set but there are no designs',
-            detail: `design is set at ${assigned.map(a => `${layer(a.scope)} (${a.id})`).join(', ')}, and the card has no designs: map, `
-              + 'so it does nothing. Write the design under designs: in the YAML tab, or remove it.',
-          });
-        }
-      } else {
-        const missing = new Map<string, string[]>();
-        for (const a of assigned) {
-          if (has(a.id)) continue;
-          if (!missing.has(a.id)) missing.set(a.id, []);
-          missing.get(a.id)!.push(layer(a.scope));
-        }
-        for (const [id, layers] of missing) {
-          out.push({
-            title: `Tile design not found: ${id}`,
-            detail: `Set at ${layers.join(', ')}. There is no ${id} under designs:, so those tiles draw normally. Add it, or pick another design in Design → Tile.`,
-          });
-        }
-        for (const [id, raw] of Object.entries(designs)) {
-          const compiled = compiledFor(raw);
-          if (compiled.ok) continue;
-          const first = compiled.errors[0];
-          const n = compiled.errors.length;
-          out.push({
-            title: `Tile design "${id}" has ${n} error${n === 1 ? '' : 's'}`,
-            detail: `${first ? `${first.path || '(design)'}: ${first.message}. ` : ''}`
-              + 'Every tile that uses it shows the errors instead of the device until the design is fixed.',
-          });
-        }
-        // A view's design outranks the card's. With every view setting one,
-        // the card-wide design is never reached.
-        const views = c.views ?? [];
-        const set = (x: unknown) => typeof x === 'string' && x !== '';
-        if (set(c.design) && views.length && views.every(v => set(v.design))) {
-          out.push({
-            title: 'The card-wide tile design never shows',
-            detail: `Every view sets its own design, and a view's design outranks the card's (${c.design}). `
-              + 'Set one view back to Inherit to let it fall back, or remove the card-wide design.',
-          });
-        }
-      }
     }
 
     // The glance number opens the first view that is not a glance. With every
@@ -6855,8 +6812,10 @@ export class HADeviceDashboardEditor extends LitElement {
     'light_labels', 'light_entities',
     'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
     'sort_by', 'show_rooms',
-    // Tile designs are written by hand in YAML; which layer uses one is the
-    // look and goes, the designs themselves stay.
+    // Tile designs are written by hand in YAML and stay. Which layer uses one is
+    // look: the card's, the rooms', the types' and the devices' `design` go. A
+    // view's `design` stays with the view, as its other settings do, because
+    // `views` is kept whole.
     'designs',
   ];
 

@@ -10,7 +10,10 @@
  * same set for every family, and `scopeCanSet` is the single place that says so.
  */
 import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } from './types';
-import { FACTORY_DEFAULTS } from './helpers';
+import { FACTORY_DEFAULTS, PROFILE_LABELS } from './helpers';
+import { NO_DESIGN } from './cascade';
+import { compiledFor } from './designer/compile';
+import { isPlainObject } from './import-guards';
 
 /** Where the user is editing. */
 export type DesignScope =
@@ -258,12 +261,116 @@ export function designAssignments(config: HADeviceDashboardConfig): Array<{ scop
     if (typeof v === 'string' && v !== '') out.push({ scope, id: v });
   };
   add(GLOBAL_SCOPE, config.design);
-  for (const v of config.views ?? []) add({ kind: 'view', id: v.id }, v?.design);
+  // A hand-written views list can hold a null entry; skip it rather than throw.
+  for (const v of config.views ?? []) if (v) add({ kind: 'view', id: v.id }, v.design);
   for (const [name, b] of Object.entries(config.area_styles ?? {})) add({ kind: 'room', name }, b?.design);
   for (const [profile, b] of Object.entries(config.profile_styles ?? {})) {
     add({ kind: 'type', profile: profile as DeviceProfile }, b?.design);
   }
   for (const [id, b] of Object.entries(config.device_styles ?? {})) add({ kind: 'device', id }, b?.design);
+  return out;
+}
+
+/** One line of the editor's Conflicts panel. */
+export interface ConfigConflict { title: string; detail: string }
+
+/**
+ * Everything wrong with how the config uses tile designs, as Conflicts-panel
+ * lines: a `design` set with no `designs`, an id that is not there, a design
+ * with errors, a design that a type or device picks but whose `applies_to`
+ * leaves that type out, a design keyed `none` (which `design: none` can never
+ * reach), and a card-wide design every view overrides.
+ *
+ * Pure. The caller names a scope (`layerName`) and says what type a device is
+ * (`profileOf`, honouring `device_styles[id].profile`), since both need the
+ * discovered fleet.
+ */
+export function designConflicts(
+  c: HADeviceDashboardConfig,
+  opts: {
+    layerName: (scope: DesignScope) => string;
+    profileOf: (deviceId: string) => DeviceProfile | undefined;
+  },
+): ConfigConflict[] {
+  const out: ConfigConflict[] = [];
+  const designs = isPlainObject(c.designs) ? c.designs as Record<string, unknown> : undefined;
+  const has = (id: string) => !!designs && Object.prototype.hasOwnProperty.call(designs, id);
+  const layer = opts.layerName;
+  // `none` undoes a design set above; it names no design, so it cannot dangle.
+  const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
+  if (!designs || !Object.keys(designs).length) {
+    if (assigned.length) {
+      out.push({
+        title: 'A tile design is set but there are no designs',
+        detail: `design is set at ${assigned.map(a => `${layer(a.scope)} (${a.id})`).join(', ')}, and the card has no designs: map, `
+          + 'so it does nothing. Write the design under designs: in the YAML tab, or remove it.',
+      });
+    }
+    return out;
+  }
+
+  const missing = new Map<string, string[]>();
+  for (const a of assigned) {
+    if (has(a.id)) continue;
+    if (!missing.has(a.id)) missing.set(a.id, []);
+    missing.get(a.id)!.push(layer(a.scope));
+  }
+  for (const [id, layers] of missing) {
+    out.push({
+      title: `Tile design not found: ${id}`,
+      detail: `Set at ${layers.join(', ')}. There is no ${id} under designs:, so those tiles draw normally. Add it, or pick another design in Design → Tile.`,
+    });
+  }
+
+  if (has(NO_DESIGN)) {
+    out.push({
+      title: `A tile design is called ${NO_DESIGN}`,
+      detail: `design: ${NO_DESIGN} means "no design", so the design under designs.${NO_DESIGN} can never be picked or drawn, `
+        + 'and the Design picker leaves it out. Give it another id.',
+    });
+  }
+
+  for (const [id, raw] of Object.entries(designs)) {
+    const compiled = compiledFor(raw);
+    if (compiled.ok) continue;
+    const first = compiled.errors[0];
+    const n = compiled.errors.length;
+    out.push({
+      title: `Tile design "${id}" has ${n} error${n === 1 ? '' : 's'}`,
+      detail: `${first ? `${first.path || '(design)'}: ${first.message}. ` : ''}`
+        + 'Every tile that uses it shows the errors instead of the device until the design is fixed.',
+    });
+  }
+
+  // A type or a device that picks a design its applies_to leaves out: the pick
+  // is in force and draws nothing, so those tiles stay normal.
+  const typeLabel = (p: DeviceProfile) => PROFILE_LABELS[p] ?? p;
+  for (const a of assigned) {
+    if ((a.scope.kind !== 'type' && a.scope.kind !== 'device') || !has(a.id)) continue;
+    const compiled = compiledFor(designs[a.id]);
+    const types = compiled.ok ? compiled.design?.applies_to : undefined;
+    if (!types?.length) continue;
+    const profile = a.scope.kind === 'type' ? a.scope.profile : opts.profileOf(a.scope.id);
+    if (!profile || types.includes(profile)) continue;
+    out.push({
+      title: `Tile design "${a.id}" does not apply to ${typeLabel(profile)}`,
+      detail: `${layer(a.scope)} picks ${a.id}, but its applies_to is ${types.map(typeLabel).join(', ')}, `
+        + `so ${a.scope.kind === 'type' ? 'those tiles keep' : 'the tile keeps'} the normal look. `
+        + `Add ${profile} to applies_to, or pick another design there.`,
+    });
+  }
+
+  // A view's design outranks the card's. With every view setting one, the
+  // card-wide design is never reached.
+  const views = (c.views ?? []).filter(Boolean);
+  const set = (x: unknown) => typeof x === 'string' && x !== '';
+  if (set(c.design) && views.length && views.every(v => set(v.design))) {
+    out.push({
+      title: 'The card-wide tile design never shows',
+      detail: `Every view sets its own design, and a view's design outranks the card's (${c.design}). `
+        + 'Set one view back to Inherit to let it fall back, or remove the card-wide design.',
+    });
+  }
   return out;
 }
 

@@ -755,6 +755,35 @@ try {
     }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
     ['global=a', 'view:v1=b', 'room:Stofa=none', 'type:relay=c', 'device:d1=a']);
   eq('and nothing for a config without designs', ds.designAssignments({}), []);
+  eq('a null view entry is skipped, not a throw',
+    ds.designAssignments({ views: [null, { id: 'v', design: 'a' }] }).map(a => a.id), ['a']);
+
+  // ── design conflicts ──
+  {
+    const rows = { root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } };
+    const opts = { layerName: sc => sc.kind === 'global' ? 'Card' : `${sc.kind}:${sc.id ?? sc.name ?? sc.profile}`,
+      profileOf: id => ({ d_relay: 'relay', d_dimmer: 'dimmer' })[id] };
+    const titles = cfg => ds.designConflicts(cfg, opts).map(x => x.title);
+    eq('no designs and no design: nothing', titles({}), []);
+    eq('a design with no designs map', titles({ design: 'x' }), ['A tile design is set but there are no designs']);
+    eq('none alone with no designs map is not a conflict', titles({ design: 'none' }), []);
+    eq('an id that is not under designs', titles({ designs: { a: rows }, device_styles: { d_relay: { design: 'b' } } }), ['Tile design not found: b']);
+    eq('a design with errors',
+      titles({ designs: { a: { root: { type: 'bogus' } } } }), ['Tile design "a" has 1 error']);
+    const dimOnly = { ...rows, applies_to: ['dimmer'] };
+    eq('a type that picks a design its applies_to leaves out',
+      titles({ designs: { d: dimOnly }, profile_styles: { relay: { design: 'd' }, dimmer: { design: 'd' } } }),
+      ['Tile design "d" does not apply to Relay']);
+    eq('a device that picks a design its applies_to leaves out (by the device\'s type)',
+      titles({ designs: { d: dimOnly }, device_styles: { d_relay: { design: 'd' }, d_dimmer: { design: 'd' }, d_gone: { design: 'd' } } }),
+      ['Tile design "d" does not apply to Relay']);
+    eq('an empty applies_to applies everywhere',
+      titles({ designs: { d: { ...rows, applies_to: [] } }, profile_styles: { relay: { design: 'd' } } }), []);
+    eq('a design keyed none',
+      titles({ designs: { none: rows } }), ['A tile design is called none']);
+    eq('every view overriding the card-wide design (null views skipped)',
+      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, null] }), ['The card-wide tile design never shows']);
+  }
 
   // confirm_off is device-only: it must count towards the device badge, the
   // Changes panel and Reset all, and must NOT be offered at any other scope.
