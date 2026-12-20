@@ -87,11 +87,24 @@ function valueText(n: DrawNode): string {
   return r.text;
 }
 
+/** A slider with no `min` / `max` of its own: a thermostat's own range and step
+ *  (`min_temp` / `max_temp` / `target_temp_step`), else 4–30 °C in 0.5 steps — the
+ *  normal thermostat tile's fallbacks; brightness and cover positions 0–100 in 1s. */
+export function sliderRange(n: Pick<DrawNode, 'role' | 'min' | 'max' | 'reading'>): { lo: number; hi: number; step: number } {
+  const climate = n.role === 'climate';
+  const step = climate ? (n.reading?.step ?? 0.5) : 1;
+  const lo = n.min ?? (climate ? (n.reading?.min ?? 4) : 0);
+  let hi = n.max ?? (climate ? (n.reading?.max ?? 30) : 100);
+  // A design min above the entity's own max: keep the slider usable rather than inverted.
+  if (!(hi > lo)) hi = lo + step;
+  return { lo, hi, step };
+}
+
 function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
   const on = n.reading?.on === true;
   const off = !n.reading?.available || !n.entityId;
   const id = n.entityId ?? '';
-  const label = `${n.role ?? 'Toggle'} ${id}`.trim();
+  const label = n.label ?? n.role ?? 'toggle';
   const click = n.role === 'input' ? () => a.press(id) : () => a.toggle(id);
   return control(off
     ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)}
@@ -102,14 +115,12 @@ function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
 
 function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   const role = n.role;
-  const climate = role === 'climate';
-  const lo = n.min ?? (climate ? 5 : 0);
-  const hi = n.max ?? (climate ? 30 : 100);
+  const { lo, hi, step } = sliderRange(n);
   const val = clamp(n.reading?.value, lo, hi, lo);
   const id = n.entityId ?? '';
   const known = role === 'brightness' || role === 'cover' || role === 'climate';
   const cls = classes(n, 'dz-slider' + (n.orientation === 'vertical' ? ' dz-vert' : ''));
-  const label = `${role ?? 'Slider'} ${id}`.trim();
+  const label = n.label ?? role ?? 'slider';
   const off = !n.reading?.available || !n.entityId || !known;
   const change = (e: Event) => {
     const v = Number((e.target as HTMLInputElement).value);
@@ -117,23 +128,28 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   };
   return control(off
     ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
-        step=${climate ? 0.5 : 1} .value=${String(val)} aria-label=${label} disabled>`
+        step=${step} .value=${String(val)} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
-        step=${climate ? 0.5 : 1} .value=${String(val)} aria-label=${label} @change=${change}>`);
+        step=${step} .value=${String(val)} aria-label=${label} @change=${change}>`);
 }
 
 function drawIcon(n: DrawNode): TemplateResult {
   const pair = n.role ? ROLE_ICON[n.role] : undefined;
   const icon = pair ? (n.reading?.on === false ? pair[1] : pair[0]) : GENERIC_ICON;
-  return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} .icon=${icon}></ha-icon>`;
+  // Decorative: the state it shows is the toggle's or the text's to announce.
+  return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} aria-hidden="true" .icon=${icon}></ha-icon>`;
 }
 
 function drawBar(n: DrawNode): TemplateResult {
-  const f = barFraction(n.reading?.available ? n.reading.value : undefined, n.min, n.max);
+  const r = n.reading;
+  const v = r?.available ? r.value : undefined;
+  const f = barFraction(v, n.min, n.max);
   const vert = n.orientation === 'vertical';
   const fill = styleMap(vert ? { height: `${f * 100}%` } : { width: `${f * 100}%` });
+  // Named after the entity, valued in the reading's own unit; an unreadable one has no value.
   return html`<div class="${classes(n, 'dz-bar' + (vert ? ' dz-vert' : ''))}" style=${boxStyle(n.style, n)}
-    role="progressbar" aria-valuenow=${Math.round(f * 100)} aria-valuemin="0" aria-valuemax="100"><div class="dz-bar-fill" style=${fill}></div></div>`;
+    role="progressbar" aria-label=${n.label ?? n.role ?? 'bar'} aria-valuemin=${n.min ?? 0} aria-valuemax=${n.max ?? 100}
+    aria-valuenow=${v ?? nothing} aria-valuetext=${r?.text ?? '—'}><div class="dz-bar-fill" style=${fill}></div></div>`;
 }
 
 function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
@@ -161,10 +177,11 @@ export function renderDesign(expanded: Expanded, actions: DesignActions): Templa
   return html`<div class=${cls} style=${boxStyle(wrap.style, wrap)}>${drawNode(expanded.root, actions)}</div>`;
 }
 
-export function renderDesignError(designId: string, errors: DesignError[]): TemplateResult {
+/** The error tile: which device, which design, and the first few errors. */
+export function renderDesignError(designId: string, errors: DesignError[], deviceName = ''): TemplateResult {
   const shown = errors.slice(0, 3);
   const more = errors.length - shown.length;
-  return html`<div class="dz-error" role="alert"><strong>${designId}</strong>
+  return html`<div class="dz-error" role="alert"><div class="dz-error-name">${deviceName}</div><strong>${designId}</strong>
     ${shown.map((e) => html`<div>${e.path}: ${e.message}</div>`)}
     ${more > 0 ? html`<div>+${more} more</div>` : nothing}</div>`;
 }

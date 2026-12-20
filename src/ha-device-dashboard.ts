@@ -3525,7 +3525,7 @@ export class HADeviceDashboard extends LitElement {
       const compiled = compiledFor(designs[id]);
       let body: TemplateResult;
       if (!compiled.ok) {
-        body = renderDesignError(id, compiled.errors);
+        body = renderDesignError(id, compiled.errors, device.name);
       } else {
         // Before roles and expansion: a device outside `applies_to` falls back anyway.
         if (excludedByAppliesTo(compiled, cin.profile)) return null;
