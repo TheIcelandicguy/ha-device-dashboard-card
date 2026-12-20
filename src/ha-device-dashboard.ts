@@ -47,11 +47,11 @@ import {
   getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
-import { outputChannels, primarySwitchId } from './channels';
+import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
 import { compiledFor } from './designer/compile';
 import { resolveRoles } from './designer/roles';
-import { expandDesign, shouldFallBack } from './designer/expand';
+import { expandDesign, shouldFallBack, excludedByAppliesTo } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
@@ -75,6 +75,9 @@ type ShellSpacing = readonly [lead: StaticValue, open: StaticValue, close: Stati
 const SHELL_BLOCK: ShellSpacing = [unsafeStatic('\n        '), unsafeStatic('\n          '), unsafeStatic('\n        ')];
 const SHELL_ALT: ShellSpacing = [unsafeStatic(''), unsafeStatic('\n      '), unsafeStatic('\n    ')];
 const SHELL_TIGHT: ShellSpacing = [unsafeStatic(''), unsafeStatic(''), unsafeStatic('')];
+/** The template strings `lit/static-html` merged for each spacing triple, kept
+ *  after the first tile so later tiles skip its per-call key building. */
+const SHELL_STRINGS = new Map<ShellSpacing, TemplateStringsArray>();
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -900,11 +903,10 @@ export class HADeviceDashboard extends LitElement {
     colorModes?: string[]; rgbColor?: [number, number, number]; whiteValue?: number;
   } | null {
     // Which entity is "the" on/off lives in channels.ts (order, config-toggle fallback).
-    const pickedId = primarySwitchId(device, this.hass.states);
-    const candidates = pickedId ? device.entities.filter(e => e.entity_id === pickedId) : [];
-    for (const e of candidates) {
-      const s = this.hass.states[e.entity_id];
-      if (!s) continue;
+    // The picked entity always has a state (channels.ts only picks those).
+    const e = primarySwitchEntity(device, this.hass.states);
+    const s = e ? this.hass.states[e.entity_id] : undefined;
+    if (e && s) {
       const attrs = s.attributes as Record<string, unknown>;
       let brightness: number | undefined;
       let colorModes: string[] | undefined;
@@ -935,8 +937,7 @@ export class HADeviceDashboard extends LitElement {
 
   /** The entity of the device's first channel of one kind, via channels.ts. */
   private _firstChannel(device: HADevice, kind: ChannelKind): HAEntity | undefined {
-    const c = outputChannels(device, this.hass.states).find(ch => ch.kind === kind);
-    return c ? device.entities.find(e => e.entity_id === c.entityId) : undefined;
+    return firstOutputEntity(device, this.hass.states, kind);
   }
 
   private _getTrv(device: HADevice): TrvInfo | null {
@@ -3439,15 +3440,34 @@ export class HADeviceDashboard extends LitElement {
     device: HADevice, areaKey: string | undefined, cls: string,
     styleObj: Record<string, string>, body: unknown, spacing: ShellSpacing,
   ): TemplateResult {
+    const v: unknown[] = [
+      cls, styleMap(styleObj),
+      (e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey),
+      (e: PointerEvent) => this._onTilePointerDown(device, e),
+      (e: PointerEvent) => this._onTilePointerUp(device, e, areaKey),
+      () => this._onTilePointerCancel(),
+      () => this._onTilePointerLeave(),
+      (e: PointerEvent) => this._onTilePointerMove(e),
+      body,
+    ];
+    // `lit/static-html` rebuilds its cache key from every string on each call,
+    // which is measurable at one call per tile per render. The merged strings
+    // never change for a spacing triple, so take them from the first call and
+    // hand them straight to `html` after that — same strings array, same
+    // template, same DOM.
+    const strings = SHELL_STRINGS.get(spacing);
+    if (strings) return html(strings, ...v);
     const [lead, open, close] = spacing;
-    return staticHtml`${lead}<div class="${cls}" style=${styleMap(styleObj)}
+    const first = staticHtml`${lead}<div class="${v[0]}" style=${v[1]}
       tabindex="0"
-      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-      @pointercancel=${() => this._onTilePointerCancel()}
-      @pointerleave=${() => this._onTilePointerLeave()}
-      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${open}${body}${close}</div>`;
+      @keydown=${v[2]}
+      @pointerdown=${v[3]}
+      @pointerup=${v[4]}
+      @pointercancel=${v[5]}
+      @pointerleave=${v[6]}
+      @pointermove=${v[7]}>${open}${v[8]}${close}</div>`;
+    SHELL_STRINGS.set(spacing, first.strings);
+    return first;
   }
 
   // ── Designed tiles ─────────────────────────────────────────────────────────
@@ -3491,6 +3511,8 @@ export class HADeviceDashboard extends LitElement {
       if (!compiled.ok) {
         body = renderDesignError(id, compiled.errors);
       } else {
+        // Before roles and expansion: a device outside `applies_to` falls back anyway.
+        if (excludedByAppliesTo(compiled, cin.profile)) return null;
         const states = this.hass.states as unknown as States;
         const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states);
         if (shouldFallBack(compiled, expanded, cin.profile)) return null;

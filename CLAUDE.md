@@ -524,7 +524,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `offline` dimming come from the card and a design cannot change them. It returns
   null (normal tile) for no design in force, an id not in `designs` (own keys only),
   `shouldFallBack`, or a throw; an *invalid* design draws the error tile instead.
-  `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
+  `excludedByAppliesTo` (the `applies_to` half of `shouldFallBack`) is asked
+  before `resolveRoles` / `expandDesign`: a card-wide design over a mixed fleet
+  otherwise resolved roles for every tile it would never draw, ~2 ms per push at
+  200 devices with 29 drawn. `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
   returns undefined for it rather than falling through to a layer above.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
   each style keeps the exact whitespace its old literal had (`SHELL_BLOCK` /
@@ -532,10 +535,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   spacing: the off-state proof compares the shadow root's `innerHTML` with `master`'s
   for the same `hass`, and a part marker or a text node changes it. It was a one-off
   headless check, not a committed test — repeat it after touching the shell.
-- **Channel knowledge lives in `src/channels.ts`.** `outputChannels` is the cheap one
-  for the render path, `deviceChannels` is for the designer, and `primarySwitchId` is
-  what a tap toggles. A new place that needs "the device's switch" or "its n-th
-  channel" calls one of them rather than filtering `device.entities` again.
+  `static-html` only runs on the first tile per spacing triple: its merged strings
+  are kept in `SHELL_STRINGS` and later tiles call plain `html` with them, because
+  rebuilding the static cache key on every tile was measurable (~0.2 ms per push at
+  200 devices). The template and its value list are one array (`v`), so the two
+  paths cannot disagree about order.
+- **Channel knowledge lives in `src/channels.ts`.** `outputChannels` (and
+  `firstOutputEntity` / `primarySwitchEntity` over it) is the render path,
+  `deviceChannels` is for the designer, and `primarySwitchId` is what a tap toggles.
+  The output list is memoised in a module-level `WeakMap` per device object,
+  valid while `states` and `device.entities` are the same objects — the card's
+  device cache survives state pushes and HA replaces `hass.states` on each, so a
+  device's channels are computed once per render, however many getters ask.
+  Without it the per-tile getters re-sorted the list several times per tile and
+  cost ~0.5 ms per push at 200 devices. Treat the returned arrays as read-only.
+  A new place that needs "the device's switch" or "its n-th channel" calls one of
+  them rather than filtering `device.entities` again.
 - **`src/designer/*` imports nothing from the card, the cascade, views or rooms.**
   Keep it that way: `validate.ts` takes `ALL_PROFILES` from `helpers.ts` and types
   from `types.ts`, and that is all. A design supplies strings and numbers, never CSS;

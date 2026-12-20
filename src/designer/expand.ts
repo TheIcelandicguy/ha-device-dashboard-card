@@ -210,12 +210,20 @@ export function expandDesign(
   return { root, bound: ctx.bound, tileStyle: tileStyleOf(ctx) };
 }
 
+/** True when a valid design's `applies_to` leaves this device type out. It needs
+ *  no roles or expansion, so the card asks it first and skips both for a device
+ *  the design will never draw (most of a mixed fleet). `shouldFallBack` includes it. */
+export function excludedByAppliesTo(compiled: CompiledDesign, profile: DeviceProfile): boolean {
+  if (!compiled.ok) return false;
+  const appliesTo = compiled.design?.applies_to;
+  return appliesTo !== undefined && !appliesTo.includes(profile);
+}
+
 /** True when the design should not be used for this device and the normal tile
  *  drawn. An invalid design is NOT a fallback: the caller draws an error tile. */
 export function shouldFallBack(compiled: CompiledDesign, expanded: Expanded, profile: DeviceProfile): boolean {
   if (!compiled.ok) return false;
-  const appliesTo = compiled.design?.applies_to;
-  return (appliesTo !== undefined && !appliesTo.includes(profile))
+  return excludedByAppliesTo(compiled, profile)
     || (compiled.usesRoles && expanded.bound === 0)
     || expanded.root === null;
 }

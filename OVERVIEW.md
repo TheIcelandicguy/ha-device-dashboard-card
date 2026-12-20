@@ -729,8 +729,14 @@ reproduces the whitespace each style's markup always had. That is what the
 **off-state guarantee** rests on: with `designs` unset every tile renders the
 same shadow-root `innerHTML` as `master` for the same `hass` (checked headlessly
 when the shell was introduced; there is no committed test for it, so repeat the
-comparison after touching `_tileShell`). A card with
-no `designs` pays one falsy check per tile. An invalid design draws an error
+comparison after touching `_tileShell`). A card with no `designs` pays one
+falsy check on the designs path; the branch as a whole (shared shell, channel
+lookups through `channels.ts`) measured a median 12.7 ms per state push at 200
+devices against `master`'s 12.4 ms (`npm run bench:render`, 68 interleaved runs
+each, +2%, inside run-to-run noise), and 11.75 vs 11.5 ms with the power-monitor
+example applied card-wide. That parity needs the channel memo in `channels.ts`,
+the cached shell strings and the early `applies_to` check — without them the same
+bench read +7–10% and +20%. An invalid design draws an error
 tile; a design that does not fit, or one that throws while drawing, falls back
 to the normal tile (a throw is logged once).
 
