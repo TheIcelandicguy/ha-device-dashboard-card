@@ -1,0 +1,575 @@
+#!/usr/bin/env node
+/**
+ * Headless checks for tile designs, on a FAKE `hass`. Not part of `npm test` or
+ * CI: it needs Chrome, and the off-state half needs `master`'s bundle.
+ *
+ *   npm run check:designs                 both halves
+ *   npm run check:designs -- off          the off-state comparison only
+ *   npm run check:designs -- on           the on-state checks only
+ *
+ * Options:
+ *   --reference <file>   the bundle the off-state half compares against
+ *                        (default: `git show master:dist/ha-device-dashboard.js`,
+ *                        read into memory, never written anywhere)
+ *   --bundle <file>      the bundle under test (default: dist/ha-device-dashboard.js)
+ *   --snapshot <file>    also compare on a hass snapshot JSON you saved yourself
+ *                        ({ states, entities, devices, areas }); local only —
+ *                        never commit one, it is your household
+ *   CHROME=<path>        Chrome's path, when it is not in the default place
+ *
+ * OFF STATE. With no `designs` in the config, the bundle under test must render
+ * the same shadow-root `innerHTML` as the reference for the same `hass` — after
+ * the first render AND after one state push. That is the promise that a card
+ * with no designs is unchanged. The fake fleet includes a 2PM whose relays were
+ * renamed and a device with two renamed covers, listed out of alphabetical
+ * order, so the primary switch and the first cover are picked by registry order.
+ *
+ * ON STATE. One design at card level on the same fleet: what draws, what falls
+ * back, the error tile, every tap and slider, colour reaching the fills, the
+ * accessible names, translated readings and the control hit area.
+ *
+ * Safety: the page gets a fake `hass` whose callService / callWS / callApi push
+ * to a spy array and resolve. Nothing talks to Home Assistant, nothing writes to
+ * Z: or to any dashboard, and no file is written except Chrome's throwaway
+ * profile under the OS temp directory.
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const modes = args.filter(a => a === 'off' || a === 'on');
+const RUN_OFF = !modes.length || modes.includes('off');
+const RUN_ON = !modes.length || modes.includes('on');
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+
+const bundles = {
+  branch: readFileSync(opt('--bundle') ?? join('dist', 'ha-device-dashboard.js')),
+  reference: RUN_OFF
+    ? (opt('--reference') ? readFileSync(opt('--reference'))
+      : execFileSync('git', ['show', 'master:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20 }))
+    : Buffer.from(''),
+};
+const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── the fake fleet ───────────────────────────────────────────────────────────
+// Shelly devices, so Shelly mode discovers them too. Names are invented.
+
+const T = '2026-12-20T10:00:00Z';
+const st = (state, attributes = {}) => ({ entity_id: '', state, attributes, last_changed: T, last_updated: T, context: { id: 'c' } });
+const dev = (id, name, model, area, n) => ({
+  id, name, manufacturer: 'Shelly', model, area_id: area, configuration_url: `http://192.0.2.${n}`,
+  connections: [['mac', `02:00:00:00:00:${String(n).padStart(2, '0')}`]], identifiers: [['shelly', `020000000${n}`]],
+  sw_version: '1.4.4', hw_version: 'gen2',
+});
+const W = (v, name) => st(String(v), { device_class: 'power', unit_of_measurement: 'W', friendly_name: name });
+
+function fakeFleet() {
+  const devices = {
+    pm1: dev('pm1', 'Eldhús relay', 'Shelly Plus 1PM', 'eldhus', 21),
+    pm2: dev('pm2', 'Stofa 2PM', 'Shelly Plus 2PM', 'stofa', 22),
+    dim: dev('dim', 'Herbergi dimmer', 'Shelly Plus Wall Dimmer', 'herbergi', 23),
+    i4: dev('i4', 'Forstofa i4', 'Shelly Plus I4', 'forstofa', 24),
+    ht: dev('ht', 'Baðherbergi H&T', 'Shelly Plus H&T', 'bad', 25),
+    cov: dev('cov', 'Stofa gluggatjöld', 'Shelly Plus 2PM', 'stofa', 26),
+    una: dev('una', 'Bílskúr relay', 'Shelly Plus 1PM', 'bilskur', 27),
+    spare: dev('spare', 'Úti relay', 'Shelly Plus 1PM', 'uti', 28),
+    // Renamed relays, registry order not alphabetical: vifta (channel 0), then lampi.
+    ren: dev('ren', 'Herbergi 2PM', 'Shelly Plus 2PM', 'herbergi', 29),
+    // Two renamed covers on one device, vestur registered first.
+    gar: dev('gar', 'Stofa gardínur', 'Shelly Pro Dual Cover PM', 'stofa', 30),
+    trv: dev('trv', 'Stofa ofn', 'Shelly BLU TRV', 'stofa', 31),
+  };
+  const e = (device_id) => ({ device_id, platform: 'shelly' });
+  const ev = (name) => st(T, { device_class: 'button', event_type: 'single_push',
+    event_types: ['single_push', 'double_push', 'long_push'], friendly_name: name });
+  // [entity id, device, state] in registry order — the order `hass.entities` keeps.
+  const rows = [
+    ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
+    ['sensor.eldhus_relay_switch_0_power', 'pm1', W(42.5, 'Eldhús relay Power')],
+    ['sensor.eldhus_relay_switch_0_energy', 'pm1', st('12.3', { device_class: 'energy', unit_of_measurement: 'kWh', friendly_name: 'Eldhús relay Energy' })],
+    ['binary_sensor.eldhus_relay_input_0_input', 'pm1', st('off', { device_class: 'power', friendly_name: 'Eldhús relay Input 0' })],
+
+    ['switch.stofa_2pm_switch_0', 'pm2', st('on', { friendly_name: 'Stofa 2PM Switch 0' })],
+    ['switch.stofa_2pm_switch_1', 'pm2', st('off', { friendly_name: 'Stofa 2PM Switch 1' })],
+    ['sensor.stofa_2pm_switch_0_power', 'pm2', W(60, 'Stofa 2PM Switch 0 Power')],
+    ['sensor.stofa_2pm_switch_1_power', 'pm2', W(0, 'Stofa 2PM Switch 1 Power')],
+
+    ['light.herbergi_dimmer_light_0', 'dim', st('on', { friendly_name: 'Herbergi dimmer', brightness: 128,
+      supported_color_modes: ['brightness'], color_mode: 'brightness', supported_features: 0 })],
+    ['sensor.herbergi_dimmer_light_0_power', 'dim', W(8.1, 'Herbergi dimmer Power')],
+
+    ['event.forstofa_i4_input_0', 'i4', ev('Forstofa i4 Input 0')],
+    ['event.forstofa_i4_input_1', 'i4', ev('Forstofa i4 Input 1')],
+    ['event.forstofa_i4_input_2', 'i4', ev('Forstofa i4 Input 2')],
+    ['event.forstofa_i4_input_3', 'i4', ev('Forstofa i4 Input 3')],
+
+    ['sensor.badherbergi_ht_temperature', 'ht', st('21.4', { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'Baðherbergi H&T Temperature' })],
+    ['sensor.badherbergi_ht_humidity', 'ht', st('48', { device_class: 'humidity', unit_of_measurement: '%', friendly_name: 'Baðherbergi H&T Humidity' })],
+    ['sensor.badherbergi_ht_battery', 'ht', st('87', { device_class: 'battery', unit_of_measurement: '%', friendly_name: 'Baðherbergi H&T Battery' })],
+
+    ['cover.stofa_gluggatjold_cover_0', 'cov', st('open', { friendly_name: 'Stofa gluggatjöld', current_position: 40, supported_features: 15 })],
+    ['sensor.stofa_gluggatjold_cover_0_power', 'cov', W(0, 'Stofa gluggatjöld Power')],
+
+    ['switch.bilskur_relay_switch_0', 'una', st('unavailable', { friendly_name: 'Bílskúr relay' })],
+    ['sensor.bilskur_relay_switch_0_power', 'una', W(0, 'Bílskúr relay Power')],
+
+    ['switch.uti_relay_switch_0', 'spare', st('off', { friendly_name: 'Úti relay' })],
+    ['sensor.uti_relay_switch_0_power', 'spare', W(0, 'Úti relay Power')],
+
+    ['switch.herbergi_vifta', 'ren', st('off', { friendly_name: 'Herbergi 2PM Vifta' })],
+    ['switch.herbergi_lampi', 'ren', st('on', { friendly_name: 'Herbergi 2PM Lampi' })],
+    ['sensor.herbergi_2pm_power', 'ren', W(15, 'Herbergi 2PM Power')],
+
+    ['cover.stofa_vestur', 'gar', st('open', { friendly_name: 'Stofa gardínur Vestur', current_position: 70, supported_features: 15 })],
+    ['cover.stofa_austur', 'gar', st('closed', { friendly_name: 'Stofa gardínur Austur', current_position: 0, supported_features: 15 })],
+
+    ['climate.stofa_ofn', 'trv', st('heat', { friendly_name: 'Stofa ofn', temperature: 21, current_temperature: 19.5,
+      min_temp: 7, max_temp: 26, target_temp_step: 1, hvac_modes: ['off', 'heat'], hvac_action: 'heating' })],
+    ['sensor.stofa_ofn_battery', 'trv', st('64', { device_class: 'battery', unit_of_measurement: '%', friendly_name: 'Stofa ofn Battery' })],
+  ];
+  const states = {};
+  const entities = {};
+  for (const [id, device, s] of rows) {
+    s.entity_id = id;
+    states[id] = s;
+    entities[id] = { entity_id: id, ...e(device) };
+  }
+  const areas = Object.fromEntries([['eldhus', 'Eldhús'], ['stofa', 'Stofa'], ['herbergi', 'Herbergi'],
+    ['forstofa', 'Forstofa'], ['bad', 'Baðherbergi'], ['bilskur', 'Bílskúr'], ['uti', 'Úti']]
+    .map(([area_id, name]) => [area_id, { area_id, name }]));
+  return { states, entities, devices, areas, language: 'en',
+    locale: { language: 'en', number_format: 'language', time_format: 'language' },
+    config: { unit_system: { temperature: '°C', length: 'km' }, time_zone: 'Atlantic/Reykjavik' },
+    user: { is_admin: true, name: 'x' } };
+}
+
+/** One state push: a relay flips, a light dims, a cover moves, a sensor ticks. */
+const PUSH = {
+  'switch.eldhus_relay_switch_0': { state: 'off' },
+  'switch.herbergi_vifta': { state: 'on' },
+  'light.herbergi_dimmer_light_0': { attributes: { brightness: 200 } },
+  'cover.stofa_vestur': { attributes: { current_position: 35 } },
+  'sensor.stofa_2pm_switch_0_power': { state: '75' },
+};
+
+// ── Chrome over raw CDP ──────────────────────────────────────────────────────
+
+async function launch(port) {
+  const profile = join(tmpdir(), `hdd-check-designs-${port}`);
+  rmSync(profile, { recursive: true, force: true });
+  mkdirSync(profile, { recursive: true });
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank',
+  ], { stdio: 'ignore' });
+  let version;
+  for (let i = 0; i < 60 && !version; i++) {
+    try { version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
+    catch { await sleep(250); }
+  }
+  if (!version) { chrome.kill(); throw new Error('Chrome did not start — set CHROME to its path.'); }
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  let msgId = 0;
+  const pending = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      const { res, rej } = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result);
+    }
+  };
+  const send = (method, params = {}, sessionId) => {
+    const id = ++msgId;
+    ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((res, rej) => pending.set(id, { res, rej }));
+  };
+  async function page() {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const S = (m, p) => send(m, p, sessionId);
+    await S('Page.enable');
+    await S('Runtime.enable');
+    const evaluate = async (expression) => {
+      const r = await S('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 800));
+      return r.result.value;
+    };
+    return { S, evaluate, close: () => send('Target.closeTarget', { targetId }) };
+  }
+  const close = () => {
+    try { ws.close(); } catch { /* already closed */ }
+    chrome.kill();
+  };
+  return { page, close };
+}
+
+function serve(port, extra) {
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const b = u.pathname.match(/^\/(reference|branch)\.js$/);
+    if (b) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(bundles[b[1]]); }
+    if (extra[u.pathname]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(extra[u.pathname]); }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;font-family:sans-serif}
+      #host{width:1180px;padding:10px}</style></head><body><div id="host"></div>
+      <script type="module" src="/${u.searchParams.get('b')}.js"></script></body></html>`);
+  });
+  return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
+}
+
+/** Seeded Math.random (Lit's template marker is random per load) and a clock that
+ *  starts at a fixed instant but still moves, so the 2s coalescing works. */
+const INIT = `(() => {
+  let a = 0x9e3779b9;
+  Math.random = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const FIXED = Date.parse('2026-12-20T12:00:00Z'); const t0 = performance.now();
+  const RealDate = Date;
+  const now = () => FIXED + Math.floor(performance.now() - t0);
+  class FakeDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } }
+  globalThis.Date = FakeDate;
+  try { localStorage.clear(); } catch {}
+})();`;
+
+/** Page side: build the fake hass with its spies, mount, wait for it to settle. */
+const MOUNT = (fleetUrl, config) => `(async () => {
+  const snap = await (await fetch(${JSON.stringify(fleetUrl)})).json();
+  window.__calls = [];
+  const spy = {
+    callService: (domain, service, data) => { window.__calls.push({ kind: 'service', domain, service, data }); return Promise.resolve(); },
+    callWS: (msg) => { window.__calls.push({ kind: 'ws', msg }); return msg.type === 'fire_event' ? Promise.resolve({}) : Promise.reject(new Error('fake hass')); },
+    callApi: (method, path) => { window.__calls.push({ kind: 'api', method, path }); return Promise.resolve([]); },
+    connection: { subscribeMessage: () => Promise.resolve(() => {}), subscribeEvents: () => Promise.resolve(() => {}) },
+    localize: (k) => k, themes: { darkMode: true, themes: {} }, selectedTheme: null,
+  };
+  const hass = { ...snap, ...spy };
+  window.__hass = hass;
+  window.__push = async (changes) => {
+    const states = { ...window.__hass.states };
+    for (const [id, c] of Object.entries(changes)) {
+      if (!states[id]) continue;
+      states[id] = { ...states[id], ...(c.state !== undefined ? { state: c.state } : {}),
+        attributes: { ...states[id].attributes, ...(c.attributes ?? {}) } };
+    }
+    const next = { ...window.__hass, states };
+    window.__hass = next; window.__card.hass = next;
+    await new Promise(r => setTimeout(r, 2600));   // past the 2s coalescing window
+    await window.__card.updateComplete;
+  };
+  await customElements.whenDefined('ha-device-dashboard');
+  const card = document.createElement('ha-device-dashboard');
+  window.__card = card;
+  card.setConfig(${JSON.stringify(config)});
+  card.hass = hass;
+  document.getElementById('host').appendChild(card);
+  await card.updateComplete;
+  await new Promise(r => setTimeout(r, 600));
+  await card.updateComplete;
+  window.__calls.length = 0;   // what mounting fetched is not what a tap did
+  return true;
+})()`;
+
+// ── off state ────────────────────────────────────────────────────────────────
+
+const OFF_CONFIGS = {
+  'shelly-default': { type: 'custom:ha-device-dashboard' },
+  'universal': { type: 'custom:ha-device-dashboard', mode: 'universal' },
+  'universal-all-smart': { type: 'custom:ha-device-dashboard', mode: 'universal', universal_scope: 'all', smart_tile_styles: true, show_rooms: false },
+  'views+styles': { type: 'custom:ha-device-dashboard', mode: 'universal', tile_style: 'power-monitor',
+    views: [{ id: 'a', name: 'A', tile_style: 'sensor-card' }], area_styles: { Stofa: { tile_style: 'light-control' } } },
+  // A design key with no (or empty) designs: the reference ignores it, so must this bundle.
+  'design-key-no-designs': { type: 'custom:ha-device-dashboard', mode: 'universal', design: 'main' },
+  'design-key-empty-designs': { type: 'custom:ha-device-dashboard', mode: 'universal', design: 'main', designs: {} },
+};
+
+async function runOff(b, port) {
+  const fleets = { fake: '/fake.json', ...(SNAPSHOT ? { snapshot: '/snapshot.json' } : {}) };
+  const render = async (bundle, fleet, config) => {
+    const p = await b.page();
+    await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
+    await p.S('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=${bundle}` });
+    await sleep(800);
+    await p.evaluate(MOUNT(fleet, config));
+    const first = await p.evaluate('window.__card.shadowRoot.innerHTML');
+    const info = await p.evaluate(`JSON.stringify({ tiles: window.__card.shadowRoot.querySelectorAll('.tile').length,
+      dz: window.__card.shadowRoot.querySelectorAll('[class*="dz-"]').length,
+      designed: window.__card.shadowRoot.querySelectorAll('.tile--designed').length })`);
+    await p.evaluate(`window.__push(${JSON.stringify(PUSH)}).then(() => 1)`);
+    const pushed = await p.evaluate('window.__card.shadowRoot.innerHTML');
+    await p.close();
+    return { first, pushed, info: JSON.parse(info) };
+  };
+  const diffAt = (a, c) => { let i = 0; while (i < a.length && a[i] === c[i]) i++; return i; };
+  let same = 0; let bad = 0;
+  for (const [fleet, url] of Object.entries(fleets)) {
+    for (const [name, cfg] of Object.entries(OFF_CONFIGS)) {
+      const ref = await render('reference', url, cfg);
+      const br = await render('branch', url, cfg);
+      for (const when of ['first', 'pushed']) {
+        const ok = ref[when] === br[when] && !br.info.dz && !br.info.designed;
+        ok ? same++ : bad++;
+        let where = '';
+        if (ref[when] !== br[when]) {
+          const i = diffAt(ref[when], br[when]);
+          where = ` first diff at ${i}: reference «${ref[when].slice(i - 80, i + 80)}» bundle «${br[when].slice(i - 80, i + 80)}»`;
+        }
+        console.log(`${ok ? 'SAME' : 'DIFF'} ${fleet}/${name}/${when}: ${ref[when].length} vs ${br[when].length} chars, `
+          + `tiles ${ref.info.tiles}/${br.info.tiles}, dz- elements ${br.info.dz}, tile--designed ${br.info.designed}${where}`);
+      }
+    }
+  }
+  console.log(bad ? `\nOFF STATE: ${bad} differ, ${same} identical` : `\nOFF STATE OK: ${same} of ${same} identical`);
+  return bad;
+}
+
+// ── on state ─────────────────────────────────────────────────────────────────
+
+const MAIN = {
+  name: 'Main',
+  root: { type: 'column', style: { gap: 6 }, children: [
+    { type: 'row', style: { justify: 'between' }, children: [
+      { type: 'text', source: 'name', style: { size: 'm' } },
+      { type: 'badge', role: 'online' },
+    ] },
+    { type: 'row', style: { gap: 8, align: 'start' }, children: [
+      { type: 'each', of: 'channels', style: { gap: 4, padding: 4, background: 'surface' }, children: [
+        { type: 'toggle', role: 'state' },
+        { type: 'icon', role: 'state' },
+        { type: 'badge', role: 'input' },
+        { type: 'value', role: 'power', style: { size: 's' } },
+        { type: 'bar', role: 'power', max: 100 },
+        { type: 'slider', role: 'brightness' },
+        { type: 'slider', role: 'cover' },
+        { type: 'slider', role: 'climate' },
+      ] },
+    ] },
+  ] },
+  states: [
+    { when: { role: 'state', is: 'on' }, style: { color: 'accent' } },
+    { when: { role: 'power', above: 50 }, style: { color: 'warn' } },
+  ],
+};
+const BROKEN = { root: { type: 'row', children: [{ type: 'toggle', role: 'power' }, { type: 'bogus' }] } };
+/** Every input channel as a key. */
+const PRESSY = { root: { type: 'column', children: [
+  { type: 'text', source: 'name' },
+  { type: 'row', style: { gap: 6 }, children: [{ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] }] },
+] } };
+/** Binds only power, which an H&T does not have: it must fall back. */
+const POWER_ONLY = { root: { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'value', role: 'power' }] } };
+const ON_CONFIG = {
+  type: 'custom:ha-device-dashboard', show_rooms: false,
+  design: 'main', designs: { main: MAIN, broken: BROKEN, pressy: PRESSY, power_only: POWER_ONLY },
+  device_styles: {
+    spare: { design: 'broken' },
+    ht: { design: 'power_only' },
+    i4: { design: 'pressy', input_actions: { 'event.forstofa_i4_input_0': { action: 'toggle', entity: 'switch.uti_relay_switch_0' } } },
+  },
+};
+
+async function runOn(b, port) {
+  let fails = 0;
+  const check = (name, cond, detail = '') => {
+    console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${detail && !cond ? ' — ' + detail : ''}`);
+    if (!cond) fails++;
+  };
+  const mount = async (config, fleet = '/fake.json') => {
+    const p = await b.page();
+    await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
+    await p.S('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1400, deviceScaleFactor: 1, mobile: false });
+    await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=branch` });
+    await sleep(800);
+    await p.evaluate(MOUNT(fleet, config));
+    await p.evaluate(`(() => {
+      window.__tile = (name) => [...window.__card.shadowRoot.querySelectorAll('.tile')].find(t => name === 'ERROR' ? !!t.querySelector('.dz-error') : t.textContent.includes(name));
+      window.__moreInfo = [];
+      window.__card.addEventListener('hass-more-info', (e) => window.__moreInfo.push(e.detail));
+      window.__center = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
+      return 1; })()`);
+    return p;
+  };
+  const J = (p, expr) => p.evaluate(`(async () => JSON.stringify(await (${expr})))()`).then((s) => JSON.parse(s));
+  const click = async (p, xy) => {
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await p.S('Input.dispatchMouseEvent', { type, x: xy.x, y: xy.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+      await sleep(40);
+    }
+    await sleep(150);
+  };
+  const calls = (p) => J(p, `window.__calls.filter(c => c.kind === 'service' || (c.kind === 'ws' && c.msg.type === 'fire_event'))`);
+  const reset = (p) => p.evaluate(`(window.__calls.length = 0, window.__moreInfo.length = 0, window.__card._detailDevice = null, window.__card._confirmOff = null, window.__card.updateComplete.then(() => 1))`);
+
+  const p = await mount(ON_CONFIG);
+  const shape = await J(p, `(() => {
+    const info = (n) => { const el = window.__tile(n); return el && {
+      cls: el.className.replace(/\\s+/g, ' ').trim(),
+      designed: el.classList.contains('tile--designed'),
+      groups: el.querySelectorAll('.dz-root > .dz-column > .dz-row:nth-child(2) > .dz-column').length,
+      toggles: [...el.querySelectorAll('.dz-toggle')].map(t => ({ label: t.getAttribute('aria-label'), disabled: t.hasAttribute('disabled') })),
+      sliders: [...el.querySelectorAll('.dz-slider')].map(s => ({ label: s.getAttribute('aria-label'), min: s.min, max: s.max, step: s.step, value: s.value })),
+      bars: [...el.querySelectorAll('.dz-bar')].map(r => ({ label: r.getAttribute('aria-label'), now: r.getAttribute('aria-valuenow'), text: r.getAttribute('aria-valuetext') })),
+      iconsHidden: el.querySelectorAll('.dz-icon').length > 0 && [...el.querySelectorAll('.dz-icon')].every(i => i.getAttribute('aria-hidden') === 'true'),
+      ctl: [...el.querySelectorAll('.dz-ctl')].map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+      error: el.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      text: el.textContent.replace(/\\s+/g, ' ').trim().slice(0, 160),
+    }; };
+    return { pm1: info('Eldhús relay'), pm2: info('Stofa 2PM'), dim: info('Herbergi dimmer'), i4: info('Forstofa i4'),
+      ht: info('H&T'), cov: info('Stofa gluggatjöld'), una: info('Bílskúr relay'), spare: info('ERROR'),
+      ren: info('Herbergi 2PM'), gar: info('Stofa gardínur'), trv: info('Stofa ofn') }; })()`);
+
+  check('1PM draws the design (one group, one toggle)', shape.pm1?.designed && shape.pm1.groups === 1 && shape.pm1.toggles.length === 1, JSON.stringify(shape.pm1));
+  check('the shell keeps the standard classes plus tile--designed', /\btile\b/.test(shape.pm1.cls) && /tile--clickable/.test(shape.pm1.cls), shape.pm1.cls);
+  check('2PM draws two groups, toggles named after their entities',
+    shape.pm2?.designed && shape.pm2.groups === 2 && shape.pm2.toggles.map(t => t.label).join('|') === 'Switch 0|Switch 1', JSON.stringify(shape.pm2?.toggles));
+  check('renamed 2PM: channels in registry order (Vifta, then Lampi)',
+    shape.ren?.toggles.map(t => t.label).join('|') === 'Vifta|Lampi', JSON.stringify(shape.ren?.toggles));
+  check('dual cover with renamed ids: sliders in registry order (Vestur, then Austur)',
+    shape.gar?.sliders.map(s => s.label).join('|') === 'Vestur|Austur', JSON.stringify(shape.gar?.sliders));
+  check('dimmer: a toggle and a 0–100 brightness slider', shape.dim?.toggles.length === 1
+    && shape.dim.sliders.length === 1 && shape.dim.sliders[0].min === '0' && shape.dim.sliders[0].max === '100' && shape.dim.sliders[0].value === '50', JSON.stringify(shape.dim?.sliders));
+  check('thermostat: the slider takes min_temp / max_temp / target_temp_step from the entity',
+    shape.trv?.designed && shape.trv.sliders[0]?.min === '7' && shape.trv.sliders[0].max === '26' && shape.trv.sliders[0].step === '1' && shape.trv.sliders[0].value === '21', JSON.stringify(shape.trv?.sliders));
+  check('i4 draws four pressable input toggles', shape.i4?.designed && shape.i4.toggles.length === 4 && shape.i4.toggles.every(t => !t.disabled), JSON.stringify(shape.i4));
+  check('cover draws a cover slider', shape.cov?.designed && shape.cov.sliders.length === 1, JSON.stringify(shape.cov?.sliders));
+  check('H&T with a design that binds only power keeps its normal tile', shape.ht && !shape.ht.designed, shape.ht?.cls);
+  check('the error tile names the device and the design, with the paths',
+    /Úti relay/.test(shape.spare?.error ?? '') && /broken/.test(shape.spare.error) && /root\.children\[0\]\.role/.test(shape.spare.error), shape.spare?.error);
+  check('a control bound to an unavailable entity is disabled', shape.una?.toggles[0]?.disabled === true, JSON.stringify(shape.una?.toggles));
+  check('bars are named after their entity and report their reading',
+    shape.pm1.bars[0]?.label === 'Power' && shape.pm1.bars[0].now === '42.5' && shape.pm1.bars[0].text === '42.5 W', JSON.stringify(shape.pm1.bars));
+  check('role icons are hidden from assistive technology', shape.pm1.iconsHidden && shape.pm2.iconsHidden);
+  check('every control wrapper is at least 40×40 px',
+    [shape.pm1, shape.pm2, shape.dim, shape.i4].every(s => s.ctl.length && s.ctl.every(([w, h]) => w >= 40 && h >= 40)), JSON.stringify(shape.pm2.ctl));
+  check('online reads in English by default', /Online/.test(shape.pm1.text), shape.pm1.text);
+
+  // colour reaches the fills
+  const colour = await J(p, `(() => {
+    const cs = (el) => getComputedStyle(el);
+    const hot = window.__tile('Stofa 2PM').querySelectorAll('.dz-bar');          // channel 1: 60 W, above 50
+    const cold = window.__tile('Eldhús relay').querySelector('.dz-bar');         // 42.5 W
+    const onTog = window.__tile('Eldhús relay').querySelector('.dz-toggle.dz-on');
+    return {
+      hotFill: cs(hot[0].querySelector('.dz-bar-fill')).backgroundColor, hotColor: cs(hot[0]).color,
+      coldFill: cs(cold.querySelector('.dz-bar-fill')).backgroundColor, ch2Fill: cs(hot[1].querySelector('.dz-bar-fill')).backgroundColor,
+      onBg: onTog && cs(onTog).backgroundColor, onColor: onTog && cs(onTog).color,
+      slider: cs(window.__tile('Herbergi dimmer').querySelector('.dz-slider')).accentColor,
+      sliderColor: cs(window.__tile('Herbergi dimmer').querySelector('.dz-slider')).color,
+    }; })()`);
+  check('a matching state colours the bar fill (warn above 50 W), others keep the accent',
+    colour.hotFill === colour.hotColor && colour.hotFill !== colour.coldFill && colour.coldFill === colour.ch2Fill, JSON.stringify(colour));
+  check('an on toggle and a slider draw in their own colour', colour.onBg === colour.onColor && colour.slider === colour.sliderColor, JSON.stringify(colour));
+
+  // taps
+  await reset(p);
+  await click(p, await J(p, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-toggle'))`));
+  let c = await calls(p);
+  check('tapping the 1PM toggle calls switch.turn_off on its relay',
+    c.length === 1 && c[0].domain === 'switch' && c[0].service === 'turn_off' && c[0].data.entity_id === 'switch.eldhus_relay_switch_0', JSON.stringify(c));
+  check('the toggle tap does not open the detail sheet', !(await J(p, `window.__card._detailDevice`)));
+
+  await reset(p);
+  await click(p, (await J(p, `[...window.__tile('Herbergi 2PM').querySelectorAll('.dz-toggle')].map(window.__center)`))[0]);
+  c = await calls(p);
+  check('renamed 2PM: the first toggle switches the registry-first relay',
+    c.length === 1 && c[0].service === 'turn_on' && c[0].data.entity_id === 'switch.herbergi_vifta', JSON.stringify(c));
+
+  await reset(p);
+  await click(p, (await J(p, `[...window.__tile('Stofa 2PM').querySelectorAll('.dz-toggle')].map(window.__center)`))[1]);
+  c = await calls(p);
+  check('tapping the 2PM second-channel toggle turns switch_1 on',
+    c.length === 1 && c[0].service === 'turn_on' && c[0].data.entity_id === 'switch.stofa_2pm_switch_1', JSON.stringify(c));
+
+  await reset(p);
+  await click(p, await J(p, `window.__center(window.__tile('Bílskúr relay').querySelector('.dz-toggle'))`));
+  check('tapping a disabled toggle makes no call', (await calls(p)).length === 0);
+
+  await reset(p);
+  await click(p, await J(p, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-text'))`));
+  await p.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const sheet = await J(p, `({ dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet') })`);
+  check('tapping the design\'s text opens the detail sheet, with no service call', sheet.dev === 'pm1' && sheet.sheet && (await calls(p)).length === 0, JSON.stringify(sheet));
+
+  await reset(p);
+  const sliders = await J(p, `(() => {
+    const set = (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    set(window.__tile('Herbergi dimmer').querySelector('.dz-slider'), 70);
+    set(window.__tile('Herbergi dimmer').querySelector('.dz-slider'), 0);
+    set(window.__tile('Stofa gluggatjöld').querySelector('.dz-slider'), 75);
+    set(window.__tile('Stofa ofn').querySelector('.dz-slider'), 24);
+    return window.__calls.filter(c => c.kind === 'service'); })()`);
+  check('brightness 70 → light.turn_on brightness_pct 70', sliders[0]?.domain === 'light' && sliders[0].data.brightness_pct === 70, JSON.stringify(sliders[0]));
+  check('brightness dragged to 0 sets 1 %, as the normal tile does', sliders[1]?.data.brightness_pct === 1, JSON.stringify(sliders[1]));
+  check('cover slider → cover.set_cover_position 75', sliders[2]?.service === 'set_cover_position' && sliders[2].data.position === 75, JSON.stringify(sliders[2]));
+  check('climate slider → climate.set_temperature 24', sliders[3]?.service === 'set_temperature' && sliders[3].data.temperature === 24, JSON.stringify(sliders[3]));
+
+  await reset(p);
+  const pos = await J(p, `[...window.__tile('Forstofa i4').querySelectorAll('.dz-toggle')].map(window.__center)`);
+  const i4lbl = await J(p, `[...window.__tile('Forstofa i4').querySelectorAll('.dz-toggle')].map(t => t.getAttribute('aria-label'))`);
+  check('i4 input toggles are named Input 0…3', i4lbl.join('|') === 'Input 0|Input 1|Input 2|Input 3', JSON.stringify(i4lbl));
+  await click(p, pos[0]);
+  c = await calls(p);
+  check('a bound input toggle runs its input action (homeassistant.toggle)',
+    c.length === 1 && c[0].domain === 'homeassistant' && c[0].service === 'toggle' && c[0].data.entity_id[0] === 'switch.uti_relay_switch_0', JSON.stringify(c));
+  await reset(p);
+  await click(p, pos[1]);
+  const mi = await J(p, `window.__moreInfo`);
+  check('an unbound input toggle opens its more-info, no call', (await calls(p)).length === 0 && mi[0]?.entityId === 'event.forstofa_i4_input_1', JSON.stringify(mi));
+
+  await reset(p);
+  const direct = await J(p, `(async () => { const a = window.__card._designActions;
+    a.toggle('cover.stofa_gluggatjold_cover_0'); a.toggle('climate.stofa_ofn'); a.toggle('sensor.uti_relay_switch_0_power');
+    a.toggle('switch.bilskur_relay_switch_0'); a.press('event.nobody');
+    await new Promise(r => setTimeout(r, 50)); return window.__calls.filter(c => c.kind === 'service'); })()`);
+  check('the toggle action refuses cover, climate, sensor and unavailable entities', direct.length === 0, JSON.stringify(direct));
+  await p.close();
+
+  // confirm_off, design: none, a missing id
+  const p2 = await mount({ ...ON_CONFIG, device_styles: { ...ON_CONFIG.device_styles, pm1: { confirm_off: true }, pm2: { design: 'none' }, cov: { design: 'nope' } } });
+  await click(p2, await J(p2, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-toggle'))`));
+  await p2.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const cf = await J(p2, `({ calls: window.__calls.filter(c => c.kind === 'service'), dialog: !!window.__card.shadowRoot.querySelector('.cf-box') })`);
+  check('confirm_off: a design toggle switching off asks first and makes no call', cf.dialog && cf.calls.length === 0, JSON.stringify(cf));
+  const lay = await J(p2, `({ pm2: window.__tile('Stofa 2PM').classList.contains('tile--designed'), cov: window.__tile('Stofa gluggatjöld').classList.contains('tile--designed'), pm1: window.__tile('Eldhús relay').classList.contains('tile--designed') })`);
+  check('design: none on a device undoes the card-level design; a missing id draws normally; others keep it',
+    lay.pm2 === false && lay.cov === false && lay.pm1 === true, JSON.stringify(lay));
+  await p2.close();
+
+  // translated readings
+  const p3 = await mount(ON_CONFIG, '/fake-is.json');
+  const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),
+    una: window.__tile('Bílskúr relay').textContent.replace(/\\s+/g, ' ') })`);
+  check('in Icelandic, online reads Tengt', /Tengt/.test(is.pm1) && !/Online/.test(is.pm1), is.pm1);
+  await p3.close();
+
+  console.log(fails ? `\nON STATE: ${fails} FAILED` : '\nON STATE OK');
+  return fails;
+}
+
+// ── run ──────────────────────────────────────────────────────────────────────
+
+const PORT = 8781;
+const fleet = fakeFleet();
+const srv = await serve(PORT, {
+  '/fake.json': JSON.stringify(fleet),
+  '/fake-is.json': JSON.stringify({ ...fleet, language: 'is', locale: { ...fleet.locale, language: 'is' } }),
+  ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
+});
+const browser = await launch(9251);
+let failed = 0;
+try {
+  if (RUN_OFF) failed += await runOff(browser, PORT);
+  if (RUN_ON) failed += await runOn(browser, PORT);
+} finally {
+  browser.close();
+  srv.close();
+}
+process.exitCode = failed ? 1 : 0;

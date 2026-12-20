@@ -2362,7 +2362,8 @@ try {
     eq('a key that needs quoting gets it', y.toYaml({ 'a: b': 1, '': 2 }), '"a: b": 1\n"": 2');
     eq('a nested empty list in a list', y.toYaml({ r: [[], {}] }), 'r:\n  - []\n  - {}');
     eq('a bare scalar or empty root', [y.toYaml('#x'), y.toYaml({}), y.toYaml([])], ['"#x"', '{}', '[]']);
-    // The real check, when a YAML parser is on hand (js-yaml arrives with ESLint).
+    // The real check, through a real YAML parser (js-yaml is a devDependency: a
+    // missing one fails the run instead of skipping it).
     let jsYaml = null;
     try { jsYaml = req('js-yaml'); } catch { jsYaml = null; }
     if (jsYaml) {
@@ -2401,7 +2402,7 @@ try {
       eq('designs and design round-trip through the YAML tab', jsYaml.load(y.toYaml(designed)), designed);
       eq('and through migrateConfig', h.migrateConfig(JSON.parse(JSON.stringify(designed))), designed);
     } else {
-      console.log('  - js-yaml not installed; round-trip check skipped');
+      ok('js-yaml is installed (npm ci), so the YAML round trip can run', false);
     }
   }
 
@@ -3137,7 +3138,7 @@ try {
     {
       let yml = null;
       try { yml = req('js-yaml'); } catch { yml = null; }
-      if (!yml) console.log('  - js-yaml not installed; example designs skipped');
+      if (!yml) ok('js-yaml is installed (npm ci), so the example designs can be checked', false);
       else {
         const lamp = dev('lamp', [E('light.stofa_lampi')], { area: 'Stofa', model: 'Shelly Plus Dimmer' });
         const lampS = { 'light.stofa_lampi': { state: 'on', attributes: { brightness: 128, supported_color_modes: ['brightness'] } } };
