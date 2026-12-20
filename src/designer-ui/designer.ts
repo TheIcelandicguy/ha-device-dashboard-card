@@ -46,7 +46,7 @@ import {
 } from './config-ops';
 import { newDesignId, rolesAvailable, simpleDesign } from './palette';
 import {
-  blankDesign, dashboardRows, designName, fleetOf, kindsLabel, myDesignRows, privateFor,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, fleetOf, kindsLabel, myDesignRows, privateFor, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
@@ -98,8 +98,6 @@ export class HddDesigner extends LitElement {
   private _publishedAs?: string;
   /** A new design, or a copy made from the dashboard, not yet in the store. */
   private _neverSaved = false;
-  /** The config as it was when the designer opened: what the dashboard holds. */
-  private _openedWith?: Config;
   private _configSeen?: Config;
   private _store?: DesignStore;
   private _fleetKey?: { hass: unknown; cfg: unknown };
@@ -167,7 +165,6 @@ export class HddDesigner extends LitElement {
     if (changed.has('config') && this.config !== this._configSeen) {
       this._configSeen = this.config;
       this._cfg = this.config;
-      this._openedWith ??= this.config;
     }
   }
 
@@ -507,7 +504,7 @@ export class HddDesigner extends LitElement {
   private _confirmUnpublish(next: Config): void {
     this._prompt = undefined;
     this._emit(next);
-    this._say(`Unpublished. Your private copy is kept. ${PUBLISH_NOTE.replace('A published design', 'The change')}`);
+    this._say(UNPUBLISH_NOTE);
     this._focusAfterRender = this._mode === 'edit' ? '.publish' : '.new-design';
   }
 
@@ -577,8 +574,8 @@ export class HddDesigner extends LitElement {
             : mine.length ? html`<ul class="list mine">${mine.map(r => html`
               <li class="row" data-id=${r.id}>
                 <span class="nm">${r.name}</span>
-                ${r.published === 'same' ? html`<span class="chip live">published</span>`
-                  : r.published === 'differs' ? html`<span class="chip warn">published · changed</span>` : nothing}
+                ${r.published === 'no' ? nothing
+                  : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
                 <span class="kinds">${r.kinds}</span>
                 <span class="grow"></span>
                 <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
@@ -663,13 +660,10 @@ export class HddDesigner extends LitElement {
     if (!design || !this._history) return html`<main><p class="note">No design is open.</p></main>`;
     const cfg = this._cfg ?? ({} as Config);
     const status = publishedStatus(cfg, pubId, design);
-    const alreadyStored = publishedStatus(this._openedWith ?? ({} as Config), pubId, design) === 'same';
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
-    const stateChip = status === 'unpublished' ? html`<span class="chip state">Private</span>`
-      : status === 'differs' ? html`<span class="chip warn state">Published · unpublished changes</span>`
-      : html`<span class="chip live state">${alreadyStored ? 'Published' : 'Published — stored when you save the dashboard'}</span>`;
+    const stateChip = html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
       <header>
@@ -745,6 +739,7 @@ export class HddDesigner extends LitElement {
           ${ch.devices.map(box)}
           ${this._deviceQuery.trim() && !ch.devices.some(d => !d.ticked)
             ? html`<p class="note">No other device matches.</p>` : nothing}
+          <p class="note use-on-note">${USE_ON_NOTE}</p>
           <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }}>Done</button>
         </div>`;
     }

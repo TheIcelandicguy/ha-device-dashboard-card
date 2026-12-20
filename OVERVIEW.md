@@ -248,7 +248,10 @@ src/
   designer-ui/shell-model.ts  What the shell shows, pure: fleetOf (each device's
                         kind, the editor's override first), the two list rows,
                         blankDesign, useOnChoices (views, rooms with No room,
-                        device search, ticked from usesOf), scopeLabel.
+                        device search, ticked from usesOf), scopeLabel, and
+                        publishLabel ("published" always says it is stored
+                        when the dashboard is saved: the designer never sees
+                        the saved config).
   designer-ui/model.ts  The designer's tree edits, pure and immutable: nodeAt,
                         insertNode, moveNode, removeNode, updateNode, addressed
                         by the expander's paths (root.children.1…). Each ends

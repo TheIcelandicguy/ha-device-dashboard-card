@@ -44,8 +44,12 @@ export type UseOn =
   | { kind: 'room'; area: string }
   | { kind: 'device'; id: string };
 
+/** When a publish (or any change to the card config) is kept: the designer
+ *  edits the dashboard's unsaved config and cannot see the saved one, so it
+ *  never claims more than this. The one source of the wording. */
+export const STORED_WHEN = 'stored when the dashboard is saved';
 /** What the designer says after a publish, since the config lands only on save. */
-export const PUBLISH_NOTE = 'A published design is stored when the dashboard is saved.';
+export const PUBLISH_NOTE = `A published design is ${STORED_WHEN}.`;
 
 /** A room pill's key → its `area_styles` key, and back. */
 const roomStyleKey = (area: string): string => (area === NO_AREA ? NO_AREA_STYLE_KEY : area);

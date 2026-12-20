@@ -3989,6 +3989,16 @@ try {
     eq('scopeLabel names each place unpublish took the design out of',
       r.removedFrom.map(s => ush.scopeLabel(s, cfg, F)),
       ['view “eldhus”', 'room “Stofa”', 'devices with no room', 'room “Gamalt”', 'device “dev_x”']);
+    // The designer sees only the dashboard's working config, never the saved one.
+    eq('publishLabel: the bar', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x)),
+      ['Private', 'Published · stored when the dashboard is saved', 'Published · unpublished changes']);
+    eq('publishLabel: the list chip', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x, true)),
+      ['', 'published · stored when the dashboard is saved', 'published · unpublished changes']);
+    ok('a published label never claims more than when it is stored',
+      ['same', 'differs'].every(x => [false, true].every(sh => /stored when the dashboard is saved|unpublished changes/.test(ush.publishLabel(x, sh)))));
+    ok('one source for the wording: PUBLISH_NOTE, the Use on note and the unpublish note all carry STORED_WHEN',
+      [co.PUBLISH_NOTE, ush.USE_ON_NOTE, ush.UNPUBLISH_NOTE].every(t => t.includes(co.STORED_WHEN))
+      && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
   }

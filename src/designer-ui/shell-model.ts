@@ -15,7 +15,7 @@ import { areaKeyUniverse } from '../room-filter';
 import { NO_AREA } from '../view-filter';
 import type { DesignScope } from '../design-scope';
 import { isPlainObject } from '../import-guards';
-import { publishedStatus, usesOf, type UseOn } from './config-ops';
+import { STORED_WHEN, publishedStatus, usesOf, type UseOn } from './config-ops';
 import type { PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
@@ -106,6 +106,25 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
     };
   });
 }
+
+/**
+ * The words for a design's published state, in the edit bar and the list. The
+ * designer only sees the dashboard's working config — what the editor holds,
+ * saved or not — so "published" always carries when it is kept, never a claim
+ * that it already is: a publish made in an edit dialog that is then cancelled
+ * is gone, even if the designer was closed and reopened in between.
+ */
+export function publishLabel(status: 'unpublished' | 'same' | 'differs', short = false): string {
+  if (status === 'unpublished') return short ? '' : 'Private';
+  const head = short ? 'published' : 'Published';
+  return status === 'differs' ? `${head} · unpublished changes` : `${head} · ${STORED_WHEN}`;
+}
+
+/** The note under "Use on": its ticks change the card config like a publish. */
+export const USE_ON_NOTE = `Changes here are ${STORED_WHEN}.`;
+
+/** What the designer says after an unpublish. */
+export const UNPUBLISH_NOTE = `Unpublished. Your private copy is kept. The change is ${STORED_WHEN}.`;
 
 export interface DashboardRow {
   id: string;
