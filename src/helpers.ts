@@ -1839,7 +1839,7 @@ export const CONFIG_KEYS: readonly string[] = [
   'style', 'area_styles', 'device_styles', 'profile_styles', 'style_presets', 'custom_styles',
   'energy_period', 'graph_sensors', 'graph_hours', 'graph_style', 'graph_line_color', 'radio_stations',
   'extra_card_style', 'area_card_placement', 'devices', 'show_header', 'show_rooms',
-  'graph_sensor_colors', 'sensors', 'designs'
+  'graph_sensor_colors', 'sensors', 'designs', 'design'
 ];
 
 /** Keys Home Assistant itself writes onto a card config — not ours, not typos. */

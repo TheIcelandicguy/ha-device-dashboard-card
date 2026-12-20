@@ -47,7 +47,11 @@ import {
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
 import { outputChannels, primarySwitchId } from './channels';
-import type { ChannelKind } from './channels';
+import type { ChannelKind, States } from './channels';
+import { compiledFor } from './designer/compile';
+import { resolveRoles } from './designer/roles';
+import { expandDesign, shouldFallBack } from './designer/expand';
+import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
@@ -3365,6 +3369,14 @@ export class HADeviceDashboard extends LitElement {
     // variant below use: this was an inline copy of that ladder with its own
     // idea of the area, so a Favourites or No Room tile could draw one style
     // and resolve its parts against another.
+    // A tile design, when the config has any. Absent `designs` costs this one
+    // falsy check; a device with no design, or one that falls back, carries on.
+    if (this._config.designs && this._hasDesigns()) {
+      const designed = this._renderDesignedTile(device, cin, areaKey,
+        `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable tile--designed`, tileStyleObj);
+      if (designed) return designed;
+    }
+
     const rawStyle = cascade.rawTileStyle(cin);
     // Saved custom style → its base built-in style + config layer.
     const { base: baseStyle } = this._resolveCustomStyle(rawStyle);
@@ -3417,6 +3429,108 @@ export class HADeviceDashboard extends LitElement {
       : nothing}
     </div>`;
   }
+
+  // ── Designed tiles ─────────────────────────────────────────────────────────
+
+  /** Whether `designs` holds any entry, worked out once per config object. */
+  private _designsConfigRef: HADeviceDashboardConfig | null = null;
+  private _designsNonEmpty = false;
+  private _hasDesigns(): boolean {
+    if (this._designsConfigRef !== this._config) {
+      const d = this._config.designs;
+      this._designsConfigRef = this._config;
+      this._designsNonEmpty = !!d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length > 0;
+    }
+    return this._designsNonEmpty;
+  }
+
+  /** Set after the first designed tile that threw, so a broken render logs once. */
+  private _designFailureLogged = false;
+
+  /**
+   * The tile drawn from a design, or null to draw the normal tile: no design in
+   * force, an id that names nothing in `designs`, or a design that does not fit
+   * this device (`shouldFallBack`). An invalid design draws the error tile.
+   *
+   * Same shell as every other style — classes, `tileStyleObj`, pointer and key
+   * handlers — plus `tile--designed`; the design owns everything inside it. A
+   * throw in here falls back to the normal tile: in `_renderTile` it would blank
+   * the whole card.
+   */
+  private _renderDesignedTile(
+    device: HADevice, cin: cascade.CascadeInput, areaKey: string | undefined,
+    cls: string, tileStyleObj: Record<string, string>,
+  ): TemplateResult | null {
+    try {
+      const id = cascade.designId(cin);
+      const designs = this._config.designs;
+      // Own keys only, so an id such as `constructor` never reaches the prototype.
+      if (id === undefined || !designs || !Object.prototype.hasOwnProperty.call(designs, id)) return null;
+      const compiled = compiledFor(designs[id]);
+      let body: TemplateResult;
+      if (!compiled.ok) {
+        body = renderDesignError(id, compiled.errors);
+      } else {
+        const states = this.hass.states as unknown as States;
+        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states);
+        if (shouldFallBack(compiled, expanded, cin.profile)) return null;
+        body = renderDesign(expanded, this._designActions);
+      }
+      return html`<div class="${cls}" style=${styleMap(tileStyleObj)}
+        tabindex="0"
+        @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
+        @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
+        @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
+        @pointercancel=${() => this._onTilePointerCancel()}
+        @pointerleave=${() => this._onTilePointerLeave()}
+        @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${body}</div>`;
+    } catch (err) {
+      if (!this._designFailureLogged) {
+        this._designFailureLogged = true;
+        console.warn('[ha-device-dashboard] a tile design failed to draw; using the normal tile', err);
+      }
+      return null;
+    }
+  }
+
+  /** The discovered device an entity belongs to. Looked up on a tap, not per render. */
+  private _deviceOwning(entityId: string): HADevice | undefined {
+    return this._getDevices().find(d => d.entities.some(e => e.entity_id === entityId));
+  }
+
+  /** What a design's controls do — the card's own actions, so every call still
+   *  goes through `_call()` and `confirm_off` still guards a switch-off. Built
+   *  once; each method looks up what it needs when it is tapped. */
+  private readonly _designActions: DesignActions = {
+    toggle: (entityId) => {
+      const st = this.hass?.states[entityId];
+      if (!st || st.state === 'unavailable' || st.state === 'unknown') return;
+      const domain = entityId.split('.')[0];
+      const tap = new Event('click');
+      // A valve has no turn_on / turn_off: the valve tile opens and closes it.
+      if (domain === 'valve') {
+        void this._valveAction(entityId, st.state === 'open' || st.state === 'opening' ? 'close' : 'open', tap);
+        return;
+      }
+      // The validator never binds a toggle to these; if one arrives, do nothing.
+      if (domain === 'cover' || domain === 'climate') return;
+      void this._toggle(entityId, st.state === 'on', tap, this._deviceOwning(entityId));
+    },
+    setValue: (role, entityId, value) => {
+      if (role === 'brightness') void this._setBrightness(entityId, value);
+      else if (role === 'cover') void this._setCoverPosition(entityId, value);
+      else if (role === 'climate') void this._setTemp(entityId, value);
+    },
+    // An input channel does what tapping it on the input tile does: its
+    // configured action, or — unbound — opens its own more-info.
+    press: (entityId) => {
+      const device = this._deviceOwning(entityId);
+      const ch = device && this._getInputChannels(device).find(c => c.entityId === entityId);
+      if (!device || !ch) return;
+      if (this._inputAction(device, ch)) this._runInputAction(device, ch, new Event('click'));
+      else fireEvent(this as any, 'hass-more-info' as any, { entityId } as any);
+    },
+  };
 
   // ── Tile click / long-press ────────────────────────────────────────────────
 

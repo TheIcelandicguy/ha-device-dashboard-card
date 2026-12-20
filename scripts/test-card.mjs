@@ -2917,6 +2917,64 @@ try {
     }
   }
 
+  // ── designer cascade ────────────────────────────────────────────────────────
+  // `design` is a Tile-family key: device → type → room → view → card, the same
+  // ladder as tile_style. `none` at a layer is a value, so it stops the walk.
+  console.log('\ndesigner cascade — designId');
+  {
+    const view = (design) => ({ id: 'v', name: 'V', design });
+    const all5 = {
+      design: 'card',
+      area_styles: { Bedroom: { design: 'room' } },
+      profile_styles: { dimmer: { design: 'type' } },
+      device_styles: { dimmer: { design: 'device' } },
+    };
+    const strip = (cfg, ...keys) => {
+      const c = JSON.parse(JSON.stringify(cfg));
+      for (const k of keys) {
+        if (k === 'card') delete c.design;
+        if (k === 'room') delete c.area_styles.Bedroom.design;
+        if (k === 'type') delete c.profile_styles.dimmer.design;
+        if (k === 'device') delete c.device_styles.dimmer.design;
+      }
+      return c;
+    };
+    eq('device beats type beats room beats view beats card', [
+      cas.designId(cin(all5, view('view'))),
+      cas.designId(cin(strip(all5, 'device'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type', 'room'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type', 'room'))),
+    ], ['device', 'type', 'room', 'view', 'card']);
+    eq('type beats room', cas.designId(cin({
+      area_styles: { Bedroom: { design: 'room' } }, profile_styles: { dimmer: { design: 'type' } },
+    })), 'type');
+    eq('none at the device undoes a card-level design',
+      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: cas.NO_DESIGN } } })), undefined);
+    eq('none at the room undoes a view-level design but a device-level design still wins', [
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } } }, view('view'))),
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } }, device_styles: { dimmer: { design: 'device' } } }, view('view'))),
+    ], [undefined, 'device']);
+    eq('a Favourites tile takes area_styles.Favourites.design', [
+      cas.designId({ ...cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } }), areaKey: cas.FAVOURITES_STYLE_KEY }),
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } })),
+    ], ['fav', 'room']);
+    eq('unset everywhere is undefined', cas.designId(cin({})), undefined);
+    eq('an empty string is unset', [
+      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: '' } } })),
+      cas.designId(cin({ design: '' })),
+    ], ['card', undefined]);
+    eq('NO_DESIGN is the string none', cas.NO_DESIGN, 'none');
+
+    const withDesigns = {
+      design: 'a', designs: { a: { root: { type: 'text', text: 'x' } } },
+      device_styles: { d: { design: 'a' } }, profile_styles: { relay: { design: 'a' } },
+      area_styles: { Hall: { design: 'none' } }, views: [{ id: 'v', name: 'V', design: 'a' }],
+    };
+    eq('migrateConfig leaves design and designs alone at every layer',
+      h.migrateConfig(JSON.parse(JSON.stringify(withDesigns))), withDesigns);
+  }
+
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

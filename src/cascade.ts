@@ -94,6 +94,25 @@ export function rawTileStyle(i: CascadeInput): TileStyle | undefined {
   return (i.config.smart_tile_styles ? profileDefaultTileStyle(i.profile, i.device) : undefined) ?? card;
 }
 
+/** The value that says "no design here", so a lower layer can undo one set above. */
+export const NO_DESIGN = 'none';
+
+/**
+ * The tile design a device draws with, by id into `designs`.
+ * Tile family: device → type → room → view → card. The first layer that sets a
+ * non-empty `design` wins — `none` included, which is how a room or a device
+ * opts out of a design set above it. Undefined when unset everywhere or `none`.
+ * Whether the id names an entry in `designs` is the caller's question.
+ */
+export function designId(i: CascadeInput): string | undefined {
+  const set = (v: unknown): v is string => typeof v === 'string' && v !== '';
+  const layers = [deviceStyle(i)?.design, profileStyle(i)?.design, areaStyle(i)?.design, i.view?.design, i.config.design];
+  for (const v of layers) {
+    if (set(v)) return v === NO_DESIGN ? undefined : v;
+  }
+  return undefined;
+}
+
 /** Unwrap a `custom:<key>` into the built-in style it renders as, plus its def. */
 export function resolveCustomStyle(
   config: HADeviceDashboardConfig,

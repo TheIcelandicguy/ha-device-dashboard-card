@@ -185,6 +185,9 @@ export interface AreaStyle {
   boxShadow?: BoxShadow;
   // Tile layout style for this area
   tile_style?: TileStyle;
+  /** Tile design for this room's tiles, by id into `designs`; `'none'` undoes one
+   *  set above. Tile family: device → type → room → view → card. */
+  design?: string;
   // Sub-variant for the power-monitor style
   power_monitor_variant?: PowerMonitorVariant;
   // Per-room button styling
@@ -386,6 +389,9 @@ export interface DeviceStyle {
   profile?: DeviceProfile;
   /** Per-device tile style — overrides area tile_style */
   tile_style?: TileStyle;
+  /** Tile design for this device, by id into `designs`; `'none'` undoes one set
+   *  above. The most specific rung of the Tile family. */
+  design?: string;
   /** Sub-variant for power-monitor style */
   power_monitor_variant?: PowerMonitorVariant;
   /** Custom icon shown in the tile header when entity is ON */
@@ -522,7 +528,7 @@ export type InputDoubleTapConfig =
  *  meant teaching the resolvers first; they now all carry the type layer. */
 export type ProfileStyle = Pick<DeviceStyle,
   'theme' | 'color' | 'tile_style' | 'power_monitor_variant' | 'tile_layout'
-  | 'sensors' | 'show_graphs' | 'elements' | 'energy_period'>;
+  | 'sensors' | 'show_graphs' | 'elements' | 'energy_period' | 'design'>;
 
 /** A user-defined, savable tile style. Renders as `base` with the saved config
  *  applied; assigned via `tile_style: 'custom:<key>'`. */
@@ -619,6 +625,9 @@ export interface ViewConfig {
    *  belongs to the view being shown. Presets only; 'custom' is ignored. */
   theme?: ThemePreset;
   tile_style?: TileStyle;
+  /** Tile design for this view's tiles, by id into `designs`; `'none'` undoes a
+   *  card-level one. Tile family: device → type → room → view → card. */
+  design?: string;
   power_monitor_variant?: PowerMonitorVariant;
   columns?: number;
   tile_size?: TileSize;
@@ -786,6 +795,10 @@ export interface HADeviceDashboardConfig extends LovelaceCardConfig {
   /** Global default tile style — lowest-priority in the cascade
    *  (device → area → view → this). Omit = 'default' (adaptive blocks). */
   tile_style?: TileStyle;
+  /** Card-wide tile design, by id into `designs` — the floor of the Tile family
+   *  (device → type → room → view → card). Unset or `'none'` draws the normal tile;
+   *  an id not in `designs` is ignored. */
+  design?: string;
   /** When true, tiles with no explicit style fall to a per-profile default style
    *  (relay→power-monitor, dimmer→light-control, sensor→sensor-card, …) instead
    *  of the adaptive 'default'. Off by default. */

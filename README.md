@@ -228,7 +228,8 @@ the machine-readable model that drives the editor defaults and the offline tools
 | `area_cards` | map | — | Lovelace cards inside one room, keyed by area name |
 | `extra_card_style` | `ha` \| `match` | `ha` | Paint embedded cards in Home Assistant's theme, or in this card's palette. A view can override both the lists and this. |
 | `area_card_placement` | `above` \| `grid` | `above` | Room cards as a strip over the tiles, or inside the grid taking a tile's place. |
-| `designs` | map | — | Tile layouts written as a tree of nodes bound to roles, keyed by name. Format only for now; nothing renders them yet. |
+| `designs` | map | — | Tile layouts written as a tree of nodes bound to roles, keyed by name. Drawn on tiles that `design` selects. |
+| `design` | string | — | Which entry of `designs` a tile draws. Also settable per view, room (`area_styles`), device type (`profile_styles`) and device (`device_styles`); the most specific wins and `none` undoes one set above. An id not in `designs` draws the normal tile. |
 
 ### Layout
 
