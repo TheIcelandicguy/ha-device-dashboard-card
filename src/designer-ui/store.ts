@@ -1,0 +1,208 @@
+/**
+ * Where the designer keeps designs that are not published yet: the user's own
+ * storage in Home Assistant (`frontend/get_user_data` / `frontend/set_user_data`,
+ * per user, follows them across devices), and this browser's `localStorage`
+ * when Home Assistant refuses. Both hold `{ version: 1, designs: PrivateDesign[] }`
+ * under the key `ha_device_dashboard_designs`.
+ *
+ * The rules, in the order they matter:
+ * - Nothing already saved is lost. A place is written only after it was read,
+ *   and a value of another version is never overwritten; entries this code does
+ *   not recognise are carried over as they were.
+ * - `save` says where the design went. It rejects only when neither place took
+ *   it — the one case a caller must not be told it is saved. `list` and `remove`
+ *   never reject.
+ * - `list` reads both places and merges them, newest `updated` per id, so a
+ *   design that only reached the browser while Home Assistant was refusing is
+ *   still listed once Home Assistant answers again.
+ * - Operations on one store run one at a time, in call order. `save` and
+ *   `remove` each read the whole value, change it and write it back; two of
+ *   them overlapping would each write what they read, and the second write
+ *   would drop a design the first had already reported saved.
+ * - What comes back is untrusted: an entry that is not the expected shape is
+ *   skipped on its own. A design that fails `validateDesign` is still listed —
+ *   the designer shows its errors rather than losing it.
+ *
+ * Publishing (`config-ops.ts`) never goes through here, so it cannot delete the
+ * private copy.
+ *
+ * Pure apart from the two injected dependencies, so it compiles to CJS and the
+ * tests hand it fakes: nothing here reads `window` or `import.meta`.
+ */
+import type { TileDesign } from '../types';
+import { isPlainObject, plainObjectOr } from '../import-guards';
+import { isUsableDesignId } from './config-ops';
+
+/** The key under both Home Assistant's user data and `localStorage`. */
+export const DESIGNS_STORAGE_KEY = 'ha_device_dashboard_designs';
+/** The shape version this code reads and writes. */
+export const DESIGNS_STORE_VERSION = 1;
+
+export interface PrivateDesign {
+  id: string;
+  design: TileDesign;
+  /** When it was last saved, an ISO timestamp; the newer copy wins in `list`. */
+  updated: string;
+  /** The id it was last published under, when it has been. */
+  publishedAs?: string;
+}
+
+export interface DesignStore {
+  list(): Promise<PrivateDesign[]>;
+  save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
+  remove(id: string): Promise<void>;
+}
+
+type Hass = { callWS(msg: object): Promise<unknown> };
+type BrowserStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** A place's contents: its raw entries, or a value that must not be overwritten. */
+type Read =
+  | { kind: 'ok'; raw: unknown[] }
+  | { kind: 'foreign' }
+  | { kind: 'failed' };
+
+/** One stored entry, or undefined when it is not one. */
+export function privateDesignFrom(raw: unknown): PrivateDesign | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const { id, design, updated, publishedAs } = raw;
+  if (!isUsableDesignId(id) || !isPlainObject(design) || typeof updated !== 'string' || !updated) return undefined;
+  const out: PrivateDesign = { id, design: design as unknown as TileDesign, updated };
+  if (isUsableDesignId(publishedAs)) out.publishedAs = publishedAs;
+  return out;
+}
+
+/**
+ * What a stored value holds. Nothing, or something that is not ours (not an
+ * object, no `version`, a `designs` that is not a list), reads as empty and may
+ * be overwritten; an object with another `version` is foreign and may not.
+ */
+function readValue(value: unknown): Read {
+  const o = plainObjectOr<Record<string, unknown> | undefined>(value, undefined);
+  if (!o) return { kind: 'ok', raw: [] };
+  if (o.version !== undefined && o.version !== DESIGNS_STORE_VERSION) return { kind: 'foreign' };
+  if (o.version !== DESIGNS_STORE_VERSION || !Array.isArray(o.designs)) return { kind: 'ok', raw: [] };
+  return { kind: 'ok', raw: o.designs };
+}
+
+function stamp(d: PrivateDesign): number {
+  const t = Date.parse(d.updated);
+  return Number.isFinite(t) ? t : -Infinity;
+}
+
+/** Is `a` newer than `b`? By time when both parse, else by the strings. */
+function newer(a: PrivateDesign, b: PrivateDesign): boolean {
+  const ta = stamp(a), tb = stamp(b);
+  if (ta !== tb) return ta > tb;
+  return a.updated > b.updated;
+}
+
+/** Recognised entries into `into`, keeping the newest per id (the first on a tie). */
+function mergeInto(into: Map<string, PrivateDesign>, raw: unknown[]): void {
+  for (const r of raw) {
+    const d = privateDesignFrom(r);
+    if (!d) continue;
+    const have = into.get(d.id);
+    if (!have || newer(d, have)) into.set(d.id, d);
+  }
+}
+
+const entryId = (r: unknown): unknown => (isPlainObject(r) ? r.id : undefined);
+
+/** `raw` with any entry for `entry.id` replaced by `entry`; the rest as they were. */
+function withEntry(raw: unknown[], entry: PrivateDesign): unknown[] {
+  return [...raw.filter(r => entryId(r) !== entry.id), entry];
+}
+
+const envelope = (designs: unknown[]) => ({ version: DESIGNS_STORE_VERSION, designs });
+
+export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStore {
+  const key = DESIGNS_STORAGE_KEY;
+
+  /** One operation at a time, in call order. A failed one does not stop the next. */
+  let chain: Promise<unknown> = Promise.resolve();
+  function run<T>(op: () => Promise<T>): Promise<T> {
+    const result = chain.then(op, op);
+    chain = result.catch(() => undefined);
+    return result;
+  }
+
+  async function readAccount(): Promise<Read> {
+    try {
+      const res = await hass.callWS({ type: 'frontend/get_user_data', key });
+      return readValue(plainObjectOr<Record<string, unknown>>(res, {}).value);
+    } catch {
+      return { kind: 'failed' };
+    }
+  }
+
+  async function writeAccount(designs: unknown[]): Promise<boolean> {
+    try {
+      await hass.callWS({ type: 'frontend/set_user_data', key, value: envelope(designs) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function readBrowser(): Read {
+    let text: string | null;
+    try { text = storage.getItem(key); } catch { return { kind: 'failed' }; }
+    if (text === null || text === undefined) return { kind: 'ok', raw: [] };
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { return { kind: 'ok', raw: [] }; }
+    return readValue(parsed);
+  }
+
+  function writeBrowser(designs: unknown[]): boolean {
+    try {
+      storage.setItem(key, JSON.stringify(envelope(designs)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Take `id` out of the browser copy; best effort, never throws. */
+  function dropFromBrowser(id: string): void {
+    const br = readBrowser();
+    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return;
+    writeBrowser(br.raw.filter(r => entryId(r) !== id));
+  }
+
+  return {
+    list: () => run(async () => {
+      const merged = new Map<string, PrivateDesign>();
+      const acc = await readAccount();
+      if (acc.kind === 'ok') mergeInto(merged, acc.raw);
+      const br = readBrowser();
+      if (br.kind === 'ok') mergeInto(merged, br.raw);
+      return [...merged.values()].sort((a, b) =>
+        (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    }),
+
+    save: (d) => run(async (): Promise<{ where: 'account' | 'browser' }> => {
+      const entry = privateDesignFrom(d);
+      if (!entry) throw new Error('This design cannot be stored: it needs a usable id, a design and an updated time.');
+      const acc = await readAccount();
+      if (acc.kind === 'ok' && await writeAccount(withEntry(acc.raw, entry))) {
+        // The account now holds the newest copy; an older one in this browser
+        // would only shadow it on another clock.
+        dropFromBrowser(entry.id);
+        return { where: 'account' };
+      }
+      const br = readBrowser();
+      if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry))) return { where: 'browser' };
+      throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
+    }),
+
+    remove: (id) => run(async () => {
+      if (typeof id !== 'string') return;
+      const acc = await readAccount();
+      if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
+        await writeAccount(acc.raw.filter(r => entryId(r) !== id));
+      }
+      dropFromBrowser(id);
+    }),
+  };
+}

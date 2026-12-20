@@ -175,6 +175,8 @@ try {
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer-loader.ts',
+    'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
+    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -199,6 +201,12 @@ try {
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
   const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
   const dl  = req(join(process.cwd(), OUT, 'designer-loader.js'));
+  const um  = req(join(process.cwd(), OUT, 'designer-ui', 'model.js'));
+  const uh  = req(join(process.cwd(), OUT, 'designer-ui', 'history.js'));
+  const upl = req(join(process.cwd(), OUT, 'designer-ui', 'palette.js'));
+  const upp = req(join(process.cwd(), OUT, 'designer-ui', 'preview-pick.js'));
+  const co  = req(join(process.cwd(), OUT, 'designer-ui', 'config-ops.js'));
+  const ust = req(join(process.cwd(), OUT, 'designer-ui', 'store.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3325,6 +3333,579 @@ try {
     eq('a slash inside the query is not the directory', dl.designerUrl(base + 'ha-device-dashboard.js?p=a/b'),
       base + 'ha-device-dashboard-designer.js?p=a/b');
     eq('the file name is exported', dl.DESIGNER_FILE, 'ha-device-dashboard-designer.js');
+  }
+
+  // ── designer model — tree edits by path ─────────────────────────────────────
+  console.log('\ndesigner model — nodeAt / insertNode / moveNode / removeNode / updateNode');
+  {
+    const T = (text) => ({ type: 'text', text });
+    const base = () => ({
+      name: 'Stofa',
+      root: { type: 'row', children: [
+        T('a'),
+        { type: 'column', children: [T('b'), T('c')] },
+        T('d'),
+      ] },
+    });
+    const d0 = base();
+    const frozen = JSON.stringify(d0);
+    const texts = (n) => (n.children ?? []).map(c => c.text ?? c.type);
+
+    eq('nodeAt root', um.nodeAt(d0, 'root').type, 'row');
+    eq('nodeAt a nested child, by the expander\'s path format', um.nodeAt(d0, 'root.children.1.children.1').text, 'c');
+    eq('nodeAt a missing path is undefined', [um.nodeAt(d0, 'root.children.9'), um.nodeAt(d0, 'nope'), um.nodeAt(d0, 'root.children.0.children.0'), um.nodeAt(d0, 'root.kids.0')],
+      [undefined, undefined, undefined, undefined]);
+
+    const i0 = um.insertNode(d0, 'root', 0, T('x'));
+    eq('insert at index 0', [i0.ok, texts(i0.design.root), i0.path], [true, ['x', 'a', 'column', 'd'], 'root.children.0']);
+    const iEnd = um.insertNode(d0, 'root', 3, T('x'));
+    eq('insert at the end', [iEnd.ok, texts(iEnd.design.root), iEnd.path], [true, ['a', 'column', 'd', 'x'], 'root.children.3']);
+    const iDeep = um.insertNode(d0, 'root.children.1', 1, T('x'));
+    eq('insert into a nested container', texts(iDeep.design.root.children[1]), ['b', 'x', 'c']);
+    ok('an untouched sibling keeps its identity', iDeep.design.root.children[0] === d0.root.children[0]);
+    const leafIns = um.insertNode(d0, 'root.children.0', 0, T('x'));
+    eq('a leaf cannot take children', [leafIns.ok, leafIns.reason], [false, 'Only a row, column, grid or each can hold parts.']);
+    const goneIns = um.insertNode(d0, 'root.children.7', 0, T('x'));
+    ok('inserting under a missing path is refused', goneIns.ok === false && typeof goneIns.reason === 'string');
+    const badIns = um.insertNode(d0, 'root', 0, { type: 'value' });
+    eq('an insert the validator refuses gives its message', [badIns.ok, badIns.reason], [false, 'value needs a role or an entity to read']);
+
+    // move within one parent: the index is a gap in the list as it was
+    const m1 = um.moveNode(d0, 'root.children.0', 'root', 2);
+    eq('move within a parent adjusts for the removed index', [texts(m1.design.root), m1.path], [['column', 'a', 'd'], 'root.children.1']);
+    const m2 = um.moveNode(d0, 'root.children.2', 'root', 0);
+    eq('move to an earlier gap', [texts(m2.design.root), m2.path], [['d', 'a', 'column'], 'root.children.0']);
+    const m3 = um.moveNode(d0, 'root.children.0', 'root.children.1', 2);
+    eq('move into a later sibling container (its path shifts after the removal)',
+      [texts(m3.design.root), texts(m3.design.root.children[0]), m3.path], [['column', 'd'], ['b', 'c', 'a'], 'root.children.0.children.2']);
+    const m4 = um.moveNode(d0, 'root.children.1.children.0', 'root', 3);
+    eq('move out of a container', [texts(m4.design.root), texts(m4.design.root.children[1])], [['a', 'column', 'd', 'b'], ['c']]);
+    const self = um.moveNode(d0, 'root.children.1', 'root.children.1', 0);
+    eq('move into itself refused', [self.ok, self.reason], [false, 'A part cannot be moved into itself.']);
+    const nested = { root: { type: 'row', children: [{ type: 'column', children: [{ type: 'row', children: [T('z')] }] }] } };
+    const desc = um.moveNode(nested, 'root.children.0', 'root.children.0.children.0', 0);
+    eq('move into its own descendant refused', [desc.ok, desc.reason], [false, 'A part cannot be moved into itself.']);
+    ok('a lookalike sibling path is not a descendant', um.moveNode(
+      { root: { type: 'row', children: [T('a'), T('b'), T('c'), T('d'), T('e'), T('f'), T('g'), T('h'), T('i'), T('j'), { type: 'column', children: [T('k')] }] } },
+      'root.children.1', 'root.children.10', 0).ok);
+    ok('moving the root is refused', um.moveNode(d0, 'root', 'root.children.1', 0).ok === false);
+    const empties = um.moveNode(d0, 'root.children.1.children.0', 'root', 0);
+    ok('a move that would leave a container empty passes once its sibling remains', empties.ok);
+    const lone = { root: { type: 'row', children: [{ type: 'column', children: [T('b')] }, T('a')] } };
+    const lastOut = um.moveNode(lone, 'root.children.0.children.0', 'root', 2);
+    eq('moving a container\'s last part out is refused with the validator\'s reason',
+      [lastOut.ok, lastOut.reason], [false, 'column needs a non-empty children list']);
+
+    // remove / update
+    const r1 = um.removeNode(d0, 'root.children.1.children.0');
+    eq('remove a node', [r1.ok, texts(r1.design.root.children[1])], [true, ['c']]);
+    eq('removing the root is refused', [um.removeNode(d0, 'root').ok, um.removeNode(d0, 'root').reason], [false, 'The root cannot be removed.']);
+    const u1 = um.updateNode(d0, 'root.children.0', { text: 'Loftljós', style: { size: 'l' } });
+    eq('update merges the patch', u1.design.root.children[0], { type: 'text', text: 'Loftljós', style: { size: 'l' } });
+    const u2 = um.updateNode(u1.design, 'root.children.0', { style: undefined });
+    ok('an undefined value in the patch removes the key', u2.ok && !('style' in u2.design.root.children[0]));
+    const u3 = um.updateNode(d0, 'root.children.0', { type: 'row' });
+    ok('an update the validator refuses is refused', u3.ok === false && /children/.test(u3.reason));
+    const u4 = um.updateNode(d0, 'root', { style: { gap: 4 } });
+    eq('the root can be updated', [u4.ok, u4.design.root.style, u4.design.root.children === d0.root.children], [true, { gap: 4 }, true]);
+
+    // limits
+    const wide = { root: { type: 'row', children: Array.from({ length: 199 }, (_, i) => T(String(i))) } };
+    ok('a 200-node design is valid', dv.validateDesign(wide).ok);
+    const n201 = um.insertNode(wide, 'root', 199, T('one too many'));
+    eq('the 201st node is refused with the validator\'s message', [n201.ok, n201.reason], [false, `more than ${dv.MAX_DESIGN_NODES} nodes`]);
+    let deep = T('leaf');
+    for (let i = 0; i < 11; i++) deep = { type: 'column', children: [deep] }; // leaf at depth 12
+    const deepD = { root: deep };
+    ok('a design 12 deep is valid', dv.validateDesign(deepD).ok);
+    let leafParent = 'root';
+    for (let i = 0; i < 10; i++) leafParent += '.children.0';
+    const d13 = um.insertNode(deepD, leafParent + '.children.0', 0, T('x'));
+    ok('wrapping at depth 12 is still refused as a leaf', d13.ok === false);
+    const d13b = um.insertNode(deepD, leafParent, 0, { type: 'row', children: [T('x')] });
+    eq('a node at depth 13 is refused', [d13b.ok, d13b.reason], [false, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
+    ok('a refused edit hands back no design', !('design' in d13b));
+    let ten = T('leaf');
+    for (let i = 0; i < 10; i++) ten = { type: 'column', children: [ten] }; // under a row: leaf at depth 12
+    const tenD = { root: { type: 'row', children: [ten, { type: 'row', children: [T('y')] }] } };
+    ok('the move fixture is valid', dv.validateDesign(tenD).ok);
+    const moveDeep = um.moveNode(tenD, 'root.children.1', 'root' + '.children.0'.repeat(10), 0);
+    eq('a move past the depth limit is refused', [moveDeep.ok, moveDeep.reason], [false, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
+
+    eq('no edit ever mutated its input', JSON.stringify(d0), frozen);
+    const inserted = T('shared');
+    const twice = um.insertNode(um.insertNode(d0, 'root', 0, inserted).design, 'root', 0, inserted);
+    ok('an inserted node is copied, never shared with the caller', twice.design.root.children[0] !== inserted && twice.design.root.children[1] !== inserted);
+    const eachD = { root: { type: 'row', children: [{ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] }] } };
+    eq('an each child is addressed like any container\'s', um.nodeAt(eachD, 'root.children.0.children.0').role, 'state');
+    const eachIns = um.insertNode(eachD, 'root.children.0', 1, { type: 'value', role: 'power' });
+    eq('each accepts children', [eachIns.ok, eachIns.path], [true, 'root.children.0.children.1']);
+  }
+
+  console.log('\ndesigner history — undo / redo / dirty');
+  {
+    const a = { root: { type: 'text', text: 'a' } };
+    const b = { root: { type: 'text', text: 'b' } };
+    const c = { root: { type: 'text', text: 'c' } };
+    const d = { root: { type: 'text', text: 'd' } };
+    const hi = uh.createHistory(a);
+    eq('starts clean, nothing to undo or redo', [hi.current() === a, hi.canUndo(), hi.canRedo(), hi.dirty()], [true, false, false, false]);
+    hi.push(b); hi.push(c); hi.push(d);
+    ok('three pushes: d is current and dirty', hi.current() === d && hi.dirty() && hi.canUndo());
+    ok('undo returns c, then b, then a', hi.undo() === c && hi.undo() === b && hi.undo() === a);
+    ok('nothing left to undo stays at a', !hi.canUndo() && hi.undo() === a);
+    ok('back at the saved design is not dirty', !hi.dirty());
+    ok('redo restores b, c, d', hi.redo() === b && hi.redo() === c && hi.redo() === d && !hi.canRedo());
+    hi.markSaved();
+    ok('dirty() is false after markSaved()', !hi.dirty());
+    hi.undo();
+    ok('undoing past the save is dirty again', hi.dirty());
+    hi.push(a);
+    ok('a push after undo drops the redo branch', !hi.canRedo() && hi.current() === a);
+    ok('pushing the current design again adds no step', (() => { const h2 = uh.createHistory(a); h2.push(a); return !h2.canUndo(); })());
+    const lim = uh.createHistory(0, 3);
+    for (let i = 1; i <= 10; i++) lim.push(i);
+    let steps = 0;
+    while (lim.canUndo()) { lim.undo(); steps++; }
+    eq('the limit caps the undo steps', [steps, lim.current()], [3, 7]);
+  }
+
+  console.log('\ndesigner palette — rolesAvailable / paletteFor / simpleDesign / newDesignId');
+  {
+    const E = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {}, ...extra });
+    const dev = (name, entities, model) => ({ device_id: name, name, model, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
+    const empty = upl.rolesAvailable([], {}, {});
+    eq('rolesAvailable([]) is empty', empty, { device: [], channel: [], maxChannels: 0 });
+    eq('with no device the palette is layout and name / room only',
+      upl.paletteFor(empty, 1).map(p => p.label), ['Row', 'Column', 'Name', 'Room']);
+    ok('and says why', /No device/.test(upl.paletteNote(empty)));
+
+    // A device with no reading and no switch (only its online role)
+    const bare = dev('Geymsla', [E('button.geymsla_reboot')]);
+    const bareR = upl.rolesAvailable([bare], { 'button.geymsla_reboot': { state: 'unknown', attributes: {} } }, {});
+    eq('a device with nothing to read offers only layout and text',
+      upl.paletteFor(bareR, 1).map(p => p.id), ['row', 'column', 'name', 'room']);
+    ok('with a reason of its own', /reading/.test(upl.paletteNote(bareR) ?? ''));
+
+    const pm = [E('switch.eldhus_switch_0'), E('sensor.eldhus_power'), E('sensor.eldhus_energy')];
+    const ht = [E('sensor.stofa_t'), E('sensor.stofa_b')];
+    const i4 = [E('event.forstofa_input_0', { state: '2026-01-01T00:00:00' })];
+    const states = {
+      'switch.eldhus_switch_0': { state: 'on', attributes: {} },
+      'sensor.eldhus_power': { state: '5', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+      'sensor.eldhus_energy': { state: '1', attributes: { device_class: 'energy', unit_of_measurement: 'kWh' } },
+      'sensor.stofa_t': { state: '21', attributes: { device_class: 'temperature' } },
+      'sensor.stofa_b': { state: '90', attributes: { device_class: 'battery' } },
+      'event.forstofa_input_0': { state: '2026-01-01T00:00:00', attributes: { event_types: ['single_push'] } },
+    };
+    const roles = upl.rolesAvailable([dev('Eldhús', pm), dev('Stofa', ht), dev('Forstofa', i4)], states, {});
+    eq('the union of every device\'s roles', [roles.device, roles.channel, roles.maxChannels],
+      [['battery', 'online', 'temperature'], ['state', 'power', 'energy', 'input'], 1]);
+    const pal = upl.paletteFor(roles, 1);
+    eq('one value per role with a reading, then the controls', pal.map(p => p.label),
+      ['Row', 'Column', 'Name', 'Room', 'Power value', 'Energy value', 'Temperature value', 'Battery value', 'Switch', 'Input button']);
+    eq('groups', [...new Set(pal.map(p => p.group))], ['layout', 'show', 'control']);
+    eq('the switch toggles state, the input button toggles input',
+      pal.filter(p => p.group === 'control').map(p => p.node), [{ type: 'toggle', role: 'state' }, { type: 'toggle', role: 'input' }]);
+    ok('no note once there is something to bind', upl.paletteNote(roles) === undefined);
+    const rowItem = pal.find(p => p.id === 'row');
+    ok('every palette part, dropped on its own, is a valid design',
+      pal.every(p => dv.validateDesign({ root: { type: 'row', children: [p.node] } }).ok && dv.validateDesign({ root: p.node }).ok));
+    ok('a palette row can be dropped into a design', um.insertNode({ root: { type: 'row', children: [{ type: 'text', source: 'name' }] } }, 'root', 1, rowItem.node).ok);
+
+    const bad = [];
+    for (const p of h.ALL_PROFILES) {
+      for (const r of [empty, roles]) {
+        const sd = upl.simpleDesign('Stofa', [p], r);
+        const v = dv.validateDesign(sd);
+        if (!v.ok) bad.push(`${p}: ${v.errors[0].message}`);
+      }
+    }
+    ok('simpleDesign passes validateDesign for every profile', bad.length === 0, bad.join('; '));
+    eq('simpleDesign: a row with the name and, with state, a toggle',
+      upl.simpleDesign('Ljós', ['relay', 'plug'], roles),
+      { name: 'Ljós', applies_to: ['relay', 'plug'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
+        { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] } });
+    eq('without state, just the name', upl.simpleDesign('Hiti', ['sensor'], empty).root.children, [{ type: 'text', source: 'name', style: { grow: 1 } }]);
+
+    eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
+    eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
+    ok('newDesignId(\'None\', []) is never none', upl.newDesignId('None', []) !== 'none');
+    eq('none becomes none_2', upl.newDesignId('none', []), 'none_2');
+    eq('Icelandic letters are spelled out', upl.newDesignId('Þvottahús ÆÐ', []), 'thvottahus_aed');
+    eq('nothing usable gives design', [upl.newDesignId('', []), upl.newDesignId('!!!', ['design'])], ['design', 'design_2']);
+  }
+
+  console.log('\ndesigner preview — pickPreviewDevices');
+  {
+    const E = (entity_id) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {} });
+    const dev = (name, model, entities) => ({ device_id: 'id_' + name, name, model, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
+    const pm1 = dev('Eldhúsljós', 'Shelly Plus 1PM', [E('switch.eldhusljos_switch_0')]);
+    const pm2a = dev('Stofa A', 'Shelly Plus 2PM', [E('switch.stofa_a_switch_0'), E('switch.stofa_a_switch_1')]);
+    const pm2b = dev('Stofa B', 'Shelly Plus 2PM', [E('switch.stofa_b_switch_0'), E('switch.stofa_b_switch_1')]);
+    const plug = dev('Útiinnstunga', 'Shelly Plus Plug S', [E('switch.uti_switch_0')]);
+    const ht = dev('Baðherbergi', 'Shelly H&T', [E('sensor.bad_t')]);
+    const on = { state: 'on', attributes: {} };
+    const states = {
+      'switch.eldhusljos_switch_0': on, 'switch.stofa_a_switch_0': on, 'switch.stofa_a_switch_1': on,
+      'switch.stofa_b_switch_0': on, 'switch.stofa_b_switch_1': on,
+      'switch.uti_switch_0': { state: 'unavailable', attributes: {} },
+      'sensor.bad_t': { state: '21', attributes: { device_class: 'temperature' } },
+    };
+    const all = [plug, pm2b, ht, pm2a, pm1];
+    const profs = ['relay', 'plug'];
+    eq('fixture profiles', [pm1, pm2a, plug, ht].map(d => h.getDeviceProfile(d).type), ['relay', 'relay', 'plug', 'sensor']);
+    const names = (list) => list.map(d => d.name);
+    eq('1PM, 2PM, 2PM, offline plug → the 1PM, one 2PM, the offline plug',
+      names(upp.pickPreviewDevices(all, states, profs, [])), ['Eldhúsljós', 'Stofa A', 'Útiinnstunga']);
+    eq('pinned come first, in pinned order, and cover their channel count',
+      names(upp.pickPreviewDevices(all, states, profs, ['id_Stofa B', 'id_gone', 'id_Eldhúsljós'])), ['Stofa B', 'Eldhúsljós', 'Útiinnstunga']);
+    eq('a device whose type is not chosen is never picked',
+      names(upp.pickPreviewDevices(all, states, ['sensor'], ['id_Stofa A'])), ['Baðherbergi']);
+    eq('max caps the list', names(upp.pickPreviewDevices(all, states, profs, [], 2)), ['Eldhúsljós', 'Stofa A']);
+    eq('no device of the chosen kind gives an empty list', upp.pickPreviewDevices(all, states, ['cover'], []), []);
+    eq('the order of the input does not matter',
+      names(upp.pickPreviewDevices([pm1, pm2a, pm2b, plug, ht], states, profs, [])), ['Eldhúsljós', 'Stofa A', 'Útiinnstunga']);
+  }
+
+  console.log('\ndesigner config — publish, unpublish, use on');
+  {
+    const deepFreeze = (o) => {
+      if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); }
+      return o;
+    };
+    const D = (text) => ({ root: { type: 'text', text } });
+    const base = () => deepFreeze({
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', columns: 3,
+      design: ['ljos', 'hiti'],
+      designs: { ljos: D('Ljós'), hiti: D('Hiti') },
+      views: [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: 'Eldhús', design: 'ljos' }],
+      area_styles: { Stofa: { design: 'ljos', columns: 4 }, Eldhús: { design: 'ljos' } },
+      profile_styles: { relay: { design: ['hiti', 'ljos'] } },
+      device_styles: { dev_lampi: { design: 'ljos' }, dev_ofn: { design: ['none', 'ljos'], confirm_off: true } },
+    });
+
+    // publishDesign
+    const c0 = base();
+    const p1 = co.publishDesign(c0, 'nytt', D('Nýtt'));
+    eq('publishDesign sets designs[id]', p1.designs.nytt, D('Nýtt'));
+    const { designs: _d0, ...rest0 } = c0;
+    const { designs: _d1, ...rest1 } = p1;
+    eq('publishDesign leaves every other key identical', rest1, rest0);
+    eq('publishDesign keeps the other designs', Object.keys(p1.designs), ['ljos', 'hiti', 'nytt']);
+    ok('publishDesign returns a new object and leaves the input alone', p1 !== c0 && !('nytt' in c0.designs));
+    ok('publishing the same design again is a no-op (same object)', co.publishDesign(p1, 'nytt', D('Nýtt')) === p1);
+    ok('publishing changed content replaces it', co.publishDesign(p1, 'nytt', D('Annað')).designs.nytt.root.text === 'Annað');
+    for (const bad of ['none', '__proto__', 'constructor', 'prototype', 'toString', '', ' bil']) {
+      ok(`publishDesign refuses the id ${JSON.stringify(bad)}`, co.publishDesign(c0, bad, D('x')) === c0);
+    }
+    ok('publishDesign refuses a design that fails validateDesign', co.publishDesign(c0, 'brotid', { root: { type: 'nope' } }) === c0);
+    ok('whyNotPublishable says why', typeof co.whyNotPublishable('brotid', { root: { type: 'nope' } }) === 'string'
+      && co.whyNotPublishable('gott', D('x')) === undefined && /none/.test(co.whyNotPublishable('none', D('x'))));
+    eq('publishDesign creates designs when the card has none',
+      co.publishDesign(deepFreeze({ type: 'custom:ha-device-dashboard' }), 'ljos', D('Ljós')),
+      { type: 'custom:ha-device-dashboard', designs: { ljos: D('Ljós') } });
+    eq('publishedStatus: unpublished / same / differs',
+      [co.publishedStatus(c0, 'nytt', D('Nýtt')), co.publishedStatus(p1, 'nytt', D('Nýtt')), co.publishedStatus(p1, 'nytt', D('Annað'))],
+      ['unpublished', 'same', 'differs']);
+    ok('PUBLISH_NOTE names saving the dashboard', /saved/.test(co.PUBLISH_NOTE));
+
+    // unpublishDesign
+    const u = co.unpublishDesign(c0, 'ljos');
+    eq('unpublish removes designs[id] only', u.config.designs, { hiti: D('Hiti') });
+    eq('a card list loses the id and a single id left is a string', u.config.design, 'hiti');
+    eq('a view holding only the id loses the key', u.config.views, [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: 'Eldhús' }]);
+    eq('a room keeps its other keys; a room left empty is removed', u.config.area_styles, { Stofa: { columns: 4 } });
+    eq('a type list loses the id', u.config.profile_styles, { relay: { design: 'hiti' } });
+    eq('none is kept; a device left empty is removed', u.config.device_styles, { dev_ofn: { design: 'none', confirm_off: true } });
+    eq('removedFrom names every rung, card first',
+      u.removedFrom.map(ds.scopeKey),
+      ['global', 'view:eldhus', 'room:Stofa', 'room:Eldhús', 'type:relay', 'device:dev_lampi', 'device:dev_ofn']);
+    eq('unpublish leaves keys it does not own identical', [u.config.title, u.config.theme, u.config.columns], ['Heimili', 'midnight', 3]);
+    {
+      const two = deepFreeze({ design: ['a', 'b'], area_styles: { Stofa: { design: 'a' } }, designs: { a: D('A'), b: D('B') } });
+      const r = co.unpublishDesign(two, 'a');
+      eq('unpublish of an id at card (list) and room (string) removes both', [r.config.design, r.config.area_styles], ['b', undefined]);
+      eq('…and reports both', r.removedFrom.map(ds.scopeKey), ['global', 'room:Stofa']);
+      eq('the last design gone removes designs', 'designs' in co.unpublishDesign(deepFreeze({ designs: { a: D('A') } }), 'a').config, false);
+    }
+    {
+      const r = co.unpublishDesign(c0, 'none');
+      ok('unpublish never removes none', r.config === c0 && r.removedFrom.length === 0);
+      const r2 = co.unpublishDesign(c0, 'ekkert');
+      ok('unpublishing an unknown id returns the same config', r2.config === c0 && r2.removedFrom.length === 0);
+    }
+
+    // setUseOn
+    const bare = deepFreeze({ type: 'custom:ha-device-dashboard', designs: { ljos: D('Ljós'), hiti: D('Hiti') }, views: [{ id: 'allt', name: 'Allt' }] });
+    const s1 = co.setUseOn(bare, 'ljos', { kind: 'everywhere' }, true);
+    eq('everywhere sets the card rung, as a string', s1.design, 'ljos');
+    ok('setUseOn twice is idempotent (same object back)', co.setUseOn(s1, 'ljos', { kind: 'everywhere' }, true) === s1);
+    const s2 = co.setUseOn(s1, 'hiti', { kind: 'everywhere' }, true);
+    eq('a second id extends the rung to a list, keeping the first', s2.design, ['ljos', 'hiti']);
+    eq('removing one of two leaves a string', co.setUseOn(s2, 'ljos', { kind: 'everywhere' }, false).design, 'hiti');
+    const s3 = co.setUseOn(s1, 'ljos', { kind: 'everywhere' }, false);
+    ok('removing the last id deletes the key rather than leaving []', !('design' in s3));
+    eq('…and the rest of the config is as it was', s3, bare);
+    eq('added before none, so the lookup reaches it',
+      co.setUseOn(deepFreeze({ design: 'none' }), 'ljos', { kind: 'everywhere' }, true).design, ['ljos', 'none']);
+    eq('added before the first none of a list',
+      co.setUseOn(deepFreeze({ design: ['a', 'none', 'b'] }), 'ljos', { kind: 'everywhere' }, true).design, ['a', 'ljos', 'none', 'b']);
+    eq('removing leaves none alone',
+      co.setUseOn(deepFreeze({ design: ['ljos', 'none'] }), 'ljos', { kind: 'everywhere' }, false).design, 'none');
+    const r1 = co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Eldhús' }, true);
+    eq('a room rung is created when needed', r1.area_styles, { 'Eldhús': { design: 'ljos' } });
+    ok('…and removing it again takes the block and the map it created', !('area_styles' in co.setUseOn(r1, 'ljos', { kind: 'room', area: 'Eldhús' }, false)));
+    {
+      // The room pills name the unassigned bucket '' (NO_AREA); the cascade reads
+      // its styles from area_styles['No Area'] (NO_AREA_STYLE_KEY).
+      const nr = co.setUseOn(bare, 'ljos', { kind: 'room', area: vf.NO_AREA }, true);
+      eq('No room (area "") is written under area_styles["No Area"]', nr.area_styles, { [cas.NO_AREA_STYLE_KEY]: { design: 'ljos' } });
+      const roomless = { device_id: 'dev_rofi', name: 'Rofi', area: undefined, entities: [] };
+      eq('…which the cascade picks up for a device with no room',
+        cas.designCandidates({ config: nr, device: roomless, profile: 'relay' }), ['ljos']);
+      eq('…and a device in a room is not affected',
+        cas.designCandidates({ config: nr, device: { ...roomless, area: 'Stofa' }, profile: 'relay' }), []);
+      eq('usesOf reports it back as area ""', co.usesOf(nr, 'ljos'), [{ kind: 'room', area: '' }]);
+      ok('setUseOn(…, false) with area "" removes it again', !('area_styles' in co.setUseOn(nr, 'ljos', { kind: 'room', area: '' }, false)));
+      ok('…and adding it twice is idempotent', co.setUseOn(nr, 'ljos', { kind: 'room', area: '' }, true) === nr);
+      eq('unpublish reports that rung as room "" too, like usesOf',
+        co.unpublishDesign(nr, 'ljos').removedFrom, [{ kind: 'room', name: '' }]);
+      eq('a literal "" key is not a rung the card reads, so usesOf skips it',
+        co.usesOf(deepFreeze({ area_styles: { '': { design: 'ljos' } } }), 'ljos'), []);
+      const fav = co.setUseOn(bare, 'ljos', { kind: 'room', area: cas.FAVOURITES_STYLE_KEY }, true);
+      eq('Favourites passes through as its own key', fav.area_styles, { Favourites: { design: 'ljos' } });
+      eq('…and the Favourites strip picks it up',
+        cas.designCandidates({ config: fav, device: { ...roomless, area: 'Stofa' }, profile: 'relay', areaKey: cas.FAVOURITES_STYLE_KEY }), ['ljos']);
+      eq('…and usesOf reports it as Favourites', co.usesOf(fav, 'ljos'), [{ kind: 'room', area: 'Favourites' }]);
+    }
+    eq('a room keeps its other keys when the design goes',
+      co.setUseOn(deepFreeze({ area_styles: { Stofa: { design: 'ljos', columns: 4 }, Bílskúr: { columns: 2 } } }), 'ljos', { kind: 'room', area: 'Stofa' }, false).area_styles,
+      { Stofa: { columns: 4 }, 'Bílskúr': { columns: 2 } });
+    const dv1 = co.setUseOn(bare, 'ljos', { kind: 'device', id: 'dev_lampi' }, true);
+    eq('a device rung', dv1.device_styles, { dev_lampi: { design: 'ljos' } });
+    ok('removing it leaves no empty device_styles', !('device_styles' in co.setUseOn(dv1, 'ljos', { kind: 'device', id: 'dev_lampi' }, false)));
+    const v1 = co.setUseOn(bare, 'hiti', { kind: 'view', id: 'allt' }, true);
+    eq('a view rung', v1.views, [{ id: 'allt', name: 'Allt', design: 'hiti' }]);
+    ok('a view that does not exist is not created', co.setUseOn(bare, 'hiti', { kind: 'view', id: 'engin' }, true) === bare);
+    ok('setUseOn(…, false) where the id is not set is a no-op', co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Stofa' }, false) === bare);
+    ok('setUseOn refuses none and __proto__',
+      co.setUseOn(bare, 'none', { kind: 'everywhere' }, true) === bare
+      && co.setUseOn(bare, '__proto__', { kind: 'everywhere' }, true) === bare
+      && co.setUseOn(bare, 'ljos', { kind: 'room', area: '__proto__' }, true) === bare);
+    ok('a room block that is not an object is not rewritten',
+      co.setUseOn(deepFreeze({ area_styles: { Stofa: 'rusl' } }), 'ljos', { kind: 'room', area: 'Stofa' }, true).area_styles.Stofa === 'rusl');
+
+    // usesOf
+    eq('usesOf lists card, views, rooms, devices (no type rung)', co.usesOf(c0, 'ljos'), [
+      { kind: 'everywhere' }, { kind: 'view', id: 'eldhus' },
+      { kind: 'room', area: 'Stofa' }, { kind: 'room', area: 'Eldhús' },
+      { kind: 'device', id: 'dev_lampi' }, { kind: 'device', id: 'dev_ofn' },
+    ]);
+    eq('usesOf of an unused id is empty', co.usesOf(c0, 'ekkert'), []);
+    eq('usesOf never answers for none', co.usesOf(c0, 'none'), []);
+  }
+
+  console.log('\ndesigner store — account storage with a browser fallback');
+  {
+    const KEY = 'ha_device_dashboard_designs';
+    const D = (text) => ({ root: { type: 'text', text } });
+    const P = (id, updated, text = id) => ({ id, design: D(text), updated });
+    const clone = (v) => JSON.parse(JSON.stringify(v));
+    const fakeHass = (value, opts = {}) => {
+      const h = {
+        value, failGet: !!opts.failGet, failSet: !!opts.failSet, sets: 0, calls: [],
+        failSetTimes: opts.failSetTimes ?? 0,
+        callWS(msg) {
+          // A real round trip: the reply arrives later, so overlapping calls interleave.
+          const later = (fn) => (opts.delay ? new Promise((res, rej) => setTimeout(() => { try { res(fn()); } catch (e) { rej(e); } }, opts.delay)) : Promise.resolve().then(fn));
+          h.calls.push(msg.type);
+          if (opts.throwSync) throw new Error('not connected');
+          if (msg.type === 'frontend/get_user_data') {
+            if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
+            if (h.failGet) return Promise.reject(new Error('no'));
+            const snapshot = clone(h.value);   // read now, answered later
+            return later(() => ({ value: snapshot }));
+          }
+          if (msg.type === 'frontend/set_user_data') {
+            if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
+            if (h.failSet) return Promise.reject(new Error('refused'));
+            if (h.failSetTimes > 0) { h.failSetTimes--; return Promise.reject(new Error('refused once')); }
+            return later(() => { h.sets++; h.value = clone(msg.value); return null; });
+          }
+          return Promise.reject(new Error('unknown'));
+        },
+      };
+      return h;
+    };
+    const fakeStorage = (text, opts = {}) => {
+      const s = {
+        text: text ?? null, failGet: !!opts.failGet, failSet: !!opts.failSet,
+        getItem(k) { if (s.failGet) throw new Error('SecurityError'); return k === KEY ? s.text : null; },
+        setItem(k, v) { if (s.failSet) throw new Error('QuotaExceededError'); if (k === KEY) s.text = String(v); },
+      };
+      return s;
+    };
+    const ids = (list) => list.map(d => d.id);
+    const browserIds = (s) => (JSON.parse(s.text).designs || []).map(d => d.id);
+
+    {
+      const h = fakeHass(null), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('save with Home Assistant answering → where: account', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'account' });
+      eq('…stored as { version: 1, designs }', [h.value.version, h.value.designs.map(d => d.id)], [1, ['ljos']]);
+      eq('…and the browser is left alone', s.text, null);
+      eq('list returns it', ids(await store.list()), ['ljos']);
+    }
+    {
+      // Review focus 3: Home Assistant refuses the write.
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('set_user_data rejects → where: browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      eq('…the design is in storage', browserIds(s), ['nytt']);
+      eq('…the earlier account copy is untouched', h.value.designs.map(d => d.id), ['eldra']);
+      eq('…and both are listed, newest first', ids(await store.list()), ['nytt', 'eldra']);
+      h.failSet = false;
+      eq('Home Assistant answering again still lists the browser-only design', ids(await store.list()), ['nytt', 'eldra']);
+      await store.save(P('thridja', '2026-12-20T11:00:00Z'));
+      eq('a later account save does not drop it', ids(await store.list()), ['thridja', 'nytt', 'eldra']);
+      eq('…and the browser copy is still there', browserIds(s), ['nytt']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failGet: true });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('a failed read is not followed by a write (no clobbering) → browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      ok('…set_user_data was never called', !h.calls.includes('frontend/set_user_data') && h.value.designs[0].id === 'eldra');
+      eq('list still answers from the browser', ids(await store.list()), ['nytt']);
+    }
+    {
+      const h = fakeHass(null, { throwSync: true }), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('callWS throwing synchronously falls back too', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'browser' });
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-18T09:00:00Z')] }), { failSet: true });
+      const store = ust.createUserStore(h, s);
+      let err;
+      try { await store.save(P('nytt', '2026-12-20T10:00:00Z')); } catch (e) { err = e; }
+      ok('neither place takes it → save rejects with a message', err instanceof Error && /could not be saved/.test(err.message));
+      eq('…and nothing already saved is lost', ids(await store.list()), ['eldra', 'vafri']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] });
+      const s = fakeStorage('x', { failGet: true });
+      const store = ust.createUserStore(h, s);
+      eq('localStorage throwing on read: list still answers from the account', ids(await store.list()), ['eldra']);
+      let threw = false;
+      try { await store.remove('eldra'); } catch { threw = true; }
+      ok('…and remove does not throw', !threw);
+      eq('…and removed it from the account', h.value.designs, []);
+    }
+    {
+      for (const garbage of ['{not json', 'null', '[1,2]', '"text"', '{"version":1,"designs":"nope"}', '42']) {
+        const store = ust.createUserStore(fakeHass(null), fakeStorage(garbage));
+        eq(`garbage in storage (${garbage}) is ignored`, await store.list(), []);
+      }
+      const mixed = {
+        version: 1,
+        designs: [null, 5, 'x', [],
+          { id: '__proto__', design: D('a'), updated: '2026-12-20T10:00:00Z' },
+          { id: 'none', design: D('a'), updated: '2026-12-20T10:00:00Z' },
+          { id: 'strengur', design: 'ekki hönnun', updated: '2026-12-20T10:00:00Z' },
+          { id: 'tima_vantar', design: D('a') },
+          { id: 'gott', design: D('Gott'), updated: '2026-12-20T10:00:00Z', publishedAs: 'gott' },
+          { id: 'brotid', design: { root: { type: 'nope' } }, updated: '2026-12-20T09:00:00Z', publishedAs: 'none' },
+        ],
+      };
+      const h = fakeHass(mixed), s = fakeStorage('{"version":1,"designs":[{"id":7}]}');
+      const store = ust.createUserStore(h, s);
+      const listed = await store.list();
+      eq('a corrupt entry does not take the others down', ids(listed), ['gott', 'brotid']);
+      eq('publishedAs is kept when usable and dropped when not', listed.map(d => d.publishedAs), ['gott', undefined]);
+      ok('a design that fails validateDesign is still listed', !dv.validateDesign(listed[1].design).ok);
+      await store.save(P('nytt', '2026-12-20T11:00:00Z'));
+      eq('entries the store does not recognise are carried over on a write', h.value.designs.length, mixed.designs.length + 1);
+      eq('account garbage (not an object) reads as empty', ids(await ust.createUserStore(fakeHass('rusl'), fakeStorage(null)).list()), []);
+    }
+    {
+      const h = fakeHass({ version: 2, designs: [{ whatever: true }] });
+      const s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      eq('a value of another version is never overwritten → browser', await store.save(P('ljos', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      eq('…the account value is as it was', h.value, { version: 2, designs: [{ whatever: true }] });
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('ljos', '2026-12-20T10:00:00Z', 'Reikningur')] });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('ljos', '2026-12-20T11:00:00Z', 'Vafri')] }));
+      const store = ust.createUserStore(h, s);
+      eq('newest updated wins per id', (await store.list()).map(d => d.design.root.text), ['Vafri']);
+      h.value.designs[0].updated = '2026-12-20T12:00:00Z';
+      eq('…either way round', (await store.list()).map(d => d.design.root.text), ['Reikningur']);
+      await store.save(P('ljos', '2026-12-20T13:00:00Z', 'Nýjast'));
+      eq('an account save of an id drops its stale browser copy', browserIds(s), []);
+      eq('…and replaces the account entry rather than adding one', h.value.designs.map(d => d.design.root.text), ['Nýjast']);
+    }
+    {
+      const h = fakeHass({ version: 1, designs: [P('a', '2026-12-20T10:00:00Z'), P('b', '2026-12-20T10:00:00Z')] });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('a', '2026-12-20T09:00:00Z'), P('c', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      await store.remove('a');
+      eq('remove takes the id out of both places', [h.value.designs.map(d => d.id), browserIds(s)], [['b'], ['c']]);
+      h.failSet = true;
+      let threw = false;
+      try { await store.remove('b'); } catch { threw = true; }
+      ok('remove never rejects when Home Assistant refuses', !threw);
+    }
+    {
+      // Review focus 4: publish, then cancel the dashboard's edit dialog.
+      const h = fakeHass(null), s = fakeStorage(null);
+      const store = ust.createUserStore(h, s);
+      const mine = { ...P('ljos', '2026-12-20T10:00:00Z'), publishedAs: 'ljos' };
+      await store.save(mine);
+      const card = Object.freeze({ type: 'custom:ha-device-dashboard' });
+      const published = co.publishDesign(card, 'ljos', mine.design);
+      ok('publish returns a config carrying the design', published.designs.ljos === mine.design);
+      // Cancel: the published config is thrown away; the card keeps `card`.
+      eq('…cancelling leaves the private copy in the store', ids(await store.list()), ['ljos']);
+      eq('…and saving the dashboard leaves it too', (co.unpublishDesign(published, 'ljos'), ids(await store.list())), ['ljos']);
+    }
+    {
+      // Two saves at once: without ordering both read [old] and the second write
+      // drops the first, which had already been reported saved.
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { delay: 5 });
+      const store = ust.createUserStore(h, fakeStorage(null));
+      const [ra, rb] = await Promise.all([store.save(P('stofa', '2026-12-20T10:00:00Z')), store.save(P('eldhus', '2026-12-20T10:01:00Z'))]);
+      eq('two overlapping saves both report the account', [ra, rb], [{ where: 'account' }, { where: 'account' }]);
+      eq('…and both are in the account', h.value.designs.map(d => d.id), ['eldra', 'stofa', 'eldhus']);
+      const pSave = store.save(P('bad', '2026-12-20T11:00:00Z'));
+      const pRemove = store.remove('stofa');
+      await Promise.all([pSave, pRemove]);
+      eq('a save overlapping a remove keeps the save and does the remove', h.value.designs.map(d => d.id), ['eldra', 'eldhus', 'bad']);
+      const pRemove2 = store.remove('eldra');
+      const pSave2 = store.save(P('gangur', '2026-12-20T12:00:00Z'));
+      await Promise.all([pRemove2, pSave2]);
+      eq('…and a remove overlapping a save, the other way round', h.value.designs.map(d => d.id), ['eldhus', 'bad', 'gangur']);
+    }
+    {
+      // A rejected operation must not stop the ones queued after it.
+      const h = fakeHass(null, { delay: 2, failSetTimes: 1 });
+      const store = ust.createUserStore(h, fakeStorage(null, { failSet: true }));
+      const p1 = store.save(P('fyrst', '2026-12-20T10:00:00Z'));
+      const p2 = store.save({ id: 'none', design: D('x'), updated: '2026-12-20T10:00:00Z' });
+      const p3 = store.save(P('naest', '2026-12-20T10:01:00Z'));
+      const settled = await Promise.allSettled([p1, p2, p3]);
+      eq('a rejected save does not poison the queue', settled.map(r => r.status), ['rejected', 'rejected', 'fulfilled']);
+      eq('…the save after it reaches the account', [settled[2].value, h.value.designs.map(d => d.id)], [{ where: 'account' }, ['naest']]);
+      eq('…and list still answers', ids(await store.list()), ['naest']);
+    }
+    {
+      let threw = false;
+      try { await ust.createUserStore(fakeHass(null), fakeStorage(null)).save({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
+      ok('save refuses an entry that could never be listed (id none)', threw);
+    }
   }
 
 } finally {
