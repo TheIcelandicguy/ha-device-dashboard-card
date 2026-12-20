@@ -3504,9 +3504,11 @@ export class HADeviceDashboard extends LitElement {
   }
 
   /**
-   * The tile drawn from a design, or null to draw the normal tile: no design in
-   * force, an id that names nothing in `designs`, or a design that does not fit
-   * this device (`shouldFallBack`). An invalid design draws the error tile.
+   * The tile drawn from a design, or null to draw the normal tile. Walks
+   * `designCandidates` and draws the first that fits: an id that names nothing in
+   * `designs`, or a design whose `applies_to` leaves this type out or that binds
+   * nothing here (`shouldFallBack`), is skipped. The first invalid design reached
+   * that might apply draws the error tile. No candidate left → normal tile.
    *
    * Same shell as every other style — classes, `tileStyleObj`, pointer and key
    * handlers — plus `tile--designed`; the design owns everything inside it. A
@@ -3518,26 +3520,30 @@ export class HADeviceDashboard extends LitElement {
     cls: string, tileStyleObj: Record<string, string>,
   ): TemplateResult | null {
     try {
-      const id = cascade.designId(cin);
       const designs = this._config.designs;
-      // Own keys only, so an id such as `constructor` never reaches the prototype.
-      if (id === undefined || !designs || !Object.prototype.hasOwnProperty.call(designs, id)) return null;
-      const compiled = compiledFor(designs[id]);
-      let body: TemplateResult;
-      if (!compiled.ok) {
-        body = renderDesignError(id, compiled.errors, device.name);
-      } else {
-        // Before roles and expansion: a device outside `applies_to` falls back anyway.
-        if (excludedByAppliesTo(compiled, cin.profile)) return null;
+      if (!designs) return null;
+      let roles: ReturnType<typeof resolveRoles> | undefined;
+      for (const id of cascade.designCandidates(cin)) {
+        // Own keys only, so an id such as `constructor` never reaches the prototype.
+        if (!Object.prototype.hasOwnProperty.call(designs, id)) continue;
+        const compiled = compiledFor(designs[id]);
+        // Before roles and expansion: most of a mixed fleet stops here.
+        if (excludedByAppliesTo(compiled, cin.profile)) continue;
+        if (!compiled.ok) {
+          return this._tileShell(device, areaKey, cls, tileStyleObj,
+            renderDesignError(id, compiled.errors, device.name), SHELL_TIGHT);
+        }
         const states = this.hass.states as unknown as States;
-        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states, {
+        roles ??= resolveRoles(device, states, this._config);
+        const expanded = expandDesign(compiled, device, roles, states, {
           labels: this._designLabels(),
           entityName: (id) => entityLabel(states[id]?.attributes?.friendly_name, device.name, id),
         });
-        if (shouldFallBack(compiled, expanded, cin.profile)) return null;
-        body = renderDesign(expanded, this._designActions);
+        if (shouldFallBack(compiled, expanded, cin.profile)) continue;
+        return this._tileShell(device, areaKey, cls, tileStyleObj,
+          renderDesign(expanded, this._designActions), SHELL_TIGHT);
       }
-      return this._tileShell(device, areaKey, cls, tileStyleObj, body, SHELL_TIGHT);
+      return null;
     } catch (err) {
       if (!this._designFailureLogged) {
         this._designFailureLogged = true;
