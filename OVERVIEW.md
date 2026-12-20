@@ -542,7 +542,7 @@ than a blank card.
 | `style_presets` | Record<tile_style, StylePreset> | — | Default chips/blocks/variant/element-visibility per tile style. |
 | `custom_styles` | Record<key, CustomStyleDef> | — | User-defined saved styles (assigned via `tile_style: custom:<key>`). |
 | `designs` | Record<id, TileDesign> | — | Tile designs, written in YAML: a tree of nodes bound to roles (see "Designed tiles" in §7). Checked by `validateDesign`; limits are 12 levels and 200 nodes. |
-| `design` | string | — | The id of the design to draw, by id into `designs`. Tile family — also on `views[i]`, `area_styles[room]`, `profile_styles[type]` and `device_styles[id]`, nearest wins. `none` undoes one set further out; an id not in `designs` is ignored and flagged in the editor. |
+| `design` | string or list | — | The design to draw, by id into `designs`, or a list tried in order. Tile family — also on `views[i]`, `area_styles[room]`, `profile_styles[type]` and `device_styles[id]`. A tile draws the first candidate that fits, nearest layer first; one that does not fit, or an id not in `designs` (flagged in the editor), is skipped. `none` stops the lookup. |
 
 ### Graphs & sensor chips
 
@@ -723,11 +723,20 @@ draws it, in `src/designer/`:
 Everything in `src/designer/` imports nothing from the card, the cascade, views
 or rooms, so it can be tested without a DOM (`npm run test:card`).
 
-The cascade key is `design`, in `src/cascade.ts`: `designId()` walks device →
-type → room → view → card and takes the first non-empty value, `none` included
-(`NO_DESIGN`), then reads it as "no design". Whether the id names an entry in
-`designs` is the card's question: `_renderDesignedTile` looks the id up by own
-key, so `constructor` never reaches the prototype.
+The cascade key is `design`, in `src/cascade.ts`, and a rung may hold one id or
+a list (`designIdsAt` normalises one rung). `designCandidates()` returns every id
+to try, in order: device → type → room → view → card, each list in its own
+order, an id kept once at its most specific place, and stopping at the first
+`none` (`NO_DESIGN`) — ids before it at that rung stay, nothing after it does.
+Which candidate draws is the card's question: `_renderDesignedTile` walks them
+and takes the first that is an own key of `designs` (so `constructor` never
+reaches the prototype), is not excluded by its `applies_to`, and does not fall
+back after expansion. Roles are resolved once per tile however many candidates
+are expanded. The first *invalid* design reached draws the error tile — unless
+its `applies_to` could still be read (`CompiledDesign.appliesTo`, set when that
+field itself validated) and leaves the device's type out, in which case it is
+skipped like a valid one, so a broken light design does not put error tiles on
+every relay a card-wide list reaches.
 
 All three tile shells (the adaptive tile, the alternative styles and a designed
 tile) are one `_tileShell()`, so a handler added there reaches every style. The
@@ -746,8 +755,9 @@ with no design against the previous release's 12.8 ms (`npm run bench:render`,
 tiles it replaces. That parity needs the channel memo in `channels.ts`, the
 cached shell strings and the early `applies_to` check — without them the same
 bench read +6–10% with no design and +20% with a card-wide design on a mixed fleet. An invalid design draws an error
-tile; a design that does not fit, or one that throws while drawing, falls back
-to the normal tile (a throw is logged once).
+tile; a design that does not fit hands the tile to the next candidate, and with
+none left — or when drawing throws — the tile is the normal one (a throw is
+logged once).
 
 ### Needs attention
 

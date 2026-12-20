@@ -531,15 +531,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **A design fills the inside of the tile; the shell and the health states are the
   card's.** `_renderDesignedTile` returns the same shell as every other style with
   `tile--designed` added, so size, theme, accent, tap / long-press, keyboard and the
-  `offline` dimming come from the card and a design cannot change them. It returns
-  null (normal tile) for no design in force, an id not in `designs` (own keys only),
-  `shouldFallBack`, or a throw; an *invalid* design draws the error tile instead.
-  `excludedByAppliesTo` (the `applies_to` half of `shouldFallBack`) is asked
-  before `resolveRoles` / `expandDesign`: a card-wide design over a mixed fleet
+  `offline` dimming come from the card and a design cannot change them.
+- **A rung's `design` is one id or a list, and a design that does not fit is
+  skipped.** `cascade.designCandidates` lists every id to try (device → type →
+  room → view → card, each list in order, an id once, stopping at the first
+  `none` — `NO_DESIGN`; ids before it at that rung stay). `_renderDesignedTile`
+  walks them: an id not in `designs` (own keys only), `excludedByAppliesTo` or
+  `shouldFallBack` moves on; nothing left (or a throw) is the normal tile. The
+  first *invalid* design reached draws the error tile, which names the device —
+  unless `CompiledDesign.appliesTo` (an invalid design's `applies_to`, kept when
+  that field itself validated) leaves the type out, which skips it like a valid
+  one. `excludedByAppliesTo` is asked before `resolveRoles` / `expandDesign`, and
+  roles are resolved once per tile: a card-wide design over a mixed fleet
   otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at
   200 devices with 29 drawn. An empty `applies_to` is no gate, like an absent one.
-  The error tile names the device. `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
-  returns undefined for it rather than falling through to a layer above.
+  The editor's Design row writes one id; a list set at a scope shows read-only.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
   each style keeps the exact whitespace its old literal had (`SHELL_BLOCK` /
   `SHELL_ALT` / `SHELL_TIGHT`). Do not turn the body into a nested `html` or tidy the

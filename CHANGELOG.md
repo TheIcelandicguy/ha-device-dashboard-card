@@ -15,12 +15,16 @@ and pick one with `design: <id>` on the card, a view, a room
 (`area_styles`), a device type (`profile_styles`) or a single device
 (`device_styles`). It follows the same order as the other tile settings — the
 device wins over its type, then its room, then the view, then the card — and
-`design: none` undoes a design set further up.
+`design: none` stops the lookup, undoing a design set further up.
 
-A design that does not fit a device — one listed for other device types, or one
-that finds nothing on the device to show — leaves that device on its normal
-tile. A design with a mistake in it draws its errors in place of the tile, so
-it cannot fail silently. Designs are written in YAML for now; the editor's
+Any of those places can hold a **list** of designs instead of one —
+`design: [light_slider, power_rows]` — and each tile draws the first design
+that fits it. A design that does not fit a device — one listed for other device
+types, or one that finds nothing on the device to show — is skipped, and the
+tile takes the next design in line, or its normal tile when none is left; so
+does an id that is not under `designs`. A design with a mistake in it draws its
+errors in place of the tile, so it cannot fail silently — on the device types
+it is for, when its `applies_to` is itself correct. Designs are written in YAML for now; the editor's
 Design tab has a **Design** picker for every layer, shows what the chosen
 design applies to or what is wrong with it, and lists broken or missing
 designs among its conflict warnings.
@@ -41,8 +45,10 @@ More of what a design does:
   and a slider. Controls are named after their entity for screen readers, have
   a larger touch target for wall panels, and the error tile names the device.
 - **The Conflicts panel** flags a type or device that picks a design whose
-  `applies_to` leaves it out, and a design called `none`, which can never be
-  picked.
+  `applies_to` leaves it out, a missing id inside a list (that id only), a
+  card-wide design every view stops before with `none`, and a design called
+  `none`, which can never be picked. The Design row shows a list set at a layer
+  read-only; the picker writes one id.
 
 ## v1.8.0 — 2026-12-19
 

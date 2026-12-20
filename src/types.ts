@@ -185,9 +185,9 @@ export interface AreaStyle {
   boxShadow?: BoxShadow;
   // Tile layout style for this area
   tile_style?: TileStyle;
-  /** Tile design for this room's tiles, by id into `designs`; `'none'` undoes one
-   *  set above. Tile family: device → type → room → view → card. */
-  design?: string;
+  /** Tile design for this room's tiles, by id into `designs`, or a list tried in
+   *  order; `'none'` stops the lookup. Tile family: device → type → room → view → card. */
+  design?: string | string[];
   // Sub-variant for the power-monitor style
   power_monitor_variant?: PowerMonitorVariant;
   // Per-room button styling
@@ -389,9 +389,9 @@ export interface DeviceStyle {
   profile?: DeviceProfile;
   /** Per-device tile style — overrides area tile_style */
   tile_style?: TileStyle;
-  /** Tile design for this device, by id into `designs`; `'none'` undoes one set
-   *  above. The most specific rung of the Tile family. */
-  design?: string;
+  /** Tile design for this device, by id into `designs`, or a list tried in order;
+   *  `'none'` stops the lookup. The most specific rung of the Tile family. */
+  design?: string | string[];
   /** Sub-variant for power-monitor style */
   power_monitor_variant?: PowerMonitorVariant;
   /** Custom icon shown in the tile header when entity is ON */
@@ -625,9 +625,10 @@ export interface ViewConfig {
    *  belongs to the view being shown. Presets only; 'custom' is ignored. */
   theme?: ThemePreset;
   tile_style?: TileStyle;
-  /** Tile design for this view's tiles, by id into `designs`; `'none'` undoes a
-   *  card-level one. Tile family: device → type → room → view → card. */
-  design?: string;
+  /** Tile design for this view's tiles, by id into `designs`, or a list tried in
+   *  order; `'none'` stops the lookup before the card. Tile family: device → type →
+   *  room → view → card. */
+  design?: string | string[];
   power_monitor_variant?: PowerMonitorVariant;
   columns?: number;
   tile_size?: TileSize;
@@ -795,10 +796,17 @@ export interface HADeviceDashboardConfig extends LovelaceCardConfig {
   /** Global default tile style — lowest-priority in the cascade
    *  (device → area → view → this). Omit = 'default' (adaptive blocks). */
   tile_style?: TileStyle;
-  /** Card-wide tile design, by id into `designs` — the floor of the Tile family
-   *  (device → type → room → view → card). Unset or `'none'` draws the normal tile;
-   *  an id not in `designs` is ignored. */
-  design?: string;
+  /** Card-wide tile design, by id into `designs`, or a list tried in order — the
+   *  floor of the Tile family (device → type → room → view → card).
+   *
+   *  Every rung may hold one id or a list. A tile tries the ids device first, then
+   *  type, room, view and card, each list in its own order, and draws the first
+   *  design that fits it: an id not in `designs`, or a design whose `applies_to`
+   *  leaves the device's type out or that binds nothing on it, is skipped and the
+   *  lookup goes on. `'none'` stops it — ids before it at the same rung are still
+   *  tried, nothing after it. Nothing left draws the normal tile. A design with
+   *  errors draws the error tile when it is reached and might apply. */
+  design?: string | string[];
   /** When true, tiles with no explicit style fall to a per-profile default style
    *  (relay→power-monitor, dimmer→light-control, sensor→sensor-card, …) instead
    *  of the adaptive 'default'. Off by default. */

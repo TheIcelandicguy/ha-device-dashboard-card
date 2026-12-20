@@ -251,12 +251,17 @@ if it ever matters is fewer tiles, not cheaper ones.
 
 ## Designed tiles
 
-`designs:` is a map of id → tile design written in YAML; `design: <id>` picks one
-through the Tile ladder (device → type via `profile_styles` → room via
-`area_styles` → view → card). `design: none` (`NO_DESIGN` in `cascade.ts`) undoes
-one set further out; an id not in `designs` is ignored and the Conflicts panel
-flags it. The Design tab has a picker (`_renderDesignRow`) once the card has any
-design; the designs themselves are YAML-only.
+`designs:` is a map of id → tile design written in YAML; `design: <id>` — or a
+list of ids at any rung — picks through the Tile ladder (device → type via
+`profile_styles` → room via `area_styles` → view → card). `designCandidates()` in
+`cascade.ts` orders every id to try (each list in order, an id once, stopping at
+`none` = `NO_DESIGN`); the card draws the first that exists, is not excluded by
+`applies_to` and does not fall back — one that does not fit is skipped, and an id
+not in `designs` too (the Conflicts panel flags it). An invalid design reached
+draws the error tile unless its readable `applies_to` (`CompiledDesign.appliesTo`)
+leaves the type out. The Design tab has a picker (`_renderDesignRow`) once the
+card has any design; it writes one id and shows a list read-only. The designs
+themselves are YAML-only.
 
 A design is a tree of nodes bound to **roles**, not entity ids — device roles
 `battery` / `signal` / `online` / `update` / `temperature` / `humidity`, channel
