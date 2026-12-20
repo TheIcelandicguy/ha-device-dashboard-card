@@ -173,6 +173,7 @@ try {
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
+    'src/designer/roles.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -192,6 +193,7 @@ try {
   const rf  = req(join(process.cwd(), OUT, 'room-filter.js'));
   const vf  = req(join(process.cwd(), OUT, 'view-filter.js'));
   const chn = req(join(process.cwd(), OUT, 'channels.js'));
+  const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -2451,6 +2453,114 @@ try {
     });
     ok('the first channel is the primary switch for every fixture device', bad.length === 0 && compared > 20,
       `${compared} compared; ${bad.join('; ')}`);
+  }
+
+  // ── designer roles ──────────────────────────────────────────────────────────
+  console.log('\ndesigner roles — resolveRoles / readRole');
+  {
+    const E = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {}, ...extra });
+    const dev = (name, entities) => ({ device_id: name, name, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
+    const mk = (entities, st = {}) => Object.fromEntries(entities.map(e =>
+      [e.entity_id, st[e.entity_id] ?? { state: 'on', attributes: {} }]));
+
+    // a dimmer
+    const dm = [E('light.dm_light_0'), E('sensor.dm_power'), E('sensor.dm_energy'), E('sensor.dm_temp', { entity_category: 'diagnostic' })];
+    const dmS = mk(dm, {
+      'light.dm_light_0': { state: 'on', attributes: { supported_color_modes: ['brightness'], brightness: 128 } },
+      'sensor.dm_power': { state: '12.345', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+      'sensor.dm_energy': { state: '3', attributes: { device_class: 'energy', unit_of_measurement: 'kWh' } },
+      'sensor.dm_temp': { state: '41', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } },
+    });
+    const dmr = rl.resolveRoles(dev('dm', dm), dmS, {});
+    eq('a dimmer resolves state and brightness on channel 1',
+      [dmr.channels[0].state, dmr.channels[0].brightness, dmr.channels[0].power, dmr.channels[0].energy],
+      [{ entityId: 'light.dm_light_0' }, { entityId: 'light.dm_light_0' }, { entityId: 'sensor.dm_power' }, { entityId: 'sensor.dm_energy' }]);
+    eq('brightness reads 0–100 from the 0–255 attribute',
+      rl.readRole('brightness', dmr.channels[0].brightness, dev('dm', dm), dmS).value, 50);
+    eq('power reads a number and its unit',
+      [rl.readRole('power', dmr.channels[0].power, dev('dm', dm), dmS).value, rl.readRole('power', dmr.channels[0].power, dev('dm', dm), dmS).unit], [12.345, 'W']);
+
+    // on/off-only light
+    const oo = [E('light.oo_light_0')];
+    const ooS = mk(oo, { 'light.oo_light_0': { state: 'on', attributes: { supported_color_modes: ['onoff'] } } });
+    const oor = rl.resolveRoles(dev('oo', oo), ooS, {});
+    ok('an on/off-only light has no brightness role', !('brightness' in oor.channels[0]) && 'state' in oor.channels[0]);
+
+    // energy_entity override
+    const sw = [E('switch.s_switch_0'), E('sensor.s_energy')];
+    const swS = mk(sw, { 'sensor.s_energy': { state: '1', attributes: { device_class: 'energy' } } });
+    const swr = rl.resolveRoles(dev('s', sw), swS, { device_styles: { s: { energy_entity: 'sensor.meter' } } });
+    eq('energy_entity overrides the energy role on channel 1', swr.channels[0].energy, { entityId: 'sensor.meter' });
+    eq('without it the channel keeps its own energy sensor',
+      rl.resolveRoles(dev('s', sw), swS, {}).channels[0].energy, { entityId: 'sensor.s_energy' });
+
+    // a sensor device
+    const se = [E('sensor.ht_t'), E('sensor.ht_h'), E('sensor.ht_b'), E('sensor.ht_rssi', { entity_category: 'diagnostic' })];
+    const seS = mk(se, {
+      'sensor.ht_t': { state: '21.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } },
+      'sensor.ht_h': { state: '40', attributes: { device_class: 'humidity', unit_of_measurement: '%' } },
+      'sensor.ht_b': { state: '88', attributes: { device_class: 'battery', unit_of_measurement: '%' } },
+      'sensor.ht_rssi': { state: '-70', attributes: { device_class: 'signal_strength', unit_of_measurement: 'dBm' } },
+    });
+    const ser = rl.resolveRoles(dev('ht', se), seS, {});
+    eq('a sensor device has device roles and no channels',
+      [ser.channels.length, ser.device.temperature, ser.device.humidity, ser.device.battery, ser.device.signal, 'update' in ser.device],
+      [0, { entityId: 'sensor.ht_t' }, { entityId: 'sensor.ht_h' }, { entityId: 'sensor.ht_b' }, { entityId: 'sensor.ht_rssi' }, false]);
+    eq('a battery reads its percentage', rl.readRole('battery', ser.device.battery, dev('ht', se), seS).text, '88 %');
+
+    ok('a role the device lacks is absent, not undefined-valued',
+      ('power' in oor.channels[0]) === false && ('energy' in oor.channels[0]) === false);
+
+    // online
+    const on = rl.resolveRoles(dev('ht', se), seS, {});
+    eq('online is always bound', on.device.online, {});
+    const deadS = mk(se, Object.fromEntries(se.map(e => [e.entity_id, { state: 'unavailable', attributes: {} }])));
+    eq('online reads isOnline',
+      [rl.readRole('online', on.device.online, dev('ht', se), seS).on, rl.readRole('online', on.device.online, dev('ht', se), deadS).on],
+      [true, false]);
+
+    // unavailable
+    const unS = { ...dmS, 'sensor.dm_power': { state: 'unavailable', attributes: { device_class: 'power', unit_of_measurement: 'W' } } };
+    eq('an unavailable entity reads as "—" and not available',
+      rl.readRole('power', { entityId: 'sensor.dm_power' }, dev('dm', dm), unS), { text: '—', available: false });
+    eq('a missing entity reads the same',
+      rl.readRole('power', { entityId: 'sensor.gone' }, dev('dm', dm), dmS), { text: '—', available: false });
+    eq('and unknown too',
+      rl.readRole('battery', { entityId: 'sensor.ht_b' }, dev('ht', se), { 'sensor.ht_b': { state: 'unknown', attributes: {} } }),
+      { text: '—', available: false });
+
+    // state, cover, climate
+    const st = rl.readRole('state', { entityId: 'light.dm_light_0' }, dev('dm', dm), dmS);
+    eq('state reads on', [st.on, st.available], [true, true]);
+    const cv = [E('cover.c_cover_0')];
+    const cvS = mk(cv, { 'cover.c_cover_0': { state: 'open', attributes: { current_position: 70 } } });
+    const cvr = rl.resolveRoles(dev('c', cv), cvS, {});
+    eq('a cover channel binds the cover role and reads its position',
+      [cvr.channels[0].cover, rl.readRole('cover', cvr.channels[0].cover, dev('c', cv), cvS).value], [{ entityId: 'cover.c_cover_0' }, 70]);
+    const cl = [E('climate.t_thermostat_0')];
+    const clS = mk(cl, { 'climate.t_thermostat_0': { state: 'heat', attributes: { temperature: 21 } } });
+    const clr = rl.resolveRoles(dev('t', cl), clS, {});
+    eq('a climate channel reads its target temperature',
+      rl.readRole('climate', clr.channels[0].climate, dev('t', cl), clS).value, 21);
+
+    // every fixture row
+    const { devices: rows } = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8'));
+    let n = 0; const bad = [];
+    rows.forEach((row, i) => {
+      const ents = row.entities.map(e => ({ entity_id: e.entity_id, domain: e.domain, state: 'on',
+        attributes: e.attributes ?? {}, entity_category: e.entity_category }));
+      const d = { device_id: 'f' + i, name: row.name, integration: row.integration, isShelly: true, entities: ents };
+      const states = Object.fromEntries(ents.map(e => [e.entity_id, { state: 'on', attributes: e.attributes ?? {} }]));
+      try {
+        const r = rl.resolveRoles(d, states, {});
+        if (r.channels.length !== chn.deviceChannels(d, states).length) bad.push(`${row.name}: length`);
+        for (const [role, b] of Object.entries(r.device)) rl.readRole(role, b, d, states);
+        r.channels.forEach(c => { for (const [role, b] of Object.entries(c)) rl.readRole(role, b, d, states); });
+        n++;
+      } catch (err) { bad.push(`${row.name}: ${err.message}`); }
+    });
+    ok('every fixture row resolves without throwing, and channels.length equals deviceChannels().length',
+      bad.length === 0 && n === rows.length && n > 200, `${n}/${rows.length}; ${bad.join('; ')}`);
   }
 
 } finally {
