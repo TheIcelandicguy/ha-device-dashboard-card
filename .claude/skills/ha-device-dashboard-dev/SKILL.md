@@ -109,6 +109,8 @@ not a stale current-version claim.
 | `src/attention.ts` | `attentionItems`, `groupAttention`, `splitMuted`, `firmwareByIntegration` — pure |
 | `src/cascade.ts` | Every resolution cascade as pure functions (three families) |
 | `src/design-scope.ts` | The Design tab's scope model, pure |
+| `src/channels.ts` | A device's channels in one order, pure: `outputChannels` (render path), `deviceChannels` (designer), `primarySwitchId` (what a tap toggles) |
+| `src/designer/` | Tile designs, pure but for `render.ts`: `roles.ts` (`resolveRoles`, `readRole`), `validate.ts` (`validateDesign`, 12 levels / 200 nodes), `compile.ts` (`compiledFor`, cached), `expand.ts` (`expandDesign`, `shouldFallBack`), `render.ts` (the Lit layer). Imports nothing from the card, cascade, views or rooms |
 | `src/sensor-keys.ts` / `sensor-pick.ts` | The mixed `sensors` list (device_class keys and entity ids, told apart by the dot); what a sensor tile leads with |
 | `src/update-policy.ts` | `computeUpdateReason()` — the 2 s coalescing window; new reactive state goes in `LOCAL_RENDER_KEYS` |
 | `src/font-options.ts` | The one font catalogue; `CDN_FONT_FAMILIES` derived from it |
@@ -116,11 +118,11 @@ not a stale current-version claim.
 | `src/palette.ts`, `themes.ts`, `anim-icons.ts`, `fonts.ts`, `shelly-cloud-import.ts` | Palette rolls with WCAG floors, 8 theme presets, SVG animated icons, bundled @font-face (generated — do not hand-edit), Shelly Cloud importer matching |
 | `src/tiles/` | One render fn per tile style (`power-monitor`, `light-control`, `climate-control`, `cover-control`, `sensor-card`, `input-control`, `scene-button`, `block-tile`), `delegated-control.ts`, `tile-context.ts` (`TileCtx`), `tile-parts.ts` (shared fragments, `chipsInHeader()`) |
 | `src/detail/detail-sheet.ts` | The expandable per-device panel |
-| `src/styles/` | Lit css blocks: `main.ts`, `tiles.ts`, `detail.ts` |
+| `src/styles/` | Lit css blocks: `main.ts`, `tiles.ts`, `detail.ts`, `designer.ts` (the `dz-` block for designed tiles) |
 | `src/translations/` | `en.ts`, `is.ts`; `src/localize.ts` holds `translate()` and `t()`. Dashboard only — the editor is English by design |
 | `scripts/` | The test, bench, harvest, guide and bump scripts (all `.mjs`) |
 | `scripts/fixtures/` | `detection-devices.json` (215 scrubbed real registry rows) + `detection-expected.json` |
-| `docs/` | README, `card-reference.json`, `GUIDE.md`, `ROADMAP.md`, `tools/` (five offline designers), `shelly-reference/`, `images/` |
+| `docs/` | README, `card-reference.json`, `GUIDE.md`, `ROADMAP.md`, `examples/` (two pasteable tile designs, tested), `tools/` (five offline designers), `shelly-reference/`, `images/` |
 | `rollup.config.mjs`, `update.ps1`, `check_docs.py`, `build_skill.py`, `hacs.json` | Build + auto-deploy, git-sync helper, CLAUDE.md and skill gate, packs this skill into a `.skill` for claude.ai, HACS metadata |
 | `.claude/skills/ha-device-dashboard-dev/SKILL.md` | This skill's source of truth; edit it here, in the PR it describes |
 
@@ -247,6 +249,53 @@ Render cost is O(fleet), not O(changes) (16.4 ms per push at 276 devices); the
 2 s coalescing window is what keeps that off the critical path, and the lever
 if it ever matters is fewer tiles, not cheaper ones.
 
+## Designed tiles
+
+`designs:` is a map of id → tile design written in YAML; `design: <id>` picks one
+through the Tile ladder (device → type via `profile_styles` → room via
+`area_styles` → view → card). `design: none` (`NO_DESIGN` in `cascade.ts`) undoes
+one set further out; an id not in `designs` is ignored and the Conflicts panel
+flags it. The Design tab has a picker (`_renderDesignRow`) once the card has any
+design; the designs themselves are YAML-only.
+
+A design is a tree of nodes bound to **roles**, not entity ids — device roles
+`battery` / `signal` / `online` / `update` / `temperature` / `humidity`, channel
+roles `state` / `power` / `energy` / `brightness` / `cover` / `climate` / `input`
+— so one design fits a 1PM, a 2PM and a 4PM. Containers `row` `column` `grid`
+`each`; leaves `text` `icon` `value` `bar` `badge` `toggle` (binds `state` or
+`input`) `slider` (`brightness` / `cover` / `climate`) `spacer`. `each: channels`
+repeats its children per channel and supplies the channel; `channel: N` pins one
+outside an `each`. Style is `color` / `background` tokens (`accent` `text` `muted`
+`surface` `warn` `ok`), `gap` `padding` 0–32, `align` `justify`, `size`, `grow`.
+`states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as
+a whole (channel 1 unless named) and every leaf bound to the same role whose own
+reading matches. Quote `"on"` / `"off"` in YAML. An empty `applies_to` means every
+type. Unknown keys are errors that name the key; a `toggle` with a fixed `entity`
+only switches light / switch / fan / input_boolean / valve; a `slider` needs a role.
+A climate slider takes the thermostat's `min_temp` / `max_temp` /
+`target_temp_step`. `update` skips beta firmware unless `include_beta_updates` and
+`battery` is the lowest one, as in Needs attention; On / Off / Online… are
+translated (the card passes `RoleLabels` into `expandDesign`).
+
+Layers, in `src/designer/`: `validateDesign` (untrusted in, errors out) →
+`compiledFor` (cached; the hot path) → `resolveRoles` + `expandDesign` (per
+device, per render) → `renderDesign` (the only Lit). `shouldFallBack` sends a
+device the design does not fit (wrong `applies_to`, no role resolves, nothing left)
+to its normal tile; an invalid design draws the error tile on every tile using it.
+`_renderDesignedTile` returns the same shell as every style, so a design fills the
+inside only — size, theme, tap, offline dimming stay the card's.
+
+Traps: all tile shells are one `_tileShell()` built with `lit/static-html`; its
+whitespace constants reproduce each old literal so the off state's `innerHTML`
+equals `master`'s — do not tidy them; `npm run check:designs -- off` proves it on a
+fake `hass` (first render and after a push). Channel lookups go through
+`channels.ts`, not `device.entities`; channel order is rank, then registry order,
+never the entity id (a renamed 2PM must still toggle its channel 0). A new node field or style key needs the validator, the expander
+and a `render.ts` lookup table, or it is dropped. Examples users paste live in
+`docs/examples/` and `npm run test:card` validates and expands both. Measure with
+`npm run bench:render`: `BUNDLE=<file>` serves another bundle (master's, via
+`git show master:dist/...`), `DESIGN=<yaml>` applies a design card-wide.
+
 ## Dimmer: upright slider + hold-to-dim (PR #24, merged; shipped in v1.7.0)
 
 `light-control.ts`'s brightness slider is normally horizontal, which doesn't
@@ -289,7 +338,8 @@ npm run check:docs       scripts/check-docs.mjs — docs/ vs src/
 python check_docs.py     CLAUDE.md vs the repo (paths, constants, version)
 npm run test:card        discovery, both merge passes, input channels, cascades, design scope,
                          sensor selection, room + view filter, attention grouping/muting,
-                         update policy, i18n key parity
+                         update policy, i18n key parity, tile designs (roles, validate,
+                         compile, expand, the two docs/examples files)
 npm run test:detection   getDeviceProfile + detectShellyGen over the 215 fixture rows
 npm run test:detection -- --bless   re-record expected after deciding a change is right
 npm run test:palette     WCAG floors on 300 generated palettes
@@ -297,6 +347,7 @@ npm run test:builder     docs/tools/config-builder.html's YAML output against a 
 npm run docs:guide       regenerate docs/GUIDE.md from src/help.ts
 npm run fixtures:harvest regenerate fixtures from a live HA (HA_URL/HA_TOKEN) — read the diff, it is published
 npm run bench            hot paths on a synthetic fleet; bench:render — DOM cost in headless Chrome
+npm run check:designs    headless, fake hass: off-state innerHTML vs master + design taps (not in CI)
 ```
 
 `test:card` and `test:detection` compile the pure modules with `tsc --module

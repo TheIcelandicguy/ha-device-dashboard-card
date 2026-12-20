@@ -755,6 +755,35 @@ try {
     }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
     ['global=a', 'view:v1=b', 'room:Stofa=none', 'type:relay=c', 'device:d1=a']);
   eq('and nothing for a config without designs', ds.designAssignments({}), []);
+  eq('a null view entry is skipped, not a throw',
+    ds.designAssignments({ views: [null, { id: 'v', design: 'a' }] }).map(a => a.id), ['a']);
+
+  // ── design conflicts ──
+  {
+    const rows = { root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } };
+    const opts = { layerName: sc => sc.kind === 'global' ? 'Card' : `${sc.kind}:${sc.id ?? sc.name ?? sc.profile}`,
+      profileOf: id => ({ d_relay: 'relay', d_dimmer: 'dimmer' })[id] };
+    const titles = cfg => ds.designConflicts(cfg, opts).map(x => x.title);
+    eq('no designs and no design: nothing', titles({}), []);
+    eq('a design with no designs map', titles({ design: 'x' }), ['A tile design is set but there are no designs']);
+    eq('none alone with no designs map is not a conflict', titles({ design: 'none' }), []);
+    eq('an id that is not under designs', titles({ designs: { a: rows }, device_styles: { d_relay: { design: 'b' } } }), ['Tile design not found: b']);
+    eq('a design with errors',
+      titles({ designs: { a: { root: { type: 'bogus' } } } }), ['Tile design "a" has 1 error']);
+    const dimOnly = { ...rows, applies_to: ['dimmer'] };
+    eq('a type that picks a design its applies_to leaves out',
+      titles({ designs: { d: dimOnly }, profile_styles: { relay: { design: 'd' }, dimmer: { design: 'd' } } }),
+      ['Tile design "d" does not apply to Relay']);
+    eq('a device that picks a design its applies_to leaves out (by the device\'s type)',
+      titles({ designs: { d: dimOnly }, device_styles: { d_relay: { design: 'd' }, d_dimmer: { design: 'd' }, d_gone: { design: 'd' } } }),
+      ['Tile design "d" does not apply to Relay']);
+    eq('an empty applies_to applies everywhere',
+      titles({ designs: { d: { ...rows, applies_to: [] } }, profile_styles: { relay: { design: 'd' } } }), []);
+    eq('a design keyed none',
+      titles({ designs: { none: rows } }), ['A tile design is called none']);
+    eq('every view overriding the card-wide design (null views skipped)',
+      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, null] }), ['The card-wide tile design never shows']);
+  }
 
   // confirm_off is device-only: it must count towards the device badge, the
   // Changes panel and Reset all, and must NOT be offered at any other scope.
@@ -2333,7 +2362,8 @@ try {
     eq('a key that needs quoting gets it', y.toYaml({ 'a: b': 1, '': 2 }), '"a: b": 1\n"": 2');
     eq('a nested empty list in a list', y.toYaml({ r: [[], {}] }), 'r:\n  - []\n  - {}');
     eq('a bare scalar or empty root', [y.toYaml('#x'), y.toYaml({}), y.toYaml([])], ['"#x"', '{}', '[]']);
-    // The real check, when a YAML parser is on hand (js-yaml arrives with ESLint).
+    // The real check, through a real YAML parser (js-yaml is a devDependency: a
+    // missing one fails the run instead of skipping it).
     let jsYaml = null;
     try { jsYaml = req('js-yaml'); } catch { jsYaml = null; }
     if (jsYaml) {
@@ -2372,7 +2402,7 @@ try {
       eq('designs and design round-trip through the YAML tab', jsYaml.load(y.toYaml(designed)), designed);
       eq('and through migrateConfig', h.migrateConfig(JSON.parse(JSON.stringify(designed))), designed);
     } else {
-      console.log('  - js-yaml not installed; round-trip check skipped');
+      ok('js-yaml is installed (npm ci), so the YAML round trip can run', false);
     }
   }
 
@@ -2419,15 +2449,19 @@ try {
     eq('a 1PM has one switch channel with its power and energy', pm,
       [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0', power: 'sensor.pm_switch_0_power', energy: 'sensor.pm_switch_0_energy' }]);
 
-    // 2PM, entities listed out of order
+    // 2PM, sensors listed out of order
     const p2 = [
-      E('switch.x_switch_1'), E('switch.x_switch_0'),
+      E('switch.x_switch_0'), E('switch.x_switch_1'),
       E('sensor.x_switch_1_power'), E('sensor.x_switch_0_power'),
     ];
     const p2c = chn.deviceChannels(dev('x', p2), S(p2, { 'sensor.x_switch_1_power': 'power', 'sensor.x_switch_0_power': 'power' }));
-    eq('a 2PM has two channels in number order, each with its own power',
+    eq('a 2PM has two channels in registry order, each with its own power',
       p2c.map(c => [c.index, c.entityId, c.power]),
       [[1, 'switch.x_switch_0', 'sensor.x_switch_0_power'], [2, 'switch.x_switch_1', 'sensor.x_switch_1_power']]);
+    // The registry order wins over the number in the id, as `_getPrimarySwitch` did.
+    const p2r = [E('switch.y_switch_1'), E('switch.y_switch_0')];
+    eq('channel order is the registry order even when the ids say otherwise',
+      chn.outputChannels(dev('y', p2r), S(p2r)).map(c => c.entityId), ['switch.y_switch_1', 'switch.y_switch_0']);
 
     // RGBW2 in two-light mode
     const rg = [E('light.rg_light_0'), E('light.rg_light_1'), E('sensor.rg_power')];
@@ -2459,11 +2493,18 @@ try {
       chn.outputChannels(dev('pm', pmEnts), S(pmEnts, pmCls)), [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0' }]);
     eq('outputChannels of an i4 is empty', chn.outputChannels(dev('i4', i4e), S(i4e, i4cls)), []);
 
-    // renamed ids carry no channel number: keep them all, entity_id order
+    // renamed ids carry no channel number: keep them all, in registry order
     const rn = [E('switch.zeta_lamp'), E('switch.alpha_lamp'), E('switch.mid_lamp')];
-    eq('outputs with renamed ids are all kept, in entity_id order',
+    eq('outputs with renamed ids are all kept, in registry order',
       chn.deviceChannels(dev('rn', rn), S(rn)).map(c => c.entityId),
-      ['switch.alpha_lamp', 'switch.mid_lamp', 'switch.zeta_lamp']);
+      ['switch.zeta_lamp', 'switch.alpha_lamp', 'switch.mid_lamp']);
+    eq('a 2PM whose relays were renamed keeps the registry-first one as its on/off',
+      chn.primarySwitchId(dev('rn', rn), S(rn)), 'switch.zeta_lamp');
+    for (const kind of ['cover', 'valve', 'climate']) {
+      const two = [E(`${kind}.zeta_side`), E(`${kind}.alpha_side`)];
+      eq(`a dual ${kind} with renamed ids: the first ${kind} is the registry-first one`,
+        chn.firstOutputEntity(dev('d' + kind, two), S(two), kind)?.entity_id, `${kind}.zeta_side`);
+    }
 
     const mx = [E('switch.kitchen'), E('switch.x_switch_1'), E('sensor.x_switch_1_power'), E('sensor.k_power')];
     const mxc = chn.deviceChannels(dev('mx', mx), S(mx, { 'sensor.x_switch_1_power': 'power', 'sensor.k_power': 'power' }));
@@ -2487,12 +2528,18 @@ try {
         .sort((a, b) => oldRank(a) - oldRank(b))[0];
       const mineId = chn.primarySwitchId(d, states);
       const mine = mineId ? { entityId: mineId } : null;
+      // `_getCover` / `_getValve` / `_getTrv` on master: the first entity of the domain.
+      for (const kind of ['cover', 'valve', 'climate']) {
+        const was = ents.find(e => e.domain === kind)?.entity_id;
+        const now = chn.firstOutputEntity(d, states, kind)?.entity_id;
+        if (was !== now) bad.push(`${row.name}: ${kind} old ${was} new ${now}`);
+      }
       if (!old) { if (mine) bad.push(`${row.name}: gained ${mine.entityId}`); return; }
       compared++;
       if (!mine || mine.entityId !== old.entity_id) bad.push(`${row.name}: old ${old.entity_id} new ${mine?.entityId}`);
     });
-    ok('the first channel is the primary switch for every fixture device', bad.length === 0 && compared > 20,
-      `${compared} compared; ${bad.join('; ')}`);
+    ok('the first channel is the primary switch for every fixture device (and the first cover / valve / climate is master\'s)',
+      bad.length === 0 && compared > 20, `${compared} compared of ${rows.length}; ${bad.join('; ')}`);
   }
 
   // ── designer roles ──────────────────────────────────────────────────────────
@@ -2582,6 +2629,56 @@ try {
     const clr = rl.resolveRoles(dev('t', cl), clS, {});
     eq('a climate channel reads its target temperature',
       rl.readRole('climate', clr.channels[0].climate, dev('t', cl), clS).value, 21);
+
+    // update: the installable one, never the beta unless asked for
+    const up = [E('update.u_beta_firmware'), E('update.u_firmware')];
+    const upOn = { 'update.u_beta_firmware': { state: 'on', attributes: { latest_version: '2.0.0-beta1' } },
+      'update.u_firmware': { state: 'on', attributes: { latest_version: '1.9.0', installed_version: '1.8.0' } } };
+    eq('update binds the non-beta entity even when the beta one comes first',
+      rl.resolveRoles(dev('u', up), upOn, {}).device.update, { entityId: 'update.u_firmware' });
+    eq('and reads its new version', rl.readRole('update', { entityId: 'update.u_firmware' }, dev('u', up), upOn).text, '1.9.0');
+    const upCur = { ...upOn, 'update.u_firmware': { state: 'off', attributes: {} } };
+    eq('with the stable one current, update reads Up to date and the beta is ignored',
+      [rl.resolveRoles(dev('u', up), upCur, {}).device.update, rl.readRole('update', { entityId: 'update.u_firmware' }, dev('u', up), upCur).text],
+      [{ entityId: 'update.u_firmware' }, 'Up to date']);
+    eq('include_beta_updates lets the beta one bind, as Needs attention counts it',
+      rl.resolveRoles(dev('u', up), upCur, { include_beta_updates: true }).device.update, { entityId: 'update.u_beta_firmware' });
+    eq('a device whose only update entity is beta has no update role',
+      'update' in rl.resolveRoles(dev('u', [up[0]]), upOn, {}).device, false);
+
+    // battery: the lowest, as Needs attention judges it
+    const bt = [E('sensor.b_battery'), E('sensor.b_remote_battery')];
+    const btS = { 'sensor.b_battery': { state: '80', attributes: { device_class: 'battery', unit_of_measurement: '%' } },
+      'sensor.b_remote_battery': { state: '12', attributes: { device_class: 'battery', unit_of_measurement: '%' } } };
+    eq('battery binds the lowest battery sensor', rl.resolveRoles(dev('b', bt), btS, {}).device.battery, { entityId: 'sensor.b_remote_battery' });
+    ok('which is the one attention reports', att.batteryLevel(dev('b', bt), btS) === 12);
+
+    // signal, input, a valve channel
+    const sg = [E('sensor.s_rssi', { entity_category: 'diagnostic' })];
+    const sgS = { 'sensor.s_rssi': { state: '-61', attributes: { device_class: 'signal_strength', unit_of_measurement: 'dBm' } } };
+    eq('signal binds a diagnostic signal sensor and reads dBm',
+      [rl.resolveRoles(dev('s', sg), sgS, {}).device.signal, rl.readRole('signal', { entityId: 'sensor.s_rssi' }, dev('s', sg), sgS).text],
+      [{ entityId: 'sensor.s_rssi' }, '-61 dBm']);
+    const ip = [E('binary_sensor.k_input_0'), E('binary_sensor.k_input_1')];
+    const ipS = { 'binary_sensor.k_input_0': { state: 'on', attributes: {} }, 'binary_sensor.k_input_1': { state: 'off', attributes: {} } };
+    const ipr = rl.resolveRoles(dev('k', ip), ipS, {});
+    eq('an input-only device has one input role per channel, read as On / Off',
+      [ipr.channels.map(c => c.input?.entityId), ipr.channels.map(c => rl.readRole('input', c.input, dev('k', ip), ipS).text)],
+      [['binary_sensor.k_input_0', 'binary_sensor.k_input_1'], ['On', 'Off']]);
+    const vl = [E('valve.w_valve_0')];
+    const vlS = { 'valve.w_valve_0': { state: 'open', attributes: { current_position: 100 } } };
+    const vlr = rl.resolveRoles(dev('w', vl), vlS, {});
+    eq('a valve channel binds state and reads Open / Closed, on while open',
+      [vlr.channels[0].state, rl.readRole('state', vlr.channels[0].state, dev('w', vl), vlS),
+        rl.readRole('state', vlr.channels[0].state, dev('w', vl), { 'valve.w_valve_0': { state: 'closed', attributes: {} } }).text],
+      [{ entityId: 'valve.w_valve_0' }, { text: 'Open', on: true, available: true }, 'Closed']);
+
+    // climate carries the thermostat's own range and step
+    const clRange = { 'climate.t_thermostat_0': { state: 'heat', attributes: { temperature: 21, min_temp: 7, max_temp: 35, target_temp_step: 1 } } };
+    eq('a climate reading carries min_temp / max_temp / target_temp_step',
+      rl.readRole('climate', { entityId: 'climate.t_thermostat_0' }, dev('t', cl), clRange),
+      { text: '21', value: 21, available: true, min: 7, max: 35, step: 1 });
+    eq('and none of them when the entity has none', Object.keys(rl.readRole('climate', clr.channels[0].climate, dev('t', cl), clS)), ['text', 'value', 'available']);
 
     // every fixture row
     const { devices: rows } = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8'));
@@ -2674,6 +2771,27 @@ try {
     rejects('applies_to entry not a profile', { root: row({ type: 'spacer' }), applies_to: ['relay', 'dimmer', 'toaster'] }, 'applies_to[2]');
     rejects('a state naming an unknown role', { root: row({ type: 'spacer' }), states: [{ when: { role: 'nope' }, style: {} }] }, 'states[0].when.role');
     rejects('a state with a bad style colour', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { color: 'red' } }] }, 'states[0].style.color');
+
+    // unknown keys are named, wherever they are
+    rejects('an unknown key on a node', design(row({ type: 'bar', role: 'power', orientaton: 'vertical' })), 'root.children[0].orientaton');
+    eq('and the error names the key',
+      (() => { const r = dv.validateDesign(design(row({ type: 'text', text: 'x', bogus: 1 }))); return r.ok ? '' : r.errors[0].message.split(';')[0]; })(),
+      'unknown key "bogus" on a node');
+    rejects('an unknown key at the top level', { root: row({ type: 'spacer' }), aplies_to: ['relay'] }, 'aplies_to');
+    rejects('an unknown key on a state', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: {}, colour: 'warn' }] }, 'states[0].colour');
+    rejects('an unknown key on a when', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state', equals: 'on' }, style: {} }] }, 'states[0].when.equals');
+    // controls that drive nothing, or the wrong thing
+    rejects('a toggle with neither role nor entity', design(row({ type: 'toggle' })), 'root.children[0]');
+    rejects('a slider with neither role nor entity', design(row({ type: 'slider' })), 'root.children[0]');
+    rejects('a slider with an entity', design(row({ type: 'slider', entity: 'light.x' })), 'root.children[0].entity');
+    rejects('min equal to max', design(row({ type: 'bar', role: 'power', min: 10, max: 10 })), 'root.children[0].max');
+    rejects('min above max', design(row({ type: 'slider', role: 'climate', min: 30, max: 5 })), 'root.children[0].max');
+    accepts('min below max', design(row({ type: 'bar', role: 'power', min: -5, max: 5 })));
+    for (const d of dv.TOGGLE_ENTITY_DOMAINS) accepts(`a toggle may switch a fixed ${d} entity`, design(row({ type: 'toggle', entity: `${d}.x` })));
+    rejects('a toggle on a fixed cover entity', design(row({ type: 'toggle', entity: 'cover.x' })), 'root.children[0].entity');
+    rejects('a toggle on a fixed climate entity', design(row({ type: 'toggle', entity: 'climate.x' })), 'root.children[0].entity');
+    rejects('a toggle on a fixed sensor entity', design(row({ type: 'toggle', entity: 'sensor.x' })), 'root.children[0].entity');
+    accepts('an empty applies_to is valid', { applies_to: [], root: row({ type: 'spacer' }) });
 
     // depth: the root is level 1, so twelve levels pass and a thirteenth fails
     const nest = levels => { let n = { type: 'spacer' }; for (let i = 1; i < levels; i++) n = row(n); return n; };
@@ -2889,6 +3007,48 @@ try {
       const { c, x } = ex({ ...relay, applies_to: ['dimmer'] }, pm, pmS());
       eq('applies_to: [dimmer] falls back on a relay',
         [xp.shouldFallBack(c, x, 'relay'), xp.shouldFallBack(c, x, 'dimmer')], [true, false]);
+      const empty = ex({ ...relay, applies_to: [] }, pm, pmS());
+      eq('an empty applies_to is no gate, like an absent one',
+        [xp.excludedByAppliesTo(empty.c, 'relay'), xp.excludedByAppliesTo(empty.c, 'sensor'), xp.shouldFallBack(empty.c, empty.x, 'relay')],
+        [false, false, false]);
+    }
+
+    {
+      // `is` against online (no entity: on/off from the reading) and against unavailable
+      const d = { root: row({ type: 'badge', role: 'online' }, { type: 'value', role: 'power' }),
+        states: [{ when: { role: 'online', is: 'off' }, style: { color: 'warn' } },
+          { when: { role: 'power', is: 'unavailable' }, style: { color: 'muted' } },
+          { when: { role: 'online', is: 'on' }, style: { background: 'surface' } }] };
+      const up = ex(d, pm, pmS('on', 5)).x;
+      const deadS = { 'switch.pm_switch_0': { state: 'unavailable', attributes: {} }, 'sensor.pm_switch_0_power': { state: 'unavailable', attributes: { device_class: 'power' } } };
+      const down = ex(d, pm, deadS).x;
+      eq('is: "on" / "off" on the online role follows reachability',
+        [up.tileStyle, up.root?.children?.[0]?.text, down.tileStyle.color, down.root?.children?.[0]?.text, down.root?.children?.[0]?.style],
+        [{ background: 'surface' }, 'Online', 'muted', 'Offline', { color: 'warn' }]);
+      eq('is: "unavailable" matches the raw state even though the reading is —',
+        [down.root?.children?.[1]?.style, down.root?.children?.[1]?.reading?.text, up.root?.children?.[1]?.style], [{ color: 'muted' }, '—', {}]);
+    }
+
+    {
+      // translated words come in from the card; fixed entities use the same ones
+      const IS = { on: 'Kveikt', off: 'Slökkt', open: 'Opið', closed: 'Lokað', online: 'Tengt', offline: 'Ótengt', upToDate: 'Nýjasta útgáfa', update: 'Uppfærsla' };
+      const d = { root: row({ type: 'badge', role: 'state' }, { type: 'badge', role: 'online' }, { type: 'badge', entity: 'switch.pm_switch_0' }) };
+      const c = dc.compileDesign(d);
+      const x = xp.expandDesign(c, pm, rl.resolveRoles(pm, pmS('off'), {}), pmS('off'), { labels: IS });
+      eq('a role and a fixed entity read in the labels the card passes, with the same word for one state',
+        x.root?.children?.map(k => k.text), ['Slökkt', 'Tengt', 'Slökkt']);
+      eq('and in English by default, On for a role and for a fixed entity alike',
+        ex(d, pm, pmS('on')).x.root?.children?.map(k => k.text), ['On', 'Online', 'On']);
+    }
+
+    {
+      // accessible names: the card's entity name, else the role and channel
+      const d = { root: row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }, { type: 'bar', role: 'power' }, { type: 'value', role: 'power' }] }) };
+      const c = dc.compileDesign(d);
+      const named = xp.expandDesign(c, p2, rl.resolveRoles(p2, p2S, {}), p2S, { entityName: id => id === 'switch.p2_switch_1' ? 'Ketill' : undefined });
+      const kids = (named.root?.children ?? []).map(g => g.children.map(k => k.label));
+      eq('a toggle and a bar carry a label; a value does not',
+        kids, [['state 1', 'power 1', undefined], ['Ketill', 'power 2', undefined]]);
     }
 
     {
@@ -2957,8 +3117,13 @@ try {
     }
 
     {
-      const { x } = ex({ root: row({ type: 'toggle' }, { type: 'slider', style: { grow: 1 } }, { type: 'text', text: 'x', bogus: 1 }) }, pm, pmS());
-      eq('a toggle that binds nothing is dropped', x.root?.children, [{ type: 'text', style: {}, text: 'x' }]);
+      // The validator refuses a control that binds nothing; the expander still
+      // drops one if a compiled design carrying it ever reaches it.
+      const raw = { root: row({ type: 'toggle' }, { type: 'slider', style: { grow: 1 } }, { type: 'text', text: 'x' }) };
+      ok('a toggle or slider that binds nothing does not validate', dc.compileDesign(raw).ok === false);
+      const forced = { ok: true, errors: [], design: raw, usesRoles: false, hash: 'x' };
+      const x = xp.expandDesign(forced, pm, rl.resolveRoles(pm, pmS(), {}), pmS());
+      eq('and is dropped by the expander anyway', x.root?.children, [{ type: 'text', style: {}, text: 'x' }]);
     }
 
     {
@@ -2966,6 +3131,37 @@ try {
       eq('text reads name / area / model, an empty source drops, a badge reads its role',
         [ex(d, pm, pmS()).x.root?.children?.map(k => k.text), ex(d, ht, htS).x.root?.children?.map(k => k.text)],
         [['pm', 'Eldhús', 'Shelly Plus 1PM', 'On', 'New'], ['ht', 'New']]);
+    }
+
+    // The two example files under docs/examples are what users paste, so they
+    // must stay valid and must draw something on a device they were written for.
+    {
+      let yml = null;
+      try { yml = req('js-yaml'); } catch { yml = null; }
+      if (!yml) ok('js-yaml is installed (npm ci), so the example designs can be checked', false);
+      else {
+        const lamp = dev('lamp', [E('light.stofa_lampi')], { area: 'Stofa', model: 'Shelly Plus Dimmer' });
+        const lampS = { 'light.stofa_lampi': { state: 'on', attributes: { brightness: 128, supported_color_modes: ['brightness'] } } };
+        const cases = [
+          ['design-light.yaml', 'light_slider', ['dimmer', 'rgb'], lamp, lampS],
+          ['design-power-monitor.yaml', 'power_rows', ['relay', 'plug'], p2, p2S],
+        ];
+        for (const [file, id, types, device, states] of cases) {
+          const doc = yml.load(readFileSync(join('docs', 'examples', file), 'utf8'));
+          const raw = doc?.designs?.[id];
+          const v = dv.validateDesign(raw);
+          eq(`${file} holds exactly one design, and it validates`,
+            [Object.keys(doc?.designs ?? {}), v.ok, v.ok ? undefined : v.errors], [[id], true, undefined]);
+          const { c, x } = ex(raw, device, states);
+          eq(`${file} expands to a drawn tile with bound roles on its own device type`,
+            [x.root !== null, x.bound > 0, raw.applies_to, xp.shouldFallBack(c, x, types[0])], [true, true, types, false]);
+        }
+        // One design covers any channel count: the power rows repeat per channel.
+        const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
+        const rows = x => x.root?.children?.filter(k => k.type === 'column').length;
+        eq('the power-monitor example draws one row per channel (1PM: 1, 2PM: 2)',
+          [rows(ex(raw2, pm, pmS()).x), rows(ex(raw2, p2, p2S).x)], [1, 2]);
+      }
     }
   }
 

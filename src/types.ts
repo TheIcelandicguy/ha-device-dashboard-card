@@ -1119,6 +1119,11 @@ export interface RoleReading {
   unit?: string;
   /** For `state` and `input`. */
   on?: boolean;
+  /** A thermostat's own range and step (`min_temp` / `max_temp` /
+   *  `target_temp_step`), for a `climate` slider the design gives no range. */
+  min?: number;
+  max?: number;
+  step?: number;
   /** False when the entity is missing, `unavailable` or `unknown`. */
   available: boolean;
 }
@@ -1185,7 +1190,7 @@ export interface DesignState {
 /** A whole tile design, as written under `designs:`. */
 export interface TileDesign {
   name?: string;
-  /** Device types this design is offered for; absent means all. */
+  /** Device types this design is offered for; absent or empty means all. */
   applies_to?: DeviceProfile[];
   root: DesignNode;
   states?: DesignState[];

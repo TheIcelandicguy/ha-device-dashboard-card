@@ -19,6 +19,22 @@
  * Token from `HA_TOKEN` or `.ha-token`. Needs Chrome; set CHROME to override the
  * path.
  *
+ * Two options for comparing builds and features without touching the dashboard:
+ *
+ *   BUNDLE=<file>   serve this file in place of the card bundle the page asks
+ *                   for (any request whose path ends in ha-device-dashboard.js),
+ *                   by request interception in the headless page. Nothing is
+ *                   written to HA or to Z:. To bench master:
+ *                   `git show master:dist/ha-device-dashboard.js > <file>`.
+ *                   The run prints the bundle's size and sha256 prefix, so the
+ *                   output says which build it measured.
+ *   DESIGN=<file>   a YAML or JSON file with a `designs:` map (e.g.
+ *                   docs/examples/design-power-monitor.yaml). It is merged into
+ *                   the bench config with `design:` set to its only key, or to
+ *                   DESIGN_ID when there are several, so the design applies
+ *                   card-wide. Only devices the design's `applies_to` accepts
+ *                   draw it; the output counts the tiles that did.
+ *
  * ── What the numbers mean ────────────────────────────────────────────────────
  *
  *   first    element created, config set, hass set → updateComplete, then a
@@ -42,6 +58,8 @@ import { spawn } from 'node:child_process';
 import { readFileSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 
 const HA_URL = process.env.HA_URL || 'http://homeassistant.local:8123';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -56,6 +74,20 @@ const arg = (name, dflt) => {
 const SIZES = arg('--sizes', '25,50,100,200').split(',').map(Number).filter(Boolean);
 const GRAPHS = process.argv.includes('--graphs');
 const REPEATS = Number(arg('--repeats', '5'));
+
+// BUNDLE: serve this file instead of the page's own card bundle.
+const BUNDLE = process.env.BUNDLE ? readFileSync(process.env.BUNDLE) : null;
+// DESIGN: a designs map merged into the bench config, applied card-wide.
+let DESIGN_CFG = {};
+if (process.env.DESIGN) {
+  const text = readFileSync(process.env.DESIGN, 'utf8');
+  const parsed = process.env.DESIGN.endsWith('.json') ? JSON.parse(text)
+    : createRequire(import.meta.url)('js-yaml').load(text);
+  const ids = Object.keys(parsed.designs ?? {});
+  const pick = process.env.DESIGN_ID || ids[0];
+  if (!pick || !parsed.designs?.[pick]) throw new Error(`DESIGN has no design ${pick ?? '(none)'}; it has: ${ids.join(', ')}`);
+  DESIGN_CFG = { designs: parsed.designs, design: pick };
+}
 
 function token() {
   if (process.env.HA_TOKEN) return process.env.HA_TOKEN.trim();
@@ -114,8 +146,19 @@ const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
   const mid = ++id; pending.set(mid, { res, rej });
   ws.send(JSON.stringify({ id: mid, method, params, sessionId }));
 });
+let bundleServed = 0;
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
+  if (m.method === 'Fetch.requestPaused') {
+    const { requestId } = m.params;
+    const url = new URL(m.params.request.url);
+    const cmd = BUNDLE && url.pathname.endsWith('/ha-device-dashboard.js')
+      ? (bundleServed++, ['Fetch.fulfillRequest', { requestId, responseCode: 200, body: BUNDLE.toString('base64'),
+          responseHeaders: [{ name: 'Content-Type', value: 'text/javascript' }, { name: 'Cache-Control', value: 'no-store' }] }])
+      : ['Fetch.continueRequest', { requestId }];
+    send(cmd[0], cmd[1], m.sessionId).catch(() => { /* page closed */ });
+    return;
+  }
   if (m.id && pending.has(m.id)) {
     const { res, rej } = pending.get(m.id); pending.delete(m.id);
     m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result);
@@ -127,6 +170,7 @@ try {
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const S = (m, p) => send(m, p, sessionId);
   await S('Page.enable'); await S('Runtime.enable');
+  if (BUNDLE) await S('Fetch.enable', { patterns: [{ urlPattern: '*ha-device-dashboard.js*' }] });
   // A desktop-ish viewport: tile count per row changes layout cost.
   await S('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1200, deviceScaleFactor: 1, mobile: false });
 
@@ -151,7 +195,7 @@ try {
   }
   if (!ready) throw new Error('The card never registered — is the resource loaded on this dashboard?');
 
-  const bench = `(async (sizes, repeats, graphs) => {
+  const bench = `(async (sizes, repeats, graphs, design) => {
     const hass = document.querySelector('home-assistant').hass;
     const host = document.createElement('div');
     host.style.cssText = 'position:absolute;left:0;top:0;width:1600px';
@@ -185,7 +229,7 @@ try {
       const ids = allIds.slice(0, n);
       if (ids.length < n) { out.push({ n, skipped: 'only ' + ids.length + ' devices available' }); continue; }
       const config = Object.assign({ type:'custom:ha-device-dashboard' }, DISCOVER,
-        { devices: ids, show_graphs: graphs });
+        { devices: ids, show_graphs: graphs }, design);
 
       // ── first render ──
       const firsts = [];
@@ -239,14 +283,15 @@ try {
 
       const tiles = kept.shadowRoot ? kept.shadowRoot.querySelectorAll('.tile').length : 0;
       const nodes = kept.shadowRoot ? kept.shadowRoot.querySelectorAll('*').length : 0;
+      const designed = kept.shadowRoot ? kept.shadowRoot.querySelectorAll('.tile--designed').length : 0;
       kept.remove();
 
       const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
-      out.push({ n, tiles, nodes, churned: churn.length, first: med(firsts), update: med(updates) });
+      out.push({ n, tiles, nodes, designed, churned: churn.length, first: med(firsts), update: med(updates) });
     }
     host.remove();
     return JSON.stringify(out);
-  })(${JSON.stringify(SIZES)}, ${REPEATS}, ${GRAPHS})`;
+  })(${JSON.stringify(SIZES)}, ${REPEATS}, ${GRAPHS}, ${JSON.stringify(DESIGN_CFG)})`;
 
   const r = await S('Runtime.evaluate', { expression: bench, awaitPromise: true, returnByValue: true });
   if (r.exceptionDetails) {
@@ -256,11 +301,15 @@ try {
   const rows = JSON.parse(r.result.value);
   const pct = (ms) => `(${(ms / FRAME_MS * 100).toFixed(0)}% of a frame)`;
   console.log(`\nDOM render, real devices, 1600px viewport, graphs ${GRAPHS ? 'ON' : 'off'}`
-    + `, median of ${REPEATS}\n`);
+    + `, median of ${REPEATS}`);
+  if (BUNDLE) console.log(`bundle ${process.env.BUNDLE}: ${BUNDLE.length} bytes, sha256 ${createHash('sha256').update(BUNDLE).digest('hex').slice(0, 8)}, served ${bundleServed}x`);
+  if (DESIGN_CFG.design) console.log(`design ${DESIGN_CFG.design} card-wide`);
+  console.log('');
   for (const row of rows) {
     if (row.skipped) { console.log(`${String(row.n).padStart(4)} devices  — skipped: ${row.skipped}`); continue; }
     console.log(`${String(row.n).padStart(4)} devices  ${String(row.tiles).padStart(4)} tiles  `
-      + `${String(row.nodes).padStart(6)} nodes  (${row.churned} entities changed per update)`);
+      + `${String(row.nodes).padStart(6)} nodes  (${row.churned} entities changed per update)`
+      + (DESIGN_CFG.design ? `  ${row.designed} designed` : ''));
     console.log(`      first   ${row.first.toFixed(1).padStart(7)} ms  ${pct(row.first)}`);
     console.log(`      update  ${row.update.toFixed(1).padStart(7)} ms  ${pct(row.update)}`);
   }

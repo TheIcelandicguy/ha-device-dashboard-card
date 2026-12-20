@@ -270,6 +270,16 @@ export const IS: Translations = {
   'glance.lights_on': 'ljós kveikt',
   'glance.open_view': 'Opna {name}',
 
+  // ── Flísahönnun: hvað hlutverk sýnir ──
+  'design.on': 'Kveikt',
+  'design.off': 'Slökkt',
+  'design.open': 'Opið',
+  'design.closed': 'Lokað',
+  'design.online': 'Tengt',
+  'design.offline': 'Ótengt',
+  'design.up_to_date': 'Nýjasta útgáfa',
+  'design.update': 'Uppfærsla',
+
   // ── Villur ──
   'error.replay_needs_admin':
     'Endurtekning á ýtingu krefst stjórnandaaðgangs — Home Assistant hafnaði viðburðinum',

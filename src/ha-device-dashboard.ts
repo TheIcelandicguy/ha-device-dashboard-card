@@ -47,17 +47,18 @@ import {
   getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
-import { outputChannels, primarySwitchId } from './channels';
+import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
 import { compiledFor } from './designer/compile';
-import { resolveRoles } from './designer/roles';
-import { expandDesign, shouldFallBack } from './designer/expand';
+import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
+import { resolveRoles, type RoleLabels } from './designer/roles';
+import { expandDesign, shouldFallBack, excludedByAppliesTo } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
 import { renderAnimSvg } from './anim-icons';
-import { t, tOr, setLanguage } from './localize';
+import { t, tOr, setLanguage, getLanguage } from './localize';
 
 /** Floor for hold-to-dim: 0 would turn the light off mid-ramp. */
 const MIN_DIM = 3;
@@ -75,6 +76,9 @@ type ShellSpacing = readonly [lead: StaticValue, open: StaticValue, close: Stati
 const SHELL_BLOCK: ShellSpacing = [unsafeStatic('\n        '), unsafeStatic('\n          '), unsafeStatic('\n        ')];
 const SHELL_ALT: ShellSpacing = [unsafeStatic(''), unsafeStatic('\n      '), unsafeStatic('\n    ')];
 const SHELL_TIGHT: ShellSpacing = [unsafeStatic(''), unsafeStatic(''), unsafeStatic('')];
+/** The template strings `lit/static-html` merged for each spacing triple, kept
+ *  after the first tile so later tiles skip its per-call key building. */
+const SHELL_STRINGS = new Map<ShellSpacing, TemplateStringsArray>();
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -900,11 +904,10 @@ export class HADeviceDashboard extends LitElement {
     colorModes?: string[]; rgbColor?: [number, number, number]; whiteValue?: number;
   } | null {
     // Which entity is "the" on/off lives in channels.ts (order, config-toggle fallback).
-    const pickedId = primarySwitchId(device, this.hass.states);
-    const candidates = pickedId ? device.entities.filter(e => e.entity_id === pickedId) : [];
-    for (const e of candidates) {
-      const s = this.hass.states[e.entity_id];
-      if (!s) continue;
+    // The picked entity always has a state (channels.ts only picks those).
+    const e = primarySwitchEntity(device, this.hass.states);
+    const s = e ? this.hass.states[e.entity_id] : undefined;
+    if (e && s) {
       const attrs = s.attributes as Record<string, unknown>;
       let brightness: number | undefined;
       let colorModes: string[] | undefined;
@@ -935,8 +938,7 @@ export class HADeviceDashboard extends LitElement {
 
   /** The entity of the device's first channel of one kind, via channels.ts. */
   private _firstChannel(device: HADevice, kind: ChannelKind): HAEntity | undefined {
-    const c = outputChannels(device, this.hass.states).find(ch => ch.kind === kind);
-    return c ? device.entities.find(e => e.entity_id === c.entityId) : undefined;
+    return firstOutputEntity(device, this.hass.states, kind);
   }
 
   private _getTrv(device: HADevice): TrvInfo | null {
@@ -3439,15 +3441,34 @@ export class HADeviceDashboard extends LitElement {
     device: HADevice, areaKey: string | undefined, cls: string,
     styleObj: Record<string, string>, body: unknown, spacing: ShellSpacing,
   ): TemplateResult {
+    const v: unknown[] = [
+      cls, styleMap(styleObj),
+      (e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey),
+      (e: PointerEvent) => this._onTilePointerDown(device, e),
+      (e: PointerEvent) => this._onTilePointerUp(device, e, areaKey),
+      () => this._onTilePointerCancel(),
+      () => this._onTilePointerLeave(),
+      (e: PointerEvent) => this._onTilePointerMove(e),
+      body,
+    ];
+    // `lit/static-html` rebuilds its cache key from every string on each call,
+    // which is measurable at one call per tile per render. The merged strings
+    // never change for a spacing triple, so take them from the first call and
+    // hand them straight to `html` after that — same strings array, same
+    // template, same DOM.
+    const strings = SHELL_STRINGS.get(spacing);
+    if (strings) return html(strings, ...v);
     const [lead, open, close] = spacing;
-    return staticHtml`${lead}<div class="${cls}" style=${styleMap(styleObj)}
+    const first = staticHtml`${lead}<div class="${v[0]}" style=${v[1]}
       tabindex="0"
-      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-      @pointercancel=${() => this._onTilePointerCancel()}
-      @pointerleave=${() => this._onTilePointerLeave()}
-      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${open}${body}${close}</div>`;
+      @keydown=${v[2]}
+      @pointerdown=${v[3]}
+      @pointerup=${v[4]}
+      @pointercancel=${v[5]}
+      @pointerleave=${v[6]}
+      @pointermove=${v[7]}>${open}${v[8]}${close}</div>`;
+    SHELL_STRINGS.set(spacing, first.strings);
+    return first;
   }
 
   // ── Designed tiles ─────────────────────────────────────────────────────────
@@ -3466,6 +3487,21 @@ export class HADeviceDashboard extends LitElement {
 
   /** Set after the first designed tile that threw, so a broken render logs once. */
   private _designFailureLogged = false;
+
+  /** The words a design's readings print, in the dashboard's language. Rebuilt
+   *  only when the language changes. */
+  private _designLabelCache?: { lang: string; labels: RoleLabels };
+  private _designLabels(): RoleLabels {
+    const lang = getLanguage();
+    if (this._designLabelCache?.lang !== lang) {
+      this._designLabelCache = { lang, labels: {
+        on: t('design.on'), off: t('design.off'), open: t('design.open'), closed: t('design.closed'),
+        online: t('design.online'), offline: t('design.offline'),
+        upToDate: t('design.up_to_date'), update: t('design.update'),
+      } };
+    }
+    return this._designLabelCache.labels;
+  }
 
   /**
    * The tile drawn from a design, or null to draw the normal tile: no design in
@@ -3489,10 +3525,15 @@ export class HADeviceDashboard extends LitElement {
       const compiled = compiledFor(designs[id]);
       let body: TemplateResult;
       if (!compiled.ok) {
-        body = renderDesignError(id, compiled.errors);
+        body = renderDesignError(id, compiled.errors, device.name);
       } else {
+        // Before roles and expansion: a device outside `applies_to` falls back anyway.
+        if (excludedByAppliesTo(compiled, cin.profile)) return null;
         const states = this.hass.states as unknown as States;
-        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states);
+        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states, {
+          labels: this._designLabels(),
+          entityName: (id) => entityLabel(states[id]?.attributes?.friendly_name, device.name, id),
+        });
         if (shouldFallBack(compiled, expanded, cin.profile)) return null;
         body = renderDesign(expanded, this._designActions);
       }
@@ -3525,8 +3566,8 @@ export class HADeviceDashboard extends LitElement {
         void this._valveAction(entityId, st.state === 'open' || st.state === 'opening' ? 'close' : 'open', tap);
         return;
       }
-      // The validator never binds a toggle to these; if one arrives, do nothing.
-      if (domain === 'cover' || domain === 'climate') return;
+      // The validator only lets a toggle name these domains; if another arrives, do nothing.
+      if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) return;
       void this._toggle(entityId, st.state === 'on', tap, this._deviceOwning(entityId));
     },
     setValue: (role, entityId, value) => {

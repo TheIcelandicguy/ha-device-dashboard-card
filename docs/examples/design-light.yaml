@@ -1,0 +1,43 @@
+# A tile design for dimmable lights: the lamp's icon and name on the left, its
+# brightness as a big number, and a vertical brightness slider on the right.
+#
+# Paste the `designs:` block at the top level of the card's YAML (the YAML tab
+# in the editor, or your dashboard's raw configuration). Then pick it:
+#
+#   design: light_slider          # every tile on the card
+#
+# `design:` also works on a view, under `area_styles.<room>` (one room), under
+# `profile_styles.dimmer` (every dimmer) and under `device_styles.<device_id>`
+# (one device). `design: none` there turns off a design set further out.
+#
+# `applies_to` keeps this design to dimmers and RGB lights; a relay or a
+# thermostat keeps its normal tile. The icon reads the brightness role, so it is a
+# bulb, lit or dark. A light that cannot dim has no brightness role, so nothing in
+# this design binds on it and it keeps its normal tile. Dragging the slider to 0
+# sets 1 %, as the normal light tile's slider does; there is no switch here, so add
+# `{ type: toggle, role: state }` to the row if you want one.
+
+designs:
+  light_slider:
+    name: Light with a vertical slider
+    applies_to: [dimmer, rgb]
+    root:
+      type: row
+      style: { gap: 12, align: center, justify: between }
+      children:
+        - type: column
+          style: { gap: 4, grow: 1 }
+          children:
+            - type: row
+              style: { gap: 8 }
+              children:
+                - { type: icon, role: brightness, style: { size: l } }
+                - { type: text, source: name }
+            - { type: value, role: brightness, style: { size: xl } }
+            - { type: text, source: area, style: { color: muted, size: s } }
+        - { type: slider, role: brightness, orientation: vertical }
+    states:
+      # Quote "on" and "off": a YAML 1.1 reader turns a bare on / off into a
+      # true / false and the state would never match.
+      - when: { role: state, is: "off" }
+        style: { color: muted }
