@@ -103,6 +103,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   which is the real limit. Measured on a 276-device instance: first render
   306 ms, and a state push touching 10% of entities costs **16.4 ms — a whole
   frame**. That last number scales with *fleet size*, not with how much changed.
+- `npm run bench:render` takes two env options for comparing builds without touching
+  the dashboard: BUNDLE=\<file> serves that file in place of the card bundle (by
+  request interception; for master use `git show master:dist/ha-device-dashboard.js
+  > <file>`, never write it to `Z:`), and DESIGN=\<yaml|json> merges a `designs:`
+  map into the bench config with `design:` set card-wide (DESIGN_ID picks one).
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -175,6 +180,26 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   each rung may set (`scopeCanSet` + `whyUnavailable`), key round-tripping for
   persistence, and how devices are grouped for the picker. No DOM, no `hass`;
   tested by `npm run test:card`.
+- `src/channels.ts` — a device's channels in one fixed order, pure: `outputChannels`
+  (light / switch / cover / valve / climate; cheap, the render path), `deviceChannels`
+  (adds each channel's power and energy sensor and gives input-only hardware its
+  inputs; what the designer reads), `primarySwitchId` (what a tap toggles).
+- `src/designer/` — tile designs (`designs:` / `design:`), pure except `render.ts`.
+  Imports nothing from the card, the cascade, views or rooms.
+  - `roles.ts` — `resolveRoles` maps a device onto its roles (device roles and
+    per-channel roles) over `deviceChannels`; `readRole` / `readEntity` turn a
+    binding into text, a number and on/off.
+  - `validate.ts` — `validateDesign`: untrusted data in, a `TileDesign` or capped,
+    path-tagged errors out. Iterative walk; `MAX_DESIGN_DEPTH` 12,
+    `MAX_DESIGN_NODES` 200, `MAX_DESIGN_ERRORS` 50.
+  - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
+    the design's JSON (64 entries). The hot path.
+  - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
+    `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
+  - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
+    state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
+- `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
+  (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
   `deviceInUniversalScope`, `DiscoveryStats`), the `ProfileProvider` registry
   behind `getDeviceProfile`, `ALL_PROFILES` / `ALL_DEVICE_DOMAINS` (the pill
@@ -313,7 +338,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   family and the family fixes the layers — this replaced five ragged ladders that
   could not be stated as a rule:
   - **Tile** — device → type → room → view → card. theme, colour, tile style +
-    variant, blocks, chips, elements, graphs, energy window.
+    variant, blocks, chips, elements, graphs, energy window, tile design.
   - **Container** — room → view → card. columns, tile size, gap. No device layer:
     a grid needs something to hold it, and one device has no column count.
   - **Card chrome** — view → card. header, card surface, typography. No room
@@ -350,8 +375,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   style's* layout outranks the global one, since the global is the least specific
   thing there is.
 - **`profile_styles` is `ProfileStyle`, not `DeviceStyle`** — only theme, color,
-  tile_style, power_monitor_variant, tile_layout, sensors, show_graphs, elements
-  and energy_period are read at the per-type layer. Widening it means teaching the
+  tile_style, power_monitor_variant, tile_layout, sensors, show_graphs, elements,
+  energy_period and design are read at the per-type layer. Widening it means teaching the
   matching resolver first.
 - **Elements can be default-off.** `STYLE_ELEMENTS` entries may carry `def: false`
   (opt-in placements — `header_chips`, "Chips in the name row", on power-monitor
@@ -493,6 +518,30 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **Embedded cards get `hass` on every update**, outside the render gate —
   they read entities no discovered device owns. Every service call goes through
   `_call()`, which never rejects.
+- **A design fills the inside of the tile; the shell and the health states are the
+  card's.** `_renderDesignedTile` returns the same shell as every other style with
+  `tile--designed` added, so size, theme, accent, tap / long-press, keyboard and the
+  `offline` dimming come from the card and a design cannot change them. It returns
+  null (normal tile) for no design in force, an id not in `designs` (own keys only),
+  `shouldFallBack`, or a throw; an *invalid* design draws the error tile instead.
+  `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
+  returns undefined for it rather than falling through to a layer above.
+- **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
+  each style keeps the exact whitespace its old literal had (`SHELL_BLOCK` /
+  `SHELL_ALT` / `SHELL_TIGHT`). Do not turn the body into a nested `html` or tidy the
+  spacing: the off-state proof compares the shadow root's `innerHTML` with `master`'s
+  for the same `hass`, and a part marker or a text node changes it. It was a one-off
+  headless check, not a committed test — repeat it after touching the shell.
+- **Channel knowledge lives in `src/channels.ts`.** `outputChannels` is the cheap one
+  for the render path, `deviceChannels` is for the designer, and `primarySwitchId` is
+  what a tap toggles. A new place that needs "the device's switch" or "its n-th
+  channel" calls one of them rather than filtering `device.entities` again.
+- **`src/designer/*` imports nothing from the card, the cascade, views or rooms.**
+  Keep it that way: `validate.ts` takes `ALL_PROFILES` from `helpers.ts` and types
+  from `types.ts`, and that is all. A design supplies strings and numbers, never CSS;
+  a new node field or style key needs a row in the validator, the expander and a
+  lookup table in `render.ts`, or it is dropped. YAML 1.1 turns a bare `on` / `off`
+  into a boolean, so examples and docs quote `"on"` in `when.is`.
 - **Discovery skips `hidden` as well as `hidden_by`.** The frontend's display
   registry carries the boolean, not the reason.
 - **`shouldUpdate` decides nothing itself.** `src/update-policy.ts` holds

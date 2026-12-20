@@ -1,0 +1,49 @@
+# A tile design for relays and plugs that measure power: the device's name, then
+# one row per channel with its switch, its power in watts and a bar. One design
+# covers a 1PM, a 2PM and a 4PM alike, because `each: channels` repeats the row
+# for as many channels as the device has.
+#
+# Paste the `designs:` block at the top level of the card's YAML (the YAML tab
+# in the editor, or your dashboard's raw configuration). Then pick it:
+#
+#   design: power_rows            # every tile on the card
+#
+# `design:` also works on a view, under `area_styles.<room>` (one room), under
+# `profile_styles.relay` (every relay) and under `device_styles.<device_id>`
+# (one device). `design: none` there turns off a design set further out.
+#
+# A channel without a power sensor still gets its switch; the value and the bar
+# are dropped for it. A device that is neither a relay nor a plug keeps its
+# normal tile (`applies_to`).
+
+designs:
+  power_rows:
+    name: Power per channel
+    applies_to: [relay, plug]
+    root:
+      type: column
+      style: { gap: 8 }
+      children:
+        - type: row
+          style: { justify: between }
+          children:
+            - { type: text, source: name, style: { grow: 1 } }
+            - { type: badge, role: online }
+        - type: each
+          of: channels
+          children:
+            - type: row
+              style: { gap: 8 }
+              children:
+                - { type: toggle, role: state }
+                - { type: value, role: power, style: { size: l } }
+                - { type: bar, role: power, min: 0, max: 2300 }
+    states:
+      # Applies to every power value and bar whose own reading is above 1500 W.
+      # (It also reaches the tile's text colour, read from channel 1.)
+      - when: { role: power, above: 1500 }
+        style: { color: warn }
+      # Colours the switch of each channel that is on, and the tile's text while
+      # channel 1 is on. Quote "on": a bare on is a boolean to a YAML 1.1 reader.
+      - when: { role: state, is: "on" }
+        style: { color: accent }

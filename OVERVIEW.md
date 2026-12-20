@@ -539,6 +539,8 @@ than a blank card.
 | `profile_styles` | Record<profile, DeviceStyle> | — | Per device-type overrides ("all relays"). |
 | `style_presets` | Record<tile_style, StylePreset> | — | Default chips/blocks/variant/element-visibility per tile style. |
 | `custom_styles` | Record<key, CustomStyleDef> | — | User-defined saved styles (assigned via `tile_style: custom:<key>`). |
+| `designs` | Record<id, TileDesign> | — | Tile designs, written in YAML: a tree of nodes bound to roles (see "Designed tiles" in §7). Checked by `validateDesign`; limits are 12 levels and 200 nodes. |
+| `design` | string | — | The id of the design to draw, by id into `designs`. Tile family — also on `views[i]`, `area_styles[room]`, `profile_styles[type]` and `device_styles[id]`, nearest wins. `none` undoes one set further out; an id not in `designs` is ignored and flagged in the editor. |
 
 ### Graphs & sensor chips
 
@@ -584,7 +586,7 @@ Every visual option belongs to one of three **families**, and the family fixes
 the ladder (`src/cascade.ts`, pure functions, tested):
 
 - **Tile** — device → type → room → view → card. Theme, colour, tile style +
-  variant, blocks, chips, elements, graphs, energy window.
+  variant, blocks, chips, elements, graphs, energy window, tile design.
 - **Container** — room → view → card. Columns, tile size, gap.
 - **Card chrome** — view → card. Header, card surface, typography.
 
@@ -684,6 +686,53 @@ dashboard it is plain text. The count is the entire fix — the defaults stay.
 - **Graphs** are fetched from HA history for the selected `graph_sensors` over
   `graph_hours`, downsampled and drawn as SVG sparklines, with fetch throttling and
   a manual refresh.
+
+### Designed tiles
+
+A design (`designs:` / `design:`) replaces the *inside* of a tile; the tile
+itself is not touched. Three pure layers do the work and one thin Lit layer
+draws it, in `src/designer/`:
+
+1. **Validate and compile** — `validateDesign` takes untrusted, YAML-derived data
+   and returns a typed `TileDesign` or a list of errors (path + message). It is
+   iterative, never throws, and stops at 12 levels / 200 nodes / 50 errors.
+   `compiledFor` runs it once per design object (a `WeakMap` by identity, then a
+   64-entry cache keyed by the design's JSON) so the per-render cost of an
+   unchanged design is a lookup.
+2. **Roles** — `resolveRoles` maps a device onto its roles, built on
+   `deviceChannels` so channel order is the one the rest of the card uses;
+   `readRole` turns a binding into what a node prints (text, number, on/off,
+   available).
+3. **Expand** — `expandDesign` takes the compiled design, the device's roles and
+   the live states and returns the tree to draw: it unrolls `each` per channel,
+   drops what the device lacks, and merges matching `states` styles. It returns
+   how many role-bound leaves resolved (`bound`) so `shouldFallBack` can send a
+   device the design does not fit back to its normal tile.
+4. **Render** — `renderDesign` is the only Lit code. It reads no entity state;
+   a design supplies strings and numbers, never CSS — sizes and alignment go
+   through fixed class tables, colours through a fixed token → `--sc-*` table,
+   and numbers are clamped again where their units are added.
+
+Everything in `src/designer/` imports nothing from the card, the cascade, views
+or rooms, so it can be tested without a DOM (`npm run test:card`).
+
+The cascade key is `design`, in `src/cascade.ts`: `designId()` walks device →
+type → room → view → card and takes the first non-empty value, `none` included
+(`NO_DESIGN`), then reads it as "no design". Whether the id names an entry in
+`designs` is the card's question: `_renderDesignedTile` looks the id up by own
+key, so `constructor` never reaches the prototype.
+
+All three tile shells (the adaptive tile, the alternative styles and a designed
+tile) are one `_tileShell()`, so a handler added there reaches every style. The
+shell is built with `lit/static-html`, with a per-style spacing triple that
+reproduces the whitespace each style's markup always had. That is what the
+**off-state guarantee** rests on: with `designs` unset every tile renders the
+same shadow-root `innerHTML` as `master` for the same `hass` (checked headlessly
+when the shell was introduced; there is no committed test for it, so repeat the
+comparison after touching `_tileShell`). A card with
+no `designs` pays one falsy check per tile. An invalid design draws an error
+tile; a design that does not fit, or one that throws while drawing, falls back
+to the normal tile (a throw is logged once).
 
 ### Needs attention
 

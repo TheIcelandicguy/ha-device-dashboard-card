@@ -865,8 +865,9 @@ behaves at the wall. `step` (% of full, default 5) and `interval` (ms, default
 
 - **`profile_styles`** — keyed by profile (`relay`, `dimmer`, …): "all relays", one
   rung below `device_styles`. Accepts `theme`, `color`, `tile_style`,
-  `power_monitor_variant`, `tile_layout`, `sensors`, `show_graphs`, `elements` and
-  `energy_period` — the rest of the per-device keys are not read at this layer.
+  `power_monitor_variant`, `tile_layout`, `sensors`, `show_graphs`, `elements`,
+  `energy_period` and `design` — the rest of the per-device keys are not read at
+  this layer.
 - **`style_presets`** — keyed by tile style: defaults for every tile rendered in
   that style (`variant`, `sensors`, `tile_layout`, `elements`).
 - **`custom_styles`** — your saved named styles, assigned with `tile_style: custom:<key>`.
@@ -875,7 +876,7 @@ Full order: `device_styles` → `profile_styles` → `area_styles` → `views[i]
 `custom_styles` → `style_presets` → top-level → built-in profile default. A view
 is a full Tile-family rung: it can carry `theme`, `tile_style`,
 `power_monitor_variant`, `tile_layout`, `sensors`, `elements`, `show_graphs`,
-`energy_period` — plus the Container keys (`columns`, `tile_size`, `tile_gap`,
+`energy_period`, `design` — plus the Container keys (`columns`, `tile_size`, `tile_gap`,
 `sort_by`) and a `style` sub-object with the card-chrome colours (see the family
 table above).
 
@@ -883,6 +884,170 @@ Note on `style_presets[<style>].elements`: this is where the editor's **Global**
 scope writes its element toggles — the card-wide rung of the elements ladder.
 (Older configs that carried a stray top-level `elements` key are migrated into
 the right preset automatically.)
+
+---
+
+## Designs
+
+A **design** is a tile layout you write once, in YAML, and give to every device of
+a kind. It is a small tree of nodes — rows, columns, a name, a number, a bar, a
+switch — and each node reads a **role** (`power`, `brightness`, `state`…) instead
+of an entity id. The card works out which entity plays that role on each device,
+so one design covers a 1PM, a 2PM and a 4PM alike, and a light from any
+integration. Use one when the built-in tile styles are close but not the tile you
+want.
+
+Designs are written in YAML for now. The editor has a **Design** picker (Design tab
+→ Tile, at any scope) once the card has at least one design: it lists them, shows
+what the chosen one applies to and lists its errors.
+
+Two examples to copy, each a complete snippet with the `design:` line to go with it:
+
+- [`docs/examples/design-light.yaml`](docs/examples/design-light.yaml) — a dimmer or
+  RGB light: icon, name, brightness as a big number and a vertical brightness slider
+- [`docs/examples/design-power-monitor.yaml`](docs/examples/design-power-monitor.yaml) —
+  a relay or plug: name, then one row per channel with a switch, its power and a
+  power bar
+
+### `designs` and `design`
+
+```yaml
+designs:
+  power_rows:
+    name: Power per channel          # optional; the picker shows it
+    applies_to: [relay, plug]        # optional; leave out for every device type
+    root:
+      type: column
+      children:
+        - { type: text, source: name }
+        - type: each
+          of: channels
+          children:
+            - type: row
+              children:
+                - { type: toggle, role: state }
+                - { type: value, role: power }
+                - { type: bar, role: power, max: 2300 }
+    states:
+      - when: { role: power, above: 1500 }
+        style: { color: warn }
+
+design: power_rows                   # every tile on the card
+```
+
+`designs` is a map of id → design. `design: <id>` picks one, and it sits on the same
+ladder as every other tile setting: **device** (`device_styles`) → **type**
+(`profile_styles`) → **room** (`area_styles`) → **view** → **card**. The most
+specific layer that sets one wins. `design: none` is a value like any other, so a
+room or a device can switch off a design set above it.
+
+### Nodes
+
+| Node | What it draws |
+|---|---|
+| `row`, `column` | Children side by side, or stacked |
+| `grid` | Children in `columns` equal columns (1–6) |
+| `each` | Its children, repeated once per channel (`of: channels`) |
+| `text` | A `source` — `name`, `area` or `model` — or your own `text` |
+| `icon` | An icon that follows the role (on/off), or a generic one for a fixed `entity` |
+| `value` | A reading as text, with an optional `unit` |
+| `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
+| `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline) |
+| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does) |
+| `slider` | A slider bound to `brightness`, `cover` or `climate`; `min` / `max` set its range and `orientation: vertical` stands it up |
+| `spacer` | Flexible empty space |
+
+A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A
+fixed entity is drawn even when it is missing (as `—`); a role the device does not
+have drops the node instead.
+
+### Roles
+
+Roles that belong to the **whole device**:
+
+| Role | Reads |
+|---|---|
+| `battery`, `signal`, `temperature`, `humidity` | The device's sensor of that device class |
+| `online` | Whether the device is reachable — Online or Offline |
+| `update` | The device's update entity: the new version when there is one, else "Up to date" |
+
+Roles a device has **once per channel**:
+
+| Role | Reads |
+|---|---|
+| `state` | A light, switch or valve being on or off |
+| `power`, `energy` | That channel's power and energy sensors |
+| `brightness` | A dimmable light's brightness, 0–100 % |
+| `cover` | A cover's position |
+| `climate` | A thermostat's target temperature |
+| `input` | An input channel — on an i3, i4 or UNI, one per input |
+
+### Channels: `each` and `channel`
+
+A device's channels are its lights, switches, covers, valves and thermostats in the
+card's usual order (an input-only device has one channel per input). On a channel
+role, `channel: 2` means the second channel, counting from 1; without it a node
+reads channel 1. `each` with `of: channels` repeats its children once per channel
+and each repeat reads its own channel, so one `each` holding a `toggle` and a
+`value` draws a row per relay on a 1PM, a 2PM or a 4PM. In a row or grid the
+repeats sit side by side, in a column they stack. `channel` is not allowed inside an
+`each`, and an `each` cannot sit inside another `each`. A channel the device does
+not have drops its nodes, and a row left empty drops with them.
+
+### `states`
+
+`states` restyles a design while a role reads a certain way. Each entry is a `when`
+— a `role`, optionally a `channel`, and `is`, `above` or `below` — and a `style`.
+`is` compares the entity's own state (`"on"`, `"off"`, `"unavailable"`, …) and takes
+a word or a list of words; **quote `"on"` and `"off"`**, because a bare `on` is
+`true` to a YAML 1.1 reader. `above` and `below` compare the number the role reads
+(watts, percent).
+
+When a state matches, its style lands in two places and nowhere else:
+
+- **the tile as a whole** — the design's outermost frame, judged on the role's
+  channel 1 unless `when` names a channel, with every matching state merged in
+  order, the later winning;
+- **every `value`, `icon`, `bar`, `toggle` or `slider` bound to that same role**
+  (and that channel, if `when` names one) **whose own reading matches** — so inside an
+  `each`, each channel is coloured by its own power.
+
+Rows, columns and nodes bound to other roles keep their own style.
+
+### Style
+
+A node and a state may carry these and nothing else:
+
+| Key | Values |
+|---|---|
+| `color`, `background` | A token: `accent`, `text`, `muted`, `surface`, `warn`, `ok` |
+| `gap`, `padding` | 0–32 (px) |
+| `align`, `justify` | `align`: `start`, `center`, `end`, `stretch`; `justify`: `start`, `center`, `end`, `between` |
+| `size` | `xs`, `s`, `m`, `l`, `xl` |
+| `grow` | 0–4: how much of the spare room the node takes |
+
+Colours are tokens, never hex codes, so a design follows the theme: `accent` is the
+theme accent, `text` and `muted` are the primary and secondary text, `surface` is the
+fill sensor chips use, `warn` is the alert colour the offline dot uses and `ok` is
+the online colour.
+
+### Limits, and when a design does not apply
+
+A design may be 12 levels deep and 200 nodes in all.
+
+- **It does not fit this device** — the device's type is not in `applies_to`, none
+  of its roles exist on the device, or nothing is left to draw: the device keeps its
+  normal tile, silently.
+- **It has a mistake** — a misspelt role, a `toggle` on the wrong role, too many
+  levels: every tile that uses it shows the first few errors with the path to the
+  offending line, until it is fixed. The editor's Conflicts panel and picker list
+  them too.
+- **`design` names an id that is not under `designs`** — it is ignored and the tiles
+  draw normally. The Conflicts panel and the picker say so.
+
+A design fills the **inside** of the tile. The tile itself — its size, theme and
+accent, tapping it to open the device, long-press, and the dimmed look of an offline
+device — stays the card's.
 
 ---
 

@@ -243,6 +243,7 @@
       { "key": "graph_style.bar_radius", "type": "number", "default": "1.5", "fn": "Corner radius of the bars when graph_style.type is 'bar'." },
       { "key": "theme", "type": "ThemePreset", "default": "'warm_dusk' (seeded by getStubConfig)", "fn": "Palette base under `style` — every colour `style` omits comes from the preset. Picking a theme CLEARS the palette out of `style`, so `theme` stays authoritative. 'custom' applies no base (the colours in `style` are the theme); 'ha' applies no palette either but points every colour at Home Assistant's own theme variables, so the card follows the active HA theme including light/dark. Also settable per view and per room." },
       { "key": "style_presets", "type": "Record<TileStyle, StylePreset>", "default": "none", "fn": "Per-tile-style presets (variant / sensors / tile_layout / elements) applied to every tile rendered in that style. Sits below device/area overrides in the cascade. The `elements` sub-key is no longer YAML-only: the Design tab's Global-scope element toggles write style_presets[<style>].elements. variant / sensors / tile_layout at this level remain YAML-only." },
+      { "key": "designs", "type": "Record<id, TileDesign>", "default": "none", "fn": "Tile designs, keyed by id: a tree of nodes (row, column, grid, each, text, icon, value, bar, badge, toggle, slider, spacer) bound to roles, with optional applies_to and states. Chosen per scope with `design: <id>` (the Design picker lists them). Checked by validateDesign: 12 levels, 200 nodes. See docs/examples/." },
       { "key": "style.button_shape / button_variant / button_size", "type": "ButtonShape / ButtonVariant / ButtonSize", "default": "pill / fill / md", "fn": "Global ON/OFF button styling. Only the per-room equivalents (area_styles[name].button*) have editor controls." }
     ],
     "view": [
@@ -259,6 +260,7 @@
       { "key": "area_styles[name].accentColor", "type": "string", "default": "inherit", "fn": "Accent colour for tiles in this room." },
       { "key": "area_styles[name].boxShadow", "type": "BoxShadow", "default": "none", "fn": "Room block shadow preset." },
       { "key": "area_styles[name].tile_style / power_monitor_variant", "type": "TileStyle / PowerMonitorVariant", "default": "inherit", "fn": "Per-room tile style override — a real cascade rung (device → type → area → view → global). The Design tab's Tile family offers the picker at every scope, room included." },
+      { "key": "area_styles[name].design", "type": "string", "default": "inherit", "fn": "Tile design for this room's tiles, by id into `designs`; `none` undoes one set at the view or card. Tile family: device → type → room → view → card." },
       { "key": "area_styles[name].elements", "type": "Record<string, boolean>", "default": "per STYLE_ELEMENTS (visible unless the entry declares def: false, e.g. header_chips)", "fn": "Per-element visibility for tiles in this room. The Design tab's Elements row is available at every scope (global / view / room / type / device); toggles seed from the inherited value." }
     ],
     "device": [
@@ -308,6 +310,7 @@
         { "name": "Per-device style panel", "controls": [
           { "control": "This device / All options", "fn": "Scope the panel to the controls that do something for this device (its own sensor chips, the blocks it can render, energy only when it meters energy) or show the card's full option surface. Viewer-local, never written to YAML.", "key": "—", "scope": "local", "default": "This device", "advanced": false },
           { "control": "Tile layout style", "fn": "Pick tile render style (Default clears override)", "key": "device_styles[id].tile_style", "scope": "device", "default": "'default'", "advanced": false },
+          { "control": "Design", "fn": "Tile design for this device only; None undoes one set above", "key": "device_styles[id].design", "scope": "device", "default": "inherit", "advanced": false },
           { "control": "Power-monitor variant", "fn": "Sub-variant when style = power-monitor", "key": "device_styles[id].power_monitor_variant", "scope": "device", "default": "'big-number'", "advanced": false },
           { "control": "Type", "fn": "Override auto-detected device profile", "key": "device_styles[id].profile", "scope": "device", "default": "Auto", "advanced": false },
           { "control": "Accent colour", "fn": "Per-device accent colour", "key": "device_styles[id].color", "scope": "device", "default": "#f4601e", "advanced": false },
@@ -331,6 +334,7 @@
         ]},
         { "name": "Per-type panel (All <type>s)", "controls": [
           { "control": "Tile layout style", "fn": "Style for every device of this profile", "key": "profile_styles[type].tile_style", "scope": "device", "default": "inherit", "advanced": false },
+          { "control": "Design", "fn": "Tile design for every device of this profile; None undoes one set above", "key": "profile_styles[type].design", "scope": "device", "default": "inherit", "advanced": false },
           { "control": "Power-monitor variant", "fn": "Sub-variant when style = power-monitor", "key": "profile_styles[type].power_monitor_variant", "scope": "device", "default": "'big-number'", "advanced": false },
           { "control": "Sparkline graphs", "fn": "Per-profile sparkline override (inherit / on / off)", "key": "profile_styles[type].show_graphs", "scope": "device", "default": "inherit", "advanced": false },
           { "control": "Style elements", "fn": "Element visibility for every device of this profile", "key": "profile_styles[type].elements", "scope": "device", "default": "per STYLE_ELEMENTS (visible unless def: false; header_chips is opt-in)", "advanced": false },
@@ -370,6 +374,7 @@
         ]},
         { "name": "Per-view layout overrides", "controls": [
           { "control": "Tile style", "fn": "Override tile render style (Default → inherit)", "key": "views[i].tile_style", "scope": "view", "default": "inherit", "advanced": true },
+          { "control": "Design", "fn": "Tile design for this view's tiles — outranks the card's. None undoes a design set at the card.", "key": "views[i].design", "scope": "view", "default": "inherit", "advanced": false },
           { "control": "Power-monitor variant", "fn": "Sub-variant when style = power-monitor", "key": "views[i].power_monitor_variant", "scope": "view", "default": "big-number", "advanced": true },
           { "control": "Columns (+ ↺)", "fn": "Override grid columns for this view", "key": "views[i].columns", "scope": "view", "default": "inherit → 3", "advanced": true },
           { "control": "Tile size", "fn": "Override tile size (inherit clears)", "key": "views[i].tile_size", "scope": "view", "default": "inherit", "advanced": true }
@@ -525,6 +530,7 @@
           { "control": "💾 Save (colours)", "fn": "Save the colours currently rendering — the preset behind `theme` plus any style overrides — as a named palette in this browser", "key": "localStorage", "scope": "local", "default": "—", "advanced": false },
           { "control": "🎲 Random / ✨ Surprise me", "fn": "Roll a colour scheme — a random built-in preset, or a palette generated from a random hue with every text colour contrast-checked (WCAG 7:1 primary, 4.5:1 secondary). Current colours are stashed under ★ Saved first.", "key": "theme / style.*", "scope": "global", "default": "—", "advanced": false },
           { "control": "Default tile style (+ ↺)", "fn": "Global default tile layout style", "key": "tile_style", "scope": "global", "default": "adaptive", "advanced": false },
+          { "control": "Design", "fn": "Card-wide tile design, by id into `designs` (written in YAML). Appears once the card has at least one design; \"No design\" leaves the card on its normal tiles.", "key": "design", "scope": "global", "default": "none", "advanced": false },
           { "control": "Power-monitor variant", "fn": "Sub-variant for the default tile style", "key": "power_monitor_variant", "scope": "global", "default": "big-number", "advanced": false },
           { "control": "Open Tiles →", "fn": "Jump to Design → Tiles (Global scope), where Smart tile styles and Native controls live", "key": "none", "scope": "local", "default": "—", "advanced": false },
           { "control": "Default columns", "fn": "Default grid columns", "key": "columns", "scope": "global", "default": "3", "advanced": false },

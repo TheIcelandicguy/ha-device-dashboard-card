@@ -2967,6 +2967,37 @@ try {
         [ex(d, pm, pmS()).x.root?.children?.map(k => k.text), ex(d, ht, htS).x.root?.children?.map(k => k.text)],
         [['pm', 'Eldhús', 'Shelly Plus 1PM', 'On', 'New'], ['ht', 'New']]);
     }
+
+    // The two example files under docs/examples are what users paste, so they
+    // must stay valid and must draw something on a device they were written for.
+    {
+      let yml = null;
+      try { yml = req('js-yaml'); } catch { yml = null; }
+      if (!yml) console.log('  - js-yaml not installed; example designs skipped');
+      else {
+        const lamp = dev('lamp', [E('light.stofa_lampi')], { area: 'Stofa', model: 'Shelly Plus Dimmer' });
+        const lampS = { 'light.stofa_lampi': { state: 'on', attributes: { brightness: 128, supported_color_modes: ['brightness'] } } };
+        const cases = [
+          ['design-light.yaml', 'light_slider', ['dimmer', 'rgb'], lamp, lampS],
+          ['design-power-monitor.yaml', 'power_rows', ['relay', 'plug'], p2, p2S],
+        ];
+        for (const [file, id, types, device, states] of cases) {
+          const doc = yml.load(readFileSync(join('docs', 'examples', file), 'utf8'));
+          const raw = doc?.designs?.[id];
+          const v = dv.validateDesign(raw);
+          eq(`${file} holds exactly one design, and it validates`,
+            [Object.keys(doc?.designs ?? {}), v.ok, v.ok ? undefined : v.errors], [[id], true, undefined]);
+          const { c, x } = ex(raw, device, states);
+          eq(`${file} expands to a drawn tile with bound roles on its own device type`,
+            [x.root !== null, x.bound > 0, raw.applies_to, xp.shouldFallBack(c, x, types[0])], [true, true, types, false]);
+        }
+        // One design covers any channel count: the power rows repeat per channel.
+        const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
+        const rows = x => x.root?.children?.filter(k => k.type === 'column').length;
+        eq('the power-monitor example draws one row per channel (1PM: 1, 2PM: 2)',
+          [rows(ex(raw2, pm, pmS()).x), rows(ex(raw2, p2, p2S).x)], [1, 2]);
+      }
+    }
   }
 
   // ── designer cascade ────────────────────────────────────────────────────────
