@@ -984,8 +984,12 @@ Roles a device has **once per channel**:
 
 ### Channels: `each` and `channel`
 
-A device's channels are its lights, switches, covers, valves and thermostats in the
-card's usual order (an input-only device has one channel per input). On a channel
+A device's channels are its lights, switches, covers, valves and thermostats: lights
+first, then relay-shaped switches (`…_switch_0`, `…_relay`, `…_output`), then the
+rest, each group in the order Home Assistant registered the entities — normally
+channel 0 first, and that order survives renaming an entity. Channel 1 is always the
+entity the normal tile treats as the device's on/off (an input-only device has one
+channel per input). On a channel
 role, `channel: 2` means the second channel, counting from 1; without it a node
 reads channel 1. `each` with `of: channels` repeats its children once per channel
 and each repeat reads its own channel, so one `each` holding a `toggle` and a

@@ -2419,15 +2419,19 @@ try {
     eq('a 1PM has one switch channel with its power and energy', pm,
       [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0', power: 'sensor.pm_switch_0_power', energy: 'sensor.pm_switch_0_energy' }]);
 
-    // 2PM, entities listed out of order
+    // 2PM, sensors listed out of order
     const p2 = [
-      E('switch.x_switch_1'), E('switch.x_switch_0'),
+      E('switch.x_switch_0'), E('switch.x_switch_1'),
       E('sensor.x_switch_1_power'), E('sensor.x_switch_0_power'),
     ];
     const p2c = chn.deviceChannels(dev('x', p2), S(p2, { 'sensor.x_switch_1_power': 'power', 'sensor.x_switch_0_power': 'power' }));
-    eq('a 2PM has two channels in number order, each with its own power',
+    eq('a 2PM has two channels in registry order, each with its own power',
       p2c.map(c => [c.index, c.entityId, c.power]),
       [[1, 'switch.x_switch_0', 'sensor.x_switch_0_power'], [2, 'switch.x_switch_1', 'sensor.x_switch_1_power']]);
+    // The registry order wins over the number in the id, as `_getPrimarySwitch` did.
+    const p2r = [E('switch.y_switch_1'), E('switch.y_switch_0')];
+    eq('channel order is the registry order even when the ids say otherwise',
+      chn.outputChannels(dev('y', p2r), S(p2r)).map(c => c.entityId), ['switch.y_switch_1', 'switch.y_switch_0']);
 
     // RGBW2 in two-light mode
     const rg = [E('light.rg_light_0'), E('light.rg_light_1'), E('sensor.rg_power')];
@@ -2459,11 +2463,18 @@ try {
       chn.outputChannels(dev('pm', pmEnts), S(pmEnts, pmCls)), [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0' }]);
     eq('outputChannels of an i4 is empty', chn.outputChannels(dev('i4', i4e), S(i4e, i4cls)), []);
 
-    // renamed ids carry no channel number: keep them all, entity_id order
+    // renamed ids carry no channel number: keep them all, in registry order
     const rn = [E('switch.zeta_lamp'), E('switch.alpha_lamp'), E('switch.mid_lamp')];
-    eq('outputs with renamed ids are all kept, in entity_id order',
+    eq('outputs with renamed ids are all kept, in registry order',
       chn.deviceChannels(dev('rn', rn), S(rn)).map(c => c.entityId),
-      ['switch.alpha_lamp', 'switch.mid_lamp', 'switch.zeta_lamp']);
+      ['switch.zeta_lamp', 'switch.alpha_lamp', 'switch.mid_lamp']);
+    eq('a 2PM whose relays were renamed keeps the registry-first one as its on/off',
+      chn.primarySwitchId(dev('rn', rn), S(rn)), 'switch.zeta_lamp');
+    for (const kind of ['cover', 'valve', 'climate']) {
+      const two = [E(`${kind}.zeta_side`), E(`${kind}.alpha_side`)];
+      eq(`a dual ${kind} with renamed ids: the first ${kind} is the registry-first one`,
+        chn.firstOutputEntity(dev('d' + kind, two), S(two), kind)?.entity_id, `${kind}.zeta_side`);
+    }
 
     const mx = [E('switch.kitchen'), E('switch.x_switch_1'), E('sensor.x_switch_1_power'), E('sensor.k_power')];
     const mxc = chn.deviceChannels(dev('mx', mx), S(mx, { 'sensor.x_switch_1_power': 'power', 'sensor.k_power': 'power' }));
@@ -2487,12 +2498,18 @@ try {
         .sort((a, b) => oldRank(a) - oldRank(b))[0];
       const mineId = chn.primarySwitchId(d, states);
       const mine = mineId ? { entityId: mineId } : null;
+      // `_getCover` / `_getValve` / `_getTrv` on master: the first entity of the domain.
+      for (const kind of ['cover', 'valve', 'climate']) {
+        const was = ents.find(e => e.domain === kind)?.entity_id;
+        const now = chn.firstOutputEntity(d, states, kind)?.entity_id;
+        if (was !== now) bad.push(`${row.name}: ${kind} old ${was} new ${now}`);
+      }
       if (!old) { if (mine) bad.push(`${row.name}: gained ${mine.entityId}`); return; }
       compared++;
       if (!mine || mine.entityId !== old.entity_id) bad.push(`${row.name}: old ${old.entity_id} new ${mine?.entityId}`);
     });
-    ok('the first channel is the primary switch for every fixture device', bad.length === 0 && compared > 20,
-      `${compared} compared; ${bad.join('; ')}`);
+    ok('the first channel is the primary switch for every fixture device (and the first cover / valve / climate is master\'s)',
+      bad.length === 0 && compared > 20, `${compared} compared of ${rows.length}; ${bad.join('; ')}`);
   }
 
   // ── designer roles ──────────────────────────────────────────────────────────

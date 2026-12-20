@@ -33,8 +33,9 @@ export function isConfigSwitch(entityId: string): boolean {
   return /aioshelly_ble|ble_integration|bluetooth_gateway/i.test(entityId);
 }
 
-/** Candidate order: a light, then a relay-shaped switch id, then anything else.
- *  This is the ranking `_getPrimarySwitch` used, so the first channel is still the
+/** Candidate order: a light, then a relay-shaped switch id, then anything else;
+ *  within a rank, registry order. This is the ranking `_getPrimarySwitch` used
+ *  (a stable sort over `device.entities`), so the first channel is still the
  *  entity the tile has always treated as the device's on/off. */
 function rank(e: HAEntity): number {
   if (e.domain === 'light') return 0;
@@ -52,10 +53,12 @@ function sensorClass(e: HAEntity, states: States): unknown {
  *  primary switch, cover, valve, thermostat, relay rows); the card's device
  *  objects are cached across state pushes and Home Assistant replaces
  *  `hass.states` on every push, so this computes each device's list once per
- *  render. Module-level and weakly held, so the module stays pure in effect: the
- *  same inputs give the same answer, nothing is kept alive, and a `states`
- *  object mutated in place (which HA never does) is the only way to see a stale
- *  list. Callers must not mutate the returned array. */
+ *  render. Module-level and keyed weakly by device, so the module stays pure in
+ *  effect: the same inputs give the same answer. Each entry does hold the last
+ *  `states` object it was computed against, so one `hass.states` per live device
+ *  stays reachable until that device's next render or until the device itself is
+ *  dropped. A `states` object mutated in place (which HA never does) is the only
+ *  way to see a stale list. Callers must not mutate the returned array. */
 interface OutputMemo {
   states: States;
   entities: HAEntity[];
@@ -75,11 +78,12 @@ function memoFor(device: HADevice, states: States): OutputMemo {
       && !e.entity_category
       && !isConfigSwitch(e.entity_id)
       && !!states[e.entity_id])
-    .map(e => ({ e, rank: rank(e), num: outputChannelNumber(e.entity_id) }))
-    .sort((a, b) =>
-      a.rank - b.rank
-      || (a.num ?? Infinity) - (b.num ?? Infinity)
-      || (a.e.entity_id < b.e.entity_id ? -1 : a.e.entity_id > b.e.entity_id ? 1 : 0));
+    .map((e, i) => ({ e, rank: rank(e), i }))
+    // Rank, then registry order — never the entity id. The registry lists a
+    // device's entities in creation order (channel 0 first), and that order
+    // survives a rename; an id-based tiebreak made a 2PM whose relays were
+    // renamed pick the alphabetically first one as its on/off.
+    .sort((a, b) => a.rank - b.rank || a.i - b.i);
   const memo: OutputMemo = {
     states,
     entities: device.entities,
