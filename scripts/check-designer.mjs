@@ -75,7 +75,10 @@ const dev = (id, name, model, area, n, extra = {}) => ({
 });
 const W = (v) => st(String(v), { device_class: 'power', unit_of_measurement: 'W' });
 
-function fakeFleet() {
+/** `fan` adds a plug with a fan on it: the only device that makes the card's
+ *  delegate notice (native controls are off) draw. Kept out of the main fleet so
+ *  the other sections' device picks stay as they are. */
+function fakeFleet(fan = false) {
   const devices = {
     pm1: dev('pm1', 'Eldhús relay', 'Shelly Plus 1PM', 'eldhus', 21),
     pm2: dev('pm2', 'Stofa relay', 'Shelly Plus 1PM', 'stofa', 22),
@@ -88,6 +91,7 @@ function fakeFleet() {
     // discovery notice the designer's cards must not show.
     hue: { id: 'hue', name: 'Gangur pera', manufacturer: 'Signify', model: 'Hue bulb', area_id: 'stofa', identifiers: [['hue', 'x1']] },
   };
+  if (fan) devices.fan = dev('fan', 'Stofa vifta', 'Shelly Plus Plug S', 'stofa', 28);
   const rows = [
     ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
     ['sensor.eldhus_relay_switch_0_power', 'pm1', W(42.5)],
@@ -107,6 +111,9 @@ function fakeFleet() {
     ['sensor.badherbergi_ht_humidity', 'ht', st('48', { device_class: 'humidity', unit_of_measurement: '%' })],
     ['light.gangur_pera', 'hue', st('on', { friendly_name: 'Gangur pera', brightness: 200, supported_color_modes: ['brightness'] })],
   ];
+  if (fan) rows.push(
+    ['switch.stofa_vifta_switch_0', 'fan', st('on', { friendly_name: 'Stofa vifta' })],
+    ['fan.stofa_vifta', 'fan', st('on', { friendly_name: 'Stofa vifta vifta', percentage: 50, percentage_step: 25, supported_features: 1 })]);
   const states = {};
   const entities = {};
   for (const [id, device, s] of rows) {
@@ -217,7 +224,7 @@ const srv = createServer((req, res) => {
     if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
     return js(mode === 'stale' ? STALE : DESIGNER);
   }
-  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet())); }
+  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1'))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
     <body><script type="module" src="${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}"></script></body></html>`);
@@ -230,8 +237,8 @@ const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_styl
   views: [{ id: 'allt', name: 'Allt' }], header_cards: [{ type: 'markdown', content: 'x' }] };
 
 /** The fake hass (spies, user data in memory) and the editor, on its Design tab. */
-const MOUNT = (config) => `(async () => {
-  const snap = await (await fetch('/fleet.json')).json();
+const MOUNT = (config, fan = false) => `(async () => {
+  const snap = await (await fetch('/fleet.json${fan ? '?fan=1' : ''}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__docEsc++; });
@@ -295,6 +302,16 @@ const design = (p) => p.evaluate(`JSON.parse(JSON.stringify(${WB}.design))`);
 const kinds = (d) => d.root.children.map(c => c.type + (c.role ? ':' + c.role : c.source ? ':' + c.source : ''));
 const actuations = (p) => p.evaluate(`window.__calls.filter(c => c.kind === 'service' || (c.kind === 'ws' && c.msg.type === 'fire_event'))`);
 const lastConfig = (p) => p.evaluate('window.__configs.at(-1) ?? null');
+/** Which of the card's two notices a card draws. Both use `.delegate-notice`;
+ *  the icon tells them apart: ⌕ discovery, ◈ delegate (native controls). */
+const NOTICES = `[...c.shadowRoot.querySelectorAll('.delegate-notice')].map(n => {
+  const i = n.querySelector('.dn-icon')?.textContent.trim(); return i === '⌕' ? 'discovery' : i === '◈' ? 'delegate' : 'other:' + i; })`;
+const noticesOf = (p, card) => p.evaluate(`(() => { const c = ${card}; return c ? ${NOTICES} : ['no card']; })()`);
+/** The same config and hass on a fresh card the designer did not make. */
+const controlNotices = (p, card) => p.evaluate(`(async () => { const c = document.createElement('ha-device-dashboard');
+  c.setConfig(${card}._config); c.hass = window.__hass; c.style.display = 'none'; document.body.appendChild(c);
+  await c.updateComplete; await new Promise(r => setTimeout(r, 200)); await c.updateComplete;
+  const out = ${NOTICES}; c.remove(); return out; })()`);
 const setInput = (p, root, sel, value, ev = 'input') => p.evaluate(`(() => { const i = ${root}.querySelector(${JSON.stringify(sel)});
   i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event(${JSON.stringify(ev)}, { bubbles: true })); return 1; })()`).then(() => p.evaluate(settle));
 
@@ -312,11 +329,11 @@ async function openDesigner(p) {
   return s;
 }
 
-async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800]) {
+async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false) {
   const p = await browser.page(...size);
   await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}` });
   await sleep(700);
-  await p.evaluate(MOUNT(config));
+  await p.evaluate(MOUNT(config, fan));
   return p;
 }
 
@@ -404,14 +421,11 @@ try {
   check('Live controls is off, and its warning is not shown', await p.evaluate(`!${PR}.querySelector('#dz-live').checked && !${PR}.querySelector('.live-warn')`));
 
   section('notices: neither designer card shows one');
-  const noticeOf = (card) => p.evaluate(`!!${card}.shadowRoot.querySelector('.delegate-notice')`);
-  check('the workbench tile shows no discovery or delegate notice', !(await noticeOf(BCARD)));
-  check('the preview shows no discovery or delegate notice', !(await noticeOf(PCARD)));
-  const control = await p.evaluate(`(async () => { const c = document.createElement('ha-device-dashboard');
-    c.setConfig(${PCARD}._config); c.hass = window.__hass; c.style.display = 'none'; document.body.appendChild(c);
-    await c.updateComplete; await new Promise(r => setTimeout(r, 200)); await c.updateComplete;
-    const has = !!c.shadowRoot.querySelector('.delegate-notice'); c.remove(); return has; })()`);
-  check('(control: the same card without the designer\'s two fields does show the notice, so the two checks above can fail)', control);
+  check('the workbench tile shows no discovery or delegate notice', (await noticesOf(p, BCARD)).length === 0, JSON.stringify(await noticesOf(p, BCARD)));
+  check('the preview shows no discovery or delegate notice', (await noticesOf(p, PCARD)).length === 0, JSON.stringify(await noticesOf(p, PCARD)));
+  const control = await controlNotices(p, PCARD);
+  check('(control: the same card without the designer\'s two fields shows the discovery notice, so the two checks above can fail)',
+    control.includes('discovery'), JSON.stringify(control));
 
   section('layout at 1280 × 800');
   const lay = await p.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const wb = r(${WB}), pv = r(${PV});
@@ -710,6 +724,24 @@ try {
   check('nothing on this page made a service call', (await actuations(q)).length === 0, JSON.stringify(await actuations(q)));
   check('no uncaught exception on the page', q.errors.length === 0, JSON.stringify(q.errors));
   await q.close();
+
+  section('notices on a design for a device with native controls (fan)');
+  const fanCfg = { ...CONFIG, designs: { vifta: { name: 'Vifta', applies_to: ['plug'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } } } };
+  const f = await newPage('dist', fanCfg, [1280, 800], true);
+  await openDesigner(f);
+  await click(f, R, '.dash .row[data-id="vifta"] .open');
+  await sleep(300); await f.evaluate(settle); await sleep(300); await f.evaluate(settle);
+  check('(both designer cards show the fan device)',
+    await f.evaluate(`${BCARD}?._config.devices.join() === 'fan' && ${PCARD}?._config.devices.join() === 'fan'`),
+    await f.evaluate(`JSON.stringify([${BCARD}?._config.devices, ${PCARD}?._config.devices])`));
+  const fanControl = await controlNotices(f, PCARD);
+  check('control: the same card without the designer\'s fields shows both the discovery and the delegate notice',
+    fanControl.includes('discovery') && fanControl.includes('delegate'), JSON.stringify(fanControl));
+  check('the workbench tile shows neither notice', (await noticesOf(f, BCARD)).length === 0, JSON.stringify(await noticesOf(f, BCARD)));
+  check('the preview shows neither notice', (await noticesOf(f, PCARD)).length === 0, JSON.stringify(await noticesOf(f, PCARD)));
+  check('nothing on this page made a service call', (await actuations(f)).length === 0, JSON.stringify(await actuations(f)));
+  check('no uncaught exception on the page', f.errors.length === 0, JSON.stringify(f.errors));
+  await f.close();
 
   section('layout at 900 px: stacked');
   const n = await newPage('dist', CONFIG, [900, 800]);

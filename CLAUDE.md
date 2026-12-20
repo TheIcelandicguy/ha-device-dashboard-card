@@ -604,8 +604,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   those fields in the card must change `card-host.ts` too.
 - **The designer writes the No room rung to `area_styles['No Area']`** — the key
   the cascade reads for unassigned devices — never to `''` (`NO_AREA`, the view
-  filter's key). Use on writes one id at a rung; a rung that already holds a
-  list is shown read-only and left alone.
+  filter's key). Use on (`setUseOn` in `config-ops.ts`) adds the id to a
+  rung's list: after the ids already there and before a `none`, never twice; a
+  single id is written as a string. It is the *editor's* Design row that writes
+  one id and shows a list it finds at a scope read-only.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment

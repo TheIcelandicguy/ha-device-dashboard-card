@@ -259,7 +259,8 @@ src/
                         Sends only hdd-dz-edit { design }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
-                        (pinned first; up to 4) with previewConfig, a Pin a
+                        (pinned devices always included; up to 4, drawn in
+                        the card's own order) with previewConfig, a Pin a
                         device picker, "No devices of this kind" when there
                         are none, one line naming the devices the draft does
                         not fit (they draw their normal tile), and Live
