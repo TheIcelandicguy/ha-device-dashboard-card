@@ -1,0 +1,244 @@
+/**
+ * What the designer's shell shows, worked out without the DOM: the fleet as the
+ * designer needs it (each device's kind and room), the two design lists, the
+ * "Use on" choices with their ticks, and the words for where a design is used.
+ *
+ * The Lit element (`designer.ts`) only renders these and calls the store and
+ * `config-ops.ts`; anything that decides something lives here, where
+ * `npm run test:card` reaches it.
+ *
+ * Pure: no DOM, no Lit, no `hass` calls.
+ */
+import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import { PROFILE_LABELS, getDeviceProfile, nameWords } from '../helpers';
+import { areaKeyUniverse } from '../room-filter';
+import { NO_AREA } from '../view-filter';
+import type { DesignScope } from '../design-scope';
+import { isPlainObject } from '../import-guards';
+import { publishedStatus, usesOf, type UseOn } from './config-ops';
+import type { PrivateDesign } from './store';
+
+type Config = HADeviceDashboardConfig;
+
+/** One discovered device as the designer sees it. `area` is `''` for no room. */
+export interface FleetDevice {
+  id: string;
+  name: string;
+  area: string;
+  profile: DeviceProfile;
+}
+
+/**
+ * The fleet, each device with the kind the card treats it as: the editor's
+ * per-device override (`device_styles[id].profile`) wins over detection, as it
+ * does in the card's own type rung.
+ */
+export function fleetOf(devices: readonly HADevice[], config: Config): FleetDevice[] {
+  const styles = isPlainObject(config?.device_styles) ? config.device_styles : {};
+  return (devices ?? []).map(d => {
+    const own = Object.prototype.hasOwnProperty.call(styles, d.device_id) ? styles[d.device_id] : undefined;
+    const override = isPlainObject(own) && typeof own.profile === 'string' && own.profile in PROFILE_LABELS
+      ? own.profile as DeviceProfile : undefined;
+    return { id: d.device_id, name: d.name, area: d.area ?? NO_AREA, profile: override ?? getDeviceProfile(d).type };
+  });
+}
+
+/** The kinds at least one device is, for enabling the "What is it for?" pills. */
+export function profilesPresent(fleet: readonly FleetDevice[]): Set<DeviceProfile> {
+  return new Set(fleet.map(d => d.profile));
+}
+
+/** A kind's name on a pill; the generic kind has an empty badge label. */
+export function profileLabel(p: DeviceProfile): string {
+  return PROFILE_LABELS[p] || 'Other';
+}
+
+/** "Dimmer, RGB", or "Any kind" when the design names none. */
+export function kindsLabel(appliesTo: unknown): string {
+  const list = Array.isArray(appliesTo)
+    ? appliesTo.filter((p): p is DeviceProfile => typeof p === 'string' && p in PROFILE_LABELS) : [];
+  return list.length ? list.map(profileLabel).join(', ') : 'Any kind';
+}
+
+/** A room key's name: `''` is the bucket of devices with no room. */
+export function roomLabel(area: string): string {
+  return area === NO_AREA ? 'No room' : area;
+}
+
+/**
+ * The "Blank" start: one row and nothing in it that shows. The validator
+ * refuses a container with no children, so the row holds a spacer — the same
+ * child the palette's Row part carries.
+ */
+export function blankDesign(name: string, profiles: readonly DeviceProfile[]): TileDesign {
+  return { name, applies_to: [...(profiles ?? [])], root: { type: 'row', children: [{ type: 'spacer' }] } };
+}
+
+/** What a design is called in a list: its `name`, else its id. */
+export function designName(design: unknown, id: string): string {
+  const n = isPlainObject(design) ? design.name : undefined;
+  return typeof n === 'string' && n.trim() ? n.trim() : id;
+}
+
+/** The card's `designs` map, or an empty one. */
+function designsOf(config: Config): Record<string, unknown> {
+  return isPlainObject(config?.designs) ? config.designs : {};
+}
+
+export interface MyDesignRow {
+  id: string;
+  name: string;
+  kinds: string;
+  /** Under its publish id, the card holds it: as saved here, or another version. */
+  published: 'no' | 'same' | 'differs';
+}
+
+/** "My designs": the store's list, each with whether the card carries it. */
+export function myDesignRows(privates: readonly PrivateDesign[], config: Config): MyDesignRow[] {
+  return privates.map(p => {
+    const at = p.publishedAs ?? p.id;
+    const s = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
+    return {
+      id: p.id,
+      name: designName(p.design, p.id),
+      kinds: kindsLabel(p.design?.applies_to),
+      published: s === 'unpublished' ? 'no' : s,
+    };
+  });
+}
+
+export interface DashboardRow {
+  id: string;
+  name: string;
+  kinds: string;
+  /** A private copy exists under this id (or was published as it). */
+  hasPrivate: boolean;
+}
+
+/** "On this dashboard": the keys of the card's `designs`, in config order. */
+export function dashboardRows(privates: readonly PrivateDesign[], config: Config): DashboardRow[] {
+  const mine = new Set<string>();
+  for (const p of privates) { mine.add(p.id); if (p.publishedAs) mine.add(p.publishedAs); }
+  return Object.entries(designsOf(config)).map(([id, d]) => ({
+    id,
+    name: designName(d, id),
+    kinds: kindsLabel(isPlainObject(d) ? d.applies_to : undefined),
+    hasPrivate: mine.has(id),
+  }));
+}
+
+/** The private copy that a published design opened from the dashboard list
+ *  becomes, when there is none yet. Undefined when the card has no such design. */
+export function privateFromPublished(config: Config, id: string, now: string): PrivateDesign | undefined {
+  const d = designsOf(config)[id];
+  if (!isPlainObject(d)) return undefined;
+  return { id, design: JSON.parse(JSON.stringify(d)) as TileDesign, updated: now, publishedAs: id };
+}
+
+/** The private copy a design id belongs to: the one with that id, or the one
+ *  published under it. */
+export function privateFor(privates: readonly PrivateDesign[], id: string): PrivateDesign | undefined {
+  return privates.find(p => p.id === id) ?? privates.find(p => p.publishedAs === id);
+}
+
+export interface UseOnChoice {
+  /** Stable key for rendering and for the headless checks. */
+  key: string;
+  label: string;
+  on: UseOn;
+  ticked: boolean;
+}
+
+export interface UseOnChoices {
+  everywhere: UseOnChoice;
+  views: UseOnChoice[];
+  rooms: UseOnChoice[];
+  /** Devices that already use it, then the search matches (without repeats). */
+  devices: UseOnChoice[];
+}
+
+const sameUse = (a: UseOn, b: UseOn): boolean => {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case 'everywhere': return true;
+    case 'view': return a.id === (b as typeof a).id;
+    case 'room': return a.area === (b as typeof a).area;
+    case 'device': return a.id === (b as typeof a).id;
+  }
+};
+
+/** A key for one `UseOn`, unique among the choices. */
+export function useOnKey(on: UseOn): string {
+  switch (on.kind) {
+    case 'everywhere': return 'everywhere';
+    case 'view': return `view:${on.id}`;
+    case 'room': return `room:${on.area}`;
+    case 'device': return `device:${on.id}`;
+  }
+}
+
+/** Devices whose name has every word of `query` (accents folded) as a prefix of
+ *  one of its words; nothing for an empty query. Sorted by name. */
+export function matchDevices(fleet: readonly FleetDevice[], query: string, max = 8): FleetDevice[] {
+  const want = nameWords(String(query ?? '')).map(w => w.word).filter(Boolean);
+  if (!want.length) return [];
+  const hits = fleet.filter(d => {
+    const have = nameWords(d.name).map(w => w.word);
+    return want.every(q => have.some(h => h.startsWith(q)));
+  });
+  return hits.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, Math.max(0, max));
+}
+
+/**
+ * Every place "Use on" offers for design `id`, ticked where the config uses it.
+ * Views come from the config; rooms are `areaKeyUniverse` over the fleet (No
+ * room when a device has none), plus any room the config already names, so a
+ * tick can always be taken back; devices are the ones that use it and then the
+ * matches for `query`.
+ */
+export function useOnChoices(config: Config, id: string, fleet: readonly FleetDevice[], query = ''): UseOnChoices {
+  const uses = usesOf(config, id);
+  const ticked = (on: UseOn) => uses.some(u => sameUse(u, on));
+  const choice = (on: UseOn, label: string): UseOnChoice => ({ key: useOnKey(on), label, on, ticked: ticked(on) });
+
+  const everywhere = choice({ kind: 'everywhere' }, 'Everywhere');
+
+  const views = (Array.isArray(config?.views) ? config.views : [])
+    .filter(v => isPlainObject(v) && typeof v.id === 'string')
+    .map(v => choice({ kind: 'view', id: v.id }, typeof v.name === 'string' && v.name ? v.name : v.id));
+
+  const names = [...new Set(fleet.map(d => d.area).filter(a => a !== NO_AREA))]
+    .sort((a, b) => a.localeCompare(b));
+  const roomKeys = areaKeyUniverse(names, fleet.some(d => d.area === NO_AREA));
+  for (const u of uses) if (u.kind === 'room' && !roomKeys.includes(u.area)) roomKeys.push(u.area);
+  const rooms = roomKeys.map(a => choice({ kind: 'room', area: a }, roomLabel(a)));
+
+  const byId = new Map(fleet.map(d => [d.id, d]));
+  const devices: UseOnChoice[] = [];
+  const seen = new Set<string>();
+  for (const u of uses) {
+    if (u.kind !== 'device' || seen.has(u.id)) continue;
+    seen.add(u.id);
+    devices.push(choice(u, byId.get(u.id)?.name ?? `${u.id} (not found)`));
+  }
+  for (const d of matchDevices(fleet, query)) {
+    if (seen.has(d.id)) continue;
+    seen.add(d.id);
+    devices.push(choice({ kind: 'device', id: d.id }, d.area ? `${d.name} · ${d.area}` : d.name));
+  }
+  return { everywhere, views, rooms, devices };
+}
+
+/** Words for one place a design was taken out of, for the unpublish prompt. */
+export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly FleetDevice[]): string {
+  switch (scope.kind) {
+    case 'global': return 'the whole card';
+    case 'view': {
+      const v = (Array.isArray(config?.views) ? config.views : []).find(x => isPlainObject(x) && x.id === scope.id);
+      return `view “${v && typeof v.name === 'string' && v.name ? v.name : scope.id}”`;
+    }
+    case 'room': return scope.name === NO_AREA ? 'devices with no room' : `room “${scope.name}”`;
+    case 'type': return `every ${profileLabel(scope.profile)} (type)`;
+    case 'device': return `device “${fleet.find(d => d.id === scope.id)?.name ?? scope.id}”`;
+  }
+}

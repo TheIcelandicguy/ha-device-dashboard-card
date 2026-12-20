@@ -176,7 +176,7 @@ try {
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
-    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts',
+    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -207,6 +207,7 @@ try {
   const upp = req(join(process.cwd(), OUT, 'designer-ui', 'preview-pick.js'));
   const co  = req(join(process.cwd(), OUT, 'designer-ui', 'config-ops.js'));
   const ust = req(join(process.cwd(), OUT, 'designer-ui', 'store.js'));
+  const ush = req(join(process.cwd(), OUT, 'designer-ui', 'shell-model.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3906,6 +3907,131 @@ try {
       try { await ust.createUserStore(fakeHass(null), fakeStorage(null)).save({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
       ok('save refuses an entry that could never be listed (id none)', threw);
     }
+  }
+
+  console.log('\ndesigner shell — lists, use on, fleet');
+  {
+    const D = (name, applies_to) => ({ name, applies_to, root: { type: 'text', text: 'x' } });
+    const cfg = {
+      type: 'custom:ha-device-dashboard',
+      designs: { stofa_ljos: D('Stofa ljós', ['dimmer']), hiti: D('Hiti', ['climate']), nafnlaus: { root: { type: 'spacer' } } },
+      design: 'hiti',
+      views: [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: '', design: 'stofa_ljos' }],
+      area_styles: { Stofa: { design: 'stofa_ljos' }, 'No Area': { design: 'stofa_ljos' }, Gamalt: { design: 'stofa_ljos' } },
+      device_styles: { dev_x: { design: 'stofa_ljos' } },
+    };
+    const priv = [
+      { id: 'stofa_ljos', design: D('Stofa ljós', ['dimmer']), updated: '2026-12-20T10:00:00Z', publishedAs: 'stofa_ljos' },
+      { id: 'hiti', design: D('Hiti breytt', ['climate']), updated: '2026-12-20T10:00:00Z', publishedAs: 'hiti' },
+      { id: 'drog', design: D('Drög', []), updated: '2026-12-20T10:00:00Z' },
+      { id: 'farinn', design: D('Farinn', ['relay']), updated: '2026-12-20T10:00:00Z', publishedAs: 'farinn' },
+    ];
+    eq('myDesignRows: name, kinds and whether the card holds it',
+      ush.myDesignRows(priv, cfg).map(r => [r.id, r.name, r.kinds, r.published]),
+      [['stofa_ljos', 'Stofa ljós', 'Dimmer', 'same'], ['hiti', 'Hiti breytt', 'TRV', 'differs'],
+       ['drog', 'Drög', 'Any kind', 'no'], ['farinn', 'Farinn', 'Relay', 'no']]);
+    eq('dashboardRows: config order, name or id, and whether a private copy exists',
+      ush.dashboardRows(priv, cfg).map(r => [r.id, r.name, r.hasPrivate]),
+      [['stofa_ljos', 'Stofa ljós', true], ['hiti', 'Hiti', true], ['nafnlaus', 'nafnlaus', false]]);
+    eq('dashboardRows with no designs map is empty', ush.dashboardRows(priv, { type: 'x' }), []);
+    const copy = ush.privateFromPublished(cfg, 'nafnlaus', '2026-12-20T11:00:00Z');
+    eq('privateFromPublished: a copy published under its own id', [copy.id, copy.publishedAs, copy.updated], ['nafnlaus', 'nafnlaus', '2026-12-20T11:00:00Z']);
+    ok('…which does not share objects with the config', copy.design !== cfg.designs.nafnlaus && copy.design.root !== cfg.designs.nafnlaus.root);
+    eq('privateFromPublished: no such design', ush.privateFromPublished(cfg, 'ekki', 'x'), undefined);
+    eq('privateFor finds by id, then by publish id',
+      [ush.privateFor([{ id: 'a', publishedAs: 'b' }], 'b')?.id, ush.privateFor(priv, 'drog')?.id, ush.privateFor(priv, 'ekki')], ['a', 'drog', undefined]);
+    eq('kindsLabel: generic reads Other, unknown kinds are dropped', [ush.kindsLabel(['generic', 'rgb']), ush.kindsLabel(['bogus']), ush.kindsLabel(undefined)],
+      ['Other, RGB', 'Any kind', 'Any kind']);
+    eq('designName: name, else id', [ush.designName({ name: '  Ljós ' }, 'a'), ush.designName({ name: ' ' }, 'a'), ush.designName(null, 'b')], ['Ljós', 'a', 'b']);
+    const blank = ush.blankDesign('Autt', ['relay']);
+    eq('blankDesign: one row holding only a spacer', blank, { name: 'Autt', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'spacer' }] } });
+    ok('…which passes validateDesign', 'design' in dv.validateDesign(blank));
+
+    // The fleet, with the editor's per-device kind override.
+    const devs = h.getAllDevices(hass, { universal: true, scope: 'all' });
+    const fl = ush.fleetOf(devs, { device_styles: { [byName(devs, 'Oven relay').device_id]: { profile: 'plug' }, x: { profile: 'bogus' } } });
+    const fOven = fl.find(d => d.name === 'Oven relay');
+    eq('fleetOf honours device_styles[id].profile', fOven.profile, 'plug');
+    eq('fleetOf otherwise detects', fl.find(d => d.name === 'Bedroom dimmer').profile, h.getDeviceProfile(byName(devs, 'Bedroom dimmer')).type);
+    eq('fleetOf keeps the room name', fl.find(d => d.name === 'Hue lamp').area, 'Hall');
+    ok('fleetOf: a device with no room gets ""', fl.some(d => d.area === ''));
+    ok('profilesPresent holds the overridden kind', ush.profilesPresent(fl).has('plug'));
+
+    // matchDevices: words as prefixes, accents folded.
+    const F = [
+      { id: 'a', name: 'Stofa lampi', area: 'Stofa', profile: 'dimmer' },
+      { id: 'b', name: 'Eldhús relay', area: 'Eldhús', profile: 'relay' },
+      { id: 'c', name: 'Baðherbergi vifta', area: '', profile: 'relay' },
+    ];
+    eq('matchDevices: a word prefix', ush.matchDevices(F, 'lam').map(d => d.id), ['a']);
+    eq('matchDevices: accents folded, every word must match', [ush.matchDevices(F, 'eldhus rel').map(d => d.id), ush.matchDevices(F, 'badh').map(d => d.id), ush.matchDevices(F, 'stofa relay').map(d => d.id)],
+      [['b'], ['c'], []]);
+    eq('matchDevices: an empty query matches nothing', ush.matchDevices(F, '  '), []);
+
+    // useOnChoices
+    const ch = ush.useOnChoices(cfg, 'stofa_ljos', F, 'eld');
+    eq('useOnChoices: everywhere unticked for a design the card rung does not name', [ch.everywhere.key, ch.everywhere.ticked], ['everywhere', false]);
+    eq('useOnChoices: views, labelled by name or id, ticked from the config',
+      ch.views.map(c => [c.key, c.label, c.ticked]), [['view:allt', 'Allt', false], ['view:eldhus', 'eldhus', true]]);
+    eq('useOnChoices: rooms from the fleet, No room last, plus a room only the config names',
+      ch.rooms.map(c => [c.key, c.label, c.ticked]),
+      [['room:Eldhús', 'Eldhús', false], ['room:Stofa', 'Stofa', true], ['room:', 'No room', true], ['room:Gamalt', 'Gamalt', true]]);
+    eq('useOnChoices: devices already using it first (even unknown), then search matches',
+      ch.devices.map(c => [c.key, c.label, c.ticked]), [['device:dev_x', 'dev_x (not found)', true], ['device:b', 'Eldhús relay · Eldhús', false]]);
+    eq('useOnChoices for the card-wide design ticks Everywhere', ush.useOnChoices(cfg, 'hiti', F).everywhere.ticked, true);
+    // Each choice round-trips through setUseOn.
+    const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
+    eq('a choice\'s UseOn goes straight into setUseOn', on.views[0].design, 'stofa_ljos');
+    eq('…and the No room choice writes the cascade\'s key', co.setUseOn({ type: 'x' }, 'stofa_ljos', ch.rooms[2].on, true).area_styles, { 'No Area': { design: 'stofa_ljos' } });
+
+    // scopeLabel, for the unpublish prompt.
+    const r = co.unpublishDesign(cfg, 'stofa_ljos');
+    eq('scopeLabel names each place unpublish took the design out of',
+      r.removedFrom.map(s => ush.scopeLabel(s, cfg, F)),
+      ['view “eldhus”', 'room “Stofa”', 'devices with no room', 'room “Gamalt”', 'device “dev_x”']);
+    eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
+      ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\ntakeDesignKeys — what the editor takes from the designer');
+  {
+    const base = {
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight',
+      designs: { a: { root: { type: 'spacer' } } }, design: 'a',
+      views: [{ id: 'v1', name: 'V1', columns: 2 }, { id: 'v2', name: 'V2', design: 'a' }],
+      area_styles: { Stofa: { columns: 4 }, Eldhús: { design: 'a' }, Tómt: {} },
+      device_styles: { d1: { confirm_off: true, design: 'a' } },
+    };
+    const snapshot = JSON.stringify(base);
+    // The designer's copy: every other key changed too, which must be ignored.
+    const from = {
+      ...base, title: 'HACKED', theme: 'x', columns: 9,
+      designs: { a: { root: { type: 'spacer' } }, b: { root: { type: 'spacer' } } }, design: undefined,
+      views: [{ id: 'v1', name: 'X', design: 'b' }, { id: 'v2', name: 'V2' }, { id: 'v3', name: 'new', design: 'b' }],
+      area_styles: { Stofa: { columns: 1, design: 'b' }, 'No Area': { design: 'b' }, Tómt: {} },
+      device_styles: { d1: { confirm_off: false } },
+      profile_styles: { relay: { design: 'b' } },
+    };
+    const out = ds.takeDesignKeys(base, from);
+    eq('takes designs', Object.keys(out.designs), ['a', 'b']);
+    ok('a design key the designer removed is removed', !('design' in out));
+    eq('other top-level keys stay the editor\'s', [out.title, out.theme, out.columns], ['Heimili', 'midnight', undefined]);
+    eq('views: only design changes, by id, and no view is created',
+      out.views, [{ id: 'v1', name: 'V1', columns: 2, design: 'b' }, { id: 'v2', name: 'V2' }]);
+    eq('rooms: design only, a new block for a new room, an emptied block removed',
+      out.area_styles, { Stofa: { columns: 4, design: 'b' }, Tómt: {}, 'No Area': { design: 'b' } });
+    eq('devices: design removed, the rest kept', out.device_styles, { d1: { confirm_off: true } });
+    eq('types: taken too', out.profile_styles, { relay: { design: 'b' } });
+    eq('the input is not written', JSON.stringify(base), snapshot);
+    const same = ds.takeDesignKeys(base, base);
+    ok('nothing changed: untouched views and blocks keep their identity',
+      same.views.every((v, i) => v === base.views[i]) && same.area_styles.Stofa === base.area_styles.Stofa
+      && same.device_styles.d1 === base.device_styles.d1);
+    eq('…and the config reads the same', JSON.stringify(same), snapshot);
+    const gone = ds.takeDesignKeys({ type: 'x', device_styles: { d1: { design: 'a' } } }, { device_styles: {} });
+    ok('a map emptied by the change is removed', !('device_styles' in gone));
+    const odd = ds.takeDesignKeys({ type: 'x', area_styles: 'nonsense', device_styles: { d1: 'bad' } }, { area_styles: { S: { design: 'a' } }, device_styles: { d1: { design: 'a' } } });
+    eq('a map or block that is not a plain object is left alone', [odd.area_styles, odd.device_styles], ['nonsense', { d1: 'bad' }]);
   }
 
 } finally {

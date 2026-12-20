@@ -230,10 +230,25 @@ src/
   designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
                         the designer bundle from beside the card on first use,
                         refuse one whose build tag differs; never throws.
-  designer-ui/index.ts  Entry of the second bundle: <hdd-designer>, the tile
-                        designer's full-screen overlay (a native modal dialog on
-                        document.body), and its static open(), which builds and
-                        wires it for the editor. Imports pure modules only.
+  designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>.
+                        Imports pure modules only.
+  designer-ui/designer.ts  <hdd-designer>, the tile designer's shell: the
+                        full-screen overlay (a native modal dialog on
+                        document.body), its static open(), which builds and
+                        wires it for the editor, the lists (My designs, On this
+                        dashboard), the New design form, and the bar over a
+                        design being edited — name, undo / redo, Use on,
+                        Private / Published, Save, Close (asks first when there
+                        are unsaved changes). Keeps its own working copy of the
+                        config and sends whole configs (hdd-designer-config).
+                        Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
+                        are registered.
+  designer-ui/styles.ts  The designer's CSS: the editor's dark tokens, teal for
+                        live, amber for attention, overridable --hdd-dz-* vars.
+  designer-ui/shell-model.ts  What the shell shows, pure: fleetOf (each device's
+                        kind, the editor's override first), the two list rows,
+                        blankDesign, useOnChoices (views, rooms with No room,
+                        device search, ticked from usesOf), scopeLabel.
   designer-ui/model.ts  The designer's tree edits, pure and immutable: nodeAt,
                         insertNode, moveNode, removeNode, updateNode, addressed
                         by the expander's paths (root.children.1…). Each ends

@@ -13,7 +13,7 @@ import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } fr
 import { FACTORY_DEFAULTS, PROFILE_LABELS } from './helpers';
 import { NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
-import { isPlainObject } from './import-guards';
+import { isPlainObject, dropUndefined } from './import-guards';
 
 /** Where the user is editing. */
 export type DesignScope =
@@ -271,6 +271,44 @@ export function designAssignments(config: HADeviceDashboardConfig): Array<{ scop
   }
   for (const [id, b] of Object.entries(config.device_styles ?? {})) add({ kind: 'device', id }, b?.design);
   return out;
+}
+
+/**
+ * `base` with every design key taken from `from`: `designs`, the card's
+ * `design`, and the `design` of each view (matched by id), room, type and device
+ * block. Nothing else of `from` is read, so the editor stays the owner of every
+ * other key; this is how it takes what the tile designer sends back. A block
+ * left empty is removed, and a map with no block left; a block or map in `base`
+ * that is not a plain object is left alone, and a view `base` lacks is not
+ * created. Blocks and views whose design did not change keep their identity.
+ */
+export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<string, unknown>): HADeviceDashboardConfig {
+  type O = Record<string, unknown>;
+  const own = (o: unknown, k: string): unknown =>
+    (isPlainObject(o) && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  // One block (or view) with `f`'s design: the same object when that changes
+  // nothing, undefined when nothing is left in it.
+  const pick = (b: unknown, f: unknown): unknown => {
+    const want = own(f, 'design');
+    if ((b !== undefined && !isPlainObject(b)) || JSON.stringify(want) === JSON.stringify(own(b, 'design'))) return b;
+    const next: O = { ...(b as O | undefined), design: want };
+    if (want === undefined) delete next.design;
+    return Object.keys(next).length ? next : undefined;
+  };
+  const out: O = { ...base, designs: from.designs, design: from.design };
+  const fv = Array.isArray(from.views) ? from.views : [];
+  if (Array.isArray(base.views)) out.views = base.views.map(v => pick(v, fv.find(x => own(x, 'id') === own(v, 'id'))) ?? v);
+  for (const key of ['area_styles', 'profile_styles', 'device_styles'] as const) {
+    const b: unknown = base[key], f = from[key];
+    if (b !== undefined && !isPlainObject(b)) continue;
+    const map: O = {};
+    for (const n of new Set([...Object.keys((b ?? {}) as O), ...Object.keys(isPlainObject(f) ? f : {})])) {
+      const v = n === '__proto__' ? undefined : pick(own(b, n), own(f, n));
+      if (v !== undefined) map[n] = v;
+    }
+    out[key] = Object.keys(map).length ? map : undefined;
+  }
+  return dropUndefined(out) as unknown as HADeviceDashboardConfig;
 }
 
 /** One line of the editor's Conflicts panel. */

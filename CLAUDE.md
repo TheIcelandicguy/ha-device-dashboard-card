@@ -212,13 +212,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
     Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
-- `src/designer-ui/` — the second bundle. `index.ts` is the overlay; the rest is
-  its pure model, tested by `npm run test:card`: `model.ts` (immutable tree edits
+- `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
+  `designer.ts` is it (lists, New design, the edit bar; `styles.ts` its CSS); the
+  rest is pure, tested by `npm run test:card`: `shell-model.ts` (list rows, Use on
+  choices, the fleet's kinds), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles, the starter
   design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on).
+  preview on), `store.ts` (private designs: the user's HA storage, then
+  localStorage) and `config-ops.ts` (publish, unpublish, Use on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -524,7 +527,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   as perpetually modified. Don't hand-edit it — it's generated.
 - **The tile designer is a second bundle, loaded on demand.** Rollup builds an
   array of two configs: the card (`src/index.ts`) and then the designer
-  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~19 KB,
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~78 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(import.meta.url)` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -540,8 +543,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   reaching `document`, where HA's dialog would close on it. The opening code is
   the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
   returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
-  takes only `designs` and `design`, and its `disconnectedCallback` closes an
-  open overlay. The card-bundle cost of all this is about 1 KB. `src/designer-ui/*`
+  takes only the design keys — `designs` and the `design` of every rung — through
+  `takeDesignKeys()` in `design-scope.ts`, and its `disconnectedCallback` closes
+  an open overlay (`close()` never asks; the user's Close and Escape ask Save /
+  Discard / Cancel when there are unsaved changes). The editor sets `config` once,
+  so the designer keeps its own working copy and every config it sends builds on
+  the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
   sheet — that would pull the card into the second bundle.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker

@@ -15,7 +15,7 @@ import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts, takeDesignKeys,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import {
@@ -4203,7 +4203,8 @@ export class HADeviceDashboardEditor extends LitElement {
 
   /** Open the tile designer: the second bundle, fetched on first use. The
    *  designer's own `open()` builds the overlay; the editor only says which
-   *  keys it takes back — `designs` and `design`, the two the designer owns.
+   *  keys it takes back — `designs` and each rung's `design` (card, view, room,
+   *  type, device), the ones the designer owns (`takeDesignKeys`).
    *  A load failure is said under the button and changes nothing else. */
   private async _openDesigner(): Promise<void> {
     const r = await loadDesigner(import.meta.url);
@@ -4216,7 +4217,7 @@ export class HADeviceDashboardEditor extends LitElement {
       this._designerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
         hass: this.hass, config: this._config,
         onConfig: (c: Record<string, unknown>) =>
-          this._emitNow(dropUndefined({ ...this._config, designs: c.designs, design: c.design }) as HADeviceDashboardConfig),
+          this._emitNow(takeDesignKeys(this._config, c)),
       });
     }
   }
