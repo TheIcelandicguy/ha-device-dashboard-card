@@ -174,6 +174,7 @@ try {
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
+    'src/designer-loader.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -197,6 +198,7 @@ try {
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
   const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
+  const dl  = req(join(process.cwd(), OUT, 'designer-loader.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3279,6 +3281,23 @@ try {
     const withLists = { ...withDesigns, design: ['a', 'b'], area_styles: { Hall: { design: ['a', 'none'] } } };
     eq('and leaves a list of designs alone',
       h.migrateConfig(JSON.parse(JSON.stringify(withLists))), withLists);
+  }
+
+  console.log('\ndesigner loader — designerUrl');
+  {
+    const base = 'http://h/local/community/ha-device-dashboard/';
+    eq('same directory and query string', dl.designerUrl(base + 'ha-device-dashboard.js?v=v1.8.0-ab12cd34'),
+      base + 'ha-device-dashboard-designer.js?v=v1.8.0-ab12cd34');
+    eq('no query gives no query', dl.designerUrl(base + 'ha-device-dashboard.js'),
+      base + 'ha-device-dashboard-designer.js');
+    eq('an hacsfiles path keeps its directory',
+      dl.designerUrl('http://h/hacsfiles/ha-device-dashboard/ha-device-dashboard.js?hacstag=123456'),
+      'http://h/hacsfiles/ha-device-dashboard/ha-device-dashboard-designer.js?hacstag=123456');
+    eq('a fragment is dropped, the query kept', dl.designerUrl(base + 'ha-device-dashboard.js?v=1#x'),
+      base + 'ha-device-dashboard-designer.js?v=1');
+    eq('a slash inside the query is not the directory', dl.designerUrl(base + 'ha-device-dashboard.js?p=a/b'),
+      base + 'ha-device-dashboard-designer.js?p=a/b');
+    eq('the file name is exported', dl.DESIGNER_FILE, 'ha-device-dashboard-designer.js');
   }
 
 } finally {

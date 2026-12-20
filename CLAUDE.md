@@ -1,12 +1,13 @@
 # CLAUDE.md
 
 HA Device Dashboard — a Home Assistant **Lovelace custom card** (frontend only, no
-Python backend). TypeScript + Lit 3, bundled by Rollup to a single committed file
-`dist/ha-device-dashboard.js`. It auto-discovers devices from the in-browser
+Python backend). TypeScript + Lit 3, bundled by Rollup to a committed file
+`dist/ha-device-dashboard.js`, plus the tile designer as a second, on-demand
+bundle beside it, `dist/ha-device-dashboard-designer.js`. It auto-discovers devices from the in-browser
 `hass` object — Shelly/BTHome by default, or every HA device in universal mode —
 and renders a device-centric fleet dashboard.
 
-Current version **1.8.0** (`package.json`; `BUILD_TAG` in `src/index.ts` follows
+Current version **1.8.0** (`package.json`; `BUILD_TAG` in `src/build-tag.ts` follows
 it — `check:docs` fails otherwise — and the Lovelace resource's `?v=` starts
 with it). Repo
 `TheIcelandicguy/ha-device-dashboard-card`, local folder
@@ -504,9 +505,30 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   letter or digit", never `\b`: an underscore is a word character, so `\b`
   let every MAC sitting between underscores in an entity id through.
 - `src/index.ts` prints a `BUILD_TAG` to the browser console — use it to confirm
-  which bundle HA actually loaded after a deploy + hard-refresh.
+  which bundle HA actually loaded after a deploy + hard-refresh. The tag's one
+  home is `src/build-tag.ts`, which both bundles import; `check:docs` requires
+  it in both dist files.
 - `dist/ha-device-dashboard.js` is committed. `.gitattributes` keeps it from showing
   as perpetually modified. Don't hand-edit it — it's generated.
+- **The tile designer is a second bundle, loaded on demand.** Rollup builds an
+  array of two configs: the card (`src/index.ts`) and then the designer
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~19 KB,
+  its own copy of Lit). The editor's "Design tiles" button (top of the Design
+  tab, every scope) calls `loadDesigner(import.meta.url)` in
+  `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
+  directory and query string as the card, so `/hacsfiles/…` and `/local/…` both
+  work and the card's `?v=` busts the designer's cache too. It never throws: a
+  404, or a designer whose `hdd-designer.buildTag` is not the card's
+  `BUILD_TAG`, is shown under the button as "The designer could not be loaded
+  (…)", and the editor and card carry on. `hdd-designer` is a native modal
+  `<dialog>` appended to `document.body` — top layer, so it sits above HA's
+  edit dialog (a Web Awesome `wa-dialog`, itself a native modal, in current
+  HA) — and it removes an `inert` attribute put on it (the older mwc-dialog's
+  blocking-elements does that to new body children). It stops Escape from
+  reaching `document`, where HA's dialog would close on it. Only `designs` and
+  `design` are taken from its `hdd-designer-config` event. `src/designer-ui/*`
+  may import pure modules only, never the card, the editor, tiles or the detail
+  sheet — that would pull the card into the second bundle.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment
@@ -612,10 +634,14 @@ On 2026-08-31 a full day of builds reached `Z:` without one of them reaching the
 dashboard, and it read as "the feature didn't work". `npm run build` now runs
 `scripts/bump-resource.mjs`, which rewrites `?v=` over HA's WebSocket API
 (Lovelace resources are not in the REST API). The value is
-`<BUILD_TAG>-<first 8 hex of the bundle's sha256>` (`scripts/resource-version.mjs`),
+`<BUILD_TAG>-<first 8 hex of sha256(card bundle, then designer bundle)>`
+(`scripts/resource-version.mjs`),
 e.g. `?v=v1.8.0-5dbe7a51`: `BUILD_TAG` alone only changes at a release, so every
 build in between used to report "already at ?v=v1.8.0" and the browser kept the
-bundle it had. The hash moves whenever the built bytes do. For the token it
+bundle it had. The hash moves whenever the built bytes of either file do — the
+designer is fetched under the card's query string, so a designer-only change
+must move it too. Both files are copied to `Z:` under their own names, and the
+bump runs once, after the second (designer) build. For the token it
 reads `HA_TOKEN`, or failing that a **`.ha-token`** file in the repo root —
 gitignored, and it keeps the secret off the command line and out of shell history
 the way `setx HA_TOKEN <value>` does not. (`HA_URL` defaults to

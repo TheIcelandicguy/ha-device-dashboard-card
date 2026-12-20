@@ -5,7 +5,7 @@
  *
  * Run with `npm run check:docs`.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const read = (f) => readFileSync(f, 'utf8');
 const ref = JSON.parse(read('docs/card-reference.json'));
@@ -235,10 +235,19 @@ for (const [, title] of must('topic titles in src/help.ts', [...help.matchAll(/t
   if (!guide.includes(plain)) note('docs/GUIDE.md', `stale — missing topic "${plain}" (run npm run docs:guide)`);
 }
 
-// ── BUILD_TAG present in the shipped bundle ──
-const tag = must('BUILD_TAG in src/index.ts', read('src/index.ts').match(/BUILD_TAG = '([^']+)'/)?.[1]);
-if (tag && !read('dist/ha-device-dashboard.js').includes(tag)) {
-  note('dist', `bundle does not contain BUILD_TAG "${tag}" — dist is stale, run npm run build`);
+// ── BUILD_TAG present in both shipped bundles ──
+// One home (src/build-tag.ts), two files: the loader refuses a designer whose
+// tag is not the card's, so a stale designer beside a fresh card is a broken
+// "Design tiles" button, not a cosmetic difference.
+const tag = must('BUILD_TAG in src/build-tag.ts', read('src/build-tag.ts').match(/BUILD_TAG = '([^']+)'/)?.[1]);
+if (/BUILD_TAG = '/.test(read('src/index.ts'))) {
+  note('src/index.ts', 'declares its own BUILD_TAG — import it from src/build-tag.ts, the one home both bundles share');
+}
+for (const file of ['dist/ha-device-dashboard.js', 'dist/ha-device-dashboard-designer.js']) {
+  if (!existsSync(file)) note('dist', `${file} is missing — run npm run build`);
+  else if (tag && !read(file).includes(tag)) {
+    note('dist', `${file} does not contain BUILD_TAG "${tag}" — dist is stale, run npm run build`);
+  }
 }
 
 // ── the version is stated in four places and drifted in one ──
@@ -252,7 +261,7 @@ const pkgVersion = must('version in package.json', JSON.parse(read('package.json
 // allowed (`v1.7.1-rc1`); a tag left behind by the previous release is not.
 const tagRest = tag?.startsWith(`v${pkgVersion}`) ? tag.slice(pkgVersion.length + 1) : null;
 if (tag && pkgVersion && (tagRest === null || (tagRest !== '' && !/^[-+]/.test(tagRest)))) {
-  note('src/index.ts', `BUILD_TAG is "${tag}", package.json is ${pkgVersion} — it must start with "v${pkgVersion}"`);
+  note('src/build-tag.ts', `BUILD_TAG is "${tag}", package.json is ${pkgVersion} — it must start with "v${pkgVersion}"`);
 }
 const newestChangelog = must('the newest release heading in CHANGELOG.md',
   read('CHANGELOG.md').match(/^## v?(\d+\.\d+\.\d+)/m)?.[1]);

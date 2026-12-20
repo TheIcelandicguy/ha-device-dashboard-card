@@ -32,7 +32,7 @@ decoy). Do not work in either; the real repo is on `E:`.
 ## Repo state (verified 2026-12-19)
 
 - **Version 1.8.0** (`package.json`, `CHANGELOG.md` and `BUILD_TAG` in
-  `src/index.ts` all agree). The bundle on `Z:` is 1.8.0 and the registered
+  `src/build-tag.ts` all agree). The bundle on `Z:` is 1.8.0 and the registered
   resource is `?v=v1.8.0-<hash>`. `npm run check:docs` fails if package.json and
   the changelog disagree.
 - **`master` is the trunk** and is what other people's dashboards load. Branch
@@ -82,7 +82,7 @@ decoy). Do not work in either; the real repo is on `E:`.
 Two gates keep the docs honest and both must pass before a session ends:
 `npm run check:docs` (`scripts/check-docs.mjs` — vocabularies, per-profile
 defaults, first-run rows, element ids in the designers, `CONFIG_KEYS` vs the
-interface, README key coverage, guide freshness, BUILD_TAG present in `dist`,
+interface, README key coverage, guide freshness, BUILD_TAG present in both `dist` files,
 version agreement, single font catalogue, every `src/*.ts` mentioned in
 OVERVIEW) and `python check_docs.py` (paths, `NAME = value` constants, the
 version quoted in `CLAUDE.md` against `package.json`, and this skill's own
@@ -97,6 +97,9 @@ not a stale current-version claim.
 | Path | What |
 |---|---|
 | `src/index.ts` | Entry: imports card, editor, `tiles/delegated-control`; registers `window.customCards`; prints the `BUILD_TAG` console banner |
+| `src/build-tag.ts` | `BUILD_TAG`, the one home of the release tag; both bundles import it |
+| `src/designer-loader.ts` | `designerUrl` (pure) + `loadDesigner(import.meta.url)`: fetches the second bundle from beside the card, refuses a tag mismatch, never throws |
+| `src/designer-ui/` | Entry of the second bundle `dist/ha-device-dashboard-designer.js`: `hdd-designer`, the full-screen tile designer (native modal `<dialog>` on `document.body`), opened by the editor's "Design tiles" button. Pure imports only |
 | `src/ha-device-dashboard.ts` (~4.2k lines) | The card element: config, hass wiring, grouping, discovery notice, needs-attention block, header, graph fetch, CSS-var map |
 | `src/editor.ts` (~7.2k lines) | `<ha-device-dashboard-editor>`, five accordion tabs, live preview, YAML export |
 | `src/editor-layout.ts` | The data-driven `EDITOR_LAYOUT` spec (mid-refactor, see Editor) |
@@ -380,7 +383,7 @@ dist matches a rebuild of it. Release steps are in CONTRIBUTING.md.
 `autoDeploy` plugin (skipped unless this is Windows and `Z:\configuration.yaml`
 exists; it never creates a folder), and — outside watch mode — runs
 `scripts/bump-resource.mjs`, which rewrites the Lovelace resource's `?v=` to
-`<BUILD_TAG>-<first 8 hex of the bundle's sha256>` over HA's WebSocket API using
+`<BUILD_TAG>-<first 8 hex of sha256(card bundle, then designer bundle)>` over HA's WebSocket API using
 `HA_TOKEN` or the gitignored `.ha-token` in the repo root (present on this
 machine). The hash is there because `BUILD_TAG` only changes at a release: with
 the tag alone, every build in between left `?v=` where it was. No robocopy is involved for a card; no HA restart either.
@@ -397,9 +400,9 @@ Dashboards → Resources — then Ctrl+Shift+R. **Keep exactly one resource** fo
 the card; two collide on `customElements.define`. `npm run deploy:bump` runs the
 bump alone; `npm run watch` rebuilds and copies but never bumps.
 
-`BUILD_TAG` in `src/index.ts` names the release: `check:docs` fails unless it
+`BUILD_TAG` in `src/build-tag.ts` names the release: `check:docs` fails unless it
 is `v` + the `package.json` version (a `-suffix` is allowed), and fails if
-`dist` does not contain it, so a tag change without a rebuild is caught. Builds
+either dist file (card or designer) does not contain it, so a tag change without a rebuild is caught. Builds
 between releases are told apart by the hash in `?v=`, not by the tag.
 
 `.\update.ps1 [-Branch x] [-Force]` = refuse (exit 1, listing them) if
@@ -411,7 +414,7 @@ commits `dist/` cannot `git pull` after a local build.
 ## Verify after deploy (close the loop)
 
 1. Open the dashboard, Ctrl+Shift+R, and read the console banner
-   `ha-device-dashboard <tag>` — it must equal `BUILD_TAG` in `src/index.ts`.
+   `ha-device-dashboard <tag>` — it must equal `BUILD_TAG` in `src/build-tag.ts`.
    A mismatch means the resource `?v=` did not move or the service worker is
    still serving the old response.
 2. No `customElements.define` error in the console — that is the two-resource

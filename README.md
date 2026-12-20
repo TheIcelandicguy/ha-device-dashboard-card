@@ -115,8 +115,10 @@ HACS registers the resource for you. If you need it by hand, it is:
 
 ### Manual
 
-1. Download `dist/ha-device-dashboard.js`
-2. Copy it to `/config/www/community/ha-device-dashboard/ha-device-dashboard.js`
+1. Download `dist/ha-device-dashboard.js` and `dist/ha-device-dashboard-designer.js`
+2. Copy both to `/config/www/community/ha-device-dashboard/`. The second is the
+   tile designer, which the editor loads from the card's folder when you press
+   **Design tiles**; only the first is a resource
 3. **Settings → Dashboards → Resources → Add**, using the URL and type above
 4. Hard-refresh
 
