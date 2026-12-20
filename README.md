@@ -915,7 +915,7 @@ Two examples to copy, each a complete snippet with the `design:` line to go with
 designs:
   power_rows:
     name: Power per channel          # optional; the picker shows it
-    applies_to: [relay, plug]        # optional; leave out for every device type
+    applies_to: [relay, plug]        # optional; leave out (or empty) for every device type
     root:
       type: column
       children:
@@ -953,13 +953,22 @@ room or a device can switch off a design set above it.
 | `value` | A reading as text, with an optional `unit` |
 | `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
 | `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline) |
-| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does) |
-| `slider` | A slider bound to `brightness`, `cover` or `climate`; `min` / `max` set its range and `orientation: vertical` stands it up |
+| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve` |
+| `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up |
+
+Without `min` / `max`, a `brightness` or `cover` slider runs 0–100 in steps of 1,
+and a `climate` slider uses the thermostat's own `min_temp`, `max_temp` and
+`target_temp_step` (4–30 °C in steps of 0.5 if it reports none, as the normal
+thermostat tile does). A brightness slider dragged to 0 sets 1 % — like the normal
+light tile's slider, it dims and never switches off; bind a `toggle` for that.
+`min` must be below `max`. Readings that are words — On / Off, Open / Closed,
+Online / Offline, Up to date — are in the dashboard's language.
 | `spacer` | Flexible empty space |
 
 A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A
 fixed entity is drawn even when it is missing (as `—`); a role the device does not
-have drops the node instead.
+have drops the node instead. Every key must be one the format has: a misspelt key
+(`orientaton`) is an error that names it, on a node, a state or the design itself.
 
 ### Roles
 
@@ -967,15 +976,16 @@ Roles that belong to the **whole device**:
 
 | Role | Reads |
 |---|---|
-| `battery`, `signal`, `temperature`, `humidity` | The device's sensor of that device class |
+| `battery` | The device's battery sensor reading lowest — the one Needs attention judges |
+| `signal`, `temperature`, `humidity` | The device's sensor of that device class |
 | `online` | Whether the device is reachable — Online or Offline |
-| `update` | The device's update entity: the new version when there is one, else "Up to date" |
+| `update` | The device's update entity — never a beta-firmware one unless `include_beta_updates`, as in Needs attention: the new version when there is one, else "Up to date" |
 
 Roles a device has **once per channel**:
 
 | Role | Reads |
 |---|---|
-| `state` | A light, switch or valve being on or off |
+| `state` | A light or switch being on or off, or a valve open or closed |
 | `power`, `energy` | That channel's power and energy sensors |
 | `brightness` | A dimmable light's brightness, 0–100 % |
 | `cover` | A cover's position |
@@ -1004,17 +1014,20 @@ not have drops its nodes, and a row left empty drops with them.
 — a `role`, optionally a `channel`, and `is`, `above` or `below` — and a `style`.
 `is` compares the entity's own state (`"on"`, `"off"`, `"unavailable"`, …) and takes
 a word or a list of words; **quote `"on"` and `"off"`**, because a bare `on` is
-`true` to a YAML 1.1 reader. `above` and `below` compare the number the role reads
-(watts, percent).
+`true` to a YAML 1.1 reader. A valve's states are `"open"` and `"closed"`, so
+`is: "on"` never matches one; `online` has no entity and compares as `"on"` /
+`"off"`. `above` and `below` compare the number the role reads (watts, percent).
 
 When a state matches, its style lands in two places and nowhere else:
 
 - **the tile as a whole** — the design's outermost frame, judged on the role's
   channel 1 unless `when` names a channel, with every matching state merged in
   order, the later winning;
-- **every `value`, `icon`, `bar`, `toggle` or `slider` bound to that same role**
-  (and that channel, if `when` names one) **whose own reading matches** — so inside an
-  `each`, each channel is coloured by its own power.
+- **every leaf bound to that same role** — a `value`, `icon`, `bar`, `badge`,
+  `toggle` or `slider`, or a `text` given a `role` — (and that channel, if `when`
+  names one) **whose own reading matches** — so inside an `each`, each channel is
+  coloured by its own power. A `color` reaches a bar's fill, an on toggle and a
+  slider as well as text.
 
 Rows, columns and nodes bound to other roles keep their own style.
 
@@ -1039,13 +1052,17 @@ the online colour.
 
 A design may be 12 levels deep and 200 nodes in all.
 
-- **It does not fit this device** — the device's type is not in `applies_to`, none
-  of its roles exist on the device, or nothing is left to draw: the device keeps its
-  normal tile, silently.
-- **It has a mistake** — a misspelt role, a `toggle` on the wrong role, too many
-  levels: every tile that uses it shows the first few errors with the path to the
-  offending line, until it is fixed. The editor's Conflicts panel and picker list
-  them too.
+- **It does not fit this device** — the device's type is not in a non-empty
+  `applies_to`, none of its roles exist on the device, or nothing is left to draw:
+  the device keeps its normal tile, silently. The Conflicts panel does say so when a
+  type or a device picks a design whose `applies_to` leaves it out.
+- **It has a mistake** — a misspelt role or key, a `toggle` on the wrong role, a
+  control that drives nothing, `min` not below `max`, too many levels: every tile
+  that uses it shows the device's name and the first few errors with the path to
+  the offending line, until it is fixed. The editor's Conflicts panel and picker
+  list them too.
+- **It is called `none`** — `design: none` means "no design", so a design with that
+  id can never be picked; the Conflicts panel says so.
 - **`design` names an id that is not under `designs`** — it is ignored and the tiles
   draw normally. The Conflicts panel and the picker say so.
 

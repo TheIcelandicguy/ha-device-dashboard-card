@@ -25,6 +25,25 @@ Design tab has a **Design** picker for every layer, shows what the chosen
 design applies to or what is wrong with it, and lists broken or missing
 designs among its conflict warnings.
 
+More of what a design does:
+
+- **Checks on a design.** A misspelt key is an error that names it; so
+  are a toggle or slider that drives nothing, a slider on a fixed entity, a
+  `min` that is not below `max`, and a toggle on a fixed entity it cannot
+  switch. An empty `applies_to` means every type.
+- **Readings agree with the rest of the card.** Channels follow the order Home
+  Assistant registered the entities, so channel 1 is the tile's usual on/off even
+  after a rename. `update` skips beta firmware unless `include_beta_updates`,
+  and `battery` is the lowest battery — what Needs attention reports. A climate
+  slider uses the thermostat's own range and step. On / Off / Online / Offline /
+  Up to date follow the dashboard's language, and a valve reads Open / Closed.
+- **Colour and controls.** A state's colour reaches a bar's fill, an on toggle
+  and a slider. Controls are named after their entity for screen readers, have
+  a larger touch target for wall panels, and the error tile names the device.
+- **The Conflicts panel** flags a type or device that picks a design whose
+  `applies_to` leaves it out, and a design called `none`, which can never be
+  picked.
+
 ## v1.8.0 — 2026-12-19
 
 ### A device type's accent colour can be set in the editor

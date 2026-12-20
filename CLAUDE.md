@@ -108,6 +108,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   request interception; for master use `git show master:dist/ha-device-dashboard.js
   > <file>`, never write it to `Z:`), and DESIGN=\<yaml|json> merges a `designs:`
   map into the bench config with `design:` set card-wide (DESIGN_ID picks one).
+- `npm run check:designs` — headless Chrome against a *fake* `hass` (service calls
+  go to a spy; nothing reaches HA, `Z:` or a dashboard). `off`: with no `designs`,
+  the shadow-root `innerHTML` equals `master`'s bundle (read from git into memory,
+  or `--reference <file>`) after the first render and after one state push — the
+  fleet includes renamed multi-channel devices, so a channel-order change shows.
+  `on`: one design on the same fleet — taps, sliders, colours, accessible names,
+  translations. Not in `npm test` / CI. Run it after touching `_tileShell`,
+  `channels.ts` or anything a design draws.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -437,14 +445,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `migrateConfig` strips a palette that matches a preset exactly and keeps the
   `theme` name; a partial palette is left alone. `_applyTheme` clears palette keys
   rather than writing them, and prompts to save the current colours first.
-- **The editor flags config conflicts** (`_configConflicts` in `editor.ts`): settings
+- **The editor flags config conflicts** (`_configConflicts` in `editor.ts`; the
+  tile-design checks are `designConflicts()` in `design-scope.ts`, tested): settings
   another setting silently overrides — a `theme` that `style` contradicts, smart tile
   styles masked by a global `tile_style`, universal-only filters in Shelly mode,
   every discovered integration or domain hidden, a domain or integration both
   included and excluded (excluded wins for domains, included for integrations),
   dangling `custom:` references, `device_styles` keyed to a device that no longer
-  exists, input actions pointing at missing entities. Add a check there when adding
-  a cascade layer.
+  exists, input actions pointing at missing entities, and for designs: missing ids,
+  invalid designs, one a type or device picks but whose `applies_to` leaves it out,
+  and one keyed `none`. Add a check there when adding a cascade layer.
 - **Render cost is O(fleet), not O(changes).** Measured, not assumed: a push
   changing 10% of entities costs 4.6 ms at 25 devices and 16.4 ms at 276 — a
   full frame — because Lit re-runs every tile's template and cascades even where
@@ -526,15 +536,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `shouldFallBack`, or a throw; an *invalid* design draws the error tile instead.
   `excludedByAppliesTo` (the `applies_to` half of `shouldFallBack`) is asked
   before `resolveRoles` / `expandDesign`: a card-wide design over a mixed fleet
-  otherwise resolved roles for every tile it would never draw, ~2 ms per push at
-  200 devices with 29 drawn. `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
+  otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at
+  200 devices with 29 drawn. An empty `applies_to` is no gate, like an absent one.
+  The error tile names the device. `design: none` is `NO_DESIGN` in `cascade.ts` and means "stop looking": `designId`
   returns undefined for it rather than falling through to a layer above.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
   each style keeps the exact whitespace its old literal had (`SHELL_BLOCK` /
   `SHELL_ALT` / `SHELL_TIGHT`). Do not turn the body into a nested `html` or tidy the
   spacing: the off-state proof compares the shadow root's `innerHTML` with `master`'s
-  for the same `hass`, and a part marker or a text node changes it. It was a one-off
-  headless check, not a committed test — repeat it after touching the shell.
+  for the same `hass`, and a part marker or a text node changes it. That proof is
+  `npm run check:designs -- off` — run it after touching the shell.
   `static-html` only runs on the first tile per spacing triple: its merged strings
   are kept in `SHELL_STRINGS` and later tiles call plain `html` with them, because
   rebuilding the static cache key on every tile was measurable (~0.2 ms per push at
@@ -543,6 +554,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **Channel knowledge lives in `src/channels.ts`.** `outputChannels` (and
   `firstOutputEntity` / `primarySwitchEntity` over it) is the render path,
   `deviceChannels` is for the designer, and `primarySwitchId` is what a tap toggles.
+  Order is rank (light, relay-shaped switch id, the rest), then **registry order**
+  (`device.entities`) — never the entity id or the number in it. That is what
+  `_getPrimarySwitch` / `_getCover` / `_getValve` / `_getTrv` picked before they
+  moved here, and it survives a rename: sorting by id once made a 2PM with renamed
+  relays toggle the alphabetically first one.
   The output list is memoised in a module-level `WeakMap` per device object,
   valid while `states` and `device.entities` are the same objects — the card's
   device cache survives state pushes and HA replaces `hass.states` on each, so a
@@ -552,11 +568,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   A new place that needs "the device's switch" or "its n-th channel" calls one of
   them rather than filtering `device.entities` again.
 - **`src/designer/*` imports nothing from the card, the cascade, views or rooms.**
-  Keep it that way: `validate.ts` takes `ALL_PROFILES` from `helpers.ts` and types
-  from `types.ts`, and that is all. A design supplies strings and numbers, never CSS;
-  a new node field or style key needs a row in the validator, the expander and a
-  lookup table in `render.ts`, or it is dropped. YAML 1.1 turns a bare `on` / `off`
-  into a boolean, so examples and docs quote `"on"` in `when.is`.
+  Keep it that way: `validate.ts` takes `ALL_PROFILES` from `helpers.ts`; `roles.ts`
+  takes pure helpers (`channels.ts`, `isOnline` / `isOwn` / `isBetaUpdate` from
+  `attention.ts`, `lightIsDimmable`). What needs the card — translated words
+  (`RoleLabels`) and entity names for accessible labels — is passed into
+  `expandDesign` as `ExpandOptions`. A design supplies strings and numbers, never
+  CSS; a new node field or style key needs a row in the validator (whose key
+  tables are typed against the interfaces, and which rejects an unknown key by
+  name), the expander and a lookup table in `render.ts`, or it is dropped. The
+  `update` and `battery` roles bind what Needs attention reads (no beta unless
+  `include_beta_updates`; the lowest battery). A `toggle` with a fixed `entity`
+  is limited to `TOGGLE_ENTITY_DOMAINS`, which the card's toggle action also
+  enforces. YAML 1.1 turns a bare `on` / `off` into a boolean, so examples and
+  docs quote `"on"` in `when.is`.
 - **Discovery skips `hidden` as well as `hidden_by`.** The frontend's display
   registry carries the boolean, not the reason.
 - **`shouldUpdate` decides nothing itself.** `src/update-policy.ts` holds

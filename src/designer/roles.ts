@@ -202,7 +202,8 @@ export function readRole(
     case 'brightness': {
       const raw = Number(attrs.brightness);
       const value = s.state === 'off' || !Number.isFinite(raw) ? 0 : Math.round(raw / 255 * 100);
-      return { text: `${value}%`, value, unit: '%', available: true };
+      // `on` too, so an icon bound to brightness shows the bulb lit or dark.
+      return { text: `${value}%`, value, unit: '%', on: s.state === 'on', available: true };
     }
     case 'cover': {
       const value = attrNum(attrs.current_position);

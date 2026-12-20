@@ -269,7 +269,13 @@ outside an `each`. Style is `color` / `background` tokens (`accent` `text` `mute
 `surface` `warn` `ok`), `gap` `padding` 0–32, `align` `justify`, `size`, `grow`.
 `states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as
 a whole (channel 1 unless named) and every leaf bound to the same role whose own
-reading matches. Quote `"on"` / `"off"` in YAML.
+reading matches. Quote `"on"` / `"off"` in YAML. An empty `applies_to` means every
+type. Unknown keys are errors that name the key; a `toggle` with a fixed `entity`
+only switches light / switch / fan / input_boolean / valve; a `slider` needs a role.
+A climate slider takes the thermostat's `min_temp` / `max_temp` /
+`target_temp_step`. `update` skips beta firmware unless `include_beta_updates` and
+`battery` is the lowest one, as in Needs attention; On / Off / Online… are
+translated (the card passes `RoleLabels` into `expandDesign`).
 
 Layers, in `src/designer/`: `validateDesign` (untrusted in, errors out) →
 `compiledFor` (cached; the hot path) → `resolveRoles` + `expandDesign` (per
@@ -281,8 +287,10 @@ inside only — size, theme, tap, offline dimming stay the card's.
 
 Traps: all tile shells are one `_tileShell()` built with `lit/static-html`; its
 whitespace constants reproduce each old literal so the off state's `innerHTML`
-equals `master`'s — do not tidy them. Channel lookups go through `channels.ts`, not
-`device.entities`. A new node field or style key needs the validator, the expander
+equals `master`'s — do not tidy them; `npm run check:designs -- off` proves it on a
+fake `hass` (first render and after a push). Channel lookups go through
+`channels.ts`, not `device.entities`; channel order is rank, then registry order,
+never the entity id (a renamed 2PM must still toggle its channel 0). A new node field or style key needs the validator, the expander
 and a `render.ts` lookup table, or it is dropped. Examples users paste live in
 `docs/examples/` and `npm run test:card` validates and expands both. Measure with
 `npm run bench:render`: `BUNDLE=<file>` serves another bundle (master's, via
@@ -339,6 +347,7 @@ npm run test:builder     docs/tools/config-builder.html's YAML output against a 
 npm run docs:guide       regenerate docs/GUIDE.md from src/help.ts
 npm run fixtures:harvest regenerate fixtures from a live HA (HA_URL/HA_TOKEN) — read the diff, it is published
 npm run bench            hot paths on a synthetic fleet; bench:render — DOM cost in headless Chrome
+npm run check:designs    headless, fake hass: off-state innerHTML vs master + design taps (not in CI)
 ```
 
 `test:card` and `test:detection` compile the pure modules with `tsc --module
