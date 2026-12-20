@@ -24,6 +24,7 @@
     "bench": "node scripts/bench.mjs",
     "bench:render": "node scripts/bench-render.mjs",
     "check:designs": "node scripts/check-designs.mjs",
+    "check:designer": "node scripts/check-designer.mjs",
     "test:palette": "node scripts/test-palette.mjs",
     "test:card": "node scripts/test-card.mjs",
     "test:detection": "node scripts/test-detection.mjs",

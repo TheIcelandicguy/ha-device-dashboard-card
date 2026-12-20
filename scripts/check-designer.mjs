@@ -1,0 +1,735 @@
+#!/usr/bin/env node
+/**
+ * Headless check of the tile designer, end to end, on a FAKE `hass`. Not part
+ * of `npm test` or CI: it needs Chrome.
+ *
+ *   npm run check:designer
+ *   npm run check:designer -- --shot <file.png> [--dpr 2]
+ *                            also save the designer (workbench + preview) at
+ *                            1280×800, after a part was dropped on the tile
+ *   CHROME=<path>            Chrome's path, when it is not in the default place
+ *
+ * The page loads the built card bundle from an HA-like path
+ * (`/local/community/ha-device-dashboard/ha-device-dashboard.js?v=…`), mounts the
+ * card's editor on the Design tab and opens the designer the way a person does:
+ * a real click on "Design tiles", which fetches `ha-device-dashboard-designer.js`
+ * from beside the card. Pointer drags and keys are real input (CDP), so the
+ * browser sends trusted pointer and keyboard events.
+ *
+ * It covers: the button (loads; a missing designer file and a designer from
+ * another release each say so and leave the editor working); the shell (lists,
+ * new design, save and where, a refused save, publish and its note, reopening,
+ * unpublish, Use on for a room and for No room — checked by drawing the card
+ * with the config the editor ends up with —, closing with unsaved work,
+ * Escape, and that the editor takes only design keys); the workbench (drag from
+ * the palette, reorder, Delete, undo / redo, a refused drop, a kind with no
+ * device, keyboard add, settings that follow the selection); the preview (the
+ * devices it picks, redrawing on an edit and on undo, pinning, the empty state,
+ * the line for a device the design does not fit, Live controls on and off); that
+ * neither designer card shows the card's notices; the layout at 1280 and 900 px;
+ * and that the whole session makes no service call while Live controls is off.
+ *
+ * Safety: callService / callApi are spies; callWS keeps the designer's user data
+ * in memory and refuses everything else. Nothing talks to Home Assistant, nothing
+ * is written to Z: or to any dashboard; the only file written is Chrome's
+ * throwaway profile under the OS temp directory (and the screenshot, if asked).
+ * Every name in the fake fleet is invented.
+ */
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const SHOT = opt('--shot');
+const DPR = Number(opt('--dpr') ?? 1) || 1;
+const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const HTTP_PORT = 8791;
+const CDP_PORT = 9291;
+
+const CARD = readFileSync(join('dist', 'ha-device-dashboard.js'));
+const DESIGNER = readFileSync(join('dist', 'ha-device-dashboard-designer.js'));
+const TAG = readFileSync(join('src', 'build-tag.ts'), 'utf8').match(/BUILD_TAG = '([^']+)'/)[1];
+/** The designer as a different release would ship it. */
+const STALE = Buffer.from(DESIGNER.toString('utf8').split(`"${TAG}"`).join('"v0.0.0-stale"').split(`'${TAG}'`).join("'v0.0.0-stale'"));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let passed = 0;
+let failed = 0;
+const check = (name, cond, detail = '') => {
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${!cond && detail ? ' — ' + String(detail).slice(0, 600) : ''}`);
+  if (cond) passed++; else failed++;
+};
+const section = (title) => console.log(`\n── ${title}`);
+
+// ── the fake fleet ───────────────────────────────────────────────────────────
+
+const T = '2026-12-20T10:00:00Z';
+const st = (state, attributes = {}) => ({ entity_id: '', state, attributes, last_changed: T, last_updated: T, context: { id: 'c' } });
+const dev = (id, name, model, area, n, extra = {}) => ({
+  id, name, manufacturer: 'Shelly', model, area_id: area, configuration_url: `http://192.0.2.${n}`,
+  connections: [['mac', `02:00:00:00:00:${String(n).padStart(2, '0')}`]], identifiers: [['shelly', `020000000${n}`]],
+  sw_version: '1.4.4', hw_version: 'gen2', ...extra,
+});
+const W = (v) => st(String(v), { device_class: 'power', unit_of_measurement: 'W' });
+
+function fakeFleet() {
+  const devices = {
+    pm1: dev('pm1', 'Eldhús relay', 'Shelly Plus 1PM', 'eldhus', 21),
+    pm2: dev('pm2', 'Stofa relay', 'Shelly Plus 1PM', 'stofa', 22),
+    pm3: dev('pm3', 'Herbergi 2PM', 'Shelly Plus 2PM', 'herbergi', 23),
+    una: dev('una', 'Bílskúr relay', 'Shelly Plus 1PM', 'bilskur', 24),
+    loose: dev('loose', 'Laus relay', 'Shelly Plus 1PM', null, 25),
+    dim: dev('dim', 'Herbergi dimmer', 'Shelly Plus Wall Dimmer', 'herbergi', 26),
+    ht: dev('ht', 'Baðherbergi H&T', 'Shelly Plus H&T', 'bad', 27),
+    // Not a Shelly: in Shelly mode the card would say "1 more device…" — the
+    // discovery notice the designer's cards must not show.
+    hue: { id: 'hue', name: 'Gangur pera', manufacturer: 'Signify', model: 'Hue bulb', area_id: 'stofa', identifiers: [['hue', 'x1']] },
+  };
+  const rows = [
+    ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
+    ['sensor.eldhus_relay_switch_0_power', 'pm1', W(42.5)],
+    ['switch.stofa_relay_switch_0', 'pm2', st('off', { friendly_name: 'Stofa relay' })],
+    ['sensor.stofa_relay_switch_0_power', 'pm2', W(0)],
+    ['switch.herbergi_2pm_switch_0', 'pm3', st('on', { friendly_name: 'Herbergi 2PM Switch 0' })],
+    ['switch.herbergi_2pm_switch_1', 'pm3', st('off', { friendly_name: 'Herbergi 2PM Switch 1' })],
+    ['sensor.herbergi_2pm_switch_0_power', 'pm3', W(60)],
+    ['sensor.herbergi_2pm_switch_1_power', 'pm3', W(0)],
+    ['switch.bilskur_relay_switch_0', 'una', st('unavailable', { friendly_name: 'Bílskúr relay' })],
+    ['sensor.bilskur_relay_switch_0_power', 'una', st('unavailable', { device_class: 'power', unit_of_measurement: 'W' })],
+    ['switch.laus_relay_switch_0', 'loose', st('off', { friendly_name: 'Laus relay' })],
+    ['sensor.laus_relay_switch_0_power', 'loose', W(3)],
+    ['light.herbergi_dimmer_light_0', 'dim', st('on', { friendly_name: 'Herbergi dimmer', brightness: 128,
+      supported_color_modes: ['brightness'], color_mode: 'brightness', supported_features: 0 })],
+    ['sensor.badherbergi_ht_temperature', 'ht', st('21.4', { device_class: 'temperature', unit_of_measurement: '°C' })],
+    ['sensor.badherbergi_ht_humidity', 'ht', st('48', { device_class: 'humidity', unit_of_measurement: '%' })],
+    ['light.gangur_pera', 'hue', st('on', { friendly_name: 'Gangur pera', brightness: 200, supported_color_modes: ['brightness'] })],
+  ];
+  const states = {};
+  const entities = {};
+  for (const [id, device, s] of rows) {
+    s.entity_id = id;
+    states[id] = s;
+    entities[id] = { entity_id: id, device_id: device, platform: device === 'hue' ? 'hue' : 'shelly' };
+  }
+  const areas = Object.fromEntries([['eldhus', 'Eldhús'], ['stofa', 'Stofa'], ['herbergi', 'Herbergi'],
+    ['bilskur', 'Bílskúr'], ['bad', 'Baðherbergi']].map(([area_id, name]) => [area_id, { area_id, name }]));
+  return { states, entities, devices, areas, language: 'en',
+    locale: { language: 'en', number_format: 'language', time_format: 'language' },
+    config: { unit_system: { temperature: '°C', length: 'km' }, time_zone: 'Atlantic/Reykjavik' },
+    user: { is_admin: true, name: 'x' }, themes: { darkMode: true, themes: {} }, selectedTheme: null };
+}
+
+// ── Chrome over raw CDP ──────────────────────────────────────────────────────
+
+async function launch() {
+  const profile = join(tmpdir(), `hdd-check-designer-${CDP_PORT}`);
+  rmSync(profile, { recursive: true, force: true });
+  mkdirSync(profile, { recursive: true });
+  const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+  let version;
+  for (let i = 0; i < 60 && !version; i++) {
+    try { version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json(); } catch { await sleep(250); }
+  }
+  if (!version) { chrome.kill(); throw new Error('Chrome did not start — set CHROME to its path.'); }
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  await new Promise((r) => { ws.onopen = r; });
+  let msgId = 0;
+  const pending = new Map();
+  const listeners = new Set();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.id && pending.has(m.id)) {
+      const { res, rej } = pending.get(m.id);
+      pending.delete(m.id);
+      m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result);
+    }
+    for (const l of listeners) l(m);
+  };
+  const send = (method, params = {}, sessionId) => {
+    const id = ++msgId;
+    ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    return new Promise((res, rej) => pending.set(id, { res, rej }));
+  };
+  async function page(width = 1280, height = 800) {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    const S = (m, p) => send(m, p, sessionId);
+    await S('Page.enable');
+    await S('Runtime.enable');
+    await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: DPR, mobile: false });
+    const errors = [];
+    listeners.add((m) => {
+      if (m.sessionId === sessionId && m.method === 'Runtime.exceptionThrown') {
+        errors.push(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text);
+      }
+    });
+    const evaluate = async (expression) => {
+      const r = await S('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 800));
+      return r.result.value;
+    };
+    const key = async (k, code, keyCode, mods = 0) => {
+      // Enter carries its text, so a focused button is activated as by a person's Enter.
+      const text = k === 'Enter' ? '\r' : undefined;
+      await S('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key: k, code, windowsVirtualKeyCode: keyCode, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) });
+      await S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: keyCode, modifiers: mods });
+    };
+    const mouse = {
+      move: (x, y, pressed) => S('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: pressed ? 'left' : 'none', buttons: pressed ? 1 : 0 }),
+      down: (x, y) => S('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }),
+      up: (x, y) => S('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 }),
+    };
+    const clickAt = async (xy) => { await mouse.move(xy.x, xy.y, false); await mouse.down(xy.x, xy.y); await sleep(30); await mouse.up(xy.x, xy.y); await sleep(120); };
+    const drag = async (a, b, { steps = 8, beforeRelease } = {}) => {
+      await mouse.move(a.x, a.y, false);
+      await mouse.down(a.x, a.y);
+      for (let i = 1; i <= steps; i++) await mouse.move(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps, true);
+      await sleep(60);
+      if (beforeRelease) await beforeRelease();
+      await mouse.up(b.x, b.y);
+      await sleep(60);
+    };
+    const shot = async (file) => {
+      const r = await S('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(file, Buffer.from(r.data, 'base64'));
+    };
+    return { S, evaluate, key, mouse, clickAt, drag, shot, errors, close: () => send('Target.closeTarget', { targetId }) };
+  }
+  return { page, close: () => { try { ws.close(); } catch { /* already closed */ } chrome.kill(); } };
+}
+
+// ── the server ───────────────────────────────────────────────────────────────
+
+const DIR = '/local/community/ha-device-dashboard/';
+const requests = [];
+const srv = createServer((req, res) => {
+  const u = new URL(req.url, 'http://x');
+  const js = (body) => { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(body); };
+  if (u.pathname.startsWith(DIR)) requests.push(req.url);
+  if (u.pathname === `${DIR}ha-device-dashboard.js`) return js(CARD);
+  if (u.pathname === `${DIR}ha-device-dashboard-designer.js`) {
+    // The card's query string travels to the designer's URL: it picks the case.
+    const mode = u.searchParams.get('v');
+    if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
+    return js(mode === 'stale' ? STALE : DESIGNER);
+  }
+  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet())); }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
+    <body><script type="module" src="${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}"></script></body></html>`);
+});
+await new Promise((r) => srv.listen(HTTP_PORT, '127.0.0.1', r));
+
+// ── page-side setup ──────────────────────────────────────────────────────────
+
+const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_style: 'default',
+  views: [{ id: 'allt', name: 'Allt' }], header_cards: [{ type: 'markdown', content: 'x' }] };
+
+/** The fake hass (spies, user data in memory) and the editor, on its Design tab. */
+const MOUNT = (config) => `(async () => {
+  const snap = await (await fetch('/fleet.json')).json();
+  window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
+  window.__refuseSet = false;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__docEsc++; });
+  window.addEventListener('hdd-editor-goto', (e) => window.__goto.push(e.detail));
+  window.addEventListener('hass-more-info', () => window.__moreInfo++);
+  const hass = { ...snap,
+    callService: (domain, service, data) => { window.__calls.push({ kind: 'service', domain, service, data }); return Promise.resolve(); },
+    callApi: (method, path) => { window.__calls.push({ kind: 'api', method, path }); return Promise.resolve([]); },
+    callWS: (msg) => { const m = JSON.parse(JSON.stringify(msg));
+      if (msg.type === 'frontend/get_user_data') return Promise.resolve({ value: window.__userData[msg.key] ?? null });
+      if (msg.type === 'frontend/set_user_data') {
+        if (window.__refuseSet) return Promise.reject(new Error('refused'));
+        window.__userData[msg.key] = msg.value; return Promise.resolve(null);
+      }
+      window.__calls.push({ kind: 'ws', msg: m }); return Promise.reject(new Error('fake hass')); },
+    connection: { subscribeMessage: () => Promise.resolve(() => {}), subscribeEvents: () => Promise.resolve(() => {}) },
+    localize: (k) => k };
+  window.__hass = hass;
+  for (let i = 0; i < 80 && !customElements.get('ha-device-dashboard-editor'); i++) await new Promise(r => setTimeout(r, 100));
+  const ed = document.createElement('ha-device-dashboard-editor');
+  ed.hass = hass;
+  ed.setConfig(${JSON.stringify(config)});
+  window.__prev = null;
+  ed.addEventListener('config-changed', (e) => window.__configs.push(JSON.parse(JSON.stringify(e.detail.config))));
+  document.body.appendChild(ed);
+  window.__ed = ed;
+  await ed.updateComplete;
+  ed._tab = 'design'; ed._designScopeLoaded = true; ed._designScope = { kind: 'global' }; ed.requestUpdate();
+  await ed.updateComplete; await new Promise(r => setTimeout(r, 500));
+  window.__base = JSON.parse(JSON.stringify(ed._config));
+  return true;
+})()`;
+
+const D = `document.querySelector('hdd-designer')`;
+const R = `${D}.shadowRoot`;
+const WB = `${R}.querySelector('hdd-dz-workbench')`;
+const WR = `${WB}.shadowRoot`;
+const BCARD = `${WR}.querySelector('ha-device-dashboard')`;
+const PV = `${R}.querySelector('hdd-dz-preview')`;
+const PR = `${PV}.shadowRoot`;
+const PCARD = `${PR}.querySelector('ha-device-dashboard')`;
+const SET = `${WR}.querySelector('hdd-dz-settings').shadowRoot`;
+
+const settle = `(async () => { await new Promise(r => setTimeout(r, 150));
+  const d = ${D}; if (d) await d.updateComplete;
+  for (const el of [d?.shadowRoot.querySelector('hdd-dz-workbench'), d?.shadowRoot.querySelector('hdd-dz-preview')]) {
+    if (!el) continue; await el.updateComplete; const c = el.shadowRoot.querySelector('ha-device-dashboard'); if (c) await c.updateComplete; }
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  await new Promise(r => setTimeout(r, 60)); return 1; })()`;
+
+/** Click an element by script (inside the designer; buttons that open nothing modal). */
+const click = async (p, root, sel) => {
+  await p.evaluate(`(() => { const b = ${root}.querySelector(${JSON.stringify(sel)}); if (!b) throw new Error('no ' + ${JSON.stringify(sel)}); b.click(); return 1; })()`);
+  await p.evaluate(settle);
+};
+const centre = (p, expr) => p.evaluate(`(() => { const el = ${expr}; if (!el) return null; el.scrollIntoView?.({ block: 'nearest' });
+  const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, l: r.x, t: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; })()`);
+const text = (p, root, sel) => p.evaluate(`${root}.querySelector(${JSON.stringify(sel)})?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+const rectsOf = (p, path) => p.evaluate(`${BCARD}.designRects().filter(r => r.path === ${JSON.stringify(path)}).map(r => ({ x: r.rect.x, y: r.rect.y, w: r.rect.width, h: r.rect.height }))`);
+const design = (p) => p.evaluate(`JSON.parse(JSON.stringify(${WB}.design))`);
+const kinds = (d) => d.root.children.map(c => c.type + (c.role ? ':' + c.role : c.source ? ':' + c.source : ''));
+const actuations = (p) => p.evaluate(`window.__calls.filter(c => c.kind === 'service' || (c.kind === 'ws' && c.msg.type === 'fire_event'))`);
+const lastConfig = (p) => p.evaluate('window.__configs.at(-1) ?? null');
+const setInput = (p, root, sel, value, ev = 'input') => p.evaluate(`(() => { const i = ${root}.querySelector(${JSON.stringify(sel)});
+  i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event(${JSON.stringify(ev)}, { bubbles: true })); return 1; })()`).then(() => p.evaluate(settle));
+
+/** Real click on the editor's "Design tiles"; waits for the overlay or a message. */
+async function openDesigner(p) {
+  const pt = await centre(p, `window.__ed.shadowRoot.querySelector('.dsn-tiles button')`);
+  await p.clickAt(pt);
+  let s;
+  for (let i = 0; i < 50; i++) {
+    await sleep(120);
+    s = await p.evaluate(`({ overlay: !!${D}, msg: window.__ed.shadowRoot.querySelector('.dsn-tiles [role="alert"]')?.textContent.trim() ?? '' })`);
+    if (s.overlay || s.msg) break;
+  }
+  if (s.overlay) { await sleep(300); await p.evaluate(settle); }
+  return s;
+}
+
+async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800]) {
+  const p = await browser.page(...size);
+  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}` });
+  await sleep(700);
+  await p.evaluate(MOUNT(config));
+  return p;
+}
+
+/** Every config the editor emitted changed only design keys (relative to the one before it). */
+const ONLY_DESIGN_KEYS = `(() => {
+  const maps = ['views', 'area_styles', 'device_styles', 'profile_styles'];
+  const strip = (c) => { const o = JSON.parse(JSON.stringify(c ?? {})); delete o.designs; delete o.design;
+    for (const m of maps) { const v = o[m]; if (!v || typeof v !== 'object') continue;
+      for (const k of Object.keys(v)) { if (v[k] && typeof v[k] === 'object') { delete v[k].design; if (!Object.keys(v[k]).length) delete v[k]; } }
+      if (!Array.isArray(v) && !Object.keys(v).length) delete o[m]; }
+    const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+    return JSON.stringify(canon(o)); };
+  let prev = window.__base; const bad = [];
+  for (const c of window.__configs) { if (strip(c) !== strip(prev)) bad.push(JSON.stringify(c).slice(0, 300)); prev = c; }
+  return bad; })()`;
+
+// ── run ──────────────────────────────────────────────────────────────────────
+
+const browser = await launch();
+try {
+  // ── the Design tiles button ──
+  section('Design tiles: a missing designer file, and one from another release');
+  for (const [mode, want] of [['missing', /^The designer could not be loaded \(.+\)\. Reinstall or update the card, then hard-refresh\.$/],
+    ['stale', new RegExp(`\\(designer v0\\.0\\.0-stale, card ${TAG.replace(/\./g, '\\.')}\\)`)]]) {
+    const p = await newPage(mode);
+    const s = await openDesigner(p);
+    check(`${mode}: no overlay, and the editor says why`, !s.overlay && want.test(s.msg), JSON.stringify(s));
+    const n0 = await p.evaluate('window.__configs.length');
+    await p.evaluate(`(() => { window.__ed._set('title', 'Eftir'); window.__ed._flushConfig(); return 1; })()`);
+    check(`${mode}: the editor still emits config changes`, (await p.evaluate('window.__configs.length')) === n0 + 1
+      && (await p.evaluate('window.__configs.at(-1).title')) === 'Eftir');
+    await p.evaluate(`(async () => { window.__ed._tab = 'views'; window.__ed.requestUpdate(); await window.__ed.updateComplete; return 1; })()`);
+    check(`${mode}: the editor still renders another tab`, await p.evaluate(`(window.__ed.shadowRoot.querySelector('.tab-body')?.textContent.length ?? 0) > 20`));
+    check(`${mode}: no page error`, p.errors.length === 0, JSON.stringify(p.errors));
+    await p.close();
+  }
+
+  section('the shell');
+  const p = await newPage('dist');
+  const s0 = await openDesigner(p);
+  check('Design tiles opens the designer: a modal dialog on document.body', s0.overlay
+    && await p.evaluate(`${R}.querySelector('dialog').open && ${R}.querySelector('dialog').matches(':modal') && ${D}.parentElement === document.body`), JSON.stringify(s0));
+  check('…fetched from beside the card, with the card\'s query string',
+    requests.some(u => u === `${DIR}ha-device-dashboard-designer.js?v=dist`), JSON.stringify(requests.filter(u => /designer/.test(u))));
+  check('the list: My designs and On this dashboard, read from the account store',
+    (await text(p, R, '#dz-h-mine')) === 'My designs' && (await text(p, R, '#dz-h-dash')) === 'On this dashboard');
+
+  await click(p, R, '.new-design');
+  const pills = await p.evaluate(`Object.fromEntries([...${R}.querySelectorAll('.pill')].map(b => [b.dataset.kind, b.disabled]))`);
+  check('New design: kinds on the dashboard can be picked, others cannot (relay, dimmer, sensor yes; lock no)',
+    pills.relay === false && pills.dimmer === false && pills.sensor === false && pills.lock === true, JSON.stringify(pills));
+  check('Create is disabled with no name and no kind', await p.evaluate(`${R}.querySelector('.create').disabled`));
+  await setInput(p, R, '#dz-new-name', 'Eldhús rofi');
+  check('…and with a name but no kind', await p.evaluate(`${R}.querySelector('.create').disabled`));
+  await click(p, R, '.pill[data-kind="relay"]');
+  check('…enabled with a name and a kind', !(await p.evaluate(`${R}.querySelector('.create').disabled`)));
+  await click(p, R, '.create');
+  await sleep(300); await p.evaluate(settle);
+  check('Create opens it: id eldhus_rofi, Private, unsaved, Use on disabled',
+    (await text(p, R, 'header .id')) === 'eldhus_rofi' && (await text(p, R, '.state')) === 'Private'
+    && await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved') && ${R}.querySelector('.useon-btn').disabled`));
+
+  section('the workbench');
+  check('the workbench and the preview are drawn', await p.evaluate(`!!${WB} && !!${PV}`));
+  check('the workbench tile is a real card, inert', await p.evaluate(`!!${BCARD} && ${BCARD}.inert === true && ${BCARD}.hasAttribute('inert')`));
+  const bcfg = await p.evaluate(`(() => { const c = ${BCARD}._config; return { devices: c.devices, designs: Object.keys(c.designs), ds: c.device_styles[c.devices[0]]?.design, views: c.views, hc: c.header_cards }; })()`);
+  check('…narrowed to one device, the draft its only design, no views or embedded cards',
+    bcfg.devices.length === 1 && bcfg.designs.join() === '__draft' && bcfg.ds === '__draft' && !bcfg.views && !bcfg.hc, JSON.stringify(bcfg));
+  const parts = await p.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
+  check('the palette offers what relays have', ['row', 'column', 'name', 'room', 'value-power', 'switch'].every(x => parts.includes(x)) && !parts.includes('value-temperature'), JSON.stringify(parts));
+  check('the design starts as name + switch', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]');
+
+  section('the preview');
+  const shown = () => p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('.tile')].map(t => t.querySelector('.tile-name, .dz-text')?.textContent.trim() ?? t.textContent.trim().slice(0, 30))`);
+  const previewIds = () => p.evaluate(`${PCARD}._config.devices`);
+  check('the preview is a real card, inert', await p.evaluate(`!!${PCARD} && ${PCARD}.inert === true`));
+  check('it shows the picked devices: one per channel count, then the unavailable one',
+    JSON.stringify(await previewIds()) === '["pm1","pm3","una"]', JSON.stringify(await previewIds()));
+  const pcfg = await p.evaluate(`(() => { const c = ${PCARD}._config; return { design: c.design, designs: Object.keys(c.designs), header: c.show_header, rooms: c.show_rooms, views: c.views }; })()`);
+  check('…with the draft at the card rung and the chrome off', pcfg.design === '__draft' && pcfg.designs.join() === '__draft' && pcfg.header === false && pcfg.rooms === false && !pcfg.views, JSON.stringify(pcfg));
+  const designedCount = () => p.evaluate(`${PCARD}.shadowRoot.querySelectorAll('.tile.tile--designed').length`);
+  check('…and every one of them draws the design', (await designedCount()) === 3, String(await designedCount()));
+  check('no "does not fit" line when the design fits them all', !(await p.evaluate(`!!${PR}.querySelector('.prev-fit')`)));
+  check('Live controls is off, and its warning is not shown', await p.evaluate(`!${PR}.querySelector('#dz-live').checked && !${PR}.querySelector('.live-warn')`));
+
+  section('notices: neither designer card shows one');
+  const noticeOf = (card) => p.evaluate(`!!${card}.shadowRoot.querySelector('.delegate-notice')`);
+  check('the workbench tile shows no discovery or delegate notice', !(await noticeOf(BCARD)));
+  check('the preview shows no discovery or delegate notice', !(await noticeOf(PCARD)));
+  const control = await p.evaluate(`(async () => { const c = document.createElement('ha-device-dashboard');
+    c.setConfig(${PCARD}._config); c.hass = window.__hass; c.style.display = 'none'; document.body.appendChild(c);
+    await c.updateComplete; await new Promise(r => setTimeout(r, 200)); await c.updateComplete;
+    const has = !!c.shadowRoot.querySelector('.delegate-notice'); c.remove(); return has; })()`);
+  check('(control: the same card without the designer\'s two fields does show the notice, so the two checks above can fail)', control);
+
+  section('layout at 1280 × 800');
+  const lay = await p.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const wb = r(${WB}), pv = r(${PV});
+    const w = ${R}.querySelector('.workbench'); const st = ${WR}.querySelector('.stage'), side = ${WR}.querySelector('.side');
+    return { wbR: wb.right, pvL: pv.left, pvR: pv.right, vw: innerWidth, overflow: w.scrollWidth - w.clientWidth,
+      stageOverflow: st.scrollWidth - st.clientWidth, tileW: r(${WR}.querySelector('.tile-wrap')).width, side: r(side).width }; })()`);
+  check('workbench and preview side by side, not overlapping, nothing scrolls sideways',
+    lay.wbR <= lay.pvL + 0.5 && lay.pvR <= lay.vw + 0.5 && lay.overflow <= 0 && lay.stageOverflow <= 0 && lay.tileW >= 379 && lay.side >= 239, JSON.stringify(lay));
+
+  // ── edits on the workbench, watched in the preview ──
+  section('drag "Power value" from the palette onto the tile');
+  const partAt = await centre(p, `${WR}.querySelector('[data-part="value-power"]')`);
+  const root = (await rectsOf(p, 'root'))[0];
+  const sw = (await rectsOf(p, 'root.children.1'))[0];
+  let mid = {};
+  await p.drag(partAt, { x: root.x + root.w - 2, y: sw.y + sw.h / 2 }, { steps: 10, beforeRelease: async () => {
+    await p.evaluate(settle);
+    mid = await p.evaluate(`(() => { const m = ${WR}.querySelector('.marker'); const g = ${WR}.querySelector('.ghost');
+      return { marker: !!m, w: m ? m.getBoundingClientRect().width : 0, h: m ? m.getBoundingClientRect().height : 0, ghost: g?.textContent.trim() ?? null }; })()`);
+  } });
+  await p.evaluate(settle);
+  check('mid-drag: the drop marker is a thin line and the ghost names the part', mid.marker && mid.w <= 4 && mid.h > 10 && mid.ghost === 'Power value', JSON.stringify(mid));
+  check('the design gained the node, at the end', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state","value:power"]', JSON.stringify(kinds(await design(p))));
+  const tileNum = await p.evaluate(`[...${BCARD}.shadowRoot.querySelectorAll('[data-p="root.children.2"]')].map(e => e.textContent.trim())`);
+  check('the tile shows a number', tileNum.length === 1 && /\d/.test(tileNum[0]), JSON.stringify(tileNum));
+  const prevNums = () => p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="root.children.2"]')].map(e => e.closest('[data-d]')?.dataset.d)`);
+  check('the preview redraws on the edit: every previewed device shows the value', JSON.stringify((await prevNums()).sort()) === '["pm1","pm3","una"]', JSON.stringify(await prevNums()));
+  if (SHOT) {
+    await p.evaluate(settle);
+    await p.shot(SHOT);
+    console.log(`(screenshot saved to ${SHOT})`);
+  }
+
+  section('reorder, a drop on its own place, Delete, undo and redo');
+  const val = (await rectsOf(p, 'root.children.2'))[0];
+  const nm = (await rectsOf(p, 'root.children.0'))[0];
+  await p.drag({ x: val.x + val.w / 2, y: val.y + val.h / 2 }, { x: nm.x + 3, y: nm.y + nm.h / 2 });
+  await p.evaluate(settle);
+  check('dragging it before the name reorders: value, name, switch', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","toggle:state"]', JSON.stringify(kinds(await design(p))));
+  const v2 = (await rectsOf(p, 'root.children.0'))[0];
+  const before = JSON.stringify(await design(p));
+  await p.drag({ x: v2.x + v2.w / 2, y: v2.y + v2.h / 2 }, { x: v2.x + 2, y: v2.y + v2.h / 2 });
+  await p.evaluate(settle);
+  check('a drop on its own place changes nothing and is no undo step', JSON.stringify(await design(p)) === before && !(await p.evaluate(`${D}._history.canRedo()`)));
+  check('the tile area has focus', await p.evaluate(`${WR}.activeElement?.classList.contains('overlay')`));
+  await p.key('Delete', 'Delete', 46);
+  await p.evaluate(settle);
+  check('Delete removes the selected part', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]', JSON.stringify(kinds(await design(p))));
+  check('…and the preview drops it from every device', (await prevNums()).length === 0, JSON.stringify(await prevNums()));
+  await p.key('z', 'KeyZ', 90, 2);
+  await p.evaluate(settle);
+  check('Ctrl+Z restores it', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","toggle:state"]');
+  check('…and the preview redraws on undo', (await p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="root.children.0"]')].length`)) === 3);
+  await p.key('z', 'KeyZ', 90, 2 | 8);
+  await p.evaluate(settle);
+  check('Ctrl+Shift+Z redoes the delete', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]');
+  await p.key('z', 'KeyZ', 90, 2);
+  await p.evaluate(settle);
+
+  section('keyboard: the outline, Enter on a part, Alt+Arrow');
+  await click(p, WR, '.outline [data-path="root"]');
+  await p.evaluate(`${WR}.querySelector('[data-part="row"]').focus()`);
+  await p.key('Enter', 'Enter', 13);
+  await p.evaluate(settle);
+  const d5 = await design(p);
+  check('Enter on "Row" appends it to the selected tile', JSON.stringify(kinds(d5)) === '["value:power","text:name","toggle:state","row"]', JSON.stringify(kinds(d5)));
+  await p.key('ArrowLeft', 'ArrowLeft', 37, 1);
+  await p.evaluate(settle);
+  check('Alt+ArrowLeft moves it one place earlier', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","row","toggle:state"]');
+
+  section('settings follow the selection between two parts of one type');
+  await click(p, WR, '.outline [data-path="root"]');
+  await p.evaluate(`${WR}.querySelector('[data-part="value-power"]').focus()`);
+  await p.key('Enter', 'Enter', 13);
+  await p.evaluate(settle);
+  const A = 'root.children.0', B = 'root.children.4';
+  const shownSettings = () => p.evaluate(`(() => { const s = ${SET}; const sel = s.querySelector('#dz-set-size');
+    return { size: sel.value, sizeText: sel.selectedOptions[0]?.textContent.trim(), unit: s.querySelector('#dz-set-unit').value }; })()`);
+  const pick = (path) => click(p, WR, `.outline [data-path="${path}"]`);
+  await pick(A);
+  await p.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-size'); s.value = 'l'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await p.evaluate(settle);
+  check('A: size Large is written', (await design(p)).root.children[0].style?.size === 'l');
+  await pick(B);
+  await p.evaluate(`${SET}.querySelector('#dz-set-size').focus()`);
+  await p.key('ArrowDown', 'ArrowDown', 40);
+  await p.evaluate(settle);
+  check('B: a size picked with the keyboard is written (Extra small)', (await design(p)).root.children[4].style?.size === 'xs');
+  await pick(A);
+  const a1 = await shownSettings();
+  check('A shows Large', a1.size === 'l' && a1.sizeText === 'Large', JSON.stringify(a1));
+  await pick(B);
+  const b1 = await shownSettings();
+  check('back on B: the select shows Extra small, the size B has', b1.size === 'xs' && b1.sizeText === 'Extra small', JSON.stringify(b1));
+  await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // B's size
+  await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // A's size
+  await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // B
+  check('(B and both sizes undone)', (await design(p)).root.children.length === 4 && !(await design(p)).root.children[0].style?.size,
+    JSON.stringify((await design(p)).root));
+
+  section('a drop the model refuses');
+  const rowEl = (await rectsOf(p, 'root.children.2'))[0];
+  const nm2 = (await rectsOf(p, 'root.children.1'))[0];
+  await p.drag({ x: nm2.x + nm2.w / 2, y: nm2.y + nm2.h / 2 }, { x: rowEl.x + rowEl.w / 2, y: rowEl.y + rowEl.h / 2 });
+  await p.evaluate(settle);
+  check('the name moved into the row replaces its spacer', JSON.stringify((await design(p)).root.children[1].children.map(c => c.type)) === '["text"]', JSON.stringify((await design(p)).root));
+  await click(p, WR, '.outline [data-path="root.children.1"]');
+  const inner = (await rectsOf(p, 'root.children.1.children.0'))[0];
+  const beforeSelf = JSON.stringify(await design(p));
+  await p.drag({ x: inner.x + 4, y: inner.y + inner.h / 2 }, { x: inner.x + inner.w - 4, y: inner.y + inner.h / 2 });
+  await p.evaluate(settle);
+  check('dragging the row into its own child is refused, with the reason under the tile',
+    (await text(p, WR, '.refusal')) === 'A part cannot be moved into itself.' && JSON.stringify(await design(p)) === beforeSelf, await text(p, WR, '.refusal'));
+
+  section('pin a device');
+  await p.evaluate(`(() => { const s = ${PR}.querySelector('#dz-pin'); s.value = 'pm2'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await p.evaluate(settle);
+  check('the pinned device comes first, and the others still show one per channel count',
+    JSON.stringify(await previewIds()) === '["pm2","pm3","una"]', JSON.stringify(await previewIds()));
+  check('it is listed as pinned, with an Unpin button', await p.evaluate(`!!${PR}.querySelector('.pins [data-id="pm2"] .unpin')`));
+  check('the pin picker no longer offers it', await p.evaluate(`![...${PR}.querySelectorAll('#dz-pin option')].some(o => o.value === 'pm2')`));
+  await click(p, PR, '.pins [data-id="pm2"] .unpin');
+  check('Unpin puts the choice back', JSON.stringify(await previewIds()) === '["pm1","pm3","una"]', JSON.stringify(await previewIds()));
+
+  section('a tap on the inert preview');
+  const tog = await centre(p, `${PCARD}.shadowRoot.querySelector('[data-d="pm1"] .dz-toggle')`);
+  await p.clickAt(tog);
+  await p.evaluate(settle);
+  check('a real click on a preview toggle with Live controls off makes no call', (await actuations(p)).length === 0, JSON.stringify(await actuations(p)));
+
+  section('save, publish, Use on');
+  await click(p, R, '.save');
+  await p.evaluate(settle);
+  check('Save says where: your account', (await text(p, R, '.toast-text')) === 'Saved to your account', await text(p, R, '.toast-text'));
+  check('…the account holds it', await p.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).some(d => d.id === 'eldhus_rofi')`));
+  check('…and a save sends no config to the editor', (await p.evaluate('window.__configs.length')) === 0);
+  await click(p, R, '.publish');
+  await sleep(200); await p.evaluate(settle);
+  const pub = await lastConfig(p);
+  check('Publish puts designs.eldhus_rofi in the editor\'s config', !!pub?.designs?.eldhus_rofi && JSON.stringify(pub.designs.eldhus_rofi.applies_to) === '["relay"]', JSON.stringify(pub?.designs));
+  check('…the bar says it is stored when the dashboard is saved', (await text(p, R, '.state')) === 'Published · stored when the dashboard is saved', await text(p, R, '.state'));
+  check('…and the toast carries the note', /A published design is stored when the dashboard is saved\./.test(await text(p, R, '.toast-text') ?? ''), await text(p, R, '.toast-text'));
+  await click(p, R, '.useon-btn');
+  const keys = await p.evaluate(`[...${R}.querySelectorAll('.useon .check')].map(l => l.dataset.key)`);
+  check('Use on lists the card, the view, every room and No room', ['everywhere', 'view:allt', 'room:Eldhús', 'room:Stofa', 'room:'].every(k => keys.includes(k)), JSON.stringify(keys));
+  await click(p, R, '.useon .check[data-key="room:Stofa"] input');
+  check('Use on room Stofa writes area_styles.Stofa.design', (await lastConfig(p))?.area_styles?.Stofa?.design === 'eldhus_rofi', JSON.stringify((await lastConfig(p))?.area_styles));
+  await click(p, R, '.useon .check[data-key="room:"] input');
+  const nr = (await lastConfig(p))?.area_styles ?? {};
+  check('Use on No room writes the key the cascade reads (area_styles["No Area"]), not ""', nr['No Area']?.design === 'eldhus_rofi' && !('' in nr), JSON.stringify(nr));
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('Escape closes the Use on menu first; the designer stays', await p.evaluate(`!${R}.querySelector('.useon') && !!${D}`));
+  check('no Escape reached the document', (await p.evaluate('window.__docEsc')) === 0);
+
+  section('Live controls');
+  check('the whole session so far, Live controls off: no service call and no replayed press', (await actuations(p)).length === 0, JSON.stringify(await actuations(p)));
+  await p.evaluate(`(() => { const c = ${PR}.querySelector('#dz-live'); c.click(); return 1; })()`);
+  await p.evaluate(settle);
+  check('on: the warning shows and the preview card is no longer inert',
+    (await text(p, PR, '.live-warn')) === 'Controls now switch real devices.' && await p.evaluate(`${PCARD}.inert === false`));
+  check('…the workbench tile stays inert', await p.evaluate(`${BCARD}.inert === true`));
+  const tog2 = await centre(p, `${PCARD}.shadowRoot.querySelector('[data-d="pm1"] .dz-toggle')`);
+  await p.clickAt(tog2);
+  await p.evaluate(settle);
+  const live = await actuations(p);
+  check('a real click on a preview toggle reaches the service spy', live.length === 1 && live[0].domain === 'switch' && /^turn_(on|off)$/.test(live[0].service), JSON.stringify(live));
+  const nameAt = await centre(p, `${PCARD}.shadowRoot.querySelector('[data-d="pm1"] .dz-text')`);
+  await p.clickAt(nameAt);
+  await p.evaluate(settle);
+  const tap = await p.evaluate(`({ sheet: !!${PCARD}._detailDevice, goto: window.__goto.length, mi: window.__moreInfo, open: !!${D}, url: location.pathname })`);
+  check('a tap on a live tile opens the card\'s own detail sheet inside the preview, and nothing leaves the designer',
+    tap.sheet && tap.goto === 0 && tap.mi === 0 && tap.open && tap.url === '/', JSON.stringify(tap));
+  await p.evaluate(`${PR}.querySelector('#dz-live').focus()`);
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('Escape closes that sheet, not the designer', await p.evaluate(`!${PCARD}._detailDevice && !!${D}`));
+  await p.evaluate(`${PCARD}.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId: 'switch.eldhus_relay_switch_0' } }))`);
+  check('a more-info request from the preview is stopped there (Home Assistant would open it beneath the designer)', (await p.evaluate('window.__moreInfo')) === 0);
+  await p.evaluate(`(() => { const c = ${PR}.querySelector('#dz-live'); c.click(); return 1; })()`);
+  await p.evaluate(settle);
+  check('off again: no warning, and the preview card is inert', !(await p.evaluate(`!!${PR}.querySelector('.live-warn')`)) && await p.evaluate(`${PCARD}.inert === true`));
+  await p.evaluate('window.__calls = window.__calls.filter(c => c.kind !== "service")');
+  await p.clickAt(await centre(p, `${PCARD}.shadowRoot.querySelector('[data-d="pm1"] .dz-toggle')`));
+  await p.evaluate(settle);
+  check('…and the same click makes no call', (await actuations(p)).length === 0, JSON.stringify(await actuations(p)));
+
+  section('closing with unsaved work, reopening');
+  await setInput(p, R, '.name-input', 'Eldhús rofi 2', 'change');
+  check('a rename is an undo step and leaves the design unsaved', await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+  await p.evaluate(`${R}.querySelector('.save').focus()`);
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('Escape with unsaved work asks: Save, Discard, Cancel',
+    (await text(p, R, '#dz-prompt-title')) === 'Save your changes?'
+    && JSON.stringify(await p.evaluate(`[...${R}.querySelectorAll('.prompt .acts button')].map(b => b.textContent.trim())`)) === '["Save","Discard","Cancel"]');
+  check('…and the Escape never reached the document', (await p.evaluate('window.__docEsc')) === 0);
+  await click(p, R, '.prompt .cancel');
+  check('Cancel keeps the designer and the edit', await p.evaluate(`!${R}.querySelector('.prompt') && ${R}.querySelector('.name-input').value === 'Eldhús rofi 2'`));
+  await click(p, R, '.close');
+  check('Close with unsaved work asks too', (await text(p, R, '#dz-prompt-title')) === 'Save your changes?');
+  await click(p, R, '.prompt .discard');
+  await p.evaluate(settle);
+  check('Discard closes the designer', !(await p.evaluate(`!!${D}`)));
+
+  const s1 = await openDesigner(p);
+  check('Design tiles opens it again', s1.overlay);
+  await p.evaluate(settle); await sleep(200);
+  const chip = await text(p, R, '.mine .row[data-id="eldhus_rofi"] .chip');
+  check('reopened, the list says the published design is stored when the dashboard is saved', chip === 'published · stored when the dashboard is saved', chip);
+  await click(p, R, '.dash .row[data-id="eldhus_rofi"] .open');
+  await sleep(200); await p.evaluate(settle);
+  check('…and so does the bar, never a plain "Published"', (await text(p, R, '.state')) === 'Published · stored when the dashboard is saved', await text(p, R, '.state'));
+  check('Live controls starts off again', await p.evaluate(`!${PR}.querySelector('#dz-live').checked && ${PCARD}.inert === true`));
+
+  section('unpublish');
+  await click(p, R, '.unpublish');
+  const promptText = await text(p, R, '.prompt');
+  check('Unpublish asks first and names where it is used', /Unpublish “Eldhús rofi”\?/.test(promptText ?? '') && /Stofa/.test(promptText) && /no room/i.test(promptText), promptText);
+  await click(p, R, '.prompt .cancel');
+
+  section('Use on No room reaches the card');
+  await click(p, R, '.useon-btn');
+  await click(p, R, '.useon .check[data-key="room:Stofa"] input');
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  await click(p, R, '.close');
+  await p.evaluate(settle);
+  check('Close with nothing unsaved closes at once', !(await p.evaluate(`!!${D}`)));
+  const drawn = await p.evaluate(`(async () => { const c = document.createElement('ha-device-dashboard');
+    c.setConfig(window.__ed._config); c.hass = window.__hass; document.body.appendChild(c);
+    await c.updateComplete; await new Promise(r => setTimeout(r, 300)); await c.updateComplete;
+    const tiles = [...c.shadowRoot.querySelectorAll('.tile')];
+    const of = (n) => tiles.find(t => t.textContent.includes(n));
+    const r = { laus: of('Laus relay')?.classList.contains('tile--designed'), eld: of('Eldhús relay')?.classList.contains('tile--designed'),
+      stofa: of('Stofa relay')?.classList.contains('tile--designed') };
+    c.remove(); return r; })()`);
+  check('with the editor\'s config, the device with no room draws the design and the others do not', drawn.laus === true && drawn.eld === false && drawn.stofa === false, JSON.stringify(drawn));
+
+  section('the editor\'s config');
+  const bad = await p.evaluate(ONLY_DESIGN_KEYS);
+  check('every config the editor emitted changed design keys only', bad.length === 0 && (await p.evaluate('window.__configs.length')) > 0, JSON.stringify(bad));
+  check('__draft never reached the editor\'s config', !(await p.evaluate(`JSON.stringify(window.__configs).includes('__draft') || JSON.stringify(window.__ed._config).includes('__draft')`)));
+  check('after Live controls went off, the rest of the session made no service call', (await actuations(p)).length === 0, JSON.stringify(await actuations(p)));
+  check('no uncaught exception on the page', p.errors.length === 0, JSON.stringify(p.errors));
+  await p.close();
+
+  // ── a design for a kind with no device, and one some devices do not fit ──
+  section('a kind with no device');
+  const lockCfg = { ...CONFIG, designs: { las: { name: 'Lás', applies_to: ['lock'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } } } };
+  const q = await newPage('dist', lockCfg);
+  await openDesigner(q);
+  await click(q, R, '.dash .row[data-id="las"] .open');
+  await sleep(300); await q.evaluate(settle);
+  const parts2 = await q.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
+  check('the palette offers layout parts, name and room, and says why', JSON.stringify(parts2) === '["row","column","name","room"]'
+    && /No device of the chosen types/.test(await text(q, WR, '.palette-note') ?? ''), JSON.stringify(parts2));
+  check('the tile area says so, with no card and the device picker disabled',
+    /no device of this kind/.test(await text(q, WR, '.tile-status') ?? '') && !(await q.evaluate(`!!${BCARD}`)) && await q.evaluate(`${WR}.querySelector('#dz-device').disabled`));
+  check('the preview says "No devices of this kind" and draws no card', (await text(q, PR, '.prev-empty')) === 'No devices of this kind' && !(await q.evaluate(`!!${PCARD}`)));
+  await click(q, WR, '.outline [data-path="root"]');
+  await q.evaluate(`${WR}.querySelector('[data-part="room"]').focus()`);
+  await q.key('Enter', 'Enter', 13);
+  await q.evaluate(settle);
+  check('parts can still be added from the keyboard', JSON.stringify(kinds(await design(q))) === '["text:name","text:area"]');
+  await click(q, R, '.back');
+  await click(q, R, '.prompt .discard');
+
+  section('a design some previewed devices do not fit');
+  await click(q, R, '.new-design');
+  await setInput(q, R, '#dz-new-name', 'Rofi og mælir');
+  await click(q, R, '.pill[data-kind="relay"]');
+  await click(q, R, '.pill[data-kind="sensor"]');
+  await click(q, R, '.create');
+  await sleep(300); await q.evaluate(settle);
+  await click(q, WR, '.outline [data-path="root.children.0"]');
+  await q.evaluate(`${WR}.querySelector('.outline [data-path="root.children.0"]').focus()`);
+  await q.key('Delete', 'Delete', 46);
+  await q.evaluate(settle); await sleep(300); await q.evaluate(settle);
+  check('(the design is a switch only)', JSON.stringify(kinds(await design(q))) === '["toggle:state"]', JSON.stringify(kinds(await design(q))));
+  const fit = await text(q, PR, '.prev-fit');
+  check('the preview names the device it does not fit, which shows its normal tile',
+    /does not fit a device, that device shows its normal tile: Baðherbergi H&T\.$/.test(fit ?? '')
+    && await q.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('.tile')].some(t => t.textContent.includes('H&T') && !t.classList.contains('tile--designed'))`), fit);
+
+  section('a save that nobody takes');
+  await q.evaluate(`(() => { window.__refuseSet = true; Storage.prototype.setItem = () => { throw new Error('quota'); }; return 1; })()`);
+  const n0 = await q.evaluate('window.__configs.length');
+  await click(q, R, '.save');
+  await q.evaluate(settle);
+  check('a refused save says so, as an alert', /^Not saved:/.test(await text(q, R, '.toast-text') ?? '') && await q.evaluate(`${R}.querySelector('.toast').getAttribute('role') === 'alert'`), await text(q, R, '.toast-text'));
+  check('…and the design is still unsaved', await q.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+  await click(q, R, '.publish');
+  await q.evaluate(settle);
+  check('…and Publish does not go ahead', (await q.evaluate('window.__configs.length')) === n0);
+  check('nothing on this page made a service call', (await actuations(q)).length === 0, JSON.stringify(await actuations(q)));
+  check('no uncaught exception on the page', q.errors.length === 0, JSON.stringify(q.errors));
+  await q.close();
+
+  section('layout at 900 px: stacked');
+  const n = await newPage('dist', CONFIG, [900, 800]);
+  await openDesigner(n);
+  await click(n, R, '.new-design');
+  await setInput(n, R, '#dz-new-name', 'Mjór');
+  await click(n, R, '.pill[data-kind="relay"]');
+  await click(n, R, '.create');
+  await sleep(300); await n.evaluate(settle);
+  const nl = await n.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const wb = r(${WB}), pv = r(${PV});
+    const w = ${R}.querySelector('.workbench');
+    return { wbB: wb.bottom, pvT: pv.top, wbR: wb.right, pvR: pv.right, vw: innerWidth, overflow: w.scrollWidth - w.clientWidth }; })()`);
+  check('the preview sits below the workbench, and nothing is wider than the screen',
+    nl.pvT >= nl.wbB - 0.5 && nl.wbR <= nl.vw + 0.5 && nl.pvR <= nl.vw + 0.5 && nl.overflow <= 0, JSON.stringify(nl));
+  check('no service call with Live controls off', (await actuations(n)).length === 0);
+  await n.close();
+} finally {
+  browser.close();
+  srv.close();
+}
+
+console.log(failed ? `\nCHECK DESIGNER: ${failed} FAILED, ${passed} passed` : `\nCHECK DESIGNER OK: ${passed} of ${passed} passed`);
+process.exitCode = failed ? 1 : 0;
