@@ -52,6 +52,10 @@ jobs:
             exit 1
           fi
           test -f "dist/$want" || { echo "::error::dist/$want missing at $TAG"; exit 1; }
+          # The tile designer is fetched by the editor from the card's own folder,
+          # so it ships with every release. Not matched against hacs.json: that
+          # field names the card, the one file a dashboard loads.
+          test -f dist/ha-device-dashboard-designer.js || { echo "::error::dist/ha-device-dashboard-designer.js missing at $TAG"; exit 1; }
 
       # A release is the one moment a stale bundle actually reaches users, so
       # rebuild from the tag's source and prove the committed dist matches it.
@@ -78,6 +82,6 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           gh release upload "$TAG" \
-            dist/ha-device-dashboard.js --clobber
+            dist/ha-device-dashboard.js dist/ha-device-dashboard-designer.js --clobber
           gh release view "$TAG" \
             --json assets --jq '.assets[] | "attached: \(.name) (\(.size) bytes)"'

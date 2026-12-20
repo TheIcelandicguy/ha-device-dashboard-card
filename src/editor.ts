@@ -26,6 +26,10 @@ import {
 } from './shelly-cloud-import';
 import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
+import { loadDesigner } from './designer-loader';
+
+/** What the editor knows of the designer bundle's `hdd-designer`. */
+type DesignerEl = HTMLElement & { hass?: unknown; close(): void };
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
@@ -313,6 +317,10 @@ export class HADeviceDashboardEditor extends LitElement {
   @state() private _snapMenu: 'save' | 'load' | null = null;
   @state() private _snapName = '';
   @state() private _snapMsg: string | null = null;
+  /** Why the tile designer could not be loaded, shown under its button. */
+  private _designerMsg?: string;   // set once, then requestUpdate()
+  /** The `hdd-designer` overlay this editor opened; open while `isConnected`. */
+  private _designerEl?: DesignerEl;
   /** ? Help overlay — open flag, free-text filter, and which topic is expanded. */
   @state() private _helpOpen = false;
   @state() private _helpFilter = '';
@@ -942,6 +950,9 @@ export class HADeviceDashboardEditor extends LitElement {
     this._editorRO?.disconnect();
     this._editorRO = undefined;
     this._flushConfig();   // don't lose a pending debounced change when the editor closes
+    // An open designer goes with the editor: it would otherwise stay on
+    // document.body as a top-layer modal talking to a detached editor.
+    this._designerEl?.close();
   }
 
   /** Single shared popover rendered at the editor root; opened on demand. */
@@ -1948,6 +1959,9 @@ export class HADeviceDashboardEditor extends LitElement {
   protected updated(): void {
     const form = this._xcFormEl as unknown as { hass?: unknown } | null;
     if (form && this.hass) form.hass = this.hass;
+    // Only hass moves on while the designer is open: it is modal, so the config
+    // changes only through what it sends back itself.
+    if (this._designerEl) this._designerEl.hass = this.hass;
   }
 
   /** Load the list of storage dashboards the user can copy cards from. */
@@ -4180,10 +4194,31 @@ export class HADeviceDashboardEditor extends LitElement {
 
   private _renderDesignTab(): TemplateResult {
     return html`
+      <div class="dsn-tiles" style="margin-bottom:10px"><button class="sensors-all-btn" @click=${() => this._openDesigner()}>◇ Design tiles</button>${this._designerMsg ? html`<div class="input-err" role="alert">${this._designerMsg}</div>` : nothing}</div>
       ${this._sec('design-scope', '◈', 'rgba(129,140,248,0.1)', '#818cf8',
         'Scope — what am I editing?', nothing, this._renderDesignScopePicker())}
       ${this._sec('design-panel', '◉', 'rgba(244,96,30,0.1)', '#f4601e',
         'Controls', nothing, this._renderDesignPanel())}`;
+  }
+
+  /** Open the tile designer: the second bundle, fetched on first use. The
+   *  designer's own `open()` builds the overlay; the editor only says which
+   *  keys it takes back — `designs` and `design`, the two the designer owns.
+   *  A load failure is said under the button and changes nothing else. */
+  private async _openDesigner(): Promise<void> {
+    const r = await loadDesigner(import.meta.url);
+    if (r !== 'ok') {
+      this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
+      this.requestUpdate();
+    } else if (!this._designerEl?.isConnected) {
+      // No message to clear: loadDesigner's result is cached, so a page that
+      // failed once keeps failing until it is reloaded.
+      this._designerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
+        hass: this.hass, config: this._config,
+        onConfig: (c: Record<string, unknown>) =>
+          this._emitNow(dropUndefined({ ...this._config, designs: c.designs, design: c.design }) as HADeviceDashboardConfig),
+      });
+    }
   }
 
   /** Palette override picker for a layer that has no `style` object of its own —

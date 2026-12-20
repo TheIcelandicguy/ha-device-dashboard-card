@@ -105,6 +105,12 @@ function ensureCdnFontsLoaded(): void {
 export class HADeviceDashboard extends LitElement {
   @property({ attribute: false }) public hass!: HomeAssistant;
   @property({ type: Boolean }) public preview = false;
+  // `inert` is the platform's own HTMLElement property, deliberately not redeclared:
+  // set true (the designer's preview does) the browser stops every pointer, focus
+  // and keyboard interaction with the card, embedded cards and native controls
+  // included, and the card's own guards — `_call`, `_performAction`, `_toggle`,
+  // the tile handlers, `_goto`, more-info and the detail sheet — read it too, so a
+  // scripted event sends nothing either. It is not a config key.
   @state() private _config!: HADeviceDashboardConfig;
   @state() private _closedAreas = new Set<string>();
   /** Which room-header chip's per-device drill-down is open, as `area|key`. */
@@ -645,9 +651,7 @@ export class HADeviceDashboard extends LitElement {
     const setting = inEditor
       ? html`<button class="dn-link" @click=${(e: Event) => {
           e.stopPropagation();
-          window.dispatchEvent(new CustomEvent('hdd-editor-goto', {
-            detail: { tab: 'devices', section: 'discovery', flash: 'mode' },
-          }));
+          this._goto({ tab: 'devices', section: 'discovery', flash: 'mode' });
         }}>${t('notice.discovery_link')}</button>`
       : html`<b>${t('notice.discovery_link')}</b>`;
 
@@ -1444,6 +1448,7 @@ export class HADeviceDashboard extends LitElement {
     ch: InputChannel,
     gesture: 'single' | 'double' | 'long' = 'single',
   ): void {
+    if (this.inert) return; // no replayed press, no more-info, no call
     if (cfg.action === 'press') {
       void this._replayPress(device, ch, gesture);
       return;
@@ -1575,8 +1580,10 @@ export class HADeviceDashboard extends LitElement {
    *  nothing awaiting them, so a refusal (entity gone, not permitted, HA
    *  restarting) surfaced as an unhandled promise rejection. Home Assistant
    *  shows its own toast for a failed call; this only keeps it out of the
-   *  console's error stream. Never rejects. */
+   *  console's error stream. Never rejects. An inert card (`inert`, the
+   *  designer's preview) sends nothing and resolves at once. */
   private _call(domain: string, service: string, data?: Record<string, unknown>): Promise<void> {
+    if (this.inert) return Promise.resolve();
     const warn = (err: unknown): void => {
       console.warn(`[ha-device-dashboard] ${domain}.${service} failed`, err);
     };
@@ -1601,6 +1608,7 @@ export class HADeviceDashboard extends LitElement {
    */
   private async _toggle(entityId: string, isOn: boolean, e: Event, device?: HADevice) {
     e.stopPropagation();
+    if (this.inert) return; // not even the confirm dialog
     if (isOn && device && this._config.device_styles?.[device.device_id]?.confirm_off) {
       this._confirmOff = { entityId, name: device.name };
       return;
@@ -3339,7 +3347,7 @@ export class HADeviceDashboard extends LitElement {
       closeDetailSheet: () => this._closeDetailSheet(),
       getDetailHistoryRange: () => this._detailHistoryRange,
       setDetailHistoryRange: (r) => { this._detailHistoryRange = r; },
-      fireMoreInfo: (id) => { fireEvent(this as any, 'hass-more-info' as any, { entityId: id } as any); },
+      fireMoreInfo: (id) => { if (!this.inert) fireEvent(this as any, 'hass-more-info' as any, { entityId: id } as any); },
     };
   }
 
@@ -3541,7 +3549,7 @@ export class HADeviceDashboard extends LitElement {
         });
         if (shouldFallBack(compiled, expanded, cin.profile)) continue;
         return this._tileShell(device, areaKey, cls, tileStyleObj,
-          renderDesign(expanded, this._designActions), SHELL_TIGHT);
+          renderDesign(expanded, this._designActions, device.device_id), SHELL_TIGHT);
       }
       return null;
     } catch (err) {
@@ -3551,6 +3559,22 @@ export class HADeviceDashboard extends LitElement {
       }
       return null;
     }
+  }
+
+  /** Where every drawn design node is on screen, for the designer's hit-testing:
+   *  each `[data-p]` element (designed tiles only) with its design path and the
+   *  device its tile shows. Reads layout; call it after a render settles. */
+  designRects(): Array<{ path: string; rect: DOMRect; deviceId: string }> {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('[data-p]')].map(el => ({
+      path: el.dataset.p!, rect: el.getBoundingClientRect(),
+      deviceId: el.closest<HTMLElement>('[data-d]')?.dataset.d ?? '',
+    }));
+  }
+
+  /** Ask the editor to jump somewhere (`hdd-editor-goto`). True when nobody
+   *  handled it; an inert card dispatches nothing and answers false. */
+  private _goto(detail: Record<string, string>, cancelable = false): boolean {
+    return !this.inert && window.dispatchEvent(new CustomEvent('hdd-editor-goto', { detail, cancelable }));
   }
 
   /** The discovered device an entity belongs to. Looked up on a tap, not per render. */
@@ -3586,7 +3610,7 @@ export class HADeviceDashboard extends LitElement {
     press: (entityId) => {
       const device = this._deviceOwning(entityId);
       const ch = device && this._getInputChannels(device).find(c => c.entityId === entityId);
-      if (!device || !ch) return;
+      if (!device || !ch || this.inert) return;
       if (this._inputAction(device, ch)) this._runInputAction(device, ch, new Event('click'));
       else fireEvent(this as any, 'hass-more-info' as any, { entityId } as any);
     },
@@ -3611,7 +3635,7 @@ export class HADeviceDashboard extends LitElement {
   }
 
   private _onTilePointerDown(device: HADevice, e: PointerEvent): void {
-    if (this._tileTapIsControl(e)) return;
+    if (this.inert || this._tileTapIsControl(e)) return;
     this._lpStart = { x: e.clientX, y: e.clientY };
     this._armDimHold(device, e);
   }
@@ -3746,7 +3770,7 @@ export class HADeviceDashboard extends LitElement {
     if (this._tileTapIsControl(e)) return;
     const start = this._lpStart;
     this._lpStart = null;
-    if (!start) return; // cancelled by move, pointercancel, or a down on a control
+    if (!start || this.inert) return; // cancelled by move, pointercancel, a down on a control, or inert
     // In HA's edit-dialog preview a tap jumps to this device in the editor
     // (Design tab, device scope) instead of opening the detail sheet: the sheet
     // barely fits the preview pane, and a tap there means "edit this one".
@@ -3756,10 +3780,7 @@ export class HADeviceDashboard extends LitElement {
     // picker renders previews with no editor at all) the tap falls through to
     // the detail sheet rather than being silently swallowed.
     if (this.preview || this.hasAttribute('data-edit-preview')) {
-      const unhandled = window.dispatchEvent(new CustomEvent('hdd-editor-goto', {
-        detail: { device: device.device_id }, cancelable: true,
-      }));
-      if (!unhandled) return;
+      if (!this._goto({ device: device.device_id }, true)) return;
     }
     this._detailAreaKey = areaKey;
     this._detailDevice = device.device_id;
@@ -3770,7 +3791,7 @@ export class HADeviceDashboard extends LitElement {
    *  when the tile itself has focus: Enter on a button inside it is that
    *  button's. */
   private _onTileKeydown(device: HADevice, e: KeyboardEvent, areaKey?: string): void {
-    if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
+    if (this.inert || e.key !== 'Enter' || e.target !== e.currentTarget) return;
     e.preventDefault();
     this._detailAreaKey = areaKey;
     this._detailDevice = device.device_id;
@@ -4364,7 +4385,8 @@ export class HADeviceDashboard extends LitElement {
 
     const cardInlineStyles = this._buildCardStyles();
 
-    const detailDev = this._detailDevice
+    // An inert card opens no sheet, whichever path set `_detailDevice`.
+    const detailDev = this._detailDevice && !this.inert
       ? this._getDevices().find(d => d.device_id === this._detailDevice) ?? null
       : null;
     const detailSheet = detailDev
@@ -4719,9 +4741,7 @@ export class HADeviceDashboard extends LitElement {
     const setting = inEditor
       ? html`<button class="dn-link" @click=${(e: Event) => {
           e.stopPropagation();
-          window.dispatchEvent(new CustomEvent('hdd-editor-goto', {
-            detail: { tab: 'design', section: 'design-tiles', flash: 'delegate_controls' },
-          }));
+          this._goto({ tab: 'design', section: 'design-tiles', flash: 'delegate_controls' });
         }}>${t('notice.native_controls')}</button>`
       : html`<b>${t('notice.native_controls')}</b>`;
     return html`

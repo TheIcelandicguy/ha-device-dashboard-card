@@ -21,6 +21,9 @@
  *   own style. An iteration whose children all drop yields no group; an `each` at
  *   the root yields a `column` holding the groups, or `null` when there are none.
  * - Only the named `DrawNode` fields are copied; the raw node is never spread.
+ * - Every drawn node carries `path`, the source node's place in the design
+ *   (`root.children.1.children.0`). The index is the source's, so a dropped
+ *   sibling does not shift it, and every repeat of an `each` shares it.
  *
  * What a `states[].style` applies to:
  * - `tileStyle` is every state whose `when` matches at device level — a channel
@@ -61,6 +64,11 @@ export interface ExpandOptions {
 
 export interface DrawNode {
   type: Exclude<DesignNodeType, 'each'>;
+  /** Where the source node sits in the design: `root`, `root.children.1`, … Every
+   *  repeat of an `each` names the same source node, and the groups an `each`
+   *  yields carry the `each` node's own path. The renderer puts it on the element
+   *  as `data-p`, which is how the designer maps the preview back to the design. */
+  path: string;
   children?: DrawNode[];
   /** The entity a leaf reads and acts on. */
   entityId?: string;
@@ -128,22 +136,23 @@ function matches(when: DesignState['when'], reading: RoleReading, raw: string | 
   return true;
 }
 
-function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined): void {
+function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined, path: string): void {
+  const sub = path + '.children.';
   if (node.type === 'each') {
     const style = node.style ?? EMPTY;
     for (let ch = 1; ch <= ctx.roles.channels.length; ch++) {
       const kids: DrawNode[] = [];
-      for (const c of node.children ?? []) expandInto(c, ctx, kids, ch);
-      if (kids.length) out.push({ type: 'column', children: kids, style });
+      (node.children ?? []).forEach((c, i) => expandInto(c, ctx, kids, ch, sub + i));
+      if (kids.length) out.push({ type: 'column', children: kids, style, path });
     }
     return;
   }
 
   if (node.type === 'row' || node.type === 'column' || node.type === 'grid') {
     const kids: DrawNode[] = [];
-    for (const c of node.children ?? []) expandInto(c, ctx, kids, eachChannel);
+    (node.children ?? []).forEach((c, i) => expandInto(c, ctx, kids, eachChannel, sub + i));
     if (!kids.length) return;
-    const d: DrawNode = { type: node.type, children: kids, style: node.style ?? EMPTY };
+    const d: DrawNode = { type: node.type, children: kids, style: node.style ?? EMPTY, path };
     if (node.columns !== undefined) d.columns = node.columns;
     out.push(d);
     return;
@@ -187,7 +196,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     if (text === undefined) return;
   }
 
-  const d: DrawNode = { type: node.type, style };
+  const d: DrawNode = { type: node.type, style, path };
   if (entityId !== undefined) d.entityId = entityId;
   if (node.role !== undefined) d.role = node.role;
   if (reading !== undefined) d.reading = reading;
@@ -233,9 +242,9 @@ export function expandDesign(
     labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, bound: 0,
   };
   const out: DrawNode[] = [];
-  expandInto(design.root, ctx, out, undefined);
+  expandInto(design.root, ctx, out, undefined, 'root');
   const root = design.root.type === 'each'
-    ? (out.length ? { type: 'column' as const, children: out, style: EMPTY } : null)
+    ? (out.length ? { type: 'column' as const, children: out, style: EMPTY, path: 'root' } : null)
     : out[0] ?? null;
   return { root, bound: ctx.bound, tileStyle: tileStyleOf(ctx) };
 }

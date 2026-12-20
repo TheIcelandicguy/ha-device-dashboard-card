@@ -1,12 +1,13 @@
 # CLAUDE.md
 
 HA Device Dashboard — a Home Assistant **Lovelace custom card** (frontend only, no
-Python backend). TypeScript + Lit 3, bundled by Rollup to a single committed file
-`dist/ha-device-dashboard.js`. It auto-discovers devices from the in-browser
+Python backend). TypeScript + Lit 3, bundled by Rollup to a committed file
+`dist/ha-device-dashboard.js`, plus the tile designer as a second, on-demand
+bundle beside it, `dist/ha-device-dashboard-designer.js`. It auto-discovers devices from the in-browser
 `hass` object — Shelly/BTHome by default, or every HA device in universal mode —
 and renders a device-centric fleet dashboard.
 
-Current version **1.8.0** (`package.json`; `BUILD_TAG` in `src/index.ts` follows
+Current version **1.8.0** (`package.json`; `BUILD_TAG` in `src/build-tag.ts` follows
 it — `check:docs` fails otherwise — and the Lovelace resource's `?v=` starts
 with it). Repo
 `TheIcelandicguy/ha-device-dashboard-card`, local folder
@@ -114,7 +115,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   or `--reference <file>`) after the first render and after one state push — the
   fleet includes renamed multi-channel devices, so a channel-order change shows.
   `on`: one design on the same fleet — taps, sliders, colours, accessible names,
-  translations. Not in `npm test` / CI. Run it after touching `_tileShell`,
+  translations, `designRects()` / `data-p`, and that an `inert` card makes no call
+  and opens nothing on real and scripted taps, drags and keys. Not in `npm test` / CI. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
@@ -204,8 +206,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     the design's JSON (64 entries). The hot path.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
     `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
+    Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
+    every repeat of an `each` shares it, and the index is the source's.
   - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
+    Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -504,9 +510,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   letter or digit", never `\b`: an underscore is a word character, so `\b`
   let every MAC sitting between underscores in an entity id through.
 - `src/index.ts` prints a `BUILD_TAG` to the browser console — use it to confirm
-  which bundle HA actually loaded after a deploy + hard-refresh.
+  which bundle HA actually loaded after a deploy + hard-refresh. The tag's one
+  home is `src/build-tag.ts`, which both bundles import; `check:docs` requires
+  it in both dist files.
 - `dist/ha-device-dashboard.js` is committed. `.gitattributes` keeps it from showing
   as perpetually modified. Don't hand-edit it — it's generated.
+- **The tile designer is a second bundle, loaded on demand.** Rollup builds an
+  array of two configs: the card (`src/index.ts`) and then the designer
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~19 KB,
+  its own copy of Lit). The editor's "Design tiles" button (top of the Design
+  tab, every scope) calls `loadDesigner(import.meta.url)` in
+  `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
+  directory and query string as the card, so `/hacsfiles/…` and `/local/…` both
+  work and the card's `?v=` busts the designer's cache too. It never throws: a
+  404, or a designer whose `hdd-designer.buildTag` is not the card's
+  `BUILD_TAG`, is shown under the button as "The designer could not be loaded
+  (…)", and the editor and card carry on. `hdd-designer` is a native modal
+  `<dialog>` appended to `document.body` — top layer, so it sits above HA's
+  edit dialog (a Web Awesome `wa-dialog`, itself a native modal, in current
+  HA) — and it removes an `inert` attribute put on it (the older mwc-dialog's
+  blocking-elements does that to new body children). It stops Escape from
+  reaching `document`, where HA's dialog would close on it. The opening code is
+  the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
+  returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
+  takes only `designs` and `design`, and its `disconnectedCallback` closes an
+  open overlay. The card-bundle cost of all this is about 1 KB. `src/designer-ui/*`
+  may import pure modules only, never the card, the editor, tiles or the detail
+  sheet — that would pull the card into the second bundle.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment
@@ -528,6 +558,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **Embedded cards get `hass` on every update**, outside the render gate —
   they read entities no discovered device owns. Every service call goes through
   `_call()`, which never rejects.
+- **`inert` is the platform's own property, not a declared one.** The designer
+  sets `card.inert = true` on its previews. The browser then drops every pointer,
+  focus and key interaction with the card's subtree — embedded cards and native
+  delegated controls included, which call `hass` directly and which no card guard
+  could reach — and it reflects to the `inert` attribute. The card's own guards
+  read it as well, so a *scripted* event sends nothing either: `_call` resolves
+  without a call, `_performAction` (replayed `shelly.click` `fire_event`,
+  more-info) and `_toggle` (and its `confirm_off` dialog) return, the tile's
+  pointer / Enter handlers do nothing, `_goto` dispatches no `hdd-editor-goto`,
+  more-info is not fired, and the detail sheet is not drawn whatever set
+  `_detailDevice`. It is never a config key. A new path that reaches HA or opens
+  something goes through one of those, or checks `this.inert` itself.
+- **`designRects()`** returns every `[data-p]` element's rectangle with its path and
+  device id — the designer hit-tests the preview by rectangle, not by pointer
+  events on the (inert) card.
 - **A design fills the inside of the tile; the shell and the health states are the
   card's.** `_renderDesignedTile` returns the same shell as every other style with
   `tile--designed` added, so size, theme, accent, tap / long-press, keyboard and the
@@ -612,10 +657,14 @@ On 2026-08-31 a full day of builds reached `Z:` without one of them reaching the
 dashboard, and it read as "the feature didn't work". `npm run build` now runs
 `scripts/bump-resource.mjs`, which rewrites `?v=` over HA's WebSocket API
 (Lovelace resources are not in the REST API). The value is
-`<BUILD_TAG>-<first 8 hex of the bundle's sha256>` (`scripts/resource-version.mjs`),
+`<BUILD_TAG>-<first 8 hex of sha256(card bundle, then designer bundle)>`
+(`scripts/resource-version.mjs`),
 e.g. `?v=v1.8.0-5dbe7a51`: `BUILD_TAG` alone only changes at a release, so every
 build in between used to report "already at ?v=v1.8.0" and the browser kept the
-bundle it had. The hash moves whenever the built bytes do. For the token it
+bundle it had. The hash moves whenever the built bytes of either file do — the
+designer is fetched under the card's query string, so a designer-only change
+must move it too. Both files are copied to `Z:` under their own names, and the
+bump runs once, after the second (designer) build. For the token it
 reads `HA_TOKEN`, or failing that a **`.ha-token`** file in the repo root —
 gitignored, and it keeps the secret off the command line and out of shell history
 the way `setx HA_TOKEN <value>` does not. (`HA_URL` defaults to

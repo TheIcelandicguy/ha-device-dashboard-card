@@ -546,6 +546,81 @@ async function runOn(b, port) {
     lay.pm2 === false && lay.cov === true && lay.pm1 === true, JSON.stringify(lay));
   await p2.close();
 
+  // design paths and rectangles, for the designer's hit-testing
+  const p6 = await mount({ ...ON_CONFIG, device_styles: { ...ON_CONFIG.device_styles, pm1: { confirm_off: true } } });
+  const rects = await J(p6, `(() => {
+    const all = window.__card.designRects();
+    const els = window.__card.shadowRoot.querySelectorAll('[data-p]');
+    const pm2 = all.filter(r => r.deviceId === 'pm2');
+    const tog = [...window.__tile('Stofa 2PM').querySelectorAll('.dz-toggle')].map(t => t.dataset.p);
+    return { n: all.length, els: els.length, // ha-icon is not defined on the test page, so an icon draws at 0×0 here
+      sized: all.filter(r => r.rect.width > 0 && r.rect.height > 0).length, icons: window.__card.shadowRoot.querySelectorAll('ha-icon[data-p]').length,
+      noDev: all.filter(r => !r.deviceId).length, pm2: pm2.length, roots: pm2.filter(r => r.path === 'root').length,
+      tog, outside: window.__card.shadowRoot.querySelectorAll('.tile:not(.tile--designed) [data-p]').length,
+      htNormal: !window.__tile('H&T').querySelector('[data-p], [data-d]') }; })()`);
+  check('designRects lists every [data-p] element, each sized and tied to a device',
+    rects.n > 0 && rects.n === rects.els && rects.sized === rects.n - rects.icons && rects.noDev === 0, JSON.stringify(rects));
+  check('a 2PM\'s two toggles both carry the toggle\'s source path; the root column is root',
+    rects.tog.length === 2 && rects.tog.every(t => t === 'root.children.1.children.0.children.0') && rects.roots === 1, JSON.stringify(rects));
+  check('a normal tile carries no data-p / data-d', rects.outside === 0 && rects.htNormal, JSON.stringify(rects));
+
+  // inert: the designer's preview can never actuate anything
+  await p6.evaluate(`(() => { window.__goto = []; window.__notes = [];
+    window.addEventListener('hdd-editor-goto', (e) => window.__goto.push(e.detail));
+    window.__card.addEventListener('hass-notification', (e) => window.__notes.push(e.detail));
+    window.__card.inert = true; return window.__card.updateComplete.then(() => 1); })()`);
+  await reset(p6);
+  const inertOpened = (p) => J(p, `(async () => { await window.__card.updateComplete;
+    return { goto: window.__goto.length, mi: window.__moreInfo.length, notes: window.__notes.length,
+      dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet'),
+      confirm: !!window.__card.shadowRoot.querySelector('.cf-box') }; })()`);
+  const nothingOpened = (o) => !o.goto && !o.mi && !o.notes && !o.dev && !o.sheet && !o.confirm;
+  // real input through the browser: the platform's inert drops it before the card sees it
+  await click(p6, await J(p6, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-toggle'))`));
+  await click(p6, (await J(p6, `[...window.__tile('Stofa 2PM').querySelectorAll('.dz-toggle')].map(window.__center)`))[1]);
+  await click(p6, await J(p6, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-text'))`));
+  await click(p6, (await J(p6, `[...window.__tile('Forstofa i4').querySelectorAll('.dz-toggle')].map(window.__center)`))[1]);
+  let o = await inertOpened(p6);
+  check('inert: real clicks on toggles, an input key and the tile make no call and open nothing',
+    (await calls(p6)).length === 0 && nothingOpened(o), JSON.stringify({ c: await calls(p6), o }));
+  // scripted events reach the handlers anyway: the card's own guards must hold
+  await p6.evaluate(`(async () => {
+    const set = (el, v) => { el.value = String(v); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    for (const n of ['Eldhús relay', 'Stofa 2PM', 'Herbergi 2PM', 'Forstofa i4', 'Herbergi dimmer']) window.__tile(n).querySelectorAll('.dz-toggle').forEach(t => t.click());
+    set(window.__tile('Herbergi dimmer').querySelector('.dz-slider'), 70);
+    set(window.__tile('Stofa gluggatjöld').querySelector('.dz-slider'), 75);
+    set(window.__tile('Stofa ofn').querySelector('.dz-slider'), 24);
+    const tile = window.__tile('Eldhús relay'); const text = tile.querySelector('.dz-text');
+    const pe = (type) => new PointerEvent(type, { bubbles: true, composed: true, clientX: 10, clientY: 10, pointerType: 'mouse', button: 0, buttons: 1 });
+    text.dispatchEvent(pe('pointerdown')); text.dispatchEvent(pe('pointerup'));
+    tile.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const a = window.__card._designActions;
+    a.toggle('switch.stofa_2pm_switch_1'); a.press('event.forstofa_i4_input_0'); a.press('event.forstofa_i4_input_1');
+    a.setValue('brightness', 'light.herbergi_dimmer_light_0', 40);
+    await new Promise(r => setTimeout(r, 600)); return 1; })()`);
+  o = await inertOpened(p6);
+  check('inert: scripted toggle clicks, slider drags, a tile tap, Enter and direct actions make no call and open nothing',
+    (await calls(p6)).length === 0 && nothingOpened(o), JSON.stringify({ c: await calls(p6), o }));
+  // in the edit-dialog preview a tile tap would jump the editor: inert does not dispatch it
+  await p6.evaluate(`(async () => { window.__card.preview = true; await window.__card.updateComplete;
+    const text = window.__tile('Stofa 2PM').querySelector('.dz-text');
+    const pe = (type) => new PointerEvent(type, { bubbles: true, composed: true, clientX: 10, clientY: 10, pointerType: 'mouse', button: 0, buttons: 1 });
+    text.dispatchEvent(pe('pointerdown')); text.dispatchEvent(pe('pointerup'));
+    window.__card._detailDevice = 'pm2'; await window.__card.updateComplete; return 1; })()`);
+  o = await inertOpened(p6);
+  check('inert: in the edit preview a tile tap dispatches no hdd-editor-goto, and a set _detailDevice draws no sheet',
+    !o.goto && !o.sheet && (await calls(p6)).length === 0, JSON.stringify(o));
+  const flags = await J(p6, `({ attr: window.__card.hasAttribute('inert'), prop: window.__card.inert })`);
+  check('inert is the element\'s own inert property (it reflects to the attribute)', flags.attr && flags.prop, JSON.stringify(flags));
+  // Live controls: inert off, and the same tap acts again
+  await p6.evaluate(`(async () => { window.__card.preview = false; window.__card.inert = false; window.__card._detailDevice = null; await window.__card.updateComplete; return 1; })()`);
+  await reset(p6);
+  await click(p6, (await J(p6, `[...window.__tile('Stofa 2PM').querySelectorAll('.dz-toggle')].map(window.__center)`))[1]);
+  c = await calls(p6);
+  check('inert set back to false: the 2PM second toggle calls switch.turn_on again',
+    c.length === 1 && c[0].service === 'turn_on' && c[0].data.entity_id === 'switch.stofa_2pm_switch_1', JSON.stringify(c));
+  await p6.close();
+
   // lists: each tile draws the first design in line that fits it
   const marked = (mark, design) => ({ ...design, root: { type: 'column', children: [{ type: 'text', text: mark }, { type: 'text', source: 'name' }, design.root] } });
   const LIGHT_SLIDER = marked('MARK-LIGHT', { applies_to: ['dimmer', 'rgb'], root: { type: 'row', children: [
