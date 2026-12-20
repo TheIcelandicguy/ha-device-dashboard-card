@@ -240,7 +240,8 @@ src/
                         dashboard), the New design form, and the bar over a
                         design being edited — name, undo / redo, Use on,
                         Private / Published, Save, Close (asks first when there
-                        are unsaved changes). Keeps its own working copy of the
+                        are unsaved changes; closed by the editor going away,
+                        it saves them to the private copy instead). Keeps its own working copy of the
                         config and sends whole configs (hdd-designer-config).
                         Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
                         are registered, and owns the undo history their edits

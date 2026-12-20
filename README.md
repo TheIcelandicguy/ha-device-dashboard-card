@@ -113,6 +113,10 @@ HACS registers the resource for you. If you need it by hand, it is:
 - URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
 - Type **JavaScript Module**
 
+The card loads only as a JavaScript Module: a resource added as a plain
+JavaScript file (`type: js`) does not load it and must be changed to JavaScript
+Module.
+
 ### Manual
 
 1. Download `dist/ha-device-dashboard.js` and `dist/ha-device-dashboard-designer.js`
@@ -1132,7 +1136,8 @@ A design may be 12 levels deep and 200 nodes in all.
 - **It is called `none`** — `design: none` means "no design", so a design with that
   id can never be picked; the Conflicts panel says so.
 - **`design` names an id that is not under `designs`** — it is skipped, like a
-  design that does not fit. The Conflicts panel and the picker say so.
+  design that does not fit. The Conflicts panel says so; the picker flags it too
+  when the layer names that one id, but not when the id sits inside a list.
 
 A design fills the **inside** of the tile. The tile itself — its size, theme and
 accent, tapping it to open the device, long-press, and the dimmed look of an offline

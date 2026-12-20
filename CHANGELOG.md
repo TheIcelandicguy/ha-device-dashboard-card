@@ -5,6 +5,11 @@ installs from them.
 
 ## Unreleased
 
+**The resource must be a JavaScript Module.** From this version the card is an
+ES module only. The Marketplace registers it that way, and the README has always
+said to, but a resource added by hand as a plain JavaScript file (`type: js`)
+will no longer load the card: change its type to JavaScript Module.
+
 ### The tile designer
 
 Build a design by dragging parts onto a real tile instead of writing YAML. The

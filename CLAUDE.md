@@ -560,9 +560,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
   returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
   takes only the design keys — `designs` and the `design` of every rung — through
-  `takeDesignKeys()` in `design-scope.ts`, and its `disconnectedCallback` closes
-  an open overlay (`close()` never asks; the user's Close and Escape ask Save /
-  Discard / Cancel when there are unsaved changes). The editor sets `config` once,
+  `takeDesignKeys()` in `design-scope.ts` — views matched by position (and id),
+  never by id alone, since ids can be missing or repeated; the designer never
+  adds or reorders views — and its `disconnectedCallback` closes an open overlay.
+  That `close()` never asks: unsaved changes to the open design are saved, best
+  effort, to its private copy only (`forcedCloseCopy` in `shell-model.ts`; never
+  published, no config sent). The user's Close and Escape ask Save / Discard /
+  Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
+  bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
