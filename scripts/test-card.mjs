@@ -173,7 +173,7 @@ try {
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
-    'src/designer/roles.ts',
+    'src/designer/roles.ts', 'src/designer/validate.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -194,6 +194,7 @@ try {
   const vf  = req(join(process.cwd(), OUT, 'view-filter.js'));
   const chn = req(join(process.cwd(), OUT, 'channels.js'));
   const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
+  const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -2561,6 +2562,104 @@ try {
     });
     ok('every fixture row resolves without throwing, and channels.length equals deviceChannels().length',
       bad.length === 0 && n === rows.length && n > 200, `${n}/${rows.length}; ${bad.join('; ')}`);
+  }
+
+  // ── designer validate ───────────────────────────────────────────────────────
+  console.log('\ndesigner validate — validateDesign');
+  {
+    const row = (...children) => ({ type: 'row', children });
+    const design = root => ({ root });
+    const accepts = (name, d) => {
+      const r = dv.validateDesign(d);
+      ok(name, r.ok === true && r.design === d, r.ok ? '' : JSON.stringify(r.errors));
+    };
+    const paths = d => { const r = dv.validateDesign(d); return r.ok ? [] : r.errors.map(e => e.path); };
+    const rejects = (name, d, path) => {
+      const p = paths(d);
+      ok(name, p.includes(path), `wanted ${JSON.stringify(path)}, got ${JSON.stringify(p)}`);
+    };
+
+    accepts('accepts a row', design(row({ type: 'spacer' })));
+    accepts('accepts a column', design({ type: 'column', children: [{ type: 'spacer' }] }));
+    accepts('accepts a grid', design({ type: 'grid', columns: 3, children: [{ type: 'spacer' }] }));
+    accepts('accepts an each over channels', design(row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] })));
+    accepts('accepts text from a source', design(row({ type: 'text', source: 'name' })));
+    accepts('accepts text with literal text', design(row({ type: 'text', text: 'Hi', style: { color: 'muted', size: 'l' } })));
+    accepts('accepts an icon on a role', design(row({ type: 'icon', role: 'state', channel: 2 })));
+    accepts('accepts a value on a fixed entity', design(row({ type: 'value', entity: 'sensor.x', unit: 'W' })));
+    accepts('accepts a bar', design(row({ type: 'bar', role: 'power', min: 0, max: 100, orientation: 'vertical' })));
+    accepts('accepts a badge', design(row({ type: 'badge', text: 'New' })));
+    accepts('accepts a toggle on state', design(row({ type: 'toggle', role: 'state' })));
+    accepts('accepts a slider on brightness', design(row({ type: 'slider', role: 'brightness' })));
+    accepts('accepts a full design',
+      { name: 'x', applies_to: ['relay', 'dimmer'], root: row({ type: 'spacer', style: { grow: 4, gap: 32, padding: 0, align: 'center', justify: 'between' } }),
+        states: [{ when: { role: 'battery', below: 20 }, style: { color: 'warn' } }, { when: { role: 'state', channel: 1, is: ['on', 'off'] }, style: { background: 'accent' } }] });
+
+    // a design survives untouched
+    const frozen = JSON.stringify(design(row({ type: 'spacer' })));
+    const input = JSON.parse(frozen);
+    dv.validateDesign(input);
+    eq('validation does not mutate its input', JSON.stringify(input), frozen);
+
+    rejects('not an object', 'nope', '');
+    rejects('missing root', {}, 'root');
+    rejects('unknown type', design(row({ type: 'bogus' })), 'root.children[0].type');
+    rejects('a container with no children', design({ type: 'row' }), 'root.children');
+    rejects('a leaf with children', design(row({ type: 'text', text: 'a', children: [] })), 'root.children[0].children');
+    rejects('each without of: channels', design(row({ type: 'each', children: [{ type: 'spacer' }] })), 'root.children[0].of');
+    rejects('each inside each', design(row({ type: 'each', of: 'channels', children: [{ type: 'each', of: 'channels', children: [{ type: 'spacer' }] }] })), 'root.children[0].children[0]');
+    rejects('role not in the lists', design(row({ type: 'icon', role: 'bogus' })), 'root.children[0].role');
+    rejects('channel on a device role', design(row({ type: 'value', role: 'battery', channel: 1 })), 'root.children[0].channel');
+    rejects('channel not a positive integer', design(row({ type: 'value', role: 'power', channel: 0 })), 'root.children[0].channel');
+    rejects('channel with a fraction', design(row({ type: 'value', role: 'power', channel: 1.5 })), 'root.children[0].channel');
+    rejects('channel inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'value', role: 'power', channel: 1 }] })), 'root.children[0].children[0].channel');
+    rejects('both role and entity', design(row({ type: 'value', role: 'power', entity: 'sensor.x' })), 'root.children[0].entity');
+    rejects('toggle on a role other than state', design(row({ type: 'toggle', role: 'power' })), 'root.children[0].role');
+    rejects('slider on a role other than brightness/cover/climate', design(row({ type: 'slider', role: 'state' })), 'root.children[0].role');
+    rejects('value with neither role nor entity', design(row({ type: 'value' })), 'root.children[0]');
+    rejects('bar with neither role nor entity', design(row({ type: 'bar' })), 'root.children[0]');
+    rejects('icon with neither role nor entity', design(row({ type: 'icon' })), 'root.children[0]');
+    rejects('text with neither source nor text', design(row({ type: 'text' })), 'root.children[0]');
+    rejects('a style key outside DesignStyle', design(row({ type: 'spacer', style: { margin: 4 } })), 'root.children[0].style.margin');
+    rejects('a colour that is not a token', design(row({ type: 'spacer', style: { color: '#ff0000' } })), 'root.children[0].style.color');
+    rejects('a number out of range', design(row({ type: 'spacer', style: { gap: 33 } })), 'root.children[0].style.gap');
+    rejects('grow out of range', design(row({ type: 'spacer', style: { grow: 5 } })), 'root.children[0].style.grow');
+    rejects('grid columns out of range', design({ type: 'grid', columns: 7, children: [{ type: 'spacer' }] }), 'root.columns');
+    rejects('applies_to entry not a profile', { root: row({ type: 'spacer' }), applies_to: ['relay', 'dimmer', 'toaster'] }, 'applies_to[2]');
+    rejects('a state naming an unknown role', { root: row({ type: 'spacer' }), states: [{ when: { role: 'nope' }, style: {} }] }, 'states[0].when.role');
+    rejects('a state with a bad style colour', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { color: 'red' } }] }, 'states[0].style.color');
+
+    // depth: the root is level 1, so twelve levels pass and a thirteenth fails
+    const nest = levels => { let n = { type: 'spacer' }; for (let i = 1; i < levels; i++) n = row(n); return n; };
+    ok('twelve levels deep is accepted', dv.validateDesign(design(nest(12))).ok === true);
+    const deep = paths(design(nest(13)));
+    ok('thirteen levels deep is refused at the thirteenth', deep.length === 1 && deep[0].split('.children').length === 13, JSON.stringify(deep));
+    eq('a 10,000-deep nesting stops the walk', paths(design(nest(10000))).length, 1);
+
+    // node count
+    const wide = n => ({ type: 'row', children: Array.from({ length: n - 1 }, () => ({ type: 'spacer' })) });
+    ok('200 nodes are accepted', dv.validateDesign(design(wide(200))).ok === true);
+    eq('201 nodes are refused, once', paths(design(wide(201))), ['root.children[199]']);
+    eq('a million siblings are refused without walking them', paths(design(wide(1000000))).length, 1);
+
+    // never throws, and the error list is capped
+    const cyc = { type: 'row' }; cyc.children = [cyc];
+    const cycd = { root: cyc };
+    const garbage = [null, undefined, 'x', 42, true, [], [1, 2], () => 1, cycd, { root: null }, { root: 'x' },
+      { root: { type: 'row', children: 'no' } }, { root: { type: 'row', children: [null, 5, 'x', []] } },
+      { root: row({ type: 'spacer' }), states: 'x', applies_to: 'y' },
+      { get root() { throw new Error('boom'); } }];
+    const threw = [];
+    for (const g of garbage) { try { const r = dv.validateDesign(g); if (r.ok === undefined) threw.push('shape'); } catch (e) { threw.push(String(e)); } }
+    ok('never throws on null, a string, an array, a cyclic object', threw.length === 0, threw.join('; '));
+    ok('a cyclic object ends in errors, not a hang', dv.validateDesign(cycd).ok === false);
+    const bad = design(row(...Array.from({ length: 150 }, () => ({ type: 'bogus' }))));
+    eq('the error list is capped', paths(bad).length, dv.MAX_DESIGN_ERRORS);
+
+    // a config carrying designs passes through migrateConfig unchanged
+    const withDesigns = { designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
+    ok('migrateConfig leaves a config with designs alone', h.migrateConfig(withDesigns) === withDesigns);
+    ok('and designs is a known config key', h.CONFIG_KEYS.includes('designs'));
   }
 
 } finally {

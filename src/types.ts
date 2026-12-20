@@ -930,6 +930,9 @@ export interface HADeviceDashboardConfig extends LovelaceCardConfig {
 
   /** Per-device overrides, keyed by device_id */
   device_styles?: Record<string, DeviceStyle>;
+  /** Tile designs, keyed by name: a tree of nodes bound to roles. Checked by
+   *  `validateDesign` (src/designer/validate.ts). */
+  designs?: Record<string, TileDesign>;
   /** Per-device-TYPE overrides, keyed by profile (relay/dimmer/climate/…). Applies
    *  to every device of that type — "all relays". Sits one rung below device_styles
    *  in the cascade (device → type → area → style preset → global → profile default). */
@@ -1105,6 +1108,74 @@ export interface RoleReading {
   on?: boolean;
   /** False when the entity is missing, `unavailable` or `unknown`. */
   available: boolean;
+}
+
+// ─── Designed tiles: the design format ──────────────────────────────────────────
+
+/** What a design node is: four containers (row, column, grid, each) and eight leaves. */
+export type DesignNodeType = 'row' | 'column' | 'grid' | 'each'
+  | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer';
+
+/** A colour a design may use. Tokens, never raw colours, so a design follows the theme. */
+export type DesignToken = 'accent' | 'text' | 'muted' | 'surface' | 'warn' | 'ok';
+
+/** The only styling a node or state may carry. */
+export interface DesignStyle {
+  color?: DesignToken;
+  background?: DesignToken;
+  /** px, 0–32 */
+  gap?: number;
+  /** px, 0–32 */
+  padding?: number;
+  align?: 'start' | 'center' | 'end' | 'stretch';
+  justify?: 'start' | 'center' | 'end' | 'between';
+  size?: 'xs' | 's' | 'm' | 'l' | 'xl';
+  /** flex-grow, 0–4 */
+  grow?: number;
+}
+
+/** One node of a design tree. Which fields apply depends on `type`. */
+export interface DesignNode {
+  type: DesignNodeType;
+  /** row, column, grid, each */
+  children?: DesignNode[];
+  /** each: what to repeat over */
+  of?: 'channels';
+  /** grid, 1–6 */
+  columns?: number;
+  /** The role this node reads or drives. Exclusive with `entity`. */
+  role?: DesignRole;
+  /** 1-based; channel roles only, and not inside an `each` */
+  channel?: number;
+  /** A fixed entity id, instead of a role */
+  entity?: string;
+  /** text */
+  source?: 'name' | 'area' | 'model';
+  /** text, badge */
+  text?: string;
+  /** value */
+  unit?: string;
+  /** slider, bar */
+  orientation?: 'horizontal' | 'vertical';
+  /** bar, slider */
+  min?: number;
+  max?: number;
+  style?: DesignStyle;
+}
+
+/** A style that applies while a role reads a certain way. */
+export interface DesignState {
+  when: { role: DesignRole; channel?: number; is?: string | string[]; above?: number; below?: number };
+  style: DesignStyle;
+}
+
+/** A whole tile design, as written under `designs:`. */
+export interface TileDesign {
+  name?: string;
+  /** Device types this design is offered for; absent means all. */
+  applies_to?: DeviceProfile[];
+  root: DesignNode;
+  states?: DesignState[];
 }
 
 // ─── Global augmentation ────────────────────────────────────────────────────────

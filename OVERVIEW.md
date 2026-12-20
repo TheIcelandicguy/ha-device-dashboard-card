@@ -276,6 +276,9 @@ src/
                         (state, power, brightness, battery…) to its entities
                         and reads them, for tile designs that bind to roles
                         rather than entity ids. Built on channels.ts. Pure.
+  designer/validate.ts  validateDesign() — turns untrusted YAML-derived data into
+                        a typed TileDesign or a capped list of path-tagged
+                        errors, with depth and node limits. Pure.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,
