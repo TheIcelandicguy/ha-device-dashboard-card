@@ -213,9 +213,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
 - `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
-  `designer.ts` is it (lists, New design, the edit bar; `styles.ts` its CSS); the
+  `designer.ts` is it (lists, New design, the edit bar, the undo history;
+  `styles.ts` its CSS), `workbench.ts` is `hdd-dz-workbench` (palette, an inert
+  real card with an overlay for drag and drop, outline, breadcrumb) and
+  `settings-panel.ts` is `hdd-dz-settings`; the
   rest is pure, tested by `npm run test:card`: `shell-model.ts` (list rows, Use on
-  choices, the fleet's kinds), `model.ts` (immutable tree edits
+  choices, the fleet's kinds), `drop.ts` (`dropTarget`), `bench-model.ts` (the
+  workbench's edits, drop boxes, labels, `benchConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles, the starter
@@ -527,7 +531,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   as perpetually modified. Don't hand-edit it — it's generated.
 - **The tile designer is a second bundle, loaded on demand.** Rollup builds an
   array of two configs: the card (`src/index.ts`) and then the designer
-  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~78 KB,
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~112 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(import.meta.url)` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -551,6 +555,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
   sheet — that would pull the card into the second bundle.
+- **The workbench draws on a real card, made inert, and never stores the draft.**
+  `hdd-dz-workbench` creates `document.createElement('ha-device-dashboard')`
+  (defined by the card bundle), sets `inert = true` and `setConfig(benchConfig(…))`:
+  the user's config narrowed to one device (`devices: [id]`, no header, attention,
+  rooms, views, pins or embedded cards) with `designs: { __draft: design }` and
+  `device_styles[id].design = '__draft'`. It also sets the card's two notice
+  "dismissed" fields on that instance, since the notices are per browser and
+  config cannot turn them off. Native `inert` lets pointer events through, so an
+  overlay above the card takes them and hit-tests `designRects()` (viewport
+  rects, read fresh per event; paths and child lists come from the design, not
+  the DOM). The only thing leaving the workbench is `hdd-dz-edit { design }`;
+  the shell owns the history, so Ctrl+Z is the shell's. Edits are
+  `bench-model.ts` over `model.ts`: moving or deleting a container's last child
+  takes the emptied containers with it in one edit (the root keeps a spacer),
+  and the first real part dropped into a fresh Row / Column replaces its spacer.
+  A drop on a part's own place is not an edit; a refused one shows its reason
+  under the tile for 4 s. A press inside the selected part drags that part
+  (a container its children cover can still be moved); a press without a drag
+  selects the innermost part.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment

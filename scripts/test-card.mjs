@@ -177,6 +177,7 @@ try {
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -208,6 +209,8 @@ try {
   const co  = req(join(process.cwd(), OUT, 'designer-ui', 'config-ops.js'));
   const ust = req(join(process.cwd(), OUT, 'designer-ui', 'store.js'));
   const ush = req(join(process.cwd(), OUT, 'designer-ui', 'shell-model.js'));
+  const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
+  const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -4042,6 +4045,193 @@ try {
     ok('a map emptied by the change is removed', !('device_styles' in gone));
     const odd = ds.takeDesignKeys({ type: 'x', area_styles: 'nonsense', device_styles: { d1: 'bad' } }, { area_styles: { S: { design: 'a' } }, device_styles: { d1: { design: 'a' } } });
     eq('a map or block that is not a plain object is left alone', [odd.area_styles, odd.device_styles], ['nonsense', { d1: 'bad' }]);
+  }
+
+  console.log('\ndesigner workbench — drop targets');
+  {
+    const R = (x, y, width, height) => ({ x, y, width, height });
+    const leaf = (path, rect) => ({ path, rect, container: null, childPaths: [] });
+    // A row (0,0)–(300,40) holding three leaves 100 wide.
+    const row = [
+      { path: 'root', rect: R(0, 0, 300, 40), container: 'row', childPaths: ['root.children.0', 'root.children.1', 'root.children.2'] },
+      leaf('root.children.0', R(0, 0, 100, 40)), leaf('root.children.1', R(100, 0, 100, 40)), leaf('root.children.2', R(200, 0, 100, 40)),
+    ];
+    const a = dr.dropTarget({ x: 20, y: 20 }, row);
+    eq('over the left half of the first child of a row → index 0', a && [a.parentPath, a.index], ['root', 0]);
+    ok('…the marker is a thin vertical line at the row\'s start', a && a.marker.x <= 1 && a.marker.width <= 4 && a.marker.height === 40, JSON.stringify(a));
+    const b = dr.dropTarget({ x: 280, y: 20 }, row);
+    eq('right half of the last → index n', b && [b.parentPath, b.index], ['root', 3]);
+    const mid = dr.dropTarget({ x: 160, y: 20 }, row);
+    eq('right half of the middle child → after it', mid && mid.index, 2);
+    ok('…the marker sits in the gap between the second and the third', mid && Math.abs(mid.marker.x + mid.marker.width / 2 - 200) <= 1, JSON.stringify(mid));
+    eq('outside every box → null', dr.dropTarget({ x: 400, y: 20 }, row), null);
+    // The middle child is an empty column.
+    const withCol = [row[0], row[1], { path: 'root.children.1', rect: R(100, 0, 100, 40), container: 'column', childPaths: [] }, row[3]];
+    const c = dr.dropTarget({ x: 150, y: 20 }, withCol);
+    eq('over an empty column → index 0 inside it', c && [c.parentPath, c.index], ['root.children.1', 0]);
+    ok('…the marker is a horizontal line inside the column', c && c.marker.width >= 90 && c.marker.height <= 4
+      && c.marker.x >= 100 && c.marker.x + c.marker.width <= 200, JSON.stringify(c));
+    // A column (0,0)–(100,90) holding three leaves 30 tall.
+    const col = [
+      { path: 'root', rect: R(0, 0, 100, 90), container: 'column', childPaths: ['root.children.0', 'root.children.1', 'root.children.2'] },
+      leaf('root.children.0', R(0, 0, 100, 30)), leaf('root.children.1', R(0, 30, 100, 30)), leaf('root.children.2', R(0, 60, 100, 30)),
+    ];
+    const d = dr.dropTarget({ x: 50, y: 50 }, col);
+    eq('over a leaf in a column, below its middle → after it', d && [d.parentPath, d.index], ['root', 2]);
+    eq('…above its middle → before it', dr.dropTarget({ x: 50, y: 35 }, col)?.index, 1);
+    // Dragging a row over its own child.
+    const nested = [
+      { path: 'root', rect: R(0, 0, 300, 100), container: 'column', childPaths: ['root.children.0', 'root.children.1'] },
+      { path: 'root.children.0', rect: R(0, 0, 300, 50), container: 'row', childPaths: ['root.children.0.children.0'] },
+      leaf('root.children.0.children.0', R(0, 0, 100, 50)), leaf('root.children.1', R(0, 50, 300, 50)),
+    ];
+    const f = dr.dropTarget({ x: 50, y: 20 }, nested, 'root.children.0');
+    ok('dragging a row over its own child → the row\'s parent or null, never the row or inside it',
+      f === null || (f.parentPath !== 'root.children.0' && !f.parentPath.startsWith('root.children.0.')), JSON.stringify(f));
+    eq('…here, its parent', f && f.parentPath, 'root');
+    eq('without dragging, the same point is inside the row', dr.dropTarget({ x: 50, y: 20 }, nested)?.parentPath, 'root.children.0');
+    eq('dragging the root → nowhere', dr.dropTarget({ x: 50, y: 20 }, nested, 'root'), null);
+    // Every repeat of an each carries the same path; the index comes from the repeat under the pointer.
+    const kids = ['root.children.0.children.0', 'root.children.0.children.1'];
+    const each = [
+      { path: 'root', rect: R(0, 0, 200, 60), container: 'row', childPaths: ['root.children.0'] },
+      { path: 'root.children.0', rect: R(0, 0, 100, 60), container: 'column', childPaths: kids },
+      { path: 'root.children.0', rect: R(100, 0, 100, 60), container: 'column', childPaths: kids },
+      leaf(kids[0], R(0, 0, 100, 30)), leaf(kids[1], R(0, 30, 100, 30)),
+      leaf(kids[0], R(100, 0, 100, 30)), leaf(kids[1], R(100, 30, 100, 30)),
+    ];
+    const h1 = dr.dropTarget({ x: 150, y: 50 }, each);
+    eq('in the second repeat of an each → the source container, index from that repeat', h1 && [h1.parentPath, h1.index], ['root.children.0', 2]);
+    ok('…and the marker is drawn in that repeat', h1 && h1.marker.x >= 100 && h1.marker.y >= 55, JSON.stringify(h1));
+    ok('withinPath: a path is within itself and its ancestors only',
+      dr.withinPath('root.children.1.children.0', 'root.children.1') && dr.withinPath('root.children.1', 'root.children.1')
+      && !dr.withinPath('root.children.10', 'root.children.1'));
+  }
+
+  console.log('\ndesigner workbench — edits from the tile area');
+  {
+    const text = (s) => ({ type: 'text', source: s });
+    const D = (root) => ({ name: 'T', applies_to: ['relay'], root });
+    const base = D({ type: 'row', children: [text('name'), { type: 'toggle', role: 'state' }] });
+    const baseJson = JSON.stringify(base);
+    const kinds = (r) => r.ok ? r.design.root.children.map(c => c.type) : r.reason;
+
+    const r1 = bm.insertPart(base, 'root', 0, { type: 'value', role: 'power' });
+    eq('a part from the palette goes where it is dropped', kinds(r1), ['value', 'text', 'toggle']);
+    eq('…and says where it landed', r1.path, 'root.children.0');
+    const fresh = D({ type: 'row', children: [text('name'), { type: 'row', children: [{ type: 'spacer' }] }] });
+    const r2 = bm.insertPart(fresh, 'root.children.1', 0, { type: 'value', role: 'power' });
+    eq('the first real part in a fresh Row replaces its spacer, in one edit', r2.ok && r2.design.root.children[1].children, [{ type: 'value', role: 'power' }]);
+    eq('…landing first', r2.path, 'root.children.1.children.0');
+    eq('a spacer dropped beside the placeholder is a second spacer', bm.insertPart(fresh, 'root.children.1', 1, { type: 'spacer' }).design.root.children[1].children.length, 2);
+    const intoLeaf = bm.insertPart(base, 'root.children.0', 0, text('area'));
+    ok('a part dropped into a leaf is refused with a reason', !intoLeaf.ok && intoLeaf.reason.length > 0);
+
+    const m1 = bm.movePart(base, 'root.children.1', 'root', 0);
+    eq('moving the switch before the name reorders', kinds(m1), ['toggle', 'text']);
+    eq('…and says where it landed', m1.path, 'root.children.0');
+    const same = bm.movePart(base, 'root.children.0', 'root', 1);
+    ok('moving a part to its own place gives the same design (no edit)', same.ok && bm.sameDesign(same.design, base));
+    ok('…as does the gap before it', bm.sameDesign(bm.movePart(base, 'root.children.0', 'root', 0).design, base));
+    const nest = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }, text('area')] });
+    const m2 = bm.movePart(nest, 'root.children.0.children.0', 'root', 2);
+    eq('moving out a container\'s last child takes the emptied container away, in one edit', m2.ok && m2.design.root.children, [text('area'), text('name')]);
+    eq('…and says where the part landed', m2.path, 'root.children.1');
+    const m2b = bm.movePart(nest, 'root.children.0.children.0', 'root', 0);
+    eq('…also when it lands before the emptied container', m2b.ok && m2b.design.root.children, [text('name'), text('area')]);
+    eq('…path', m2b.path, 'root.children.0');
+    const two = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'column', children: [text('name')] }] }, { type: 'row', children: [text('area'), text('model')] }] });
+    const m2c = bm.movePart(two, 'root.children.0.children.0.children.0', 'root.children.1', 1);
+    eq('…every container the move empties goes, up to one that still holds something',
+      m2c.ok && m2c.design.root.children, [{ type: 'row', children: [text('area'), text('name'), text('model')] }]);
+    eq('…path', m2c.path, 'root.children.0.children.1');
+    const m3 = bm.movePart(nest, 'root.children.0', 'root.children.0.children.0', 0);
+    ok('a container dropped into its own child is refused with a reason', !m3.ok && m3.reason === 'A part cannot be moved into itself.', m3.reason);
+    const m4 = bm.movePart(nest, 'root.children.0', 'root.children.0', 0);
+    ok('…and into itself', !m4.ok && m4.reason === 'A part cannot be moved into itself.', m4.reason);
+    const intoFresh = D({ type: 'column', children: [text('name'), text('area'), { type: 'row', children: [{ type: 'spacer' }] }] });
+    const m5 = bm.movePart(intoFresh, 'root.children.0', 'root.children.2', 0);
+    eq('moving a part into a fresh Row replaces its spacer', m5.ok && m5.design.root.children, [text('area'), { type: 'row', children: [text('name')] }]);
+    eq('…path', m5.path, 'root.children.1.children.0');
+
+    let deep = text('name');
+    for (let i = 0; i < 10; i++) deep = { type: 'column', children: [deep] };
+    const deepD = D({ type: 'row', children: [deep, text('area')] });
+    ok('(the deep fixture is valid)', !('errors' in dv.validateDesign(deepD)));
+    const innermost = 'root.children.0' + '.children.0'.repeat(9);
+    const tooDeep = bm.insertPart(deepD, innermost, 0, { type: 'column', children: [{ type: 'spacer' }] });
+    ok('a drop past the depth limit is refused with a reason', !tooDeep.ok && /deeper than 12/.test(tooDeep.reason), tooDeep.reason);
+    const deepTwo = D({ type: 'row', children: [deep, { type: 'row', children: [text('area'), text('model')] }] });
+    const tooDeepMove = bm.movePart(deepTwo, 'root.children.1', innermost, 0);
+    ok('…and a move past it', !tooDeepMove.ok && /deeper than 12/.test(tooDeepMove.reason), tooDeepMove.reason);
+    const many = D({ type: 'row', children: Array.from({ length: 199 }, () => text('name')) });
+    const tooMany = bm.insertPart(many, 'root', 0, text('area'));
+    ok('a drop past the node limit is refused with a reason', !tooMany.ok && /more than 200/.test(tooMany.reason), tooMany.reason);
+
+    eq('Delete removes the part', bm.deletePart(base, 'root.children.1').design.root.children, [text('name')]);
+    eq('…and selects its parent', bm.deletePart(base, 'root.children.1').path, 'root');
+    eq('deleting a container\'s last child removes the container too, in one edit', bm.deletePart(nest, 'root.children.0.children.0').design.root.children, [text('area')]);
+    const lone = D({ type: 'row', children: [text('name')] });
+    const d3 = bm.deletePart(lone, 'root.children.0');
+    eq('deleting the root\'s last part leaves a spacer, not a refusal', d3.ok && d3.design.root.children, [{ type: 'spacer' }]);
+    const lone2 = D({ type: 'row', children: [{ type: 'column', children: [{ type: 'row', children: [text('name')] }] }] });
+    eq('…also when the emptied containers go all the way up', bm.deletePart(lone2, 'root.children.0.children.0.children.0').design.root.children, [{ type: 'spacer' }]);
+    const d5 = bm.deletePart(D({ type: 'row', children: [{ type: 'spacer' }] }), 'root.children.0');
+    ok('the root\'s last spacer stays, and says why', !d5.ok && d5.reason.length > 0);
+    ok('the root itself cannot be deleted', !bm.deletePart(base, 'root').ok);
+
+    const s1 = bm.shiftPart(base, 'root.children.0', 1);
+    eq('Alt+Arrow moves a part one place later', [kinds(s1), s1.path], [['toggle', 'text'], 'root.children.1']);
+    eq('…and back', kinds(bm.shiftPart(s1.design, 'root.children.1', -1)), ['text', 'toggle']);
+    ok('…not past either end', !bm.shiftPart(base, 'root.children.0', -1).ok && !bm.shiftPart(base, 'root.children.1', 1).ok);
+    eq('the input design is never written', JSON.stringify(base), baseJson);
+
+    const boxes = bm.boxesFor(nest, [
+      { path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } },
+      { path: 'root.children.0', rect: { x: 0, y: 0, width: 10, height: 5 } },
+      { path: 'root.children.0.children.0', rect: { x: 0, y: 0, width: 5, height: 5 } },
+      { path: 'root.children.9', rect: { x: 0, y: 0, width: 1, height: 1 } },
+    ]);
+    eq('boxes: axis and child paths come from the design, not the DOM', boxes.map(x => [x.path, x.container, x.childPaths]), [
+      ['root', 'column', ['root.children.0', 'root.children.1']],
+      ['root.children.0', 'row', ['root.children.0.children.0']],
+      ['root.children.0.children.0', null, []],
+    ]);
+    eq('an each lays out as a column, a grid flows as a row, a leaf holds nothing',
+      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'row', null]);
+
+    const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
+    eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);
+    eq('crumbs of a path that is gone: none', bm.crumbsOf(vD, 'root.children.5'), []);
+    eq('outline: every node with its depth and label', bm.outlineOf(base).map(o => [o.path, o.depth, o.label]),
+      [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
+    eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
+      bm.nodeLabel({ type: 'toggle', role: 'input' }), bm.nodeLabel({ type: 'each', of: 'channels', children: [] }), bm.nodeLabel({ type: 'spacer' })],
+      ['Text “Halló”', 'Room', 'Input button', 'Each channel', 'Space']);
+
+    const user = {
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', views: [{ id: 'v' }], header_cards: [{ type: 'x' }],
+      footer_cards: [{ type: 'x' }], area_cards: { Stofa: [{ type: 'x' }] }, areas: ['Stofa'], hidden_devices: ['d1'], favorites: ['d1'],
+      show_offline: false, design: 'other', designs: { other: base }, device_styles: { d1: { confirm_off: true, design: 'other' } },
+    };
+    const userJson = JSON.stringify(user);
+    const bc = bm.benchConfig(user, 'd1', base);
+    eq('bench config: the one device', bc.devices, ['d1']);
+    eq('…designs holds only the draft, and the device uses it',
+      [Object.keys(bc.designs), bc.designs[bm.DRAFT_ID] === base, bc.device_styles.d1], [['__draft'], true, { confirm_off: true, design: '__draft' }]);
+    ok('…no header, attention, rooms, views, embedded cards, pins or other filters',
+      bc.show_header === false && bc.show_attention === false && bc.show_rooms === false && bc.show_collapse_all === false
+      && ['views', 'header_cards', 'footer_cards', 'area_cards', 'areas', 'hidden_devices', 'favorites', 'design'].every(k => !(k in bc))
+      && bc.show_offline !== false && bc.columns === 1);
+    eq('…the look is the user\'s', [bc.theme, bc.type, bc.title], ['midnight', 'custom:ha-device-dashboard', 'Heimili']);
+    eq('…and the user\'s config is not written', JSON.stringify(user), userJson);
+
+    const roles = { device: ['battery', 'online'], channel: ['state', 'power', 'input'], maxChannels: 2 };
+    eq('value roles: what the devices have, readings first, no input', bm.valueRoles(roles), ['power', 'battery', 'state', 'online']);
+    eq('…plus the node\'s own role when the devices lack it', bm.valueRoles(roles, 'energy'), ['power', 'battery', 'state', 'online', 'energy']);
+    eq('toggle roles', [bm.toggleRoles(roles), bm.toggleRoles({ device: [], channel: [], maxChannels: 0 }, 'state')], [['state', 'input'], ['state']]);
+    eq('a style change merges into the node\'s style', bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'align', 'center'), { style: { gap: 8, align: 'center' } });
+    ok('…and clearing its last key removes the style', (() => { const p = bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'gap', undefined); return 'style' in p && p.style === undefined; })());
   }
 
 } finally {

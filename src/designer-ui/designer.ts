@@ -50,7 +50,7 @@ import {
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
-import { designerStyles } from './styles';
+import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
 type Mode = 'list' | 'new' | 'edit';
@@ -697,19 +697,22 @@ export class HddDesigner extends LitElement {
 
   /**
    * The editing surface. `hdd-dz-workbench` (the parts, the tile, the settings)
-   * and `hdd-dz-preview` (the design on real devices) are separate elements;
-   * until they are registered this says so. Both get the design, `hass`, the
+   * and `hdd-dz-preview` (the design on real devices) are separate elements,
+   * each drawn once it is registered; until the workbench is, this says so.
+   * The workbench's keys reach this element's keydown: Ctrl+Z / Ctrl+Shift+Z
+   * stay with the history here. Both get the design, `hass`, the
    * working config and the kinds the design is for; the workbench reports each
    * edit with `hdd-dz-edit`.
    */
   private _renderWorkbench(design: TileDesign): TemplateResult {
     const profiles = Array.isArray(design.applies_to) ? design.applies_to : [];
     const ready = !!customElements.get('hdd-dz-workbench');
+    const preview = !!customElements.get('hdd-dz-preview');
     return html`
       <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit}>
         ${ready ? html`
           <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-workbench>
-          <hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-preview>`
+          ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
             The design can still be named, saved, published and put to use.</p></div>`}
       </div>`;
@@ -800,7 +803,7 @@ export class HddDesigner extends LitElement {
       </div>`;
   }
 
-  static styles = designerStyles;
+  static styles = [controlStyles, designerStyles];
 }
 
 declare global {

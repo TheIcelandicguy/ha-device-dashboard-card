@@ -230,8 +230,9 @@ src/
   designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
                         the designer bundle from beside the card on first use,
                         refuse one whose build tag differs; never throws.
-  designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>.
-                        Imports pure modules only.
+  designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>,
+                        <hdd-dz-workbench> and <hdd-dz-settings>. Imports pure
+                        modules only.
   designer-ui/designer.ts  <hdd-designer>, the tile designer's shell: the
                         full-screen overlay (a native modal dialog on
                         document.body), its static open(), which builds and
@@ -242,9 +243,43 @@ src/
                         are unsaved changes). Keeps its own working copy of the
                         config and sends whole configs (hdd-designer-config).
                         Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
-                        are registered.
+                        are registered, and owns the undo history their edits
+                        (hdd-dz-edit) go into; Ctrl+Z is handled here.
+  designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
+                        parts palette, a real inert <ha-device-dashboard> (the
+                        element the card bundle defined; never imported)
+                        narrowed to one device of the design's kinds with the
+                        draft as its only design, a transparent overlay that
+                        hit-tests designRects() and draws the selection outline
+                        and the amber drop marker, a device picker, the outline
+                        and breadcrumb, and the settings panel. Pointer drags
+                        (4 px to start) insert from the palette or move a part;
+                        Enter on a part adds it from the keyboard; Delete,
+                        Alt+Arrow. A refused edit shows its reason for 4 s.
+                        Sends only hdd-dz-edit { design }.
+  designer-ui/settings-panel.ts  <hdd-dz-settings>, the selected part's
+                        settings: text source / own text / size, value role /
+                        unit / size, toggle role, a container's gap / align /
+                        justify, and grow. Each change is one hdd-dz-patch,
+                        which the workbench makes one updateNode.
+  designer-ui/drop.ts   dropTarget: the innermost container under a point and
+                        the gap nearest the pointer along its axis, judged by
+                        the children drawn in that box (every repeat of an each
+                        shares a path), with a marker rect; the dragged part
+                        and its insides are never a target. Pure.
+  designer-ui/bench-model.ts  The workbench's decisions, pure: insertPart,
+                        movePart, deletePart, shiftPart over model.ts (moving
+                        or deleting a container's last child also removes the
+                        containers that leaves empty, in one edit — the root
+                        keeps a spacer; the first real part in a fresh Row or
+                        Column replaces its spacer), boxesFor (drop boxes from
+                        rects plus the design tree), outline and breadcrumb
+                        labels, the settings' role choices, and benchConfig
+                        (the workbench card's config; never written back).
   designer-ui/styles.ts  The designer's CSS: the editor's dark tokens, teal for
-                        live, amber for attention, overridable --hdd-dz-* vars.
+                        live, amber for attention, overridable --hdd-dz-* vars;
+                        controlStyles (shared buttons, fields, chips) and the
+                        workbench's and settings panel's blocks.
   designer-ui/shell-model.ts  What the shell shows, pure: fleetOf (each device's
                         kind, the editor's override first), the two list rows,
                         blankDesign, useOnChoices (views, rooms with No room,

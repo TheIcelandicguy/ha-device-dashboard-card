@@ -1,0 +1,349 @@
+/**
+ * The tile designer workbench's decisions, as pure functions: the edits a drop,
+ * a Delete or Alt+Arrow makes; the drop boxes built from the design; the outline
+ * and breadcrumb labels; the settings panel's choices; and the config the
+ * workbench's own card is given.
+ *
+ * Edits go through `model.ts` (`insertNode` / `moveNode` / `removeNode`) and so
+ * end in `validateDesign`; nothing here returns a design that fails it. Two
+ * things the model rightly refuses are made whole edits here, so the user never
+ * meets a Delete that appears to do nothing:
+ * - A container may not be left empty. Deleting or moving out its last child
+ *   also takes away every container that leaves empty, in the same edit — except
+ *   the root, whose last part is replaced by a spacer.
+ * - The palette's Row and Column come holding one spacer (an empty container is
+ *   invalid). The first real part put into a container whose only child is that
+ *   spacer replaces it, in the same edit.
+ *
+ * Pure: no DOM, no Lit, no `hass`.
+ */
+import type {
+  DesignNode, DesignRole, DesignStyle, HADeviceDashboardConfig, TileDesign,
+} from '../types';
+import { insertNode, moveNode, nodeAt, removeNode, type EditResult } from './model';
+import type { AvailableRoles } from './palette';
+import { withinPath, type DropBox, type Rect } from './drop';
+
+type Config = HADeviceDashboardConfig;
+
+/** The `designs` key the draft goes under in the workbench's own card config. */
+export const DRAFT_ID = '__draft';
+
+/** What the palette's Row and Column hold until a real part arrives. */
+const PLACEHOLDER: DesignNode = { type: 'spacer' };
+
+const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
+
+const LAST_SPACE = 'The tile needs at least one part, so its last space stays.';
+const ROOT_DELETE = 'The tile itself cannot be deleted.';
+
+// ── paths ───────────────────────────────────────────────────────────────────
+
+/** The container a path sits in; undefined for the root. */
+export function parentOf(path: string): string | undefined {
+  const m = /^(.*)\.children\.\d+$/.exec(path);
+  return m ? m[1] : undefined;
+}
+
+/** The node's place in its container (0 for the root). */
+export function indexOf(path: string): number {
+  const m = /\.children\.(\d+)$/.exec(path);
+  return m ? Number(m[1]) : 0;
+}
+
+const child = (parent: string, i: number): string => `${parent}.children.${i}`;
+
+/** `path` after a node was inserted into `parent` at gap `at`. */
+function shiftForInsert(path: string, parent: string, at: number): string {
+  const head = `${parent}.children.`;
+  if (!path.startsWith(head)) return path;
+  const rest = path.slice(head.length);
+  const m = /^(\d+)(.*)$/.exec(rest);
+  if (!m || Number(m[1]) < at) return path;
+  return `${head}${Number(m[1]) + 1}${m[2]}`;
+}
+
+/** `path` after the node at `removed` was taken out. */
+function shiftForRemove(path: string, removed: string): string {
+  const parent = parentOf(removed);
+  if (parent === undefined) return path;
+  const head = `${parent}.children.`;
+  if (!path.startsWith(head)) return path;
+  const m = /^(\d+)(.*)$/.exec(path.slice(head.length));
+  if (!m || Number(m[1]) <= indexOf(removed)) return path;
+  return `${head}${Number(m[1]) - 1}${m[2]}`;
+}
+
+export function isContainer(node: DesignNode | undefined): boolean {
+  return !!node && CONTAINERS.has(node.type);
+}
+
+/** A container whose only child is the palette's bare spacer. */
+export function holdsOnlyPlaceholder(node: DesignNode | undefined): boolean {
+  return isContainer(node) && Array.isArray(node!.children) && node!.children.length === 1
+    && JSON.stringify(node!.children[0]) === JSON.stringify(PLACEHOLDER);
+}
+
+/** Same design, compared as data (an edit that changes nothing is not an edit). */
+export function sameDesign(a: TileDesign | undefined, b: TileDesign | undefined): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+// ── edits ───────────────────────────────────────────────────────────────────
+
+/** `node` (a palette part) put into the container at `parentPath`, at gap `index`. */
+export function insertPart(design: TileDesign, parentPath: string, index: number, node: DesignNode): EditResult {
+  const parent = nodeAt(design, parentPath);
+  if (holdsOnlyPlaceholder(parent) && node?.type !== 'spacer') {
+    const r = insertNode(design, parentPath, 1, node);
+    if (!r.ok) return r;
+    const r2 = removeNode(r.design, child(parentPath, 0));
+    return r2.ok ? { ok: true, design: r2.design, path: child(parentPath, 0) } : r2;
+  }
+  return insertNode(design, parentPath, index, node);
+}
+
+/**
+ * The topmost container that taking `path` out would leave empty: its parent
+ * when that holds nothing else, then that one's parent while it holds nothing
+ * else — never the root, and never `keep` or anything holding it. Undefined when
+ * the parent holds something else.
+ */
+function emptiedBy(design: TileDesign, path: string, keep?: string): string | undefined {
+  const first = parentOf(path);
+  if (first === undefined || parentOf(first) === undefined || (nodeAt(design, first)?.children?.length ?? 0) > 1) return undefined;
+  let c: string = first;
+  for (;;) {
+    const up: string = parentOf(c)!;
+    if (parentOf(up) === undefined || (keep !== undefined && withinPath(keep, up))) break;
+    if ((nodeAt(design, up)?.children?.length ?? 0) !== 1) break;
+    c = up;
+  }
+  return c;
+}
+
+/**
+ * The node at `from` moved into the container at `toParent`, at gap `index` (a
+ * gap in that container as it is before the move). A move to the node's own
+ * place succeeds with the same design (`sameDesign`), which the caller does not
+ * report as an edit.
+ */
+export function movePart(design: TileDesign, from: string, toParent: string, index: number): EditResult {
+  const node = nodeAt(design, from);
+  const target = nodeAt(design, toParent);
+  const fromParent = parentOf(from);
+  const crossing = fromParent !== toParent;
+  const fills = crossing && holdsOnlyPlaceholder(target) && node?.type !== 'spacer';
+  const emptied = node && target && fromParent !== undefined && crossing && !withinPath(toParent, from)
+    ? emptiedBy(design, from, toParent) : undefined;
+
+  if (emptied === undefined) {
+    const r = moveNode(design, from, toParent, index);
+    if (!r.ok || !fills || r.path === undefined) return r;
+    // The placeholder spacer of the container it landed in goes.
+    const into = parentOf(r.path)!;
+    const spacer = child(into, indexOf(r.path) === 0 ? 1 : 0);
+    const r2 = removeNode(r.design, spacer);
+    return r2.ok ? { ok: true, design: r2.design, path: child(into, 0) } : r2;
+  }
+
+  // The model will not empty a container, so: put a copy where it goes, then
+  // take away the container(s) its leaving empties. One edit.
+  const placed = insertPart(design, toParent, index, node!);
+  if (!placed.ok || placed.path === undefined) return placed;
+  const gone = fills ? emptied : shiftForInsert(emptied, toParent, indexOf(placed.path));
+  const r = removeNode(placed.design, gone);
+  if (!r.ok) return r;
+  return { ok: true, design: r.design, path: shiftForRemove(placed.path, gone) };
+}
+
+/**
+ * The design without the node at `path`, and without any container that leaves
+ * empty. The root's last part becomes a spacer. `path` in the result is where
+ * the selection goes: the parent of what was removed.
+ */
+export function deletePart(design: TileDesign, path: string): EditResult {
+  if (!nodeAt(design, path)) return removeNode(design, path);   // the model's "gone"
+  if (parentOf(path) === undefined) return { ok: false, reason: ROOT_DELETE };
+  const gone = emptiedBy(design, path) ?? path;
+  const parent = parentOf(gone)!;
+  if ((nodeAt(design, parent)?.children?.length ?? 0) > 1) return removeNode(design, gone);
+  // `gone` is the root's only part.
+  if (JSON.stringify(nodeAt(design, gone)) === JSON.stringify(PLACEHOLDER)) return { ok: false, reason: LAST_SPACE };
+  const spaced = insertNode(design, parent, 1, PLACEHOLDER);
+  if (!spaced.ok) return spaced;
+  const r = removeNode(spaced.design, gone);
+  return r.ok ? { ok: true, design: r.design, path: parent } : r;
+}
+
+/** The node at `path` one place earlier (-1) or later (+1) among its siblings. */
+export function shiftPart(design: TileDesign, path: string, delta: -1 | 1): EditResult {
+  const parent = parentOf(path);
+  if (parent === undefined) return { ok: false, reason: 'The tile itself cannot be moved.' };
+  const n = nodeAt(design, parent)?.children?.length ?? 0;
+  const i = indexOf(path);
+  if (!nodeAt(design, path)) return moveNode(design, path, parent, i);
+  if (i + delta < 0) return { ok: false, reason: 'It is already the first.' };
+  if (i + delta >= n) return { ok: false, reason: 'It is already the last.' };
+  return moveNode(design, path, parent, delta < 0 ? i - 1 : i + 2);
+}
+
+// ── drop boxes ──────────────────────────────────────────────────────────────
+
+/** The axis a node lays its children out along: an `each` repeats as columns,
+ *  a grid flows in rows. Null for a leaf. */
+export function axisOf(node: DesignNode | undefined): 'row' | 'column' | null {
+  switch (node?.type) {
+    case 'row': case 'grid': return 'row';
+    case 'column': case 'each': return 'column';
+    default: return null;
+  }
+}
+
+/** Drop boxes for the drawn nodes: rects from the card, axis and children from
+ *  the design. A rect whose path the design does not have is dropped. */
+export function boxesFor(design: TileDesign, rects: ReadonlyArray<{ path: string; rect: Rect }>): DropBox[] {
+  const out: DropBox[] = [];
+  for (const r of rects ?? []) {
+    const node = nodeAt(design, r.path);
+    if (!node) continue;
+    const container = axisOf(node);
+    out.push({
+      path: r.path, rect: r.rect, container,
+      childPaths: container ? (node.children ?? []).map((_, i) => child(r.path, i)) : [],
+    });
+  }
+  return out;
+}
+
+// ── labels ──────────────────────────────────────────────────────────────────
+
+const ROLE_LABELS: Record<DesignRole, string> = {
+  power: 'Power', energy: 'Energy', brightness: 'Brightness', temperature: 'Temperature', humidity: 'Humidity',
+  battery: 'Battery', signal: 'Signal', state: 'On/off', online: 'Online', update: 'Update', cover: 'Position',
+  climate: 'Target temperature', input: 'Input',
+};
+
+export function roleLabel(role: DesignRole): string {
+  return ROLE_LABELS[role] ?? role;
+}
+
+const SOURCE_LABELS = { name: 'Name', area: 'Room', model: 'Model' } as const;
+
+/** What the outline and breadcrumb call a node. */
+export function nodeLabel(node: DesignNode | undefined): string {
+  if (!node) return '';
+  const ch = node.channel ? ` ${node.channel}` : '';
+  switch (node.type) {
+    case 'row': return 'Row';
+    case 'column': return 'Column';
+    case 'grid': return 'Grid';
+    case 'each': return 'Each channel';
+    case 'spacer': return 'Space';
+    case 'text': {
+      if (node.source && node.source in SOURCE_LABELS) return SOURCE_LABELS[node.source];
+      const t = String(node.text ?? '');
+      return `Text “${t.length > 18 ? `${t.slice(0, 17)}…` : t}”`;
+    }
+    case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : 'Value';
+    case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
+    case 'slider': return 'Slider';
+    case 'bar': return 'Bar';
+    case 'badge': return 'Badge';
+    case 'icon': return 'Icon';
+    default: return String((node as { type?: unknown }).type ?? '');
+  }
+}
+
+export interface OutlineRow { path: string; depth: number; label: string; container: boolean }
+
+/** Every node, depth-first in design order; the root is "Tile". */
+export function outlineOf(design: TileDesign | undefined): OutlineRow[] {
+  const out: OutlineRow[] = [];
+  const walk = (node: DesignNode, path: string, depth: number): void => {
+    out.push({ path, depth, label: depth === 0 ? 'Tile' : nodeLabel(node), container: isContainer(node) });
+    if (isContainer(node)) (node.children ?? []).forEach((c, i) => walk(c, child(path, i), depth + 1));
+  };
+  if (design?.root) walk(design.root, 'root', 0);
+  return out;
+}
+
+/** The node at `path` and its ancestors, root first ("Tile › Row › Value");
+ *  empty when the path is not in the design. */
+export function crumbsOf(design: TileDesign | undefined, path: string): Array<{ path: string; label: string }> {
+  if (!design || !nodeAt(design, path)) return [];
+  const chain: string[] = [];
+  for (let p: string | undefined = path; p !== undefined; p = parentOf(p)) chain.unshift(p);
+  return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p)) }));
+}
+
+// ── settings ────────────────────────────────────────────────────────────────
+
+const VALUE_ORDER: DesignRole[] = [
+  'power', 'energy', 'brightness', 'temperature', 'humidity', 'battery', 'signal',
+  'state', 'cover', 'climate', 'online', 'update',
+];
+
+const has = (roles: AvailableRoles, r: DesignRole): boolean =>
+  (roles?.device as string[] ?? []).includes(r) || (roles?.channel as string[] ?? []).includes(r);
+
+/** Roles a value can show: what the devices have, readings first. The node's own
+ *  role is kept even when no device has it, so the choice shows what is set. */
+export function valueRoles(roles: AvailableRoles, current?: DesignRole): DesignRole[] {
+  const out = VALUE_ORDER.filter(r => has(roles, r));
+  if (current && !out.includes(current)) out.push(current);
+  return out;
+}
+
+/** Roles a toggle can drive: on/off and the input button, where the devices have them. */
+export function toggleRoles(roles: AvailableRoles, current?: DesignRole): DesignRole[] {
+  const out = (['state', 'input'] as DesignRole[]).filter(r => has(roles, r));
+  if (current && !out.includes(current)) out.push(current);
+  return out;
+}
+
+/** The patch that sets (or, with undefined, clears) one style key of a node. */
+export function stylePatch<K extends keyof DesignStyle>(
+  node: DesignNode, key: K, value: DesignStyle[K] | undefined,
+): Partial<DesignNode> {
+  const style: Record<string, unknown> = { ...(node?.style ?? {}) };
+  if (value === undefined || value === null || (value as unknown) === '') delete style[key];
+  else style[key] = value;
+  return { style: Object.keys(style).length ? (style as DesignStyle) : undefined };
+}
+
+// ── the workbench's card ────────────────────────────────────────────────────
+
+/** Keys of the user's config that would put something other than the one tile
+ *  on the workbench, or hide the device. */
+const DROPPED: ReadonlyArray<string> = [
+  'views', 'header_cards', 'footer_cards', 'area_cards', 'areas', 'hidden_devices', 'favorites', 'design',
+];
+
+/**
+ * The config of the workbench's card: the user's own (so the tile has their
+ * theme, style and device settings), narrowed to one device with no header,
+ * attention, rooms, views, pins or embedded cards, and with the draft as the
+ * device's only design. Never written back anywhere.
+ */
+export function benchConfig(config: Config | undefined, deviceId: string, design: TileDesign): Config {
+  const c: Record<string, unknown> = { ...(config ?? {}) };
+  for (const k of DROPPED) delete c[k];
+  const styles = c.device_styles && typeof c.device_styles === 'object' && !Array.isArray(c.device_styles)
+    ? c.device_styles as Record<string, unknown> : {};
+  const own = styles[deviceId] && typeof styles[deviceId] === 'object' && !Array.isArray(styles[deviceId])
+    ? styles[deviceId] as Record<string, unknown> : {};
+  return {
+    ...c,
+    devices: [deviceId],
+    show_offline: true,
+    show_header: false,
+    show_attention: false,
+    show_firmware_summary: false,
+    show_rooms: false,
+    show_collapse_all: false,
+    columns: 1,
+    designs: { [DRAFT_ID]: design },
+    device_styles: { ...styles, [deviceId]: { ...own, design: DRAFT_ID } },
+  } as unknown as Config;
+}

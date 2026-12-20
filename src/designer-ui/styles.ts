@@ -11,6 +11,45 @@
  */
 import { css } from 'lit';
 
+/**
+ * The controls every designer element shares — buttons, fields, chips, notes,
+ * focus rings — over the tokens `designerStyles` sets on the dialog (custom
+ * properties inherit into the workbench's own shadow roots).
+ */
+export const controlStyles = css`
+  *, *::before, *::after { box-sizing: border-box; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px; }
+  .grow { flex: 1; }
+  .id { font-family: var(--mono); font-size: 11px; color: var(--t2); }
+  button, input, select { font: inherit; color: inherit; }
+  button {
+    font-size: 12px; cursor: pointer; white-space: nowrap;
+    background: var(--s3); border: 1px solid var(--border2); border-radius: 4px; padding: 5px 10px;
+  }
+  button:hover:not(:disabled) { background: #2e2e3a; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.45); color: var(--teal); }
+  button.primary:hover:not(:disabled) { background: rgba(45, 212, 191, 0.2); }
+  button.danger { color: var(--red); }
+  button.quiet { background: none; border-color: transparent; color: var(--t2); }
+  button.quiet:hover:not(:disabled) { color: var(--text); background: var(--s2); }
+  :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  input[type='text'], input[type='search'] {
+    background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 5px 8px;
+    font-size: 13px; min-width: 0;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1;
+    padding: 4px 7px; border-radius: 3px; border: 1px solid var(--border2); color: var(--t2);
+    font-family: var(--mono); letter-spacing: 0.02em; white-space: nowrap;
+  }
+  .chip.live { color: var(--teal); border-color: rgba(45, 212, 191, 0.4); background: var(--tealbg); }
+  .chip.warn { color: var(--amber); border-color: rgba(251, 191, 36, 0.4); background: var(--amberbg); }
+
+  .note { margin: 0; color: var(--t2); font-size: 12px; }
+  .note.warn { color: var(--amber); }
+`;
+
 export const designerStyles = css`
   :host { display: contents; }
   dialog {
@@ -39,8 +78,6 @@ export const designerStyles = css`
   }
   dialog:not([open]) { display: none; }
   dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-  *, *::before, *::after { box-sizing: border-box; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: -1px; }
   .frame { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
 
   /* ── bars ── */
@@ -50,42 +87,13 @@ export const designerStyles = css`
     min-height: 48px;
   }
   h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.02em; }
-  .grow { flex: 1; }
   .sep { width: 1px; align-self: stretch; background: var(--border2); margin: 2px 2px; }
-  .id { font-family: var(--mono); font-size: 11px; color: var(--t2); }
 
-  button, input, select { font: inherit; color: inherit; }
-  button {
-    font-size: 12px; cursor: pointer; white-space: nowrap;
-    background: var(--s3); border: 1px solid var(--border2); border-radius: 4px; padding: 5px 10px;
-  }
-  button:hover:not(:disabled) { background: #2e2e3a; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  button.primary { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.45); color: var(--teal); }
-  button.primary:hover:not(:disabled) { background: rgba(45, 212, 191, 0.2); }
-  button.danger { color: var(--red); }
-  button.quiet { background: none; border-color: transparent; color: var(--t2); }
-  button.quiet:hover:not(:disabled) { color: var(--text); background: var(--s2); }
-  :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  input[type='text'], input[type='search'] {
-    background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 5px 8px;
-    font-size: 13px; min-width: 0;
-  }
   .name-input { width: 170px; font-weight: 600; }
-
-  .chip {
-    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; line-height: 1;
-    padding: 4px 7px; border-radius: 3px; border: 1px solid var(--border2); color: var(--t2);
-    font-family: var(--mono); letter-spacing: 0.02em; white-space: nowrap;
-  }
-  .chip.live { color: var(--teal); border-color: rgba(45, 212, 191, 0.4); background: var(--tealbg); }
-  .chip.warn { color: var(--amber); border-color: rgba(251, 191, 36, 0.4); background: var(--amberbg); }
 
   /* ── body ── */
   main { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
   main.edit { padding: 0; display: flex; flex-direction: column; }
-  .note { margin: 0; color: var(--t2); font-size: 12px; }
-  .note.warn { color: var(--amber); }
   section + section { margin-top: 20px; }
   h3 {
     margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
@@ -149,4 +157,69 @@ export const designerStyles = css`
   .prompt p { margin: 0 0 8px; font-size: 12px; color: var(--t2); }
   .prompt ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; }
   .prompt .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+`;
+
+/** `hdd-dz-workbench`: parts | tile | outline and settings, dense, the drop
+ *  marker amber and the selection teal. */
+export const workbenchStyles = css`
+  :host { display: flex; min-width: 0; min-height: 0; }
+  .bench { flex: 1; display: grid; grid-template-columns: 168px minmax(0, 1fr) 240px; min-height: 0; }
+  .palette, .side, .stage { overflow: auto; min-height: 0; padding: 12px; }
+  .palette { border-right: 1px solid var(--border2); background: var(--s1); }
+  .side { border-left: 1px solid var(--border2); background: var(--s1); }
+  h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
+  .side h3 + * { margin-bottom: 14px; }
+  h4 { margin: 10px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t3); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .palette li + li { margin-top: 4px; }
+  .part { width: 100%; text-align: left; touch-action: none; cursor: grab; user-select: none; }
+  .palette-note, .empty-group { margin: 4px 0 6px; }
+
+  .stage { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .picker { display: flex; align-items: center; gap: 8px; }
+  .picker label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
+  select {
+    background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px;
+    max-width: 320px;
+  }
+  .crumbs { min-height: 26px; display: flex; align-items: center; }
+  .crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; }
+  .crumbs li { display: flex; align-items: center; }
+  .crumb { padding: 3px 6px; font-family: var(--mono); font-size: 11px; }
+  .crumb[aria-current='true'] { color: var(--teal); }
+  .crumb-sep { color: var(--t3); padding: 0 2px; }
+
+  .tile-wrap { position: relative; width: 380px; max-width: 100%; user-select: none; }
+  .tile-host { min-height: 40px; }
+  .overlay { position: absolute; inset: 0; z-index: 2; touch-action: none; cursor: pointer; border-radius: 4px; }
+  .overlay:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .tile-wrap.dragging .overlay { cursor: copy; }
+  .tile-wrap.no-drop .overlay { cursor: not-allowed; }
+  .sel { position: absolute; pointer-events: none; outline: 2px solid var(--teal); outline-offset: 1px; border-radius: 2px; }
+  .marker { position: absolute; pointer-events: none; background: var(--amber); border-radius: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+  .tile-status { max-width: 380px; }
+  .refusal { margin: 0; min-height: 1.4em; max-width: 380px; color: var(--amber); font-size: 12px; }
+  .ghost {
+    position: fixed; z-index: 30; pointer-events: none; padding: 4px 8px; font-size: 12px; border-radius: 3px;
+    background: var(--s2); color: var(--amber); border: 1px solid rgba(251, 191, 36, 0.6); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  }
+  .ghost.no-drop { color: var(--t2); border-color: var(--border2); }
+
+  .outline .node { width: 100%; text-align: left; border-radius: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; color: var(--text); }
+  .outline .node.box { color: var(--t2); }
+  .outline .node[aria-current='true'] { background: var(--tealbg); color: var(--teal); }
+`;
+
+/** `hdd-dz-settings`: one labelled control per row. */
+export const settingsStyles = css`
+  :host { display: block; }
+  form { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+  h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
+  .field { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; }
+  label { font-size: 12px; color: var(--t2); }
+  .hint { display: block; font-size: 10px; color: var(--t3); }
+  select, input[type='number'] {
+    background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px; min-width: 0; width: 100%;
+  }
+  input[type='text'] { width: 100%; font-size: 12px; padding: 4px 6px; }
 `;
