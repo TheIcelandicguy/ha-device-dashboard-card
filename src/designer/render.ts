@@ -1,0 +1,163 @@
+/**
+ * Drawing an expanded tile design. The expanded tree is already resolved for one
+ * device, so this reads no entity state: everything shown is on the `DrawNode`.
+ *
+ * A design supplies strings and numbers, never CSS. Sizes and alignment map through
+ * fixed tables to `dz-` classes, tokens through a fixed table to `var(--…)` names,
+ * and the numbers (gap, padding, grow, columns) are clamped again here and given
+ * their units here. Design text only ever reaches the DOM through Lit's escaping.
+ */
+import { html, nothing, type TemplateResult } from 'lit';
+import { styleMap } from 'lit/directives/style-map.js';
+import type { ChannelRole, DesignStyle, DesignToken } from '../types';
+import type { DrawNode, Expanded } from './expand';
+import type { DesignError } from './validate';
+
+export interface DesignActions {
+  toggle(entityId: string): void;
+  /** `role` is 'brightness' | 'cover' | 'climate'; `value` is in the role's own unit. */
+  setValue(role: ChannelRole, entityId: string, value: number): void;
+  press(entityId: string): void; // an input channel
+}
+
+// Fixed lookup tables: a design value picks a row, it is never pasted in.
+const TOKEN_VAR: Record<DesignToken, string> = {
+  accent: 'var(--sc-accent)', text: 'var(--sc-text-primary)', muted: 'var(--sc-text-muted)',
+  surface: 'var(--sc-sensor-bg)', warn: 'var(--sc-offline-dot)', ok: 'var(--sc-online-color)',
+};
+const SIZE_CLASS = { xs: 'dz-xs', s: 'dz-s', m: 'dz-m', l: 'dz-l', xl: 'dz-xl' } as const;
+const ALIGN_CLASS = { start: 'dz-a-start', center: 'dz-a-center', end: 'dz-a-end', stretch: 'dz-a-stretch' } as const;
+const JUSTIFY_CLASS = { start: 'dz-j-start', center: 'dz-j-center', end: 'dz-j-end', between: 'dz-j-between' } as const;
+const ROLE_ICON: Record<string, [on: string, off: string]> = {
+  state: ['mdi:toggle-switch', 'mdi:toggle-switch-off'], power: ['mdi:flash', 'mdi:flash'],
+  energy: ['mdi:lightning-bolt', 'mdi:lightning-bolt'], brightness: ['mdi:lightbulb-on', 'mdi:lightbulb-outline'],
+  cover: ['mdi:window-shutter-open', 'mdi:window-shutter'], climate: ['mdi:thermostat', 'mdi:thermostat'],
+  input: ['mdi:gesture-tap-button', 'mdi:gesture-tap-button'], battery: ['mdi:battery', 'mdi:battery'],
+  signal: ['mdi:wifi', 'mdi:wifi'], online: ['mdi:lan-connect', 'mdi:lan-disconnect'],
+  update: ['mdi:update', 'mdi:update'], temperature: ['mdi:thermometer', 'mdi:thermometer'],
+  humidity: ['mdi:water-percent', 'mdi:water-percent'],
+};
+/** A fixed-entity icon: `ha-state-icon` needs `hass`, which the existing tiles never pass in. */
+const GENERIC_ICON = 'mdi:information-outline';
+
+const clamp = (n: unknown, lo: number, hi: number, fallback: number): number =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+
+/** Fill fraction of a bar, 0–1; an unreadable value is empty. */
+export function barFraction(value: number | undefined, min = 0, max = 100): number {
+  if (value === undefined || !Number.isFinite(value) || !(max > min)) return 0;
+  return Math.min(1, Math.max(0, (value - min) / (max - min)));
+}
+
+/** Layout and colour from a node's style, as numbers with units added here. */
+function boxStyle(s: DesignStyle, n: DrawNode) {
+  const m: Record<string, string> = {};
+  if (s.gap !== undefined) m.gap = `${clamp(s.gap, 0, 32, 0)}px`;
+  if (s.padding !== undefined) m.padding = `${clamp(s.padding, 0, 32, 0)}px`;
+  if (s.grow !== undefined) m['flex-grow'] = String(clamp(s.grow, 0, 4, 0));
+  if (s.color && TOKEN_VAR[s.color]) m.color = TOKEN_VAR[s.color];
+  if (s.background && TOKEN_VAR[s.background]) m.background = TOKEN_VAR[s.background];
+  if (n.type === 'grid') m['grid-template-columns'] = `repeat(${Math.round(clamp(n.columns, 1, 6, 1))}, minmax(0, 1fr))`;
+  return styleMap(m);
+}
+
+function classes(n: DrawNode, extra: string): string {
+  const s = n.style;
+  const out = ['dz-' + n.type, extra];
+  if (s.size && SIZE_CLASS[s.size]) out.push(SIZE_CLASS[s.size]);
+  if (s.align && ALIGN_CLASS[s.align]) out.push(ALIGN_CLASS[s.align]);
+  if (s.justify && JUSTIFY_CLASS[s.justify]) out.push(JUSTIFY_CLASS[s.justify]);
+  if (n.reading && !n.reading.available) out.push('dz-unavailable');
+  return out.filter(Boolean).join(' ');
+}
+
+/** Only controls stop events, so a tap on the design's text still opens the detail sheet. */
+const stop = (e: Event) => e.stopPropagation();
+const control = (inner: TemplateResult) => html`<span class="dz-ctl"
+  @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}</span>`;
+
+function valueText(n: DrawNode): string {
+  const r = n.reading;
+  if (!r || !r.available) return '—';
+  if (n.unit !== undefined && r.value !== undefined) return `${Number(r.value.toFixed(2))} ${n.unit}`;
+  return r.text;
+}
+
+function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
+  const on = n.reading?.on === true;
+  const off = !n.reading?.available || !n.entityId;
+  const id = n.entityId ?? '';
+  const label = `${n.role ?? 'Toggle'} ${id}`.trim();
+  const click = n.role === 'input' ? () => a.press(id) : () => a.toggle(id);
+  return control(off
+    ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)}
+        role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} disabled></button>`
+    : html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)}
+        role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} @click=${click}></button>`);
+}
+
+function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
+  const role = n.role;
+  const climate = role === 'climate';
+  const lo = n.min ?? (climate ? 5 : 0);
+  const hi = n.max ?? (climate ? 30 : 100);
+  const val = clamp(n.reading?.value, lo, hi, lo);
+  const id = n.entityId ?? '';
+  const known = role === 'brightness' || role === 'cover' || role === 'climate';
+  const cls = classes(n, 'dz-slider' + (n.orientation === 'vertical' ? ' dz-vert' : ''));
+  const label = `${role ?? 'Slider'} ${id}`.trim();
+  const off = !n.reading?.available || !n.entityId || !known;
+  const change = (e: Event) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
+  };
+  return control(off
+    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
+        step=${climate ? 0.5 : 1} .value=${String(val)} aria-label=${label} disabled>`
+    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
+        step=${climate ? 0.5 : 1} .value=${String(val)} aria-label=${label} @change=${change}>`);
+}
+
+function drawIcon(n: DrawNode): TemplateResult {
+  const pair = n.role ? ROLE_ICON[n.role] : undefined;
+  const icon = pair ? (n.reading?.on === false ? pair[1] : pair[0]) : GENERIC_ICON;
+  return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} .icon=${icon}></ha-icon>`;
+}
+
+function drawBar(n: DrawNode): TemplateResult {
+  const f = barFraction(n.reading?.available ? n.reading.value : undefined, n.min, n.max);
+  const vert = n.orientation === 'vertical';
+  const fill = styleMap(vert ? { height: `${f * 100}%` } : { width: `${f * 100}%` });
+  return html`<div class="${classes(n, 'dz-bar' + (vert ? ' dz-vert' : ''))}" style=${boxStyle(n.style, n)}
+    role="progressbar" aria-valuenow=${Math.round(f * 100)} aria-valuemin="0" aria-valuemax="100"><div class="dz-bar-fill" style=${fill}></div></div>`;
+}
+
+function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
+  switch (n.type) {
+    case 'row': case 'column': case 'grid':
+      return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
+    case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)}>${n.text}</span>`;
+    case 'value': return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)}>${valueText(n)}</span>`;
+    case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)}>${n.text}</span>`;
+    case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)}></span>`;
+    case 'icon': return drawIcon(n);
+    case 'bar': return drawBar(n);
+    case 'toggle': return drawToggle(n, a);
+    case 'slider': return drawSlider(n, a);
+    default: return html`${nothing}`;
+  }
+}
+
+export function renderDesign(expanded: Expanded, actions: DesignActions): TemplateResult {
+  if (expanded.root === null) return nothing as unknown as TemplateResult;
+  const wrap = { type: 'column', style: expanded.tileStyle } as DrawNode;
+  return html`<div class="dz-root" style=${boxStyle(wrap.style, wrap)}>${drawNode(expanded.root, actions)}</div>`;
+}
+
+export function renderDesignError(designId: string, errors: DesignError[]): TemplateResult {
+  const shown = errors.slice(0, 3);
+  const more = errors.length - shown.length;
+  return html`<div class="dz-error" role="alert"><strong>${designId}</strong>
+    ${shown.map((e) => html`<div>${e.path}: ${e.message}</div>`)}
+    ${more > 0 ? html`<div>+${more} more</div>` : nothing}</div>`;
+}

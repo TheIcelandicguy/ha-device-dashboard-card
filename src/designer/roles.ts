@@ -3,7 +3,8 @@
  *
  * `resolveRoles` maps a device's roles (state, power, brightness, battery…) onto
  * its entities, built on `deviceChannels` so the channel order is the one the rest
- * of the card already uses. `readRole` turns a binding into what a node prints.
+ * of the card already uses. `readRole` turns a binding into what a node prints;
+ * `readEntity` does the same for an entity a design names by id.
  *
  * Pure: no DOM, no Lit, no `hass`. It classifies nothing itself — channel kinds
  * come from channels.ts, dimmability from `lightIsDimmable`, reachability from
@@ -79,14 +80,40 @@ function tidy(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** The entity's live state, or `undefined` when it is missing, `unavailable` or `unknown`. */
+function usable(entityId: string | undefined, states: States): States[string] | undefined {
+  const s = entityId ? states[entityId] : undefined;
+  return !s || s.state === 'unavailable' || s.state === 'unknown' ? undefined : s;
+}
+
+/** A number with its unit of measurement, as a value / bar prints it. */
+function numeric(v: number, attrs: Record<string, unknown>): RoleReading {
+  const unit = typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement
+    ? attrs.unit_of_measurement : undefined;
+  return { text: unit ? `${tidy(v)} ${unit}` : String(tidy(v)), value: v, ...(unit ? { unit } : {}), available: true };
+}
+
+/** Read an entity a design names by id, with no role: its number and unit when the
+ *  state is numeric, `on` for on/open (false for off/closed), otherwise the state
+ *  text as HA has it. */
+export function readEntity(entityId: string, states: States): RoleReading {
+  const s = usable(entityId, states);
+  if (!s) return { ...GONE };
+  const n = s.state.trim() === '' ? NaN : Number(s.state);
+  if (Number.isFinite(n)) return numeric(n, s.attributes ?? {});
+  if (s.state === 'on' || s.state === 'open') return { text: s.state, on: true, available: true };
+  if (s.state === 'off' || s.state === 'closed') return { text: s.state, on: false, available: true };
+  return { text: s.state, available: true };
+}
+
 export function readRole(role: DesignRole, binding: RoleBinding, device: HADevice, states: States): RoleReading {
   if (role === 'online') {
     const on = isOnline(device, states);
     return { text: on ? 'Online' : 'Offline', on, available: true };
   }
 
-  const s = binding.entityId ? states[binding.entityId] : undefined;
-  if (!s || s.state === 'unavailable' || s.state === 'unknown') return { ...GONE };
+  const s = usable(binding.entityId, states);
+  if (!s) return { ...GONE };
   const attrs = s.attributes ?? {};
 
   switch (role) {
@@ -115,10 +142,7 @@ export function readRole(role: DesignRole, binding: RoleBinding, device: HADevic
     default: {
       const v = parseFloat(s.state);
       if (!Number.isFinite(v)) return { ...GONE };
-      const value = v;
-      const unit = typeof attrs.unit_of_measurement === 'string' && attrs.unit_of_measurement
-        ? attrs.unit_of_measurement : undefined;
-      return { text: unit ? `${tidy(v)} ${unit}` : String(tidy(v)), value, ...(unit ? { unit } : {}), available: true };
+      return numeric(v, attrs);
     }
   }
 }

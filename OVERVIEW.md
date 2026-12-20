@@ -276,6 +276,20 @@ src/
                         (state, power, brightness, battery…) to its entities
                         and reads them, for tile designs that bind to roles
                         rather than entity ids. Built on channels.ts. Pure.
+  designer/validate.ts  validateDesign() — turns untrusted YAML-derived data into
+                        a typed TileDesign or a capped list of path-tagged
+                        errors, with depth and node limits. Pure.
+  designer/compile.ts   compiledFor() — validates a tile design once and caches the
+                        result (by object identity, then by the design's JSON,
+                        64 entries) so the render path never re-validates. Pure.
+  designer/expand.ts    expandDesign() / shouldFallBack() — resolves a compiled
+                        design for one device: repeats each per channel, drops
+                        what the device lacks, applies states styles. Pure.
+  designer/render.ts    renderDesign() / renderDesignError() — the thin Lit layer
+                        that draws an expanded design. Fixed lookup tables only:
+                        no design string reaches CSS or HTML unescaped.
+  styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
+                        palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,

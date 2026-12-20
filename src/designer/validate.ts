@@ -1,0 +1,245 @@
+/**
+ * Validating a tile design: untrusted, YAML-derived data in, either a typed
+ * `TileDesign` or a list of errors out.
+ *
+ * Pure: no DOM, no Lit. It never throws and never recurses — the tree is walked
+ * with an explicit stack, and the depth and node limits stop the walk instead of
+ * being reported after it, so a cyclic object or a 10,000-deep nesting costs a
+ * bounded amount of work. Every problem is collected rather than stopping at the
+ * first, but the list is capped at `MAX_DESIGN_ERRORS`.
+ *
+ * Error paths read like `root.children[1].role`. A problem with the value as a
+ * whole has the empty path `''`.
+ */
+import type {
+  ChannelRole, DesignNodeType, DesignRole, DesignToken, DeviceRole, TileDesign,
+} from '../types';
+import { ALL_PROFILES } from '../helpers';
+
+export interface DesignError { path: string; message: string }
+
+/** A node deeper than this (the root is depth 1) is an error and is not walked. */
+export const MAX_DESIGN_DEPTH = 12;
+/** Past this many nodes the walk stops. */
+export const MAX_DESIGN_NODES = 200;
+/** The error list never grows past this, whatever it is fed. */
+export const MAX_DESIGN_ERRORS = 50;
+
+// Keyed by the unions so a role added to a type cannot be forgotten here.
+const DEVICE_ROLE_SET: Record<DeviceRole, true> = {
+  battery: true, signal: true, online: true, update: true, temperature: true, humidity: true,
+};
+const CHANNEL_ROLE_SET: Record<ChannelRole, true> = {
+  state: true, power: true, energy: true, brightness: true, cover: true, climate: true, input: true,
+};
+const NODE_TYPE_SET: Record<DesignNodeType, true> = {
+  row: true, column: true, grid: true, each: true, text: true, icon: true, value: true,
+  bar: true, badge: true, toggle: true, slider: true, spacer: true,
+};
+const TOKEN_SET: Record<DesignToken, true> = {
+  accent: true, text: true, muted: true, surface: true, warn: true, ok: true,
+};
+
+export const DEVICE_ROLES = Object.keys(DEVICE_ROLE_SET) as DeviceRole[];
+export const CHANNEL_ROLES = Object.keys(CHANNEL_ROLE_SET) as ChannelRole[];
+
+const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
+const SLIDER_ROLES = new Set<string>(['brightness', 'cover', 'climate']);
+const ENUMS: Record<string, readonly string[]> = {
+  align: ['start', 'center', 'end', 'stretch'],
+  justify: ['start', 'center', 'end', 'between'],
+  size: ['xs', 's', 'm', 'l', 'xl'],
+};
+const NUMERIC_STYLE: Record<string, [number, number]> = { gap: [0, 32], padding: [0, 32], grow: [0, 4] };
+const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Object.keys(NUMERIC_STYLE)]);
+
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isRole = (v: unknown): v is DesignRole =>
+  typeof v === 'string' && (own(DEVICE_ROLE_SET, v) || own(CHANNEL_ROLE_SET, v));
+const isDeviceRole = (v: unknown): boolean => typeof v === 'string' && own(DEVICE_ROLE_SET, v);
+const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function validateDesign(raw: unknown):
+  { ok: true; design: TileDesign } | { ok: false; errors: DesignError[] } {
+  const errors: DesignError[] = [];
+  const err = (path: string, message: string): void => {
+    if (errors.length < MAX_DESIGN_ERRORS) errors.push({ path, message });
+  };
+  const full = (): boolean => errors.length >= MAX_DESIGN_ERRORS;
+
+  /** `role` / `channel` pair, shared by nodes and `states[].when`. */
+  const checkRoleChannel = (o: Record<string, unknown>, path: string, inEach: boolean): void => {
+    if (o.role !== undefined && !isRole(o.role)) {
+      err(`${path}.role`, `unknown role ${JSON.stringify(String(o.role)).slice(0, 40)}; expected one of ${[...DEVICE_ROLES, ...CHANNEL_ROLES].join(', ')}`);
+    }
+    if (o.channel === undefined) return;
+    if (typeof o.channel !== 'number' || !Number.isInteger(o.channel) || o.channel < 1) {
+      err(`${path}.channel`, 'channel must be a positive whole number (1 is the first channel)');
+    } else if (inEach) {
+      err(`${path}.channel`, 'channel cannot be set inside an each; each already supplies the channel');
+    } else if (isDeviceRole(o.role)) {
+      err(`${path}.channel`, `${String(o.role)} belongs to the whole device; channel applies only to channel roles`);
+    } else if (o.role === undefined) {
+      err(`${path}.channel`, 'channel needs a channel role');
+    }
+  };
+
+  const checkStyle = (style: unknown, path: string): void => {
+    if (style === undefined) return;
+    if (!isObj(style)) { err(path, 'style must be an object'); return; }
+    for (const key of Object.keys(style)) {
+      const v = style[key];
+      const p = `${path}.${key}`;
+      if (!STYLE_KEYS.has(key)) { err(p, `unknown style key "${key}"`); continue; }
+      if (key === 'color' || key === 'background') {
+        if (typeof v !== 'string' || !own(TOKEN_SET, v)) {
+          err(p, `${key} must be one of ${Object.keys(TOKEN_SET).join(', ')}`);
+        }
+      } else if (own(ENUMS, key)) {
+        if (typeof v !== 'string' || !ENUMS[key].includes(v)) err(p, `${key} must be one of ${ENUMS[key].join(', ')}`);
+      } else {
+        const [lo, hi] = NUMERIC_STYLE[key];
+        if (!isFiniteNum(v) || v < lo || v > hi) err(p, `${key} must be a number from ${lo} to ${hi}`);
+      }
+    }
+  };
+
+  const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean): void => {
+    const type = n.type;
+    if (typeof type !== 'string' || !own(NODE_TYPE_SET, type)) {
+      err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${Object.keys(NODE_TYPE_SET).join(', ')}`);
+      return;
+    }
+    const isContainer = CONTAINERS.has(type);
+    if (isContainer) {
+      if (!Array.isArray(n.children) || n.children.length === 0) err(`${path}.children`, `${type} needs a non-empty children list`);
+    } else if (n.children !== undefined) {
+      err(`${path}.children`, `${type} cannot have children; only row, column, grid and each can`);
+    }
+    if (type === 'each') {
+      if (n.of !== 'channels') err(`${path}.of`, 'each needs of: channels');
+      if (inEach) err(path, 'each cannot be nested inside another each');
+    }
+    if (type === 'grid' && n.columns !== undefined &&
+        (typeof n.columns !== 'number' || !Number.isInteger(n.columns) || n.columns < 1 || n.columns > 6)) {
+      err(`${path}.columns`, 'columns must be a whole number from 1 to 6');
+    }
+
+    checkRoleChannel(n, path, inEach);
+    if (n.role !== undefined && n.entity !== undefined) err(`${path}.entity`, 'use either role or entity, not both');
+    if (n.entity !== undefined && typeof n.entity !== 'string') err(`${path}.entity`, 'entity must be an entity id string');
+    if ((type === 'value' || type === 'bar' || type === 'icon') && n.role === undefined && n.entity === undefined) {
+      err(path, `${type} needs a role or an entity to read`);
+    }
+    if (type === 'toggle' && n.role !== undefined && isRole(n.role) && n.role !== 'state') {
+      err(`${path}.role`, 'a toggle can only be bound to the state role');
+    }
+    if (type === 'slider' && n.role !== undefined && isRole(n.role) && !SLIDER_ROLES.has(n.role)) {
+      err(`${path}.role`, 'a slider can only be bound to brightness, cover or climate');
+    }
+    if (type === 'text') {
+      if (n.source === undefined && n.text === undefined) err(path, 'text needs a source (name, area, model) or a text');
+      else if (n.source !== undefined && n.source !== 'name' && n.source !== 'area' && n.source !== 'model') {
+        err(`${path}.source`, 'source must be name, area or model');
+      }
+    }
+    if ((type === 'text' || type === 'badge') && n.text !== undefined && typeof n.text !== 'string') {
+      err(`${path}.text`, 'text must be a string');
+    }
+    if (n.unit !== undefined && typeof n.unit !== 'string') err(`${path}.unit`, 'unit must be a string');
+    if (n.orientation !== undefined && n.orientation !== 'horizontal' && n.orientation !== 'vertical') {
+      err(`${path}.orientation`, 'orientation must be horizontal or vertical');
+    }
+    for (const k of ['min', 'max'] as const) {
+      if (n[k] !== undefined && !isFiniteNum(n[k])) err(`${path}.${k}`, `${k} must be a number`);
+    }
+    checkStyle(n.style, `${path}.style`);
+  };
+
+  try {
+    if (!isObj(raw)) {
+      err('', 'a design must be an object with a root node');
+      return { ok: false, errors };
+    }
+    if (raw.name !== undefined && typeof raw.name !== 'string') err('name', 'name must be a string');
+
+    if (raw.applies_to !== undefined) {
+      if (!Array.isArray(raw.applies_to)) err('applies_to', 'applies_to must be a list of device types');
+      else {
+        const known = ALL_PROFILES as readonly string[];
+        for (let i = 0; i < raw.applies_to.length && !full(); i++) {
+          const v = raw.applies_to[i];
+          if (typeof v !== 'string' || !known.includes(v)) {
+            err(`applies_to[${i}]`, `unknown device type ${typeof v === 'string' ? JSON.stringify(v.slice(0, 40)) : '(not text)'}; expected one of ${known.join(', ')}`);
+          }
+        }
+      }
+    }
+
+    if (raw.states !== undefined) {
+      if (!Array.isArray(raw.states)) err('states', 'states must be a list');
+      else {
+        for (let i = 0; i < raw.states.length && !full(); i++) {
+          const s: unknown = raw.states[i];
+          const p = `states[${i}]`;
+          if (!isObj(s)) { err(p, 'a state must be an object with when and style'); continue; }
+          const w = s.when;
+          if (!isObj(w)) err(`${p}.when`, 'when must be an object with a role');
+          else {
+            if (w.role === undefined) err(`${p}.when.role`, 'when needs a role');
+            checkRoleChannel(w, `${p}.when`, false);
+            if (w.is !== undefined && typeof w.is !== 'string' &&
+                !(Array.isArray(w.is) && w.is.every(x => typeof x === 'string'))) {
+              err(`${p}.when.is`, 'is must be a string or a list of strings');
+            }
+            for (const k of ['above', 'below'] as const) {
+              if (w[k] !== undefined && !isFiniteNum(w[k])) err(`${p}.when.${k}`, `${k} must be a number`);
+            }
+          }
+          if (!isObj(s.style)) err(`${p}.style`, 'a state needs a style');
+          else checkStyle(s.style, `${p}.style`);
+        }
+      }
+    }
+
+    if (raw.root === undefined) err('root', 'a design needs a root node');
+    else {
+      // Explicit stack: depth and node count are checked before a node is queued,
+      // so the walk is bounded however the input is shaped.
+      interface Item { node: unknown; path: string; depth: number; inEach: boolean }
+      const stack: Item[] = [{ node: raw.root, path: 'root', depth: 1, inEach: false }];
+      let count = 1;
+      let tooMany = false;
+      while (stack.length && !full()) {
+        const { node, path, depth, inEach } = stack.pop()!;
+        if (depth > MAX_DESIGN_DEPTH) {
+          err(path, `nested deeper than ${MAX_DESIGN_DEPTH} levels`);
+          continue;
+        }
+        if (!isObj(node)) { err(path, 'a node must be an object with a type'); continue; }
+        checkNode(node, path, inEach);
+        if (!Array.isArray(node.children) || !CONTAINERS.has(String(node.type))) continue;
+        const childInEach = inEach || node.type === 'each';
+        const queued: Item[] = [];
+        for (let i = 0; i < node.children.length; i++) {
+          if (count >= MAX_DESIGN_NODES) {
+            if (!tooMany) err(`${path}.children[${i}]`, `more than ${MAX_DESIGN_NODES} nodes`);
+            tooMany = true;
+            break;
+          }
+          count++;
+          queued.push({ node: node.children[i], path: `${path}.children[${i}]`, depth: depth + 1, inEach: childInEach });
+        }
+        for (let i = queued.length - 1; i >= 0; i--) stack.push(queued[i]);
+      }
+    }
+
+    return errors.length ? { ok: false, errors } : { ok: true, design: raw as unknown as TileDesign };
+  } catch (e) {
+    // A getter or proxy that throws: report it, never propagate.
+    err('', `the design could not be read: ${e instanceof Error ? e.message : 'unreadable'}`);
+    return { ok: false, errors };
+  }
+}
