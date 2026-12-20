@@ -12,7 +12,7 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignNodeType, DesignRole, DesignToken, DeviceRole, TileDesign,
+  ChannelRole, DesignNode, DesignNodeType, DesignRole, DesignState, DesignToken, DeviceRole, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -52,6 +52,25 @@ const ENUMS: Record<string, readonly string[]> = {
 };
 const NUMERIC_STYLE: Record<string, [number, number]> = { gap: [0, 32], padding: [0, 32], grow: [0, 4] };
 const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Object.keys(NUMERIC_STYLE)]);
+
+// Keyed by the interfaces in types.ts, so a field added there must be added here
+// (and then to the expander and render.ts) before a design can use it. An unknown
+// key is an error rather than ignored: a misspelt `orientaton` used to vanish.
+const NODE_KEY_SET: Record<keyof DesignNode, true> = {
+  type: true, children: true, of: true, columns: true, role: true, channel: true, entity: true,
+  source: true, text: true, unit: true, orientation: true, min: true, max: true, style: true,
+};
+const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true };
+const STATE_KEY_SET: Record<keyof DesignState, true> = { when: true, style: true };
+const WHEN_KEY_SET: Record<keyof DesignState['when'], true> = { role: true, channel: true, is: true, above: true, below: true };
+
+/**
+ * Domains a `toggle` with a fixed `entity:` may name: the ones the card's toggle
+ * action really drives (`turn_on` / `turn_off`, or open / close for a valve). A
+ * cover or a thermostat has no on/off the action could send, so naming one is an
+ * error rather than a switch that does nothing.
+ */
+export const TOGGLE_ENTITY_DOMAINS: readonly string[] = ['light', 'switch', 'fan', 'input_boolean', 'valve'];
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -106,7 +125,17 @@ export function validateDesign(raw: unknown):
     }
   };
 
+  /** One error per key the format does not have, naming it. */
+  const checkKeys = (o: Record<string, unknown>, allowed: Record<string, true>, path: string, what: string): void => {
+    for (const key of Object.keys(o)) {
+      if (!own(allowed, key)) {
+        err(path ? `${path}.${key}` : key, `unknown key ${JSON.stringify(key.slice(0, 40))} on ${what}; expected one of ${Object.keys(allowed).join(', ')}`);
+      }
+    }
+  };
+
   const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean): void => {
+    checkKeys(n, NODE_KEY_SET, path, 'a node');
     const type = n.type;
     if (typeof type !== 'string' || !own(NODE_TYPE_SET, type)) {
       err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${Object.keys(NODE_TYPE_SET).join(', ')}`);
@@ -141,6 +170,20 @@ export function validateDesign(raw: unknown):
     if (type === 'slider' && n.role !== undefined && isRole(n.role) && !SLIDER_ROLES.has(n.role)) {
       err(`${path}.role`, 'a slider can only be bound to brightness, cover or climate');
     }
+    if ((type === 'toggle' || type === 'slider') && n.role === undefined && n.entity === undefined) {
+      err(path, type === 'toggle' ? 'toggle needs a role (state or input) or an entity to switch' : 'slider needs a role (brightness, cover or climate) to drive');
+    }
+    // A slider's action is chosen by its role (brightness, position, temperature);
+    // a bare entity gives it nothing to send.
+    if (type === 'slider' && n.entity !== undefined) {
+      err(`${path}.entity`, 'a slider needs a role (brightness, cover or climate), not an entity');
+    }
+    if (type === 'toggle' && typeof n.entity === 'string' && n.role === undefined) {
+      const domain = n.entity.split('.')[0];
+      if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) {
+        err(`${path}.entity`, `a toggle cannot switch ${JSON.stringify(domain.slice(0, 40))} entities; it can switch ${TOGGLE_ENTITY_DOMAINS.join(', ')}`);
+      }
+    }
     if (type === 'text') {
       if (n.source === undefined && n.text === undefined) err(path, 'text needs a source (name, area, model) or a text');
       else if (n.source !== undefined && n.source !== 'name' && n.source !== 'area' && n.source !== 'model') {
@@ -157,6 +200,9 @@ export function validateDesign(raw: unknown):
     for (const k of ['min', 'max'] as const) {
       if (n[k] !== undefined && !isFiniteNum(n[k])) err(`${path}.${k}`, `${k} must be a number`);
     }
+    if (isFiniteNum(n.min) && isFiniteNum(n.max) && n.min >= n.max) {
+      err(`${path}.max`, `max (${n.max}) must be greater than min (${n.min})`);
+    }
     checkStyle(n.style, `${path}.style`);
   };
 
@@ -165,6 +211,7 @@ export function validateDesign(raw: unknown):
       err('', 'a design must be an object with a root node');
       return { ok: false, errors };
     }
+    checkKeys(raw, DESIGN_KEY_SET, '', 'a design');
     if (raw.name !== undefined && typeof raw.name !== 'string') err('name', 'name must be a string');
 
     if (raw.applies_to !== undefined) {
@@ -187,9 +234,11 @@ export function validateDesign(raw: unknown):
           const s: unknown = raw.states[i];
           const p = `states[${i}]`;
           if (!isObj(s)) { err(p, 'a state must be an object with when and style'); continue; }
+          checkKeys(s, STATE_KEY_SET, p, 'a state');
           const w = s.when;
           if (!isObj(w)) err(`${p}.when`, 'when must be an object with a role');
           else {
+            checkKeys(w, WHEN_KEY_SET, `${p}.when`, 'a when');
             if (w.role === undefined) err(`${p}.when.role`, 'when needs a role');
             checkRoleChannel(w, `${p}.when`, false);
             if (w.is !== undefined && typeof w.is !== 'string' &&

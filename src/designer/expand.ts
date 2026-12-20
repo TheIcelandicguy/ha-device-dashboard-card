@@ -3,8 +3,12 @@
  * tree the renderer draws as-is.
  *
  * - A role-bound node reads its role through `readRole`. A channel role reads
- *   `channel` when the node sets it, the iteration's channel inside an `each`,
- *   and channel 1 otherwise. A role or channel the device lacks drops the node.
+ *   the iteration's channel inside an `each` (where the validator refuses a
+ *   `channel` of the node's own), else `channel` when the node sets it, else
+ *   channel 1. A role or channel the device lacks drops the node.
+ * - A toggle, slider or bar carries a `label` for its accessible name: the
+ *   entity's name from `opts.entityName` (the card passes `entityLabel`), else
+ *   the role and channel.
  * - A fixed `entity` leaf reads through `readEntity` and is kept even when the
  *   entity is missing (it draws `—`). It does not count toward `bound`.
  * - A toggle or slider that binds nothing, a badge with nothing to say and a text
@@ -45,7 +49,15 @@ import type {
 import type { States } from '../channels';
 import type { CompiledDesign } from './compile';
 import { DEVICE_ROLES } from './validate';
-import { readEntity, readRole } from './roles';
+import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
+
+/** What the card passes in so a design reads in the dashboard's language and
+ *  names its controls the way the rest of the tile does. Both optional. */
+export interface ExpandOptions {
+  labels?: RoleLabels;
+  /** The name an entity goes by under its device, for an accessible label. */
+  entityName?: (entityId: string) => string | undefined;
+}
 
 export interface DrawNode {
   type: Exclude<DesignNodeType, 'each'>;
@@ -59,6 +71,8 @@ export interface DrawNode {
   columns?: number;
   orientation?: 'horizontal' | 'vertical';
   min?: number; max?: number;
+  /** Accessible name of a toggle, slider or bar. */
+  label?: string;
   /** Node style with every matching `states` style applied over it. */
   style: DesignStyle;
 }
@@ -80,8 +94,13 @@ interface Ctx {
   roles: ResolvedRoles;
   states: States;
   designStates: DesignState[];
+  labels: RoleLabels;
+  entityName?: (entityId: string) => string | undefined;
   bound: number;
 }
+
+/** Leaves that need an accessible name; the others show their text or are decorative. */
+const LABELLED = new Set<string>(['toggle', 'slider', 'bar']);
 
 /** The binding a role resolves to on `channel` (1-based; ignored for a device role). */
 function bindingFor(roles: ResolvedRoles, role: DesignRole, channel: number): RoleBinding | undefined {
@@ -139,7 +158,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     const binding = bindingFor(ctx.roles, node.role, channel);
     if (!binding) return;
     entityId = binding.entityId;
-    reading = readRole(node.role, binding, ctx.device, ctx.states);
+    reading = readRole(node.role, binding, ctx.device, ctx.states, ctx.labels);
     let raw: string | undefined;
     let rawRead = false;
     let merged = false;
@@ -154,7 +173,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     }
   } else if (node.entity !== undefined) {
     entityId = node.entity;
-    reading = readEntity(node.entity, ctx.states);
+    reading = readEntity(node.entity, ctx.states, ctx.labels);
   } else if (node.type === 'toggle' || node.type === 'slider') {
     return; // a control that binds nothing
   }
@@ -177,6 +196,13 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (node.orientation !== undefined) d.orientation = node.orientation;
   if (node.min !== undefined) d.min = node.min;
   if (node.max !== undefined) d.max = node.max;
+  if (LABELLED.has(node.type)) {
+    const named = entityId !== undefined ? ctx.entityName?.(entityId) : undefined;
+    d.label = named
+      || (node.role !== undefined
+        ? (DEVICE_ROLE_SET.has(node.role) ? node.role : `${node.role} ${eachChannel ?? node.channel ?? 1}`)
+        : entityId ?? node.type);
+  }
   if (node.role !== undefined) ctx.bound++;
   out.push(d);
 }
@@ -188,7 +214,7 @@ function tileStyleOf(ctx: Ctx): DesignStyle {
     const w = s.when;
     const binding = bindingFor(ctx.roles, w.role, w.channel ?? 1);
     if (!binding) continue;
-    const reading = readRole(w.role, binding, ctx.device, ctx.states);
+    const reading = readRole(w.role, binding, ctx.device, ctx.states, ctx.labels);
     if (!matches(w, reading, rawState(w.role, binding, reading, ctx.states))) continue;
     style = style === EMPTY ? { ...s.style } : Object.assign(style, s.style);
   }
@@ -197,11 +223,15 @@ function tileStyleOf(ctx: Ctx): DesignStyle {
 
 export function expandDesign(
   compiled: CompiledDesign, device: HADevice, roles: ResolvedRoles, states: States,
+  opts: ExpandOptions = {},
 ): Expanded {
   const design = compiled.ok ? compiled.design : undefined;
   if (!design) return { root: null, bound: 0, tileStyle: EMPTY };
 
-  const ctx: Ctx = { device, roles, states, designStates: design.states ?? [], bound: 0 };
+  const ctx: Ctx = {
+    device, roles, states, designStates: design.states ?? [],
+    labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, bound: 0,
+  };
   const out: DrawNode[] = [];
   expandInto(design.root, ctx, out, undefined);
   const root = design.root.type === 'each'
@@ -210,13 +240,15 @@ export function expandDesign(
   return { root, bound: ctx.bound, tileStyle: tileStyleOf(ctx) };
 }
 
-/** True when a valid design's `applies_to` leaves this device type out. It needs
- *  no roles or expansion, so the card asks it first and skips both for a device
- *  the design will never draw (most of a mixed fleet). `shouldFallBack` includes it. */
+/** True when a valid design's `applies_to` leaves this device type out. Absent or
+ *  empty is no gate — the rule a view's filter lists follow, and what the editor
+ *  promises ("Applies to any device type"). It needs no roles or expansion, so the
+ *  card asks it first and skips both for a device the design will never draw
+ *  (most of a mixed fleet). `shouldFallBack` includes it. */
 export function excludedByAppliesTo(compiled: CompiledDesign, profile: DeviceProfile): boolean {
   if (!compiled.ok) return false;
   const appliesTo = compiled.design?.applies_to;
-  return appliesTo !== undefined && !appliesTo.includes(profile);
+  return !!appliesTo && appliesTo.length > 0 && !appliesTo.includes(profile);
 }
 
 /** True when the design should not be used for this device and the normal tile

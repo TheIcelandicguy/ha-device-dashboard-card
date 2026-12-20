@@ -278,6 +278,16 @@ export const EN: Translations = {
   'glance.lights_on': 'lights on',
   'glance.open_view': 'Open {name}',
 
+  // ── Tile designs: what a role reads as ──
+  'design.on': 'On',
+  'design.off': 'Off',
+  'design.open': 'Open',
+  'design.closed': 'Closed',
+  'design.online': 'Online',
+  'design.offline': 'Offline',
+  'design.up_to_date': 'Up to date',
+  'design.update': 'Update',
+
   // ── Errors ──
   'error.replay_needs_admin':
     'Replaying a press needs an admin login — Home Assistant refused the event',

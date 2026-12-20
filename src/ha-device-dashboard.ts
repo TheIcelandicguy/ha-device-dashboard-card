@@ -50,14 +50,15 @@ import type { DiscoveryStats } from './helpers';
 import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
 import { compiledFor } from './designer/compile';
-import { resolveRoles } from './designer/roles';
+import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
+import { resolveRoles, type RoleLabels } from './designer/roles';
 import { expandDesign, shouldFallBack, excludedByAppliesTo } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
 import { renderAnimSvg } from './anim-icons';
-import { t, tOr, setLanguage } from './localize';
+import { t, tOr, setLanguage, getLanguage } from './localize';
 
 /** Floor for hold-to-dim: 0 would turn the light off mid-ramp. */
 const MIN_DIM = 3;
@@ -3487,6 +3488,21 @@ export class HADeviceDashboard extends LitElement {
   /** Set after the first designed tile that threw, so a broken render logs once. */
   private _designFailureLogged = false;
 
+  /** The words a design's readings print, in the dashboard's language. Rebuilt
+   *  only when the language changes. */
+  private _designLabelCache?: { lang: string; labels: RoleLabels };
+  private _designLabels(): RoleLabels {
+    const lang = getLanguage();
+    if (this._designLabelCache?.lang !== lang) {
+      this._designLabelCache = { lang, labels: {
+        on: t('design.on'), off: t('design.off'), open: t('design.open'), closed: t('design.closed'),
+        online: t('design.online'), offline: t('design.offline'),
+        upToDate: t('design.up_to_date'), update: t('design.update'),
+      } };
+    }
+    return this._designLabelCache.labels;
+  }
+
   /**
    * The tile drawn from a design, or null to draw the normal tile: no design in
    * force, an id that names nothing in `designs`, or a design that does not fit
@@ -3514,7 +3530,10 @@ export class HADeviceDashboard extends LitElement {
         // Before roles and expansion: a device outside `applies_to` falls back anyway.
         if (excludedByAppliesTo(compiled, cin.profile)) return null;
         const states = this.hass.states as unknown as States;
-        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states);
+        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states, {
+          labels: this._designLabels(),
+          entityName: (id) => entityLabel(states[id]?.attributes?.friendly_name, device.name, id),
+        });
         if (shouldFallBack(compiled, expanded, cin.profile)) return null;
         body = renderDesign(expanded, this._designActions);
       }
@@ -3547,8 +3566,8 @@ export class HADeviceDashboard extends LitElement {
         void this._valveAction(entityId, st.state === 'open' || st.state === 'opening' ? 'close' : 'open', tap);
         return;
       }
-      // The validator never binds a toggle to these; if one arrives, do nothing.
-      if (domain === 'cover' || domain === 'climate') return;
+      // The validator only lets a toggle name these domains; if another arrives, do nothing.
+      if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) return;
       void this._toggle(entityId, st.state === 'on', tap, this._deviceOwning(entityId));
     },
     setValue: (role, entityId, value) => {
