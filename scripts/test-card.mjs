@@ -173,7 +173,7 @@ try {
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
-    'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts',
+    'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -196,6 +196,7 @@ try {
   const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
+  const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -2724,6 +2725,196 @@ try {
     dc.compiledFor(counted); const afterFirst = calls;
     dc.compiledFor(counted); dc.compiledFor(counted);
     ok('an identity hit does not re-serialise', afterFirst === 1 && calls === 1, `calls=${calls}`);
+  }
+
+  // ── designer expand ─────────────────────────────────────────────────────────
+  console.log('\ndesigner expand — expandDesign / shouldFallBack');
+  {
+    const E = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {}, ...extra });
+    const dev = (name, entities, extra = {}) => ({ device_id: name, name, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities, ...extra });
+    const W = v => ({ state: String(v), attributes: { device_class: 'power', unit_of_measurement: 'W' } });
+    const OFF = { state: 'off', attributes: {} };
+    const ON = { state: 'on', attributes: {} };
+
+    // a 1PM: one relay and its power
+    const pm = dev('pm', [E('switch.pm_switch_0'), E('sensor.pm_switch_0_power')], { area: 'Eldhús', model: 'Shelly Plus 1PM' });
+    const pmS = (relay = 'on', watts = 12.5) => ({ 'switch.pm_switch_0': { state: relay, attributes: {} }, 'sensor.pm_switch_0_power': W(watts) });
+    // a 2PM: two relays, a power sensor each
+    const p2 = dev('p2', [E('switch.p2_switch_0'), E('switch.p2_switch_1'), E('sensor.p2_switch_0_power'), E('sensor.p2_switch_1_power')]);
+    const p2S = { 'switch.p2_switch_0': ON, 'switch.p2_switch_1': OFF, 'sensor.p2_switch_0_power': W(40), 'sensor.p2_switch_1_power': W(0) };
+    // an i4: four inputs, nothing to switch
+    const i4 = dev('i4', [0, 1, 2, 3].map(n => E(`binary_sensor.i4_input_${n}`)));
+    const i4S = Object.fromEntries([0, 1, 2, 3].map(n => [`binary_sensor.i4_input_${n}`, OFF]));
+    // an H&T: device roles only
+    const ht = dev('ht', [E('sensor.ht_t'), E('sensor.ht_b')]);
+    const htS = { 'sensor.ht_t': { state: '21.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } },
+      'sensor.ht_b': { state: '88', attributes: { device_class: 'battery', unit_of_measurement: '%' } } };
+
+    const ex = (design, device, states) => {
+      const c = dc.compileDesign(design);
+      return { c, x: xp.expandDesign(c, device, rl.resolveRoles(device, states, {}), states) };
+    };
+    const row = (...children) => ({ type: 'row', children });
+    const relay = { root: row({ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }) };
+
+    {
+      const { x } = ex(relay, pm, pmS());
+      const kids = x.root?.children ?? [];
+      eq('a relay design on a 1PM yields one toggle and one value',
+        [x.root?.type, kids.map(k => k.type), kids.map(k => k.entityId), kids[1]?.reading?.value, x.bound],
+        ['row', ['toggle', 'value'], ['switch.pm_switch_0', 'sensor.pm_switch_0_power'], 12.5, 2]);
+    }
+
+    {
+      const perChannel = { root: row({ type: 'each', of: 'channels', children: [{ type: 'icon', role: 'state' }, { type: 'icon', role: 'input' }] }) };
+      const two = ex(perChannel, p2, p2S).x;
+      const four = ex(perChannel, i4, i4S).x;
+      const shape = x => (x.root?.children ?? []).map(g => [g.type, ...(g.children ?? []).map(k => k.entityId)]);
+      eq('each yields one group per channel on a 2PM, four on an i4',
+        [shape(two), shape(four), two.bound, four.bound],
+        [[['column', 'switch.p2_switch_0'], ['column', 'switch.p2_switch_1']],
+          [0, 1, 2, 3].map(n => ['column', `binary_sensor.i4_input_${n}`]), 2, 4]);
+      const atRoot = { root: { type: 'each', of: 'channels', children: [{ type: 'icon', role: 'state' }] } };
+      eq('an each at the root yields a column of groups, or null when no channel draws',
+        [ex(atRoot, p2, p2S).x.root?.type, ex(atRoot, p2, p2S).x.root?.children?.length, ex(atRoot, ht, htS).x.root], ['column', 2, null]);
+    }
+
+    {
+      const { x } = ex({ root: row({ type: 'toggle', role: 'state' }, { type: 'value', role: 'battery' }) }, pm, pmS());
+      eq('a role the device lacks drops its node', x.root?.children?.map(k => k.type), ['toggle']);
+    }
+
+    {
+      const { x } = ex({ root: row({ type: 'value', role: 'power', channel: 3 }, { type: 'toggle', role: 'state', channel: 2 }) }, p2, p2S);
+      eq('channel: 3 on a two-channel device drops the node',
+        x.root?.children?.map(k => [k.type, k.entityId]), [['toggle', 'switch.p2_switch_1']]);
+    }
+
+    {
+      const { x } = ex({ root: { type: 'column', children: [{ type: 'text', text: 'Hi' }, row({ type: 'value', role: 'power', channel: 3 })] } }, p2, p2S);
+      eq('a row emptied by dropped children is itself dropped', x.root?.children?.map(k => k.type), ['text']);
+    }
+
+    const onStyle = { ...relay, states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }] };
+    {
+      const on = ex(onStyle, pm, pmS('on')).x;
+      const off = ex(onStyle, pm, pmS('off')).x;
+      eq('a state with is: on applies its style only while on',
+        [on.tileStyle, on.root?.children?.[0]?.style, on.root?.children?.[1]?.style, off.tileStyle, off.root?.children?.[0]?.style],
+        [{ background: 'accent' }, { background: 'accent' }, {}, {}, {}]);
+    }
+
+    {
+      const d = { root: row({ type: 'value', role: 'power' }),
+        states: [{ when: { role: 'power', above: 10 }, style: { color: 'warn' } }, { when: { role: 'power', below: 5 }, style: { color: 'ok' } }] };
+      const at = w => ex(d, pm, pmS('on', w)).x.tileStyle;
+      eq('above and below compare the numeric reading',
+        [at(12.5), at(3), at(7), at(10), at('unavailable')], [{ color: 'warn' }, { color: 'ok' }, {}, {}, {}]);
+      const both = { root: row({ type: 'value', role: 'power' }), states: [{ when: { role: 'power', above: 5, below: 10 }, style: { color: 'warn' } }] };
+      eq('a when with above and below needs both', [ex(both, pm, pmS('on', 7)).x.tileStyle, ex(both, pm, pmS('on', 12)).x.tileStyle], [{ color: 'warn' }, {}]);
+    }
+
+    {
+      const d = { ...relay, states: [
+        { when: { role: 'state', is: ['on', 'open'] }, style: { color: 'warn', size: 'l' } },
+        { when: { role: 'power', above: 1 }, style: { color: 'ok' } },
+        { when: { role: 'battery', below: 101 }, style: { color: 'muted' } }] };
+      eq('a later matching state overrides an earlier one', ex(d, pm, pmS()).x.tileStyle, { color: 'ok', size: 'l' });
+    }
+
+    {
+      const gone = ex(relay, ht, htS);
+      eq('bound is 0 when nothing resolves, and shouldFallBack is true',
+        [gone.x.bound, gone.x.root, xp.shouldFallBack(gone.c, gone.x, 'sensor')], [0, null, true]);
+      const half = ex({ root: row({ type: 'text', text: 'Hi' }, { type: 'value', role: 'power' }) }, ht, htS);
+      eq('a design whose only roles miss falls back even with text left to draw',
+        [half.x.root?.children?.length, half.x.bound, xp.shouldFallBack(half.c, half.x, 'sensor')], [1, 0, true]);
+      const fits = ex(relay, pm, pmS());
+      ok('a design that binds does not fall back', xp.shouldFallBack(fits.c, fits.x, 'relay') === false);
+    }
+
+    {
+      const { c, x } = ex({ ...relay, applies_to: ['dimmer'] }, pm, pmS());
+      eq('applies_to: [dimmer] falls back on a relay',
+        [xp.shouldFallBack(c, x, 'relay'), xp.shouldFallBack(c, x, 'dimmer')], [true, false]);
+    }
+
+    {
+      const t = { root: row({ type: 'text', text: 'Hello' }) };
+      const a = ex(t, ht, htS); const b = ex(t, pm, pmS());
+      eq('a text-only design never falls back',
+        [xp.shouldFallBack(a.c, a.x, 'sensor'), xp.shouldFallBack(b.c, b.x, 'relay'), a.x.bound], [false, false, 0]);
+    }
+
+    {
+      const outside = { 'sensor.outside': { state: '4.5', attributes: { unit_of_measurement: '°C' } } };
+      const d = { root: row({ type: 'value', entity: 'sensor.outside' }, { type: 'toggle', entity: 'switch.pm_switch_0' }) };
+      const { c, x } = ex(d, ht, { ...htS, ...outside, 'switch.pm_switch_0': ON });
+      const [v, t] = x.root?.children ?? [];
+      eq('a fixed entity is used as given, with no role',
+        [v?.entityId, 'role' in (v ?? {}), v?.reading, t?.reading?.on, x.bound, xp.shouldFallBack(c, x, 'sensor')],
+        ['sensor.outside', false, { text: '4.5 °C', value: 4.5, unit: '°C', available: true }, true, 0, false]);
+      const missing = ex(d, ht, htS).x.root?.children?.[0];
+      eq('a fixed entity missing from states is kept and draws —', [missing?.entityId, missing?.reading], ['sensor.outside', { text: '—', available: false }]);
+    }
+
+    {
+      const { x } = ex(relay, pm, pmS('on', 'unavailable'));
+      const v = x.root?.children?.[1];
+      eq('an unavailable entity keeps its node with reading.available false',
+        [v?.type, v?.entityId, v?.reading, x.bound], ['value', 'sensor.pm_switch_0_power', { text: '—', available: false }, 2]);
+    }
+
+    {
+      const d = { root: row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }] }),
+        states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } },
+          { when: { role: 'power', channel: 2, below: 1 }, style: { color: 'muted' } }] };
+      const { x } = ex(d, p2, p2S);
+      const [g1, g2] = x.root?.children ?? [{ children: [] }, { children: [] }];
+      eq('a state style reaches only the leaf bound to its role, per channel, inside an each',
+        [g1.children[0]?.style, g1.children[1]?.style, g2.children[0]?.style, g2.children[1]?.style, g1.style, x.root?.style, x.tileStyle],
+        [{ background: 'accent' }, {}, {}, { color: 'muted' }, {}, {}, { background: 'accent', color: 'muted' }]);
+    }
+
+    {
+      const d = { root: row({ type: 'each', of: 'channels', style: { gap: 4 }, children: [{ type: 'toggle', role: 'state', style: { size: 's' } }] }),
+        states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }] };
+      const before = JSON.stringify(d);
+      const c = dc.compileDesign(d);
+      const cBefore = JSON.stringify(c);
+      const r1 = xp.expandDesign(c, p2, rl.resolveRoles(p2, p2S, {}), p2S);
+      xp.expandDesign(c, pm, rl.resolveRoles(pm, pmS(), {}), pmS());
+      ok('expanding twice does not mutate the design',
+        JSON.stringify(d) === before && JSON.stringify(c) === cBefore && d.root.children[0].children[0].style.background === undefined,
+        JSON.stringify(d));
+      const own = d.root.children[0].children[0].style;
+      ok('a merged style is a fresh object; an unmerged one may be the design\'s own',
+        r1.root?.children?.[0]?.children?.[0]?.style !== own && r1.root?.children?.[1]?.children?.[0]?.style === own);
+      const plain = xp.expandDesign(c, ht, rl.resolveRoles(ht, htS, {}), htS);
+      try { plain.tileStyle.color = 'warn'; } catch { /* frozen: the write is refused */ }
+      eq('the empty style cannot be written through to the next tile',
+        xp.expandDesign(c, ht, rl.resolveRoles(ht, htS, {}), htS).tileStyle, {});
+    }
+
+    {
+      const c = dc.compileDesign({ root: { type: 'bogus' } });
+      let x, threw = '';
+      try { x = xp.expandDesign(c, pm, rl.resolveRoles(pm, pmS(), {}), pmS()); } catch (e) { threw = String(e); }
+      eq('an invalid compiled design expands to a null root and shouldFallBack is false',
+        [threw, x?.root, x?.bound, x?.tileStyle, x && xp.shouldFallBack(c, x, 'relay')], ['', null, 0, {}, false]);
+    }
+
+    {
+      const { x } = ex({ root: row({ type: 'toggle' }, { type: 'slider', style: { grow: 1 } }, { type: 'text', text: 'x', bogus: 1 }) }, pm, pmS());
+      eq('a toggle that binds nothing is dropped', x.root?.children, [{ type: 'text', style: {}, text: 'x' }]);
+    }
+
+    {
+      const d = { root: row({ type: 'text', source: 'name' }, { type: 'text', source: 'area' }, { type: 'text', source: 'model' }, { type: 'badge', role: 'state' }, { type: 'badge', text: 'New' }) };
+      eq('text reads name / area / model, an empty source drops, a badge reads its role',
+        [ex(d, pm, pmS()).x.root?.children?.map(k => k.text), ex(d, ht, htS).x.root?.children?.map(k => k.text)],
+        [['pm', 'Eldhús', 'Shelly Plus 1PM', 'On', 'New'], ['ht', 'New']]);
+    }
   }
 
 } finally {

@@ -282,6 +282,9 @@ src/
   designer/compile.ts   compiledFor() — validates a tile design once and caches the
                         result (by object identity, then by the design's JSON,
                         64 entries) so the render path never re-validates. Pure.
+  designer/expand.ts    expandDesign() / shouldFallBack() — resolves a compiled
+                        design for one device: repeats each per channel, drops
+                        what the device lacks, applies states styles. Pure.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,

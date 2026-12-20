@@ -1,0 +1,221 @@
+/**
+ * Expanding a tile design: a compiled design plus one device's roles becomes the
+ * tree the renderer draws as-is.
+ *
+ * - A role-bound node reads its role through `readRole`. A channel role reads
+ *   `channel` when the node sets it, the iteration's channel inside an `each`,
+ *   and channel 1 otherwise. A role or channel the device lacks drops the node.
+ * - A fixed `entity` leaf reads through `readEntity` and is kept even when the
+ *   entity is missing (it draws `—`). It does not count toward `bound`.
+ * - A toggle or slider that binds nothing, a badge with nothing to say and a text
+ *   whose source is empty are dropped. A container left with no children is
+ *   dropped, so an emptied row disappears with its last child.
+ * - `each` yields ONE `column` group per channel, in channel order, and the groups
+ *   are spliced into the parent as direct children: in a row or grid they sit side
+ *   by side as its items, in a column they stack. So a row holding an `each` has
+ *   two children on a 2PM and four on an i4. Each group carries the `each` node's
+ *   own style. An iteration whose children all drop yields no group; an `each` at
+ *   the root yields a `column` holding the groups, or `null` when there are none.
+ * - Only the named `DrawNode` fields are copied; the raw node is never spread.
+ *
+ * What a `states[].style` applies to:
+ * - `tileStyle` is every state whose `when` matches at device level — a channel
+ *   role reads `when.channel`, or channel 1 when absent — merged in order, the
+ *   later winning.
+ * - A role-bound leaf whose `role` equals `when.role` (and whose channel equals
+ *   `when.channel` when that is given) ALSO gets the state's style merged over its
+ *   own when ITS OWN reading matches, so inside an `each` a per-channel `value` or
+ *   `toggle` is styled per channel. Containers and every other leaf keep their own
+ *   style.
+ *
+ * A `when` matches when all of the tests it carries hold: `is` against the
+ * entity's raw state (`'on'` / `'off'` from the reading for `online`, which has no
+ * entity); `above` / `below` strictly against the numeric reading, never when it
+ * is unavailable or has no number. A `when` whose role does not resolve never
+ * matches.
+ *
+ * Pure: no DOM, no Lit. Never mutates the compiled design (`compiledFor` hands
+ * the same object to every tile), the roles or the states. A style with nothing
+ * merged into it is the design's own object, or a frozen empty one.
+ */
+import type {
+  ChannelRole, DesignNode, DesignNodeType, DesignRole, DesignState, DesignStyle,
+  DeviceProfile, DeviceRole, HADevice, ResolvedRoles, RoleBinding, RoleReading,
+} from '../types';
+import type { States } from '../channels';
+import type { CompiledDesign } from './compile';
+import { DEVICE_ROLES } from './validate';
+import { readEntity, readRole } from './roles';
+
+export interface DrawNode {
+  type: Exclude<DesignNodeType, 'each'>;
+  children?: DrawNode[];
+  /** The entity a leaf reads and acts on. */
+  entityId?: string;
+  role?: DesignRole;
+  reading?: RoleReading;
+  text?: string;
+  unit?: string;
+  columns?: number;
+  orientation?: 'horizontal' | 'vertical';
+  min?: number; max?: number;
+  /** Node style with every matching `states` style applied over it. */
+  style: DesignStyle;
+}
+
+export interface Expanded {
+  root: DrawNode | null;
+  /** How many role-bound leaves resolved. 0 with `usesRoles` means fall back. */
+  bound: number;
+  /** Tile-level style from matching `states`. */
+  tileStyle: DesignStyle;
+}
+
+const EMPTY: DesignStyle = Object.freeze({});
+const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
+
+/** Everything one expansion reads, plus the bound-leaf counter. */
+interface Ctx {
+  device: HADevice;
+  roles: ResolvedRoles;
+  states: States;
+  designStates: DesignState[];
+  bound: number;
+}
+
+/** The binding a role resolves to on `channel` (1-based; ignored for a device role). */
+function bindingFor(roles: ResolvedRoles, role: DesignRole, channel: number): RoleBinding | undefined {
+  if (DEVICE_ROLE_SET.has(role)) return roles.device[role as DeviceRole];
+  return roles.channels[channel - 1]?.[role as ChannelRole];
+}
+
+/** The raw state an `is` compares against. */
+function rawState(role: DesignRole, binding: RoleBinding, reading: RoleReading, states: States): string | undefined {
+  if (role === 'online') return reading.on ? 'on' : 'off';
+  return binding.entityId ? states[binding.entityId]?.state : undefined;
+}
+
+function matches(when: DesignState['when'], reading: RoleReading, raw: string | undefined): boolean {
+  if (when.is !== undefined) {
+    if (raw === undefined) return false;
+    if (typeof when.is === 'string' ? when.is !== raw : !when.is.includes(raw)) return false;
+  }
+  if (when.above !== undefined || when.below !== undefined) {
+    const v = reading.value;
+    if (!reading.available || v === undefined) return false;
+    if (when.above !== undefined && !(v > when.above)) return false;
+    if (when.below !== undefined && !(v < when.below)) return false;
+  }
+  return true;
+}
+
+function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined): void {
+  if (node.type === 'each') {
+    const style = node.style ?? EMPTY;
+    for (let ch = 1; ch <= ctx.roles.channels.length; ch++) {
+      const kids: DrawNode[] = [];
+      for (const c of node.children ?? []) expandInto(c, ctx, kids, ch);
+      if (kids.length) out.push({ type: 'column', children: kids, style });
+    }
+    return;
+  }
+
+  if (node.type === 'row' || node.type === 'column' || node.type === 'grid') {
+    const kids: DrawNode[] = [];
+    for (const c of node.children ?? []) expandInto(c, ctx, kids, eachChannel);
+    if (!kids.length) return;
+    const d: DrawNode = { type: node.type, children: kids, style: node.style ?? EMPTY };
+    if (node.columns !== undefined) d.columns = node.columns;
+    out.push(d);
+    return;
+  }
+
+  // A leaf.
+  let entityId: string | undefined;
+  let reading: RoleReading | undefined;
+  let style = node.style ?? EMPTY;
+  if (node.role !== undefined) {
+    const channel = eachChannel ?? node.channel ?? 1;
+    const binding = bindingFor(ctx.roles, node.role, channel);
+    if (!binding) return;
+    entityId = binding.entityId;
+    reading = readRole(node.role, binding, ctx.device, ctx.states);
+    let raw: string | undefined;
+    let rawRead = false;
+    let merged = false;
+    for (const s of ctx.designStates) {
+      const w = s.when;
+      if (w.role !== node.role || (w.channel !== undefined && w.channel !== channel)) continue;
+      if (!rawRead) { raw = rawState(node.role, binding, reading, ctx.states); rawRead = true; }
+      if (!matches(w, reading, raw)) continue;
+      // The first merge copies, so the design's own style object is never written.
+      style = merged ? Object.assign(style, s.style) : { ...style, ...s.style };
+      merged = true;
+    }
+  } else if (node.entity !== undefined) {
+    entityId = node.entity;
+    reading = readEntity(node.entity, ctx.states);
+  } else if (node.type === 'toggle' || node.type === 'slider') {
+    return; // a control that binds nothing
+  }
+
+  let text: string | undefined;
+  if (node.type === 'text') {
+    text = node.source !== undefined ? ctx.device[node.source] : node.text;
+    if (!text) return;
+  } else if (node.type === 'badge') {
+    text = node.text ?? reading?.text;
+    if (text === undefined) return;
+  }
+
+  const d: DrawNode = { type: node.type, style };
+  if (entityId !== undefined) d.entityId = entityId;
+  if (node.role !== undefined) d.role = node.role;
+  if (reading !== undefined) d.reading = reading;
+  if (text !== undefined) d.text = text;
+  if (node.unit !== undefined) d.unit = node.unit;
+  if (node.orientation !== undefined) d.orientation = node.orientation;
+  if (node.min !== undefined) d.min = node.min;
+  if (node.max !== undefined) d.max = node.max;
+  if (node.role !== undefined) ctx.bound++;
+  out.push(d);
+}
+
+/** Every state whose `when` matches at device level, merged in order. */
+function tileStyleOf(ctx: Ctx): DesignStyle {
+  let style: DesignStyle = EMPTY;
+  for (const s of ctx.designStates) {
+    const w = s.when;
+    const binding = bindingFor(ctx.roles, w.role, w.channel ?? 1);
+    if (!binding) continue;
+    const reading = readRole(w.role, binding, ctx.device, ctx.states);
+    if (!matches(w, reading, rawState(w.role, binding, reading, ctx.states))) continue;
+    style = style === EMPTY ? { ...s.style } : Object.assign(style, s.style);
+  }
+  return style;
+}
+
+export function expandDesign(
+  compiled: CompiledDesign, device: HADevice, roles: ResolvedRoles, states: States,
+): Expanded {
+  const design = compiled.ok ? compiled.design : undefined;
+  if (!design) return { root: null, bound: 0, tileStyle: EMPTY };
+
+  const ctx: Ctx = { device, roles, states, designStates: design.states ?? [], bound: 0 };
+  const out: DrawNode[] = [];
+  expandInto(design.root, ctx, out, undefined);
+  const root = design.root.type === 'each'
+    ? (out.length ? { type: 'column' as const, children: out, style: EMPTY } : null)
+    : out[0] ?? null;
+  return { root, bound: ctx.bound, tileStyle: tileStyleOf(ctx) };
+}
+
+/** True when the design should not be used for this device and the normal tile
+ *  drawn. An invalid design is NOT a fallback: the caller draws an error tile. */
+export function shouldFallBack(compiled: CompiledDesign, expanded: Expanded, profile: DeviceProfile): boolean {
+  if (!compiled.ok) return false;
+  const appliesTo = compiled.design?.applies_to;
+  return (appliesTo !== undefined && !appliesTo.includes(profile))
+    || (compiled.usesRoles && expanded.bound === 0)
+    || expanded.root === null;
+}
