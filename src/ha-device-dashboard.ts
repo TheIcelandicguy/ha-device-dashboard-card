@@ -12,6 +12,7 @@ import { THEME_KEYS, paletteFor } from './themes';
 import { mainCss, extraCardMatchCss } from './styles/main';
 import { tilesCss } from './styles/tiles';
 import { detailCss } from './styles/detail';
+import { designerStyles } from './styles/designer';
 import type {
   TileCtx, TrvInfo, CoverInfo, ValveInfo, GraphEntity, BrowseGroup,
   FirmwareInfo, SensorChip, SensorChipTier, VirtualControl, InputChannel, DeviceAlert,
@@ -4582,6 +4583,7 @@ export class HADeviceDashboard extends LitElement {
     mainCss,
     tilesCss,
     detailCss,
+    designerStyles,
     extraCardMatchCss,
     // In HA's edit dialog, its preview pane sizes to our content (height:
     // max-content). On mobile the dialog stacks the form over the preview, so cap

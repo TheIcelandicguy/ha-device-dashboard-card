@@ -285,6 +285,11 @@ src/
   designer/expand.ts    expandDesign() / shouldFallBack() — resolves a compiled
                         design for one device: repeats each per channel, drops
                         what the device lacks, applies states styles. Pure.
+  designer/render.ts    renderDesign() / renderDesignError() — the thin Lit layer
+                        that draws an expanded design. Fixed lookup tables only:
+                        no design string reaches CSS or HTML unescaped.
+  styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
+                        palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,
