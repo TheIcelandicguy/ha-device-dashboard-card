@@ -17,6 +17,11 @@ const HA_DIR = 'Z:/www/community/ha-device-dashboard';
 const canDeploy = () =>
   process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
 
+/** Set when any copy to Z: failed in this run. The bump then does not run: a
+ *  new `?v=` in front of an old file would tell the browser it has a build it
+ *  does not have. */
+let copyFailed = false;
+
 /** Copy the file this build wrote to HA. `bump` runs the resource bump after
  *  the copy — set on the LAST config only, so it runs once, after both files
  *  are on Z: (Rollup builds an array of configs in order). */
@@ -36,10 +41,13 @@ function autoDeploy({ bump = false } = {}) {
         // cache-buster, so without this the browser keeps serving the build it
         // cached under the same URL. Not in watch mode — a rebuild per keystroke
         // does not need a WebSocket round trip to HA each time.
-        if (bump && !dev) {
+        if (bump && !dev && !copyFailed) {
           spawnSync(process.execPath, ['scripts/bump-resource.mjs'], { stdio: 'inherit' });
+        } else if (bump && !dev) {
+          console.warn('\x1b[33m[auto-deploy] resource ?v= not bumped: a copy to Z: failed\x1b[0m');
         }
       } catch (e) {
+        copyFailed = true;
         console.warn(`\x1b[33m[auto-deploy] skipped: ${e.message}\x1b[0m`);
       }
     },

@@ -525,8 +525,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   edit dialog (a Web Awesome `wa-dialog`, itself a native modal, in current
   HA) — and it removes an `inert` attribute put on it (the older mwc-dialog's
   blocking-elements does that to new body children). It stops Escape from
-  reaching `document`, where HA's dialog would close on it. Only `designs` and
-  `design` are taken from its `hdd-designer-config` event. `src/designer-ui/*`
+  reaching `document`, where HA's dialog would close on it. The opening code is
+  the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
+  returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
+  takes only `designs` and `design`, and its `disconnectedCallback` closes an
+  open overlay. The card-bundle cost of all this is about 1 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
   sheet — that would pull the card into the second bundle.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker

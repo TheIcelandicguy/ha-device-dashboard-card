@@ -27,6 +27,9 @@ import {
 import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
 import { loadDesigner } from './designer-loader';
+
+/** What the editor knows of the designer bundle's `hdd-designer`. */
+type DesignerEl = HTMLElement & { hass?: unknown; close(): void };
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
@@ -315,10 +318,9 @@ export class HADeviceDashboardEditor extends LitElement {
   @state() private _snapName = '';
   @state() private _snapMsg: string | null = null;
   /** Why the tile designer could not be loaded, shown under its button. */
-  @state() private _designerMsg = '';
-  private _designerBusy = false;
-  /** The open `hdd-designer` overlay on document.body, if any. */
-  private _designerEl: (HTMLElement & { hass?: unknown; config?: unknown }) | null = null;
+  private _designerMsg?: string;   // set once, then requestUpdate()
+  /** The `hdd-designer` overlay this editor opened; open while `isConnected`. */
+  private _designerEl?: DesignerEl;
   /** ? Help overlay — open flag, free-text filter, and which topic is expanded. */
   @state() private _helpOpen = false;
   @state() private _helpFilter = '';
@@ -948,6 +950,9 @@ export class HADeviceDashboardEditor extends LitElement {
     this._editorRO?.disconnect();
     this._editorRO = undefined;
     this._flushConfig();   // don't lose a pending debounced change when the editor closes
+    // An open designer goes with the editor: it would otherwise stay on
+    // document.body as a top-layer modal talking to a detached editor.
+    this._designerEl?.close();
   }
 
   /** Single shared popover rendered at the editor root; opened on demand. */
@@ -1947,7 +1952,6 @@ export class HADeviceDashboardEditor extends LitElement {
     if (this._xcPreviewTimer) { clearTimeout(this._xcPreviewTimer); this._xcPreviewTimer = undefined; }
     this._xcPreview = null;
     this._xcFormEl = null; this._xcFormType = null; this._xcFormUnavailable = false;
-    this._designerEl?.remove(); this._designerEl = null;
   }
 
   /** Keep the embedded form editor's `hass` current, so its entity pickers and
@@ -1955,8 +1959,9 @@ export class HADeviceDashboardEditor extends LitElement {
   protected updated(): void {
     const form = this._xcFormEl as unknown as { hass?: unknown } | null;
     if (form && this.hass) form.hass = this.hass;
-    const dz = this._designerEl;
-    if (dz) { dz.hass = this.hass; dz.config = this._config; }
+    // Only hass moves on while the designer is open: it is modal, so the config
+    // changes only through what it sends back itself.
+    if (this._designerEl) this._designerEl.hass = this.hass;
   }
 
   /** Load the list of storage dashboards the user can copy cards from. */
@@ -4189,46 +4194,31 @@ export class HADeviceDashboardEditor extends LitElement {
 
   private _renderDesignTab(): TemplateResult {
     return html`
-      <div class="dsn-tiles" data-ctl="design-tiles"><button @click=${() => this._openDesigner()}>◇ Design tiles</button>${this._designerMsg ? html`<p role="alert">${this._designerMsg}</p>` : nothing}</div>
+      <div class="dsn-tiles" style="margin-bottom:10px"><button class="sensors-all-btn" @click=${() => this._openDesigner()}>◇ Design tiles</button>${this._designerMsg ? html`<div class="input-err" role="alert">${this._designerMsg}</div>` : nothing}</div>
       ${this._sec('design-scope', '◈', 'rgba(129,140,248,0.1)', '#818cf8',
         'Scope — what am I editing?', nothing, this._renderDesignScopePicker())}
       ${this._sec('design-panel', '◉', 'rgba(244,96,30,0.1)', '#f4601e',
         'Controls', nothing, this._renderDesignPanel())}`;
   }
 
-  /** Open the tile designer: the second bundle, fetched on first use, as an
-   *  overlay on document.body. A load failure is said under the button and
-   *  leaves the editor as it was. */
+  /** Open the tile designer: the second bundle, fetched on first use. The
+   *  designer's own `open()` builds the overlay; the editor only says which
+   *  keys it takes back — `designs` and `design`, the two the designer owns.
+   *  A load failure is said under the button and changes nothing else. */
   private async _openDesigner(): Promise<void> {
-    if (this._designerEl || this._designerBusy) return;
-    this._designerBusy = true;
-    const res = await loadDesigner(import.meta.url);
-    this._designerBusy = false;
-    if (res !== 'ok') {
-      this._designerMsg = `The designer could not be loaded (${res.error}). Reinstall or update the card, then hard-refresh.`;
-      return;
+    const r = await loadDesigner(import.meta.url);
+    if (r !== 'ok') {
+      this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
+      this.requestUpdate();
+    } else if (!this._designerEl?.isConnected) {
+      // No message to clear: loadDesigner's result is cached, so a page that
+      // failed once keeps failing until it is reloaded.
+      this._designerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
+        hass: this.hass, config: this._config,
+        onConfig: (c: Record<string, unknown>) =>
+          this._emitNow(dropUndefined({ ...this._config, designs: c.designs, design: c.design }) as HADeviceDashboardConfig),
+      });
     }
-    this._designerMsg = '';
-    const el = document.createElement('hdd-designer') as HTMLElement & { hass?: unknown; config?: unknown };
-    el.hass = this.hass;
-    el.config = this._config;
-    el.addEventListener('hdd-designer-config', (e) => this._onDesignerConfig(e as CustomEvent));
-    el.addEventListener('hdd-designer-close', () => { if (this._designerEl === el) this._designerEl = null; });
-    this._designerEl = el;
-    document.body.appendChild(el);
-  }
-
-  /** The designer owns `designs` and `design` and nothing else, so only those
-   *  two keys are taken from what it sends; the rest stays the editor's. */
-  private _onDesignerConfig(e: CustomEvent): void {
-    const next = (e.detail as { config?: Partial<HADeviceDashboardConfig> } | undefined)?.config;
-    if (!this._config || !isPlainObject(next)) return;
-    const updated: Record<string, unknown> = { ...this._config };
-    for (const key of ['designs', 'design'] as const) {
-      if (next[key] === undefined) delete updated[key];
-      else updated[key] = next[key];
-    }
-    this._emitNow(updated as HADeviceDashboardConfig);
   }
 
   /** Palette override picker for a layer that has no `style` object of its own —
@@ -7392,9 +7382,6 @@ export class HADeviceDashboardEditor extends LitElement {
     .theme-swatch.saved .ts-name { color:var(--accent); }
     .sec-toolbar-btn { font-size:10px; padding:4px 9px; border-radius:4px; border:1px solid var(--border2); background:transparent; color:var(--t2); cursor:pointer; transition:all .15s; }
     .sec-toolbar-btn:hover { background:var(--s3); color:var(--text); border-color:var(--accent); }
-    .dsn-tiles { margin:0 0 10px; }
-    .dsn-tiles button { font:inherit; font-size:12.5px; font-weight:600; padding:7px 14px; border-radius:6px; border:1px solid var(--accentbdr); background:var(--accentbg); color:var(--accent); cursor:pointer; }
-    .dsn-tiles p { margin:6px 0 0; font-size:12px; color:#f87171; }
 
     /* Extra-cards manager */
     .xc-list { display:flex; flex-direction:column; gap:4px; margin:6px 0; }

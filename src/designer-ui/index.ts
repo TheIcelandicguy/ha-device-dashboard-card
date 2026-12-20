@@ -45,6 +45,36 @@ export class HddDesigner extends LitElement {
   private _closed = false;
   private _inertGuard?: MutationObserver;
 
+  /**
+   * Create the overlay, put it on document.body and wire its events. The
+   * editor calls this once `loadDesigner` says 'ok', so the opening code lives
+   * here, in the bundle that is only fetched on demand, and not in the card's.
+   *
+   * `onConfig` gets each config the designer sends — a plain object, never
+   * anything else; the caller decides which keys it takes. `onClose` runs once,
+   * after the overlay has removed itself. `returnFocus` is where focus goes on
+   * close; by default, whatever had it when the overlay opened.
+   */
+  static open(o: {
+    hass?: HomeAssistant;
+    config?: HADeviceDashboardConfig;
+    onConfig?: (config: Record<string, unknown>) => void;
+    onClose?: () => void;
+    returnFocus?: HTMLElement | null;
+  }): HddDesigner {
+    const el = document.createElement('hdd-designer');
+    el.hass = o.hass;
+    el.config = o.config;
+    el.addEventListener('hdd-designer-config', (e) => {
+      const c = (e as CustomEvent<{ config?: unknown } | undefined>).detail?.config;
+      if (c && typeof c === 'object' && !Array.isArray(c)) o.onConfig?.(c as Record<string, unknown>);
+    });
+    if (o.onClose) el.addEventListener('hdd-designer-close', o.onClose, { once: true });
+    document.body.appendChild(el);
+    if (o.returnFocus) el._returnFocus = o.returnFocus;
+    return el;
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
     this._returnFocus = deepActiveElement();

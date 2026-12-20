@@ -232,7 +232,8 @@ src/
                         refuse one whose build tag differs; never throws.
   designer-ui/index.ts  Entry of the second bundle: <hdd-designer>, the tile
                         designer's full-screen overlay (a native modal dialog on
-                        document.body). Imports pure modules only.
+                        document.body), and its static open(), which builds and
+                        wires it for the editor. Imports pure modules only.
   ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,

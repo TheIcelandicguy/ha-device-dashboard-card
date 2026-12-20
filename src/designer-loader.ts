@@ -37,18 +37,11 @@ let loading: Promise<DesignerLoad> | undefined;
  * failed in the browser's module map until the page is reloaded anyway.
  */
 export function loadDesigner(cardUrl: string): Promise<DesignerLoad> {
-  if (!loading) loading = load(designerUrl(cardUrl));
-  return loading;
-}
-
-async function load(url: string): Promise<DesignerLoad> {
-  try {
-    if (!customElements.get('hdd-designer')) await import(url);
-    const ctor = customElements.get('hdd-designer') as (CustomElementConstructor & { buildTag?: unknown }) | undefined;
-    if (!ctor) return { error: 'hdd-designer was not registered' };
-    if (ctor.buildTag !== BUILD_TAG) return { error: `designer ${String(ctor.buildTag)}, card ${BUILD_TAG}` };
-    return 'ok';
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : String(e) };
-  }
+  return loading ??= import(designerUrl(cardUrl)).then(
+    () => {
+      const tag = (customElements.get('hdd-designer') as { buildTag?: unknown } | undefined)?.buildTag;
+      return tag === BUILD_TAG ? 'ok' : { error: `designer ${tag}, card ${BUILD_TAG}` };
+    },
+    (e: unknown) => ({ error: String((e as Error | undefined)?.message ?? e) }),
+  );
 }
