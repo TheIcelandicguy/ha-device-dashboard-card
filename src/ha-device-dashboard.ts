@@ -2,6 +2,7 @@ import { LitElement, html, svg, css, unsafeCSS, TemplateResult, nothing } from '
 import { customElement, property, state } from 'lit/decorators.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { html as staticHtml, unsafeStatic, type StaticValue } from 'lit/static-html.js';
 import { HomeAssistant, fireEvent } from 'custom-card-helpers';
 import { HADeviceDashboardConfig, HADevice, TileBlockId, DeviceProfileResult, EntityAnimationType, TileStyle, PowerMonitorVariant, HassAttrs, ViewConfig, CustomStyleDef, TileLayout, EnergyPeriod, DetailHistoryRange, InputActionConfig, InputHoldConfig, AreaStyle, HAEntity } from './types';
 import type { LovelaceCardConfig } from 'custom-card-helpers';
@@ -47,7 +48,11 @@ import {
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
 import { outputChannels, primarySwitchId } from './channels';
-import type { ChannelKind } from './channels';
+import type { ChannelKind, States } from './channels';
+import { compiledFor } from './designer/compile';
+import { resolveRoles } from './designer/roles';
+import { expandDesign, shouldFallBack } from './designer/expand';
+import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
@@ -60,6 +65,16 @@ const MIN_DIM = 3;
 /** How long a single tap waits to see if a second one follows. Only applied to
  *  channels that actually have a double_tap_action to disambiguate against. */
 const DOUBLE_TAP_MS = 250;
+
+/** The whitespace a tile shell's template carries before the tile, after its
+ *  opening tag and before its closing tag. Each shell used to be its own literal
+ *  template, and `innerHTML` keeps those text nodes, so one shared template
+ *  takes them as static parts: merged into the template's static strings, the
+ *  rendered DOM is exactly what each literal produced. */
+type ShellSpacing = readonly [lead: StaticValue, open: StaticValue, close: StaticValue];
+const SHELL_BLOCK: ShellSpacing = [unsafeStatic('\n        '), unsafeStatic('\n          '), unsafeStatic('\n        ')];
+const SHELL_ALT: ShellSpacing = [unsafeStatic(''), unsafeStatic('\n      '), unsafeStatic('\n    ')];
+const SHELL_TIGHT: ShellSpacing = [unsafeStatic(''), unsafeStatic(''), unsafeStatic('')];
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -3359,6 +3374,17 @@ export class HADeviceDashboard extends LitElement {
       tileStyleObj['--sc-tile-bg-image-sz'] = sz === 'stretch' ? '100% 100%' : (sz ?? 'cover');
     }
 
+    // The shell's classes for every style but the adaptive one (which has always
+    // listed them in another order — kept, so its markup does not change).
+    const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
+
+    // A tile design, when the config has any. Absent `designs` costs this one
+    // falsy check; a device with no design, or one that falls back, carries on.
+    if (this._config.designs && this._hasDesigns()) {
+      const designed = this._renderDesignedTile(device, cin, areaKey, `${base} tile--designed`, tileStyleObj);
+      if (designed) return designed;
+    }
+
     // Priority: device tile_style → type → area tile_style → active view → global
     // default → per-profile default (only when smart_tile_styles is enabled).
     // Resolved by the cascade, from the same input showEl / the preset / the
@@ -3379,44 +3405,145 @@ export class HADeviceDashboard extends LitElement {
       const blockRows = normalizeTileLayout(blockLayout)!;
       const areaAccent = this._tileAccent(device, areaKey);
       const blockCtx = this._buildTileCtx(device, profile, areaAccent, areaKey);
-      return html`
-        <div class="tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}" style=${styleMap(tileStyleObj)}
-          tabindex="0"
-          @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-          @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-          @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-          @pointercancel=${() => this._onTilePointerCancel()}
-          @pointerleave=${() => this._onTilePointerLeave()}
-          @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
-          ${repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
-            ? renderBlockTile(blockCtx, r[0])
-            : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`)}
-        </div>`;
+      return this._tileShell(device, areaKey,
+        `tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}`, tileStyleObj,
+        repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
+          ? renderBlockTile(blockCtx, r[0])
+          : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`),
+        SHELL_BLOCK);
     }
 
     // Alt styles — shared setup
     const accent    = this._tileAccent(device, areaKey);
-    const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
     const altCtx    = () => this._buildTileCtx(device, profile, accent, areaKey);
 
-    return html`<div class="${base}" style=${styleMap(tileStyleObj)}
-      tabindex="0"
-      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-      @pointercancel=${() => this._onTilePointerCancel()}
-      @pointerleave=${() => this._onTilePointerLeave()}
-      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
-      ${style === 'power-monitor'   ? renderPowerMonitorTile(altCtx(), variant)
+    return this._tileShell(device, areaKey, base, tileStyleObj,
+      style === 'power-monitor'   ? renderPowerMonitorTile(altCtx(), variant)
       : style === 'light-control'   ? renderLightControlTile(altCtx())
       : style === 'climate-control' ? renderClimateControlTile(altCtx())
       : style === 'cover-control'   ? renderCoverControlTile(altCtx())
       : style === 'sensor-card'     ? renderSensorCardTile(altCtx())
       : style === 'input-control'   ? renderInputControlTile(altCtx())
       : style === 'scene-button'    ? renderSceneButtonTile(altCtx())
-      : nothing}
-    </div>`;
+      : nothing,
+      SHELL_ALT);
   }
+
+  /**
+   * The tile element every style draws into — classes, style, focus and the
+   * tap / long-press / keyboard handlers. One template, so a handler or an
+   * attribute added here reaches every style; `spacing` only reproduces the
+   * whitespace each style's markup has always had (see `ShellSpacing`).
+   */
+  private _tileShell(
+    device: HADevice, areaKey: string | undefined, cls: string,
+    styleObj: Record<string, string>, body: unknown, spacing: ShellSpacing,
+  ): TemplateResult {
+    const [lead, open, close] = spacing;
+    return staticHtml`${lead}<div class="${cls}" style=${styleMap(styleObj)}
+      tabindex="0"
+      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
+      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
+      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
+      @pointercancel=${() => this._onTilePointerCancel()}
+      @pointerleave=${() => this._onTilePointerLeave()}
+      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${open}${body}${close}</div>`;
+  }
+
+  // ── Designed tiles ─────────────────────────────────────────────────────────
+
+  /** Whether `designs` holds any entry, worked out once per config object. */
+  private _designsConfigRef: HADeviceDashboardConfig | null = null;
+  private _designsNonEmpty = false;
+  private _hasDesigns(): boolean {
+    if (this._designsConfigRef !== this._config) {
+      const d = this._config.designs;
+      this._designsConfigRef = this._config;
+      this._designsNonEmpty = !!d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d).length > 0;
+    }
+    return this._designsNonEmpty;
+  }
+
+  /** Set after the first designed tile that threw, so a broken render logs once. */
+  private _designFailureLogged = false;
+
+  /**
+   * The tile drawn from a design, or null to draw the normal tile: no design in
+   * force, an id that names nothing in `designs`, or a design that does not fit
+   * this device (`shouldFallBack`). An invalid design draws the error tile.
+   *
+   * Same shell as every other style — classes, `tileStyleObj`, pointer and key
+   * handlers — plus `tile--designed`; the design owns everything inside it. A
+   * throw in here falls back to the normal tile: in `_renderTile` it would blank
+   * the whole card.
+   */
+  private _renderDesignedTile(
+    device: HADevice, cin: cascade.CascadeInput, areaKey: string | undefined,
+    cls: string, tileStyleObj: Record<string, string>,
+  ): TemplateResult | null {
+    try {
+      const id = cascade.designId(cin);
+      const designs = this._config.designs;
+      // Own keys only, so an id such as `constructor` never reaches the prototype.
+      if (id === undefined || !designs || !Object.prototype.hasOwnProperty.call(designs, id)) return null;
+      const compiled = compiledFor(designs[id]);
+      let body: TemplateResult;
+      if (!compiled.ok) {
+        body = renderDesignError(id, compiled.errors);
+      } else {
+        const states = this.hass.states as unknown as States;
+        const expanded = expandDesign(compiled, device, resolveRoles(device, states, this._config), states);
+        if (shouldFallBack(compiled, expanded, cin.profile)) return null;
+        body = renderDesign(expanded, this._designActions);
+      }
+      return this._tileShell(device, areaKey, cls, tileStyleObj, body, SHELL_TIGHT);
+    } catch (err) {
+      if (!this._designFailureLogged) {
+        this._designFailureLogged = true;
+        console.warn('[ha-device-dashboard] a tile design failed to draw; using the normal tile', err);
+      }
+      return null;
+    }
+  }
+
+  /** The discovered device an entity belongs to. Looked up on a tap, not per render. */
+  private _deviceOwning(entityId: string): HADevice | undefined {
+    return this._getDevices().find(d => d.entities.some(e => e.entity_id === entityId));
+  }
+
+  /** What a design's controls do — the card's own actions, so every call still
+   *  goes through `_call()` and `confirm_off` still guards a switch-off. Built
+   *  once; each method looks up what it needs when it is tapped. */
+  private readonly _designActions: DesignActions = {
+    toggle: (entityId) => {
+      const st = this.hass?.states[entityId];
+      if (!st || st.state === 'unavailable' || st.state === 'unknown') return;
+      const domain = entityId.split('.')[0];
+      const tap = new Event('click');
+      // A valve has no turn_on / turn_off: the valve tile opens and closes it.
+      if (domain === 'valve') {
+        void this._valveAction(entityId, st.state === 'open' || st.state === 'opening' ? 'close' : 'open', tap);
+        return;
+      }
+      // The validator never binds a toggle to these; if one arrives, do nothing.
+      if (domain === 'cover' || domain === 'climate') return;
+      void this._toggle(entityId, st.state === 'on', tap, this._deviceOwning(entityId));
+    },
+    setValue: (role, entityId, value) => {
+      if (role === 'brightness') void this._setBrightness(entityId, value);
+      else if (role === 'cover') void this._setCoverPosition(entityId, value);
+      else if (role === 'climate') void this._setTemp(entityId, value);
+    },
+    // An input channel does what tapping it on the input tile does: its
+    // configured action, or — unbound — opens its own more-info.
+    press: (entityId) => {
+      const device = this._deviceOwning(entityId);
+      const ch = device && this._getInputChannels(device).find(c => c.entityId === entityId);
+      if (!device || !ch) return;
+      if (this._inputAction(device, ch)) this._runInputAction(device, ch, new Event('click'));
+      else fireEvent(this as any, 'hass-more-info' as any, { entityId } as any);
+    },
+  };
 
   // ── Tile click / long-press ────────────────────────────────────────────────
 

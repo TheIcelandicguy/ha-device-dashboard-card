@@ -133,8 +133,10 @@ export function validateDesign(raw: unknown):
     if ((type === 'value' || type === 'bar' || type === 'icon') && n.role === undefined && n.entity === undefined) {
       err(path, `${type} needs a role or an entity to read`);
     }
-    if (type === 'toggle' && n.role !== undefined && isRole(n.role) && n.role !== 'state') {
-      err(`${path}.role`, 'a toggle can only be bound to the state role');
+    // `state` switches an output; `input` presses an input channel (render.ts
+    // routes it to DesignActions.press).
+    if (type === 'toggle' && n.role !== undefined && isRole(n.role) && n.role !== 'state' && n.role !== 'input') {
+      err(`${path}.role`, 'a toggle can only be bound to the state or input role');
     }
     if (type === 'slider' && n.role !== undefined && isRole(n.role) && !SLIDER_ROLES.has(n.role)) {
       err(`${path}.role`, 'a slider can only be bound to brightness, cover or climate');

@@ -3,6 +3,28 @@
 All notable changes to HA Device Dashboard. Versions are git tags; HACS
 installs from them.
 
+## Unreleased
+
+### Designed tiles
+
+A design is your own layout for a tile: a small tree of rows, columns, text,
+values, toggles and sliders, bound to what a device has (its power, its state,
+its battery) rather than to one device's entities, so one design can draw a
+whole fleet. Write designs under `designs:` in the card's YAML, each with an id,
+and pick one with `design: <id>` on the card, a view, a room
+(`area_styles`), a device type (`profile_styles`) or a single device
+(`device_styles`). It follows the same order as the other tile settings — the
+device wins over its type, then its room, then the view, then the card — and
+`design: none` undoes a design set further up.
+
+A design that does not fit a device — one listed for other device types, or one
+that finds nothing on the device to show — leaves that device on its normal
+tile. A design with a mistake in it draws its errors in place of the tile, so
+it cannot fail silently. Designs are written in YAML for now; the editor's
+Design tab has a **Design** picker for every layer, shows what the chosen
+design applies to or what is wrong with it, and lists broken or missing
+designs among its conflict warnings.
+
 ## v1.8.0 — 2026-12-19
 
 ### A device type's accent colour can be set in the editor

@@ -739,6 +739,23 @@ try {
     ds.ALL_DESIGN_KEYS.includes('theme') && ds.ALL_DESIGN_KEYS.includes('columns')
     && ds.ALL_DESIGN_KEYS.includes('style'));
 
+  ok('design is a Tile-family key', ds.DESIGN_KEYS.tile.includes('design'));
+  eq('a design counts in the "n set here" badge at every rung',
+    [{ kind: 'global' }, { kind: 'view', id: 'v' }, { kind: 'room', name: 'Stofa' },
+      { kind: 'type', profile: 'relay' }, { kind: 'device', id: 'a' }].map(sc => ds.overrideCount({
+      design: 'x', views: [{ id: 'v', design: 'x' }], area_styles: { Stofa: { design: 'x' } },
+      profile_styles: { relay: { design: 'x' } }, device_styles: { a: { design: 'none' } },
+    }, sc, ds.keysForScope(sc))), [1, 1, 1, 1, 1]);
+  ok('a design is part of a device\'s look', ds.DEVICE_LOOK_KEYS.includes('design'));
+  eq('designAssignments names every layer, card first, none included, empty skipped',
+    ds.designAssignments({
+      design: 'a', views: [{ id: 'v1', design: 'b' }, { id: 'v2' }, { id: 'v3', design: '' }],
+      area_styles: { Stofa: { design: 'none' }, Hall: {} }, profile_styles: { relay: { design: 'c' } },
+      device_styles: { d1: { design: 'a' }, d2: { color: '#fff' } },
+    }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
+    ['global=a', 'view:v1=b', 'room:Stofa=none', 'type:relay=c', 'device:d1=a']);
+  eq('and nothing for a config without designs', ds.designAssignments({}), []);
+
   // confirm_off is device-only: it must count towards the device badge, the
   // Changes panel and Reset all, and must NOT be offered at any other scope.
   ok('confirm_off is a device-only key', ds.DEVICE_ONLY_KEYS.includes('confirm_off'));
@@ -2334,6 +2351,26 @@ try {
       eq('a whole config round-trips through a real YAML parser', jsYaml.load(y.toYaml(cfg)), cfg);
       const retyped = ['y', 'N', 'yes', 'off', '1_000', '0o17', '017', '<<', '=', '+.inf', '.NaN'];
       eq('so do the strings only a YAML 1.1 reader retypes', jsYaml.load(y.toYaml({ a: retyped })), { a: retyped });
+      // Designs are written by hand in YAML, so the YAML tab and migrateConfig
+      // must hand them back exactly, nested trees, states and the `none` undo.
+      const designed = {
+        type: 'custom:ha-device-dashboard', design: 'compact',
+        designs: {
+          compact: { name: 'Compact: small # tile', applies_to: ['relay', 'light'],
+            root: { type: 'row', style: { gap: 4, justify: 'between' }, children: [
+              { type: 'text', source: 'name' },
+              { type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] },
+              { type: 'value', role: 'power', channel: 1, unit: 'W' }] },
+            states: [{ when: { role: 'state', channel: 1, is: ['on', 'yes'] }, style: { color: 'accent' } }] },
+          draft: { root: { type: 'gauge' } },
+        },
+        views: [{ id: 'v', name: 'V', design: 'none' }],
+        area_styles: { Stofa: { design: 'draft' } },
+        profile_styles: { relay: { design: 'compact' } },
+        device_styles: { abc: { design: 'none' } },
+      };
+      eq('designs and design round-trip through the YAML tab', jsYaml.load(y.toYaml(designed)), designed);
+      eq('and through migrateConfig', h.migrateConfig(JSON.parse(JSON.stringify(designed))), designed);
     } else {
       console.log('  - js-yaml not installed; round-trip check skipped');
     }
@@ -2592,6 +2629,8 @@ try {
     accepts('accepts a bar', design(row({ type: 'bar', role: 'power', min: 0, max: 100, orientation: 'vertical' })));
     accepts('accepts a badge', design(row({ type: 'badge', text: 'New' })));
     accepts('accepts a toggle on state', design(row({ type: 'toggle', role: 'state' })));
+    accepts('accepts a toggle on input (a press)', design(row({ type: 'toggle', role: 'input' })));
+    accepts('accepts a toggle on input inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] })));
     accepts('accepts a slider on brightness', design(row({ type: 'slider', role: 'brightness' })));
     accepts('accepts a full design',
       { name: 'x', applies_to: ['relay', 'dimmer'], root: row({ type: 'spacer', style: { grow: 4, gap: 32, padding: 0, align: 'center', justify: 'between' } }),
@@ -2616,7 +2655,12 @@ try {
     rejects('channel with a fraction', design(row({ type: 'value', role: 'power', channel: 1.5 })), 'root.children[0].channel');
     rejects('channel inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'value', role: 'power', channel: 1 }] })), 'root.children[0].children[0].channel');
     rejects('both role and entity', design(row({ type: 'value', role: 'power', entity: 'sensor.x' })), 'root.children[0].entity');
-    rejects('toggle on a role other than state', design(row({ type: 'toggle', role: 'power' })), 'root.children[0].role');
+    rejects('toggle on a role other than state or input: power', design(row({ type: 'toggle', role: 'power' })), 'root.children[0].role');
+    rejects('toggle on a role other than state or input: brightness', design(row({ type: 'toggle', role: 'brightness' })), 'root.children[0].role');
+    rejects('toggle on a device role', design(row({ type: 'toggle', role: 'battery' })), 'root.children[0].role');
+    eq('the toggle rule names both roles it allows',
+      (() => { const r = dv.validateDesign(design(row({ type: 'toggle', role: 'power' }))); return r.ok ? '' : r.errors[0].message; })(),
+      'a toggle can only be bound to the state or input role');
     rejects('slider on a role other than brightness/cover/climate', design(row({ type: 'slider', role: 'state' })), 'root.children[0].role');
     rejects('value with neither role nor entity', design(row({ type: 'value' })), 'root.children[0]');
     rejects('bar with neither role nor entity', design(row({ type: 'bar' })), 'root.children[0]');
@@ -2780,6 +2824,14 @@ try {
     }
 
     {
+      const press = { root: row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] }) };
+      const { c, x } = ex(press, i4, i4S);
+      eq('a toggle bound to input is kept on an i4, one per channel, and it does not fall back',
+        [c.ok, (x.root?.children ?? []).map(g => g.children?.map(k => [k.type, k.role, k.entityId])), x.bound, xp.shouldFallBack(c, x, 'input')],
+        [true, [0, 1, 2, 3].map(n => [['toggle', 'input', `binary_sensor.i4_input_${n}`]]), 4, false]);
+    }
+
+    {
       const { x } = ex({ root: row({ type: 'toggle', role: 'state' }, { type: 'value', role: 'battery' }) }, pm, pmS());
       eq('a role the device lacks drops its node', x.root?.children?.map(k => k.type), ['toggle']);
     }
@@ -2915,6 +2967,64 @@ try {
         [ex(d, pm, pmS()).x.root?.children?.map(k => k.text), ex(d, ht, htS).x.root?.children?.map(k => k.text)],
         [['pm', 'Eldhús', 'Shelly Plus 1PM', 'On', 'New'], ['ht', 'New']]);
     }
+  }
+
+  // ── designer cascade ────────────────────────────────────────────────────────
+  // `design` is a Tile-family key: device → type → room → view → card, the same
+  // ladder as tile_style. `none` at a layer is a value, so it stops the walk.
+  console.log('\ndesigner cascade — designId');
+  {
+    const view = (design) => ({ id: 'v', name: 'V', design });
+    const all5 = {
+      design: 'card',
+      area_styles: { Bedroom: { design: 'room' } },
+      profile_styles: { dimmer: { design: 'type' } },
+      device_styles: { dimmer: { design: 'device' } },
+    };
+    const strip = (cfg, ...keys) => {
+      const c = JSON.parse(JSON.stringify(cfg));
+      for (const k of keys) {
+        if (k === 'card') delete c.design;
+        if (k === 'room') delete c.area_styles.Bedroom.design;
+        if (k === 'type') delete c.profile_styles.dimmer.design;
+        if (k === 'device') delete c.device_styles.dimmer.design;
+      }
+      return c;
+    };
+    eq('device beats type beats room beats view beats card', [
+      cas.designId(cin(all5, view('view'))),
+      cas.designId(cin(strip(all5, 'device'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type', 'room'), view('view'))),
+      cas.designId(cin(strip(all5, 'device', 'type', 'room'))),
+    ], ['device', 'type', 'room', 'view', 'card']);
+    eq('type beats room', cas.designId(cin({
+      area_styles: { Bedroom: { design: 'room' } }, profile_styles: { dimmer: { design: 'type' } },
+    })), 'type');
+    eq('none at the device undoes a card-level design',
+      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: cas.NO_DESIGN } } })), undefined);
+    eq('none at the room undoes a view-level design but a device-level design still wins', [
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } } }, view('view'))),
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } }, device_styles: { dimmer: { design: 'device' } } }, view('view'))),
+    ], [undefined, 'device']);
+    eq('a Favourites tile takes area_styles.Favourites.design', [
+      cas.designId({ ...cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } }), areaKey: cas.FAVOURITES_STYLE_KEY }),
+      cas.designId(cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } })),
+    ], ['fav', 'room']);
+    eq('unset everywhere is undefined', cas.designId(cin({})), undefined);
+    eq('an empty string is unset', [
+      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: '' } } })),
+      cas.designId(cin({ design: '' })),
+    ], ['card', undefined]);
+    eq('NO_DESIGN is the string none', cas.NO_DESIGN, 'none');
+
+    const withDesigns = {
+      design: 'a', designs: { a: { root: { type: 'text', text: 'x' } } },
+      device_styles: { d: { design: 'a' } }, profile_styles: { relay: { design: 'a' } },
+      area_styles: { Hall: { design: 'none' } }, views: [{ id: 'v', name: 'V', design: 'a' }],
+    };
+    eq('migrateConfig leaves design and designs alone at every layer',
+      h.migrateConfig(JSON.parse(JSON.stringify(withDesigns))), withDesigns);
   }
 
 } finally {

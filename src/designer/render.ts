@@ -61,12 +61,16 @@ function boxStyle(s: DesignStyle, n: DrawNode) {
   return styleMap(m);
 }
 
-function classes(n: DrawNode, extra: string): string {
-  const s = n.style;
-  const out = ['dz-' + n.type, extra];
+/** The size / align / justify classes a style maps to, through the fixed tables. */
+function styleClasses(s: DesignStyle, out: string[]): string[] {
   if (s.size && SIZE_CLASS[s.size]) out.push(SIZE_CLASS[s.size]);
   if (s.align && ALIGN_CLASS[s.align]) out.push(ALIGN_CLASS[s.align]);
   if (s.justify && JUSTIFY_CLASS[s.justify]) out.push(JUSTIFY_CLASS[s.justify]);
+  return out;
+}
+
+function classes(n: DrawNode, extra: string): string {
+  const out = styleClasses(n.style, ['dz-' + n.type, extra]);
   if (n.reading && !n.reading.available) out.push('dz-unavailable');
   return out.filter(Boolean).join(' ');
 }
@@ -151,7 +155,10 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
 export function renderDesign(expanded: Expanded, actions: DesignActions): TemplateResult {
   if (expanded.root === null) return nothing as unknown as TemplateResult;
   const wrap = { type: 'column', style: expanded.tileStyle } as DrawNode;
-  return html`<div class="dz-root" style=${boxStyle(wrap.style, wrap)}>${drawNode(expanded.root, actions)}</div>`;
+  // A state's tile-level size / align / justify reach the wrapper as classes, the
+  // same mapping a container gets; box styles go through boxStyle as before.
+  const cls = styleClasses(expanded.tileStyle, ['dz-root']).join(' ');
+  return html`<div class=${cls} style=${boxStyle(wrap.style, wrap)}>${drawNode(expanded.root, actions)}</div>`;
 }
 
 export function renderDesignError(designId: string, errors: DesignError[]): TemplateResult {
