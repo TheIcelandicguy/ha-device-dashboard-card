@@ -1071,6 +1071,42 @@ export interface HassAttrs {
   [key: string]: unknown;
 }
 
+// ─── Designed tiles: roles ──────────────────────────────────────────────────────
+
+/** A role that belongs to the whole device rather than one channel. */
+export type DeviceRole = 'battery' | 'signal' | 'online' | 'update' | 'temperature' | 'humidity';
+
+/** A role a device has once per channel (relay, light, cover…). */
+export type ChannelRole = 'state' | 'power' | 'energy' | 'brightness' | 'cover' | 'climate' | 'input';
+
+/** Every role a tile design can bind a node to. */
+export type DesignRole = DeviceRole | ChannelRole;
+
+/** The entity a role resolved to. `entityId` is absent only for `online`, which
+ *  is derived from the whole device. */
+export interface RoleBinding { entityId?: string }
+
+/** What `resolveRoles` found on one device. A role the device lacks is absent
+ *  from its record, never present with an undefined value. */
+export interface ResolvedRoles {
+  device: Partial<Record<DeviceRole, RoleBinding>>;
+  /** One entry per channel, same order and length as `deviceChannels`. */
+  channels: Array<Partial<Record<ChannelRole, RoleBinding>>>;
+}
+
+/** What a bound role currently reads as. */
+export interface RoleReading {
+  /** What a `value` node prints. `—` when the entity has no usable state. */
+  text: string;
+  /** Numeric form, for `bar`, `slider` and `above` / `below`. */
+  value?: number;
+  unit?: string;
+  /** For `state` and `input`. */
+  on?: boolean;
+  /** False when the entity is missing, `unavailable` or `unknown`. */
+  available: boolean;
+}
+
 // ─── Global augmentation ────────────────────────────────────────────────────────
 
 declare global {

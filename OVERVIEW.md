@@ -267,6 +267,15 @@ src/
                         `layout: glance`: the Needs attention count (same
                         items and muting as the full view) and lights on per
                         room. Pure; the card only draws it.
+  channels.ts           deviceChannels() — a device's switchable / dimmable /
+                        driven channels in one fixed order, each with its own
+                        power and energy sensor; input-only hardware gets its
+                        inputs. The primary switch, cover, valve and TRV
+                        lookups read through it. Pure.
+  designer/roles.ts     resolveRoles() / readRole() — maps a device's roles
+                        (state, power, brightness, battery…) to its entities
+                        and reads them, for tile designs that bind to roles
+                        rather than entity ids. Built on channels.ts. Pure.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,
