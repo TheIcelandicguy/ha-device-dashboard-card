@@ -3656,8 +3656,29 @@ try {
     const r1 = co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Eldhús' }, true);
     eq('a room rung is created when needed', r1.area_styles, { 'Eldhús': { design: 'ljos' } });
     ok('…and removing it again takes the block and the map it created', !('area_styles' in co.setUseOn(r1, 'ljos', { kind: 'room', area: 'Eldhús' }, false)));
-    eq('the No room bucket (area "") is a room like any other',
-      co.setUseOn(bare, 'ljos', { kind: 'room', area: '' }, true).area_styles, { '': { design: 'ljos' } });
+    {
+      // The room pills name the unassigned bucket '' (NO_AREA); the cascade reads
+      // its styles from area_styles['No Area'] (NO_AREA_STYLE_KEY).
+      const nr = co.setUseOn(bare, 'ljos', { kind: 'room', area: vf.NO_AREA }, true);
+      eq('No room (area "") is written under area_styles["No Area"]', nr.area_styles, { [cas.NO_AREA_STYLE_KEY]: { design: 'ljos' } });
+      const roomless = { device_id: 'dev_rofi', name: 'Rofi', area: undefined, entities: [] };
+      eq('…which the cascade picks up for a device with no room',
+        cas.designCandidates({ config: nr, device: roomless, profile: 'relay' }), ['ljos']);
+      eq('…and a device in a room is not affected',
+        cas.designCandidates({ config: nr, device: { ...roomless, area: 'Stofa' }, profile: 'relay' }), []);
+      eq('usesOf reports it back as area ""', co.usesOf(nr, 'ljos'), [{ kind: 'room', area: '' }]);
+      ok('setUseOn(…, false) with area "" removes it again', !('area_styles' in co.setUseOn(nr, 'ljos', { kind: 'room', area: '' }, false)));
+      ok('…and adding it twice is idempotent', co.setUseOn(nr, 'ljos', { kind: 'room', area: '' }, true) === nr);
+      eq('unpublish reports that rung as room "" too, like usesOf',
+        co.unpublishDesign(nr, 'ljos').removedFrom, [{ kind: 'room', name: '' }]);
+      eq('a literal "" key is not a rung the card reads, so usesOf skips it',
+        co.usesOf(deepFreeze({ area_styles: { '': { design: 'ljos' } } }), 'ljos'), []);
+      const fav = co.setUseOn(bare, 'ljos', { kind: 'room', area: cas.FAVOURITES_STYLE_KEY }, true);
+      eq('Favourites passes through as its own key', fav.area_styles, { Favourites: { design: 'ljos' } });
+      eq('…and the Favourites strip picks it up',
+        cas.designCandidates({ config: fav, device: { ...roomless, area: 'Stofa' }, profile: 'relay', areaKey: cas.FAVOURITES_STYLE_KEY }), ['ljos']);
+      eq('…and usesOf reports it as Favourites', co.usesOf(fav, 'ljos'), [{ kind: 'room', area: 'Favourites' }]);
+    }
     eq('a room keeps its other keys when the design goes',
       co.setUseOn(deepFreeze({ area_styles: { Stofa: { design: 'ljos', columns: 4 }, Bílskúr: { columns: 2 } } }), 'ljos', { kind: 'room', area: 'Stofa' }, false).area_styles,
       { Stofa: { columns: 4 }, 'Bílskúr': { columns: 2 } });
@@ -3694,17 +3715,23 @@ try {
     const fakeHass = (value, opts = {}) => {
       const h = {
         value, failGet: !!opts.failGet, failSet: !!opts.failSet, sets: 0, calls: [],
+        failSetTimes: opts.failSetTimes ?? 0,
         callWS(msg) {
+          // A real round trip: the reply arrives later, so overlapping calls interleave.
+          const later = (fn) => (opts.delay ? new Promise((res, rej) => setTimeout(() => { try { res(fn()); } catch (e) { rej(e); } }, opts.delay)) : Promise.resolve().then(fn));
           h.calls.push(msg.type);
           if (opts.throwSync) throw new Error('not connected');
           if (msg.type === 'frontend/get_user_data') {
             if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
-            return h.failGet ? Promise.reject(new Error('no')) : Promise.resolve({ value: clone(h.value) });
+            if (h.failGet) return Promise.reject(new Error('no'));
+            const snapshot = clone(h.value);   // read now, answered later
+            return later(() => ({ value: snapshot }));
           }
           if (msg.type === 'frontend/set_user_data') {
             if (msg.key !== KEY) return Promise.reject(new Error('wrong key'));
             if (h.failSet) return Promise.reject(new Error('refused'));
-            h.sets++; h.value = clone(msg.value); return Promise.resolve(null);
+            if (h.failSetTimes > 0) { h.failSetTimes--; return Promise.reject(new Error('refused once')); }
+            return later(() => { h.sets++; h.value = clone(msg.value); return null; });
           }
           return Promise.reject(new Error('unknown'));
         },
@@ -3844,6 +3871,35 @@ try {
       // Cancel: the published config is thrown away; the card keeps `card`.
       eq('…cancelling leaves the private copy in the store', ids(await store.list()), ['ljos']);
       eq('…and saving the dashboard leaves it too', (co.unpublishDesign(published, 'ljos'), ids(await store.list())), ['ljos']);
+    }
+    {
+      // Two saves at once: without ordering both read [old] and the second write
+      // drops the first, which had already been reported saved.
+      const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { delay: 5 });
+      const store = ust.createUserStore(h, fakeStorage(null));
+      const [ra, rb] = await Promise.all([store.save(P('stofa', '2026-12-20T10:00:00Z')), store.save(P('eldhus', '2026-12-20T10:01:00Z'))]);
+      eq('two overlapping saves both report the account', [ra, rb], [{ where: 'account' }, { where: 'account' }]);
+      eq('…and both are in the account', h.value.designs.map(d => d.id), ['eldra', 'stofa', 'eldhus']);
+      const pSave = store.save(P('bad', '2026-12-20T11:00:00Z'));
+      const pRemove = store.remove('stofa');
+      await Promise.all([pSave, pRemove]);
+      eq('a save overlapping a remove keeps the save and does the remove', h.value.designs.map(d => d.id), ['eldra', 'eldhus', 'bad']);
+      const pRemove2 = store.remove('eldra');
+      const pSave2 = store.save(P('gangur', '2026-12-20T12:00:00Z'));
+      await Promise.all([pRemove2, pSave2]);
+      eq('…and a remove overlapping a save, the other way round', h.value.designs.map(d => d.id), ['eldhus', 'bad', 'gangur']);
+    }
+    {
+      // A rejected operation must not stop the ones queued after it.
+      const h = fakeHass(null, { delay: 2, failSetTimes: 1 });
+      const store = ust.createUserStore(h, fakeStorage(null, { failSet: true }));
+      const p1 = store.save(P('fyrst', '2026-12-20T10:00:00Z'));
+      const p2 = store.save({ id: 'none', design: D('x'), updated: '2026-12-20T10:00:00Z' });
+      const p3 = store.save(P('naest', '2026-12-20T10:01:00Z'));
+      const settled = await Promise.allSettled([p1, p2, p3]);
+      eq('a rejected save does not poison the queue', settled.map(r => r.status), ['rejected', 'rejected', 'fulfilled']);
+      eq('…the save after it reaches the account', [settled[2].value, h.value.designs.map(d => d.id)], [{ where: 'account' }, ['naest']]);
+      eq('…and list still answers', ids(await store.list()), ['naest']);
     }
     {
       let threw = false;

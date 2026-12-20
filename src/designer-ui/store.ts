@@ -15,6 +15,10 @@
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
  *   still listed once Home Assistant answers again.
+ * - Operations on one store run one at a time, in call order. `save` and
+ *   `remove` each read the whole value, change it and write it back; two of
+ *   them overlapping would each write what they read, and the second write
+ *   would drop a design the first had already reported saved.
  * - What comes back is untrusted: an entry that is not the expected shape is
  *   skipped on its own. A design that fails `validateDesign` is still listed —
  *   the designer shows its errors rather than losing it.
@@ -115,6 +119,14 @@ const envelope = (designs: unknown[]) => ({ version: DESIGNS_STORE_VERSION, desi
 export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStore {
   const key = DESIGNS_STORAGE_KEY;
 
+  /** One operation at a time, in call order. A failed one does not stop the next. */
+  let chain: Promise<unknown> = Promise.resolve();
+  function run<T>(op: () => Promise<T>): Promise<T> {
+    const result = chain.then(op, op);
+    chain = result.catch(() => undefined);
+    return result;
+  }
+
   async function readAccount(): Promise<Read> {
     try {
       const res = await hass.callWS({ type: 'frontend/get_user_data', key });
@@ -159,7 +171,7 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
   }
 
   return {
-    async list() {
+    list: () => run(async () => {
       const merged = new Map<string, PrivateDesign>();
       const acc = await readAccount();
       if (acc.kind === 'ok') mergeInto(merged, acc.raw);
@@ -167,9 +179,9 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
       if (br.kind === 'ok') mergeInto(merged, br.raw);
       return [...merged.values()].sort((a, b) =>
         (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    },
+    }),
 
-    async save(d) {
+    save: (d) => run(async (): Promise<{ where: 'account' | 'browser' }> => {
       const entry = privateDesignFrom(d);
       if (!entry) throw new Error('This design cannot be stored: it needs a usable id, a design and an updated time.');
       const acc = await readAccount();
@@ -182,15 +194,15 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
       const br = readBrowser();
       if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry))) return { where: 'browser' };
       throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
-    },
+    }),
 
-    async remove(id) {
+    remove: (id) => run(async () => {
       if (typeof id !== 'string') return;
       const acc = await readAccount();
       if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
         await writeAccount(acc.raw.filter(r => entryId(r) !== id));
       }
       dropFromBrowser(id);
-    },
+    }),
   };
 }

@@ -21,7 +21,8 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { HADeviceDashboardConfig, TileDesign, DeviceProfile } from '../types';
-import { NO_DESIGN, designIdsAt } from '../cascade';
+import { NO_DESIGN, NO_AREA_STYLE_KEY, designIdsAt } from '../cascade';
+import { NO_AREA } from '../view-filter';
 import { GLOBAL_SCOPE, type DesignScope } from '../design-scope';
 import { validateDesign } from '../designer/validate';
 import { isPlainObject } from '../import-guards';
@@ -29,7 +30,14 @@ import { isPlainObject } from '../import-guards';
 type Config = HADeviceDashboardConfig;
 type Obj = Record<string, unknown>;
 
-/** Where a design can be put to use from the designer. `everywhere` is the card rung. */
+/**
+ * Where a design can be put to use from the designer. `everywhere` is the card
+ * rung. A room's `area` is the room key the room pills use (`areaKeyUniverse`):
+ * a room's name, or `''` (`NO_AREA`) for devices with no room — which these
+ * edits write under `area_styles['No Area']` (`NO_AREA_STYLE_KEY`), the key the
+ * cascade reads for those tiles. Any other key (`Favourites` included) is used
+ * as it is.
+ */
 export type UseOn =
   | { kind: 'everywhere' }
   | { kind: 'view'; id: string }
@@ -38,6 +46,10 @@ export type UseOn =
 
 /** What the designer says after a publish, since the config lands only on save. */
 export const PUBLISH_NOTE = 'A published design is stored when the dashboard is saved.';
+
+/** A room pill's key → its `area_styles` key, and back. */
+const roomStyleKey = (area: string): string => (area === NO_AREA ? NO_AREA_STYLE_KEY : area);
+const roomFromStyleKey = (key: string): string => (key === NO_AREA_STYLE_KEY ? NO_AREA : key);
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -199,7 +211,8 @@ export function unpublishDesign(config: Config, id: string): { config: Config; r
   }
 
   const maps: Array<['area_styles' | 'profile_styles' | 'device_styles', (k: string) => DesignScope]> = [
-    ['area_styles', k => ({ kind: 'room', name: k })],
+    // The unassigned bucket is named '' as a scope, as in `groupDevices` and `usesOf`.
+    ['area_styles', k => ({ kind: 'room', name: roomFromStyleKey(k) })],
     ['profile_styles', k => ({ kind: 'type', profile: k as DeviceProfile })],
     ['device_styles', k => ({ kind: 'device', id: k })],
   ];
@@ -245,8 +258,9 @@ export function setUseOn(config: Config, id: string, on: UseOn, used: boolean): 
     case 'room':
     case 'device': {
       const mapKey = on.kind === 'room' ? 'area_styles' : 'device_styles';
-      const key = on.kind === 'room' ? on.area : on.id;
-      if (typeof key !== 'string') return config;
+      const raw = on.kind === 'room' ? on.area : on.id;
+      if (typeof raw !== 'string') return config;
+      const key = on.kind === 'room' ? roomStyleKey(raw) : raw;
       const next = editMapBlock((config as unknown as Obj)[mapKey], key, edit);
       return next === UNCHANGED ? config : setTop(config, mapKey, next);
     }
@@ -269,7 +283,9 @@ export function usesOf(config: Config, id: string): UseOn[] {
   }
   const area = isPlainObject(config.area_styles) ? config.area_styles as Obj : {};
   for (const [name, b] of Object.entries(area)) {
-    if (isPlainObject(b) && has(b.design)) out.push({ kind: 'room', area: name });
+    // A literal '' key is not a rung: the cascade reads unassigned tiles from 'No Area'.
+    if (name === NO_AREA) continue;
+    if (isPlainObject(b) && has(b.design)) out.push({ kind: 'room', area: roomFromStyleKey(name) });
   }
   const dev = isPlainObject(config.device_styles) ? config.device_styles as Obj : {};
   for (const [key, b] of Object.entries(dev)) {
