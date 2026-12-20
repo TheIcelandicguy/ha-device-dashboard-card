@@ -234,6 +234,19 @@ src/
                         designer's full-screen overlay (a native modal dialog on
                         document.body), and its static open(), which builds and
                         wires it for the editor. Imports pure modules only.
+  designer-ui/model.ts  The designer's tree edits, pure and immutable: nodeAt,
+                        insertNode, moveNode, removeNode, updateNode, addressed
+                        by the expander's paths (root.children.1…). Each ends
+                        in validateDesign; a failing edit is refused with a
+                        one-line reason.
+  designer-ui/history.ts  createHistory: undo / redo over whole designs, and
+                        dirty() against the design last marked saved.
+  designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
+                        chosen devices), paletteFor / paletteNote (the parts
+                        that can be dropped, or why only layout and text),
+                        simpleDesign (the starter) and newDesignId. Pure.
+  designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
+                        output-channel count, then an unavailable one. Pure.
   ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,
