@@ -123,7 +123,16 @@ export const designerStyles = css`
   /* ── edit body ── */
   .workbench { flex: 1; display: flex; min-height: 0; }
   .workbench > * { flex: 1; min-width: 0; }
+  /* The workbench needs parts 168 + tile 380 + side 240 (+ padding); the preview
+     is one 380 px tile wide. Side by side from 1240 px, stacked below that. */
+  .workbench > hdd-dz-workbench { flex: 1 1 auto; min-width: 820px; }
+  .workbench > hdd-dz-preview { flex: 0 0 420px; }
   .placeholder { padding: 16px; }
+  @media (max-width: 1239px) {
+    .workbench { flex-direction: column; overflow: auto; }
+    .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 520px; }
+    .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 1px solid var(--border2); }
+  }
 
   /* ── use on ── */
   .useon-wrap { position: relative; }
@@ -208,6 +217,39 @@ export const workbenchStyles = css`
   .outline .node { width: 100%; text-align: left; border-radius: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; color: var(--text); }
   .outline .node.box { color: var(--t2); }
   .outline .node[aria-current='true'] { background: var(--tealbg); color: var(--teal); }
+
+  @media (max-width: 760px) {
+    .bench { grid-template-columns: minmax(0, 1fr); }
+    .palette { border-right: 0; border-bottom: 1px solid var(--border2); }
+    .side { border-left: 0; border-top: 1px solid var(--border2); }
+  }
+`;
+
+/** `hdd-dz-preview`: the design on a few real devices, one tile wide. Live
+ *  controls is amber: it is the one thing in the designer that reaches a device. */
+export const previewStyles = css`
+  :host { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--border2); }
+  .preview { flex: 1; overflow: auto; min-height: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .prev-head { display: flex; align-items: center; gap: 12px; }
+  h3 { margin: 0; flex: 1; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+  .live input { accent-color: var(--amber); margin: 0; }
+  .live-warn {
+    margin: 0; padding: 6px 8px; font-size: 12px; color: var(--amber);
+    background: var(--amberbg); border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 4px;
+  }
+  .pin { display: flex; align-items: center; gap: 8px; }
+  .pin label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); white-space: nowrap; }
+  select {
+    background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px;
+    min-width: 0; max-width: 260px;
+  }
+  .pins { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+  .pins .chip { font-family: inherit; padding: 2px 2px 2px 7px; }
+  .unpin { padding: 0 5px; font-size: 13px; line-height: 1.2; }
+  .prev-host { width: 380px; max-width: 100%; border-radius: 4px; }
+  .prev-host.live { outline: 1px dashed rgba(251, 191, 36, 0.6); outline-offset: 4px; }
+  .prev-fit { max-width: 380px; }
 `;
 
 /** `hdd-dz-settings`: one labelled control per row. */

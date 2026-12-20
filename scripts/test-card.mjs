@@ -3959,6 +3959,14 @@ try {
     eq('fleetOf keeps the room name', fl.find(d => d.name === 'Hue lamp').area, 'Hall');
     ok('fleetOf: a device with no room gets ""', fl.some(d => d.area === ''));
     ok('profilesPresent holds the overridden kind', ush.profilesPresent(fl).has('plug'));
+    const ovenCfg = { device_styles: { [byName(devs, 'Oven relay').device_id]: { profile: 'plug' } } };
+    const plugs = ush.devicesOfKinds(devs, ovenCfg, ['plug']);
+    ok('devicesOfKinds goes by the editor\'s kind override', plugs.some(d => d.name === 'Oven relay'));
+    eq('devicesOfKinds: in name order', plugs.map(d => d.name), [...plugs.map(d => d.name)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    eq('devicesOfKinds: no kinds is every device', ush.devicesOfKinds(devs, {}, []).length, devs.length);
+    eq('discoverDevices: the card\'s own discovery with the config\'s settings',
+      ush.discoverDevices(hass, { mode: 'universal', universal_scope: 'all' }).map(d => d.device_id).sort(), devs.map(d => d.device_id).sort());
+    eq('discoverDevices with no hass is empty', ush.discoverDevices(undefined, {}), []);
 
     // matchDevices: words as prefixes, accents folded.
     const F = [
@@ -4225,6 +4233,26 @@ try {
       && bc.show_offline !== false && bc.columns === 1);
     eq('…the look is the user\'s', [bc.theme, bc.type, bc.title], ['midnight', 'custom:ha-device-dashboard', 'Heimili']);
     eq('…and the user\'s config is not written', JSON.stringify(user), userJson);
+
+    // The preview's card: the same narrowing over several devices, the draft at the card rung.
+    const puser = { ...user, design: ['other', 'none'], views: [{ id: 'v', design: 'other' }],
+      device_styles: { d1: { confirm_off: true, design: 'other' }, d2: { design: 'none' }, d3: 'bogus' },
+      profile_styles: { relay: { color: '#f00', design: ['other'] } }, area_styles: { Stofa: { design: 'other', tile_gap: 4 }, 'No Area': { design: 'none' } } };
+    const puserJson = JSON.stringify(puser);
+    const pc = bm.previewConfig(puser, ['d1', 'd2'], base);
+    eq('preview config: the devices shown', pc.devices, ['d1', 'd2']);
+    eq('…the draft is the only design, at the card rung', [Object.keys(pc.designs), pc.designs[bm.DRAFT_ID] === base, pc.design], [['__draft'], true, '__draft']);
+    eq('…no device, type or room block keeps a design that could outrank the draft; the rest of each block stays',
+      [pc.device_styles, pc.profile_styles, pc.area_styles],
+      [{ d1: { confirm_off: true }, d2: {}, d3: 'bogus' }, { relay: { color: '#f00' } }, { Stofa: { tile_gap: 4 }, 'No Area': {} }]);
+    ok('…the same chrome off as the workbench, and no views',
+      ['show_header', 'show_attention', 'show_firmware_summary', 'show_rooms', 'show_collapse_all'].every(k => pc[k] === false)
+      && !('views' in pc) && !('header_cards' in pc) && !('favorites' in pc) && pc.show_offline === true && pc.columns === 1);
+    eq('…the look is the user\'s', [pc.theme, pc.title], ['midnight', 'Heimili']);
+    eq('…and the user\'s config is not written', JSON.stringify(puser), puserJson);
+    eq('preview config with no config at all', [bm.previewConfig(undefined, [], base).design, bm.previewConfig(undefined, [], base).devices], ['__draft', []]);
+    ok('preview config: a draft that does not fit a device still reaches it — the card decides, and draws the normal tile',
+      bm.previewConfig(puser, ['d3'], { ...base, applies_to: ['lock'] }).design === '__draft');
 
     const roles = { device: ['battery', 'online'], channel: ['state', 'power', 'input'], maxChannels: 2 };
     eq('value roles: what the devices have, readings first, no input', bm.valueRoles(roles), ['power', 'battery', 'state', 'online']);

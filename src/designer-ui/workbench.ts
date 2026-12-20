@@ -42,13 +42,13 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
-import { getAllDevices } from '../helpers';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { nodeAt, updateNode, type EditResult } from './model';
 import { paletteFor, paletteNote, rolesAvailable, type AvailableRoles, type PaletteItem } from './palette';
 import { pickPreviewDevices } from './preview-pick';
-import { fleetOf, roomLabel } from './shell-model';
+import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
+import { cardDefined, mountCard, type DesignerCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, insertPart, isContainer, movePart, outlineOf, parentOf, indexOf,
@@ -57,14 +57,6 @@ import {
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
-
-/** What the workbench needs of the card element. */
-interface BenchCard extends HTMLElement {
-  hass?: HomeAssistant;
-  setConfig(c: Config): void;
-  updateComplete?: Promise<unknown>;
-  designRects?(): Array<{ path: string; rect: DOMRect; deviceId: string }>;
-}
 
 interface Drag {
   kind: 'new' | 'move';
@@ -110,7 +102,7 @@ export class HddDzWorkbench extends LitElement {
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
 
-  private _card?: BenchCard;
+  private _card?: DesignerCard;
   private _cardKey?: unknown[];
   private _sentHass?: HomeAssistant;
   private _sync = 0;
@@ -149,18 +141,7 @@ export class HddDzWorkbench extends LitElement {
     if (this._fleetKey?.hass === this.hass && this._fleetKey?.config === cfg && this._fleetKey?.profiles === this.profiles) return;
     this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };
     if (!this.hass) { this._kindDevices = []; this._roles = { device: [], channel: [], maxChannels: 0 }; return; }
-    const all = getAllDevices(this.hass, {
-      universal: cfg.mode === 'universal',
-      scope: cfg.universal_scope,
-      includeIntegrations: cfg.include_integrations,
-      excludeIntegrations: cfg.exclude_integrations,
-      includeDomains: cfg.include_domains,
-      excludeDomains: cfg.exclude_domains,
-    });
-    const kinds = new Set<string>(this.profiles ?? []);
-    const fleet = fleetOf(all, cfg);
-    const ofKind = new Set(fleet.filter(f => kinds.size === 0 || kinds.has(f.profile)).map(f => f.id));
-    this._kindDevices = all.filter(d => ofKind.has(d.device_id)).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    this._kindDevices = devicesOfKinds(discoverDevices(this.hass, cfg), cfg, this.profiles ?? []);
     this._roles = rolesAvailable(this._kindDevices, (this.hass.states ?? {}) as States, cfg);
   }
 
@@ -209,7 +190,7 @@ export class HddDzWorkbench extends LitElement {
    *  or device changes and `hass` when that does, then read where it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    if (!host || !this.design || !this._deviceId || !customElements.get('ha-device-dashboard')) {
+    if (!host || !this.design || !this._deviceId || !cardDefined()) {
       if (this._card && !host?.contains(this._card)) this._card = undefined;
       return;
     }
@@ -219,15 +200,7 @@ export class HddDzWorkbench extends LitElement {
     if (this._card && !host.contains(this._card)) { this._card = undefined; }
     const created = !this._card;
     if (!this._card) {
-      const card = document.createElement('ha-device-dashboard') as BenchCard;
-      card.inert = true;
-      card.setConfig(benchConfig(this.config, this._deviceId, this.design));
-      card.hass = this.hass;
-      host.appendChild(card);
-      // The discovery and delegate notices are the card's own, dismissed per
-      // browser; this card is not a dashboard, so neither belongs on it.
-      Object.assign(card, { _discoveryNoticeDismissed: true, _delegateNoticeDismissed: true });
-      this._card = card;
+      this._card = mountCard(host, benchConfig(this.config, this._deviceId, this.design), this.hass);
     } else {
       if (configChanged) this._card.setConfig(benchConfig(this.config, this._deviceId, this.design));
       if (hassChanged) this._card.hass = this.hass;
@@ -520,7 +493,7 @@ export class HddDzWorkbench extends LitElement {
     if (!this._kindDevices.length) {
       return 'There is no device of this kind on this dashboard, so there is no tile to design on. The outline and the parts still work.';
     }
-    if (!customElements.get('ha-device-dashboard')) return 'The card is not loaded on this page, so the tile cannot be shown.';
+    if (!cardDefined()) return 'The card is not loaded on this page, so the tile cannot be shown.';
     const v = validateDesign(this.design);
     if ('errors' in v) return `The design has an error, so the card draws its error tile: ${v.errors[0]?.message ?? ''}.`;
     if (this._settled && !this._drawn) {
@@ -535,7 +508,7 @@ export class HddDzWorkbench extends LitElement {
     const crumbs = sel ? crumbsOf(this.design, sel) : [];
     const outlines = sel ? this._rects.filter(r => r.path === sel) : [];
     const status = this._tileStatus();
-    const hasTile = this._kindDevices.length > 0 && !!customElements.get('ha-device-dashboard');
+    const hasTile = this._kindDevices.length > 0 && cardDefined();
     return html`
       <section class="stage" aria-label="Tile">
         ${this._renderPicker()}

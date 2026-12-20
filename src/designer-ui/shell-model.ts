@@ -10,7 +10,8 @@
  * Pure: no DOM, no Lit, no `hass` calls.
  */
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
-import { PROFILE_LABELS, getDeviceProfile, nameWords } from '../helpers';
+import type { HomeAssistant } from 'custom-card-helpers';
+import { PROFILE_LABELS, getAllDevices, getDeviceProfile, nameWords } from '../helpers';
 import { areaKeyUniverse } from '../room-filter';
 import { NO_AREA } from '../view-filter';
 import type { DesignScope } from '../design-scope';
@@ -41,6 +42,30 @@ export function fleetOf(devices: readonly HADevice[], config: Config): FleetDevi
       ? own.profile as DeviceProfile : undefined;
     return { id: d.device_id, name: d.name, area: d.area ?? NO_AREA, profile: override ?? getDeviceProfile(d).type };
   });
+}
+
+/** The devices the card itself would discover with this config's discovery
+ *  settings — what every part of the designer starts from. */
+export function discoverDevices(hass: HomeAssistant | undefined, config: Config | undefined): HADevice[] {
+  if (!hass) return [];
+  const cfg = config ?? ({} as Config);
+  return getAllDevices(hass, {
+    universal: cfg.mode === 'universal',
+    scope: cfg.universal_scope,
+    includeIntegrations: cfg.include_integrations,
+    excludeIntegrations: cfg.exclude_integrations,
+    includeDomains: cfg.include_domains,
+    excludeDomains: cfg.exclude_domains,
+  });
+}
+
+/** The devices of the kinds a design is for (every device when it names none),
+ *  by the kind `fleetOf` gives them, in name order. */
+export function devicesOfKinds(devices: readonly HADevice[], config: Config, profiles: readonly DeviceProfile[]): HADevice[] {
+  const kinds = new Set<string>(profiles ?? []);
+  const ofKind = new Set(fleetOf(devices, config).filter(f => kinds.size === 0 || kinds.has(f.profile)).map(f => f.id));
+  return (devices ?? []).filter(d => ofKind.has(d.device_id))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.device_id < b.device_id ? -1 : a.device_id > b.device_id ? 1 : 0));
 }
 
 /** The kinds at least one device is, for enabling the "What is it for?" pills. */

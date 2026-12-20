@@ -327,15 +327,26 @@ const DROPPED: ReadonlyArray<string> = [
  * device's only design. Never written back anywhere.
  */
 export function benchConfig(config: Config | undefined, deviceId: string, design: TileDesign): Config {
-  const c: Record<string, unknown> = { ...(config ?? {}) };
-  for (const k of DROPPED) delete c[k];
-  const styles = c.device_styles && typeof c.device_styles === 'object' && !Array.isArray(c.device_styles)
-    ? c.device_styles as Record<string, unknown> : {};
-  const own = styles[deviceId] && typeof styles[deviceId] === 'object' && !Array.isArray(styles[deviceId])
-    ? styles[deviceId] as Record<string, unknown> : {};
+  const c = narrowed(config, [deviceId], design);
+  const styles = objectOr(c.device_styles);
   return {
     ...c,
-    devices: [deviceId],
+    device_styles: { ...styles, [deviceId]: { ...objectOr(styles[deviceId]), design: DRAFT_ID } },
+  } as unknown as Config;
+}
+
+const objectOr = (v: unknown): Record<string, unknown> =>
+  (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
+
+/** The user's config without what `DROPPED` names, showing only `devices`, with
+ *  no chrome and the draft as the only design. Shared by both cards, so the
+ *  workbench tile and the preview cannot disagree about what is turned off. */
+function narrowed(config: Config | undefined, devices: string[], design: TileDesign): Record<string, unknown> {
+  const c: Record<string, unknown> = { ...(config ?? {}) };
+  for (const k of DROPPED) delete c[k];
+  return {
+    ...c,
+    devices: [...devices],
     show_offline: true,
     show_header: false,
     show_attention: false,
@@ -344,6 +355,35 @@ export function benchConfig(config: Config | undefined, deviceId: string, design
     show_collapse_all: false,
     columns: 1,
     designs: { [DRAFT_ID]: design },
-    device_styles: { ...styles, [deviceId]: { ...own, design: DRAFT_ID } },
-  } as unknown as Config;
+  };
+}
+
+/** `map` with the `design` key taken out of every block, keeping the rest. */
+function withoutDesigns(map: unknown): Record<string, unknown> | undefined {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return map as undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(map as Record<string, unknown>)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && 'design' in v) {
+      const rest = { ...(v as Record<string, unknown>) };
+      delete rest.design;
+      out[k] = rest;
+    } else out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * The config of the preview's card: the same narrowing as `benchConfig`, over
+ * several devices, with the draft at the card rung. Every `design` a device,
+ * type or room block sets is taken out, so none of them can outrank the draft;
+ * the rest of those blocks (colours, tile styles, input actions) stays. A device
+ * the draft does not fit therefore draws its normal tile, as on the dashboard.
+ * Never written back anywhere.
+ */
+export function previewConfig(config: Config | undefined, deviceIds: string[], design: TileDesign): Config {
+  const c = narrowed(config, deviceIds, design);
+  for (const k of ['device_styles', 'profile_styles', 'area_styles']) {
+    if (k in c) c[k] = withoutDesigns(c[k]);
+  }
+  return { ...c, design: DRAFT_ID } as unknown as Config;
 }

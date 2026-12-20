@@ -36,7 +36,7 @@ import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BUILD_TAG } from '../build-tag';
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
-import { ALL_PROFILES, getAllDevices } from '../helpers';
+import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import type { States } from '../channels';
 import { createHistory, type History } from './history';
@@ -46,7 +46,7 @@ import {
 } from './config-ops';
 import { newDesignId, rolesAvailable, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, fleetOf, kindsLabel, myDesignRows, privateFor, publishLabel,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, kindsLabel, myDesignRows, privateFor, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
@@ -235,14 +235,7 @@ export class HddDesigner extends LitElement {
     const cfg = this._cfg ?? ({} as Config);
     if (!this.hass) return [];
     if (this._fleetKey?.hass !== this.hass || this._fleetKey?.cfg !== cfg) {
-      this._devices = getAllDevices(this.hass, {
-        universal: cfg.mode === 'universal',
-        scope: cfg.universal_scope,
-        includeIntegrations: cfg.include_integrations,
-        excludeIntegrations: cfg.exclude_integrations,
-        includeDomains: cfg.include_domains,
-        excludeDomains: cfg.exclude_domains,
-      });
+      this._devices = discoverDevices(this.hass, cfg);
       this._fleet = fleetOf(this._devices, cfg);
       this._fleetKey = { hass: this.hass, cfg };
     }
@@ -701,8 +694,10 @@ export class HddDesigner extends LitElement {
    * each drawn once it is registered; until the workbench is, this says so.
    * The workbench's keys reach this element's keydown: Ctrl+Z / Ctrl+Shift+Z
    * stay with the history here. Both get the design, `hass`, the
-   * working config and the kinds the design is for; the workbench reports each
-   * edit with `hdd-dz-edit`.
+   * working config and the kinds the design is for, so the preview redraws on
+   * every edit, undo and redo; the preview also gets the design's id, and starts
+   * with Live controls off for each design. The workbench reports each edit with
+   * `hdd-dz-edit`.
    */
   private _renderWorkbench(design: TileDesign): TemplateResult {
     const profiles = Array.isArray(design.applies_to) ? design.applies_to : [];
@@ -712,7 +707,8 @@ export class HddDesigner extends LitElement {
       <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit}>
         ${ready ? html`
           <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-workbench>
-          ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-preview>` : nothing}`
+          ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+            .designId=${this._id}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
             The design can still be named, saved, published and put to use.</p></div>`}
       </div>`;
