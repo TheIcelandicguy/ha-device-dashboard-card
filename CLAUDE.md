@@ -115,7 +115,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   or `--reference <file>`) after the first render and after one state push — the
   fleet includes renamed multi-channel devices, so a channel-order change shows.
   `on`: one design on the same fleet — taps, sliders, colours, accessible names,
-  translations. Not in `npm test` / CI. Run it after touching `_tileShell`,
+  translations, `designRects()` / `data-p`, and that an `inert` card makes no call
+  and opens nothing on real and scripted taps, drags and keys. Not in `npm test` / CI. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
@@ -205,8 +206,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     the design's JSON (64 entries). The hot path.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
     `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
+    Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
+    every repeat of an `each` shares it, and the index is the source's.
   - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
+    Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -553,6 +558,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **Embedded cards get `hass` on every update**, outside the render gate —
   they read entities no discovered device owns. Every service call goes through
   `_call()`, which never rejects.
+- **`inert` is the platform's own property, not a declared one.** The designer
+  sets `card.inert = true` on its previews. The browser then drops every pointer,
+  focus and key interaction with the card's subtree — embedded cards and native
+  delegated controls included, which call `hass` directly and which no card guard
+  could reach — and it reflects to the `inert` attribute. The card's own guards
+  read it as well, so a *scripted* event sends nothing either: `_call` resolves
+  without a call, `_performAction` (replayed `shelly.click` `fire_event`,
+  more-info) and `_toggle` (and its `confirm_off` dialog) return, the tile's
+  pointer / Enter handlers do nothing, `_goto` dispatches no `hdd-editor-goto`,
+  more-info is not fired, and the detail sheet is not drawn whatever set
+  `_detailDevice`. It is never a config key. A new path that reaches HA or opens
+  something goes through one of those, or checks `this.inert` itself.
+- **`designRects()`** returns every `[data-p]` element's rectangle with its path and
+  device id — the designer hit-tests the preview by rectangle, not by pointer
+  events on the (inert) card.
 - **A design fills the inside of the tile; the shell and the health states are the
   card's.** `_renderDesignedTile` returns the same shell as every other style with
   `tile--designed` added, so size, theme, accent, tap / long-press, keyboard and the

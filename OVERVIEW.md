@@ -297,10 +297,13 @@ src/
                         64 entries) so the render path never re-validates. Pure.
   designer/expand.ts    expandDesign() / shouldFallBack() — resolves a compiled
                         design for one device: repeats each per channel, drops
-                        what the device lacks, applies states styles. Pure.
+                        what the device lacks, applies states styles; every
+                        drawn node carries its source `path`. Pure.
   designer/render.ts    renderDesign() / renderDesignError() — the thin Lit layer
                         that draws an expanded design. Fixed lookup tables only:
-                        no design string reaches CSS or HTML unescaped.
+                        no design string reaches CSS or HTML unescaped. Each
+                        node's element gets `data-p` (its path), the wrapper
+                        `data-d` (the device id).
   styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
                         palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
@@ -730,7 +733,21 @@ draws it, in `src/designer/`:
 4. **Render** — `renderDesign` is the only Lit code. It reads no entity state;
    a design supplies strings and numbers, never CSS — sizes and alignment go
    through fixed class tables, colours through a fixed token → `--sc-*` table,
-   and numbers are clamped again where their units are added.
+   and numbers are clamped again where their units are added. Every node's
+   element carries `data-p` — the source node's path in the design (`root`,
+   `root.children.1.children.0`; every repeat of an `each` shares it) — and the
+   wrapper carries `data-d`, the device id. The card's `designRects()` lists those
+   elements' rectangles, which is how the tile designer maps a click on its live
+   preview back to a design node.
+
+The designer's previews are real cards with `inert = true` — the platform's own
+`HTMLElement.inert`, which the card does not redeclare. The browser drops every
+user interaction with an inert subtree (embedded cards and native controls
+included), and the card's guards read the same flag so a scripted event cannot
+act either: `_call` sends nothing, input actions and replayed presses, toggles
+and their confirm dialog, tile taps and Enter, `hdd-editor-goto`, more-info and
+the detail sheet all stand down. `npm run check:designs -- on` proves it with
+real and scripted clicks, slider drags and keys against the service-call spy.
 
 Everything in `src/designer/` imports nothing from the card, the cascade, views
 or rooms, so it can be tested without a DOM (`npm run test:card`).

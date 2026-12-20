@@ -3163,7 +3163,7 @@ try {
       ok('a toggle or slider that binds nothing does not validate', dc.compileDesign(raw).ok === false);
       const forced = { ok: true, errors: [], design: raw, usesRoles: false, hash: 'x' };
       const x = xp.expandDesign(forced, pm, rl.resolveRoles(pm, pmS(), {}), pmS());
-      eq('and is dropped by the expander anyway', x.root?.children, [{ type: 'text', style: {}, text: 'x' }]);
+      eq('and is dropped by the expander anyway', x.root?.children, [{ type: 'text', style: {}, path: 'root.children.2', text: 'x' }]);
     }
 
     {
@@ -3201,7 +3201,34 @@ try {
         const rows = x => x.root?.children?.filter(k => k.type === 'column').length;
         eq('the power-monitor example draws one row per channel (1PM: 1, 2PM: 2)',
           [rows(ex(raw2, pm, pmS()).x), rows(ex(raw2, p2, p2S).x)], [1, 2]);
+        // Every drawn node names the source node it came from, so the designer can
+        // map a click on the preview back to the design; the repeats of an each
+        // all name the same source node.
+        const px = ex(raw2, p2, p2S).x;
+        const groups = px.root?.children?.filter(k => k.type === 'column') ?? [];
+        eq('the power-monitor example on a 2PM: root is root, both channel rows share one path', [
+          px.root?.path, px.root?.children?.[0]?.path, px.root?.children?.[0]?.children?.map(k => k.path),
+          groups.map(g => g.path), groups.map(g => g.children?.[0]?.path),
+          groups.map(g => g.children?.[0]?.children?.map(k => k.path)),
+        ], [
+          'root', 'root.children.0', ['root.children.0.children.0', 'root.children.0.children.1'],
+          ['root.children.1', 'root.children.1'], ['root.children.1.children.0', 'root.children.1.children.0'],
+          [0, 1].map(() => [0, 1, 2].map(n => `root.children.1.children.0.children.${n}`)),
+        ]);
       }
+    }
+
+    {
+      // An each at the root: the wrapping column and its groups are all that each.
+      const atRoot = { root: { type: 'each', of: 'channels', children: [{ type: 'icon', role: 'state' }] } };
+      const x = ex(atRoot, p2, p2S).x;
+      eq('an each at the root: the column, each group and each repeat carry the source paths',
+        [x.root?.path, x.root?.children?.map(g => g.path), x.root?.children?.map(g => g.children?.[0]?.path)],
+        ['root', ['root', 'root'], ['root.children.0', 'root.children.0']]);
+      // A dropped sibling does not shift a later node's path: the index is the source's.
+      const gap = ex({ root: row({ type: 'value', role: 'battery' }, { type: 'toggle', role: 'state' }) }, pm, pmS()).x;
+      eq('a path is the source index, not the drawn one, when an earlier sibling drops',
+        gap.root?.children?.map(k => [k.type, k.path]), [['toggle', 'root.children.1']]);
     }
   }
 

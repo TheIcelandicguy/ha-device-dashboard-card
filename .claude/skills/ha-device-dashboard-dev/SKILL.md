@@ -291,7 +291,13 @@ device, per render) → `renderDesign` (the only Lit). `shouldFallBack` sends a
 device the design does not fit (wrong `applies_to`, no role resolves, nothing left)
 to its normal tile; an invalid design draws the error tile on every tile using it.
 `_renderDesignedTile` returns the same shell as every style, so a design fills the
-inside only — size, theme, tap, offline dimming stay the card's.
+inside only — size, theme, tap, offline dimming stay the card's. Every drawn node
+carries `path` (`root.children.1`; repeats of an `each` share it), rendered as
+`data-p`, with `data-d` (device id) on the wrapper; `designRects()` lists their
+rectangles for the designer. `card.inert = true` is the platform's own property
+(not redeclared): the browser blocks user input, and `_call`, `_performAction`,
+`_toggle`, the tile handlers, `_goto` (`hdd-editor-goto`), more-info and the
+detail sheet check it, so a preview never actuates or opens anything.
 
 Traps: all tile shells are one `_tileShell()` built with `lit/static-html`; its
 whitespace constants reproduce each old literal so the off state's `innerHTML`
