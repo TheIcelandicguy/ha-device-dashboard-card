@@ -22,7 +22,8 @@ export interface Channel {
   energy?: string;
 }
 
-type States = Record<string, { state: string; attributes: Record<string, unknown> } | undefined>;
+/** Anything shaped like `hass.states` — entity id → { state, attributes }. */
+export type States = Record<string, { state: string; attributes: Record<string, unknown>; last_changed?: string }>;
 
 const OUTPUT_KINDS: readonly string[] = ['light', 'switch', 'cover', 'valve', 'climate'];
 
@@ -46,8 +47,11 @@ function sensorClass(e: HAEntity, states: States): unknown {
   return states[e.entity_id]?.attributes?.device_class ?? e.attributes?.device_class;
 }
 
-export function deviceChannels(device: HADevice, states: States): Channel[] {
-  const outputs = device.entities
+/** The output channels only — light / switch / cover / valve / climate, in channel
+ *  order. No input fallback and no power/energy matching, so it is cheap enough for
+ *  the per-tile getters; `deviceChannels` builds on it. */
+export function outputChannels(device: HADevice, states: States): Channel[] {
+  return device.entities
     .filter(e => OUTPUT_KINDS.includes(e.domain)
       && !e.entity_category
       && !isConfigSwitch(e.entity_id)
@@ -56,11 +60,28 @@ export function deviceChannels(device: HADevice, states: States): Channel[] {
     .sort((a, b) =>
       a.rank - b.rank
       || (a.num ?? Infinity) - (b.num ?? Infinity)
-      || (a.e.entity_id < b.e.entity_id ? -1 : a.e.entity_id > b.e.entity_id ? 1 : 0));
+      || (a.e.entity_id < b.e.entity_id ? -1 : a.e.entity_id > b.e.entity_id ? 1 : 0))
+    .map(({ e }, i) => ({ index: i + 1, kind: e.domain as ChannelKind, entityId: e.entity_id }));
+}
+
+/** The entity the tile treats as the device's on/off: the first light / switch
+ *  channel. When there is none, a config switch (BLE gateway) with no
+ *  entity_category is still returned, as it always was — a channel it is not, but
+ *  a device whose only switch is that one keeps its button. */
+export function primarySwitchId(device: HADevice, states: States): string | null {
+  const c = outputChannels(device, states).find(ch => ch.kind === 'light' || ch.kind === 'switch');
+  if (c) return c.entityId;
+  const cfg = device.entities.find(e => e.domain === 'switch' && !e.entity_category
+    && isConfigSwitch(e.entity_id) && !!states[e.entity_id]);
+  return cfg ? cfg.entity_id : null;
+}
+
+export function deviceChannels(device: HADevice, states: States): Channel[] {
+  const outputs = outputChannels(device, states);
 
   if (!outputs.length) {
     // Input-only hardware (i3 / i4 / UNI): the inputs are all there is.
-    return detectInputChannels(device, states as Parameters<typeof detectInputChannels>[1]).map((c, i) => ({
+    return detectInputChannels(device, states).map((c, i) => ({
       index: i + 1, kind: 'input' as const, entityId: c.entityId,
     }));
   }
@@ -76,12 +97,10 @@ export function deviceChannels(device: HADevice, states: States): Channel[] {
     return list.find(s => outputChannelNumber(s.entity_id) === num)?.entity_id;
   };
 
-  return outputs.map(({ e, num }, i) => {
-    const ch: Channel = { index: i + 1, kind: e.domain as ChannelKind, entityId: e.entity_id };
+  return outputs.map(ch => {
+    const num = outputChannelNumber(ch.entityId);
     const power = pick(powers, num);
     const energy = pick(energies, num);
-    if (power) ch.power = power;
-    if (energy) ch.energy = energy;
-    return ch;
+    return { ...ch, ...(power ? { power } : {}), ...(energy ? { energy } : {}) };
   });
 }

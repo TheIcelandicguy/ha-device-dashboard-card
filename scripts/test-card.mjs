@@ -2410,11 +2410,23 @@ try {
     eq('a config switch is never a channel', chn.deviceChannels(dev('c', cfgEnts), S(cfgEnts)), []);
     ok('isConfigSwitch names the BLE gateway toggle', chn.isConfigSwitch('switch.x_aioshelly_ble_integration') && !chn.isConfigSwitch('switch.x_switch_0'));
 
+    // A config-only switch is not a channel, but the card's primary pick keeps it, as before.
+    eq('a config-only switch is still the primary pick', chn.primarySwitchId(dev('c2', cfgEnts.slice(1)), S(cfgEnts.slice(1))), 'switch.c_aioshelly_ble_integration');
+    eq('but a real relay beats it', chn.primarySwitchId(dev('c3', [...cfgEnts.slice(1), E('switch.c_switch_0')]), S([...cfgEnts.slice(1), E('switch.c_switch_0')])), 'switch.c_switch_0');
+    eq('outputChannels carries no inputs, power or energy',
+      chn.outputChannels(dev('pm', pmEnts), S(pmEnts, pmCls)), [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0' }]);
+    eq('outputChannels of an i4 is empty', chn.outputChannels(dev('i4', i4e), S(i4e, i4cls)), []);
+
     // renamed ids carry no channel number: keep them all, entity_id order
     const rn = [E('switch.zeta_lamp'), E('switch.alpha_lamp'), E('switch.mid_lamp')];
     eq('outputs with renamed ids are all kept, in entity_id order',
       chn.deviceChannels(dev('rn', rn), S(rn)).map(c => c.entityId),
       ['switch.alpha_lamp', 'switch.mid_lamp', 'switch.zeta_lamp']);
+
+    const mx = [E('switch.kitchen'), E('switch.x_switch_1'), E('sensor.x_switch_1_power'), E('sensor.k_power')];
+    const mxc = chn.deviceChannels(dev('mx', mx), S(mx, { 'sensor.x_switch_1_power': 'power', 'sensor.k_power': 'power' }));
+    eq('a numbered id sorts before a renamed one', mxc.map(c => c.entityId), ['switch.x_switch_1', 'switch.kitchen']);
+    eq('the renamed one has no power', [mxc[0].power, mxc[1].power], ['sensor.x_switch_1_power', undefined]);
 
     // every fixture device: first channel == the old primary-switch pick
     const { devices: rows } = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8'));
@@ -2431,7 +2443,8 @@ try {
       const old = ents
         .filter(e => (e.domain === 'switch' || e.domain === 'light') && !e.entity_category)
         .sort((a, b) => oldRank(a) - oldRank(b))[0];
-      const mine = chn.deviceChannels(d, states).find(c => c.kind === 'light' || c.kind === 'switch');
+      const mineId = chn.primarySwitchId(d, states);
+      const mine = mineId ? { entityId: mineId } : null;
       if (!old) { if (mine) bad.push(`${row.name}: gained ${mine.entityId}`); return; }
       compared++;
       if (!mine || mine.entityId !== old.entity_id) bad.push(`${row.name}: old ${old.entity_id} new ${mine?.entityId}`);

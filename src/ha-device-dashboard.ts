@@ -45,7 +45,7 @@ import {
   getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
-import { deviceChannels } from './channels';
+import { outputChannels, primarySwitchId } from './channels';
 import type { ChannelKind } from './channels';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
@@ -883,13 +883,9 @@ export class HADeviceDashboard extends LitElement {
     entityId: string; isOn: boolean; brightness?: number;
     colorModes?: string[]; rgbColor?: [number, number, number]; whiteValue?: number;
   } | null {
-    // The channel order (a light, then a relay-shaped switch, then the rest; config
-    // toggles and entity_category entities excluded) lives in channels.ts.
-    const states = this.hass.states as never;
-    const candidates = deviceChannels(device, states)
-      .filter(c => c.kind === 'light' || c.kind === 'switch')
-      .map(c => device.entities.find(e => e.entity_id === c.entityId))
-      .filter((e): e is HAEntity => !!e);
+    // Which entity is "the" on/off lives in channels.ts (order, config-toggle fallback).
+    const pickedId = primarySwitchId(device, this.hass.states);
+    const candidates = pickedId ? device.entities.filter(e => e.entity_id === pickedId) : [];
     for (const e of candidates) {
       const s = this.hass.states[e.entity_id];
       if (!s) continue;
@@ -923,7 +919,7 @@ export class HADeviceDashboard extends LitElement {
 
   /** The entity of the device's first channel of one kind, via channels.ts. */
   private _firstChannel(device: HADevice, kind: ChannelKind): HAEntity | undefined {
-    const c = deviceChannels(device, this.hass.states as never).find(ch => ch.kind === kind);
+    const c = outputChannels(device, this.hass.states).find(ch => ch.kind === kind);
     return c ? device.entities.find(e => e.entity_id === c.entityId) : undefined;
   }
 
