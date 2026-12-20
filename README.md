@@ -955,6 +955,7 @@ room or a device can switch off a design set above it.
 | `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline) |
 | `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve` |
 | `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up |
+| `spacer` | Flexible empty space |
 
 Without `min` / `max`, a `brightness` or `cover` slider runs 0–100 in steps of 1,
 and a `climate` slider uses the thermostat's own `min_temp`, `max_temp` and
@@ -963,7 +964,6 @@ thermostat tile does). A brightness slider dragged to 0 sets 1 % — like the no
 light tile's slider, it dims and never switches off; bind a `toggle` for that.
 `min` must be below `max`. Readings that are words — On / Off, Open / Closed,
 Online / Offline, Up to date — are in the dashboard's language.
-| `spacer` | Flexible empty space |
 
 A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A
 fixed entity is drawn even when it is missing (as `—`); a role the device does not
@@ -997,7 +997,7 @@ Roles a device has **once per channel**:
 A device's channels are its lights, switches, covers, valves and thermostats: lights
 first, then relay-shaped switches (`…_switch_0`, `…_relay`, `…_output`), then the
 rest, each group in the order Home Assistant registered the entities — normally
-channel 0 first, and that order survives renaming an entity. Channel 1 is always the
+channel 0 first, and that order survives renaming an entity. Channel 1 is normally the
 entity the normal tile treats as the device's on/off (an input-only device has one
 channel per input). On a channel
 role, `channel: 2` means the second channel, counting from 1; without it a node
