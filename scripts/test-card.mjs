@@ -2592,6 +2592,8 @@ try {
     accepts('accepts a bar', design(row({ type: 'bar', role: 'power', min: 0, max: 100, orientation: 'vertical' })));
     accepts('accepts a badge', design(row({ type: 'badge', text: 'New' })));
     accepts('accepts a toggle on state', design(row({ type: 'toggle', role: 'state' })));
+    accepts('accepts a toggle on input (a press)', design(row({ type: 'toggle', role: 'input' })));
+    accepts('accepts a toggle on input inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] })));
     accepts('accepts a slider on brightness', design(row({ type: 'slider', role: 'brightness' })));
     accepts('accepts a full design',
       { name: 'x', applies_to: ['relay', 'dimmer'], root: row({ type: 'spacer', style: { grow: 4, gap: 32, padding: 0, align: 'center', justify: 'between' } }),
@@ -2616,7 +2618,12 @@ try {
     rejects('channel with a fraction', design(row({ type: 'value', role: 'power', channel: 1.5 })), 'root.children[0].channel');
     rejects('channel inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'value', role: 'power', channel: 1 }] })), 'root.children[0].children[0].channel');
     rejects('both role and entity', design(row({ type: 'value', role: 'power', entity: 'sensor.x' })), 'root.children[0].entity');
-    rejects('toggle on a role other than state', design(row({ type: 'toggle', role: 'power' })), 'root.children[0].role');
+    rejects('toggle on a role other than state or input: power', design(row({ type: 'toggle', role: 'power' })), 'root.children[0].role');
+    rejects('toggle on a role other than state or input: brightness', design(row({ type: 'toggle', role: 'brightness' })), 'root.children[0].role');
+    rejects('toggle on a device role', design(row({ type: 'toggle', role: 'battery' })), 'root.children[0].role');
+    eq('the toggle rule names both roles it allows',
+      (() => { const r = dv.validateDesign(design(row({ type: 'toggle', role: 'power' }))); return r.ok ? '' : r.errors[0].message; })(),
+      'a toggle can only be bound to the state or input role');
     rejects('slider on a role other than brightness/cover/climate', design(row({ type: 'slider', role: 'state' })), 'root.children[0].role');
     rejects('value with neither role nor entity', design(row({ type: 'value' })), 'root.children[0]');
     rejects('bar with neither role nor entity', design(row({ type: 'bar' })), 'root.children[0]');
@@ -2777,6 +2784,14 @@ try {
       const atRoot = { root: { type: 'each', of: 'channels', children: [{ type: 'icon', role: 'state' }] } };
       eq('an each at the root yields a column of groups, or null when no channel draws',
         [ex(atRoot, p2, p2S).x.root?.type, ex(atRoot, p2, p2S).x.root?.children?.length, ex(atRoot, ht, htS).x.root], ['column', 2, null]);
+    }
+
+    {
+      const press = { root: row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] }) };
+      const { c, x } = ex(press, i4, i4S);
+      eq('a toggle bound to input is kept on an i4, one per channel, and it does not fall back',
+        [c.ok, (x.root?.children ?? []).map(g => g.children?.map(k => [k.type, k.role, k.entityId])), x.bound, xp.shouldFallBack(c, x, 'input')],
+        [true, [0, 1, 2, 3].map(n => [['toggle', 'input', `binary_sensor.i4_input_${n}`]]), 4, false]);
     }
 
     {

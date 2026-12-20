@@ -2,6 +2,7 @@ import { LitElement, html, svg, css, unsafeCSS, TemplateResult, nothing } from '
 import { customElement, property, state } from 'lit/decorators.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { html as staticHtml, unsafeStatic, type StaticValue } from 'lit/static-html.js';
 import { HomeAssistant, fireEvent } from 'custom-card-helpers';
 import { HADeviceDashboardConfig, HADevice, TileBlockId, DeviceProfileResult, EntityAnimationType, TileStyle, PowerMonitorVariant, HassAttrs, ViewConfig, CustomStyleDef, TileLayout, EnergyPeriod, DetailHistoryRange, InputActionConfig, InputHoldConfig, AreaStyle, HAEntity } from './types';
 import type { LovelaceCardConfig } from 'custom-card-helpers';
@@ -64,6 +65,16 @@ const MIN_DIM = 3;
 /** How long a single tap waits to see if a second one follows. Only applied to
  *  channels that actually have a double_tap_action to disambiguate against. */
 const DOUBLE_TAP_MS = 250;
+
+/** The whitespace a tile shell's template carries before the tile, after its
+ *  opening tag and before its closing tag. Each shell used to be its own literal
+ *  template, and `innerHTML` keeps those text nodes, so one shared template
+ *  takes them as static parts: merged into the template's static strings, the
+ *  rendered DOM is exactly what each literal produced. */
+type ShellSpacing = readonly [lead: StaticValue, open: StaticValue, close: StaticValue];
+const SHELL_BLOCK: ShellSpacing = [unsafeStatic('\n        '), unsafeStatic('\n          '), unsafeStatic('\n        ')];
+const SHELL_ALT: ShellSpacing = [unsafeStatic(''), unsafeStatic('\n      '), unsafeStatic('\n    ')];
+const SHELL_TIGHT: ShellSpacing = [unsafeStatic(''), unsafeStatic(''), unsafeStatic('')];
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -3363,20 +3374,23 @@ export class HADeviceDashboard extends LitElement {
       tileStyleObj['--sc-tile-bg-image-sz'] = sz === 'stretch' ? '100% 100%' : (sz ?? 'cover');
     }
 
+    // The shell's classes for every style but the adaptive one (which has always
+    // listed them in another order — kept, so its markup does not change).
+    const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
+
+    // A tile design, when the config has any. Absent `designs` costs this one
+    // falsy check; a device with no design, or one that falls back, carries on.
+    if (this._config.designs && this._hasDesigns()) {
+      const designed = this._renderDesignedTile(device, cin, areaKey, `${base} tile--designed`, tileStyleObj);
+      if (designed) return designed;
+    }
+
     // Priority: device tile_style → type → area tile_style → active view → global
     // default → per-profile default (only when smart_tile_styles is enabled).
     // Resolved by the cascade, from the same input showEl / the preset / the
     // variant below use: this was an inline copy of that ladder with its own
     // idea of the area, so a Favourites or No Room tile could draw one style
     // and resolve its parts against another.
-    // A tile design, when the config has any. Absent `designs` costs this one
-    // falsy check; a device with no design, or one that falls back, carries on.
-    if (this._config.designs && this._hasDesigns()) {
-      const designed = this._renderDesignedTile(device, cin, areaKey,
-        `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable tile--designed`, tileStyleObj);
-      if (designed) return designed;
-    }
-
     const rawStyle = cascade.rawTileStyle(cin);
     // Saved custom style → its base built-in style + config layer.
     const { base: baseStyle } = this._resolveCustomStyle(rawStyle);
@@ -3391,43 +3405,49 @@ export class HADeviceDashboard extends LitElement {
       const blockRows = normalizeTileLayout(blockLayout)!;
       const areaAccent = this._tileAccent(device, areaKey);
       const blockCtx = this._buildTileCtx(device, profile, areaAccent, areaKey);
-      return html`
-        <div class="tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}" style=${styleMap(tileStyleObj)}
-          tabindex="0"
-          @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-          @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-          @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-          @pointercancel=${() => this._onTilePointerCancel()}
-          @pointerleave=${() => this._onTilePointerLeave()}
-          @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
-          ${repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
-            ? renderBlockTile(blockCtx, r[0])
-            : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`)}
-        </div>`;
+      return this._tileShell(device, areaKey,
+        `tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}`, tileStyleObj,
+        repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
+          ? renderBlockTile(blockCtx, r[0])
+          : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`),
+        SHELL_BLOCK);
     }
 
     // Alt styles — shared setup
     const accent    = this._tileAccent(device, areaKey);
-    const base      = `tile tile-${tileSize} ${!online ? 'offline' : ''} tile--clickable`;
     const altCtx    = () => this._buildTileCtx(device, profile, accent, areaKey);
 
-    return html`<div class="${base}" style=${styleMap(tileStyleObj)}
-      tabindex="0"
-      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-      @pointercancel=${() => this._onTilePointerCancel()}
-      @pointerleave=${() => this._onTilePointerLeave()}
-      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>
-      ${style === 'power-monitor'   ? renderPowerMonitorTile(altCtx(), variant)
+    return this._tileShell(device, areaKey, base, tileStyleObj,
+      style === 'power-monitor'   ? renderPowerMonitorTile(altCtx(), variant)
       : style === 'light-control'   ? renderLightControlTile(altCtx())
       : style === 'climate-control' ? renderClimateControlTile(altCtx())
       : style === 'cover-control'   ? renderCoverControlTile(altCtx())
       : style === 'sensor-card'     ? renderSensorCardTile(altCtx())
       : style === 'input-control'   ? renderInputControlTile(altCtx())
       : style === 'scene-button'    ? renderSceneButtonTile(altCtx())
-      : nothing}
-    </div>`;
+      : nothing,
+      SHELL_ALT);
+  }
+
+  /**
+   * The tile element every style draws into — classes, style, focus and the
+   * tap / long-press / keyboard handlers. One template, so a handler or an
+   * attribute added here reaches every style; `spacing` only reproduces the
+   * whitespace each style's markup has always had (see `ShellSpacing`).
+   */
+  private _tileShell(
+    device: HADevice, areaKey: string | undefined, cls: string,
+    styleObj: Record<string, string>, body: unknown, spacing: ShellSpacing,
+  ): TemplateResult {
+    const [lead, open, close] = spacing;
+    return staticHtml`${lead}<div class="${cls}" style=${styleMap(styleObj)}
+      tabindex="0"
+      @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
+      @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
+      @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
+      @pointercancel=${() => this._onTilePointerCancel()}
+      @pointerleave=${() => this._onTilePointerLeave()}
+      @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${open}${body}${close}</div>`;
   }
 
   // ── Designed tiles ─────────────────────────────────────────────────────────
@@ -3476,14 +3496,7 @@ export class HADeviceDashboard extends LitElement {
         if (shouldFallBack(compiled, expanded, cin.profile)) return null;
         body = renderDesign(expanded, this._designActions);
       }
-      return html`<div class="${cls}" style=${styleMap(tileStyleObj)}
-        tabindex="0"
-        @keydown=${(e: KeyboardEvent) => this._onTileKeydown(device, e, areaKey)}
-        @pointerdown=${(e: PointerEvent) => this._onTilePointerDown(device, e)}
-        @pointerup=${(e: PointerEvent) => this._onTilePointerUp(device, e, areaKey)}
-        @pointercancel=${() => this._onTilePointerCancel()}
-        @pointerleave=${() => this._onTilePointerLeave()}
-        @pointermove=${(e: PointerEvent) => this._onTilePointerMove(e)}>${body}</div>`;
+      return this._tileShell(device, areaKey, cls, tileStyleObj, body, SHELL_TIGHT);
     } catch (err) {
       if (!this._designFailureLogged) {
         this._designFailureLogged = true;
