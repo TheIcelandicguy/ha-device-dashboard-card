@@ -179,6 +179,11 @@ export class HddDzWorkbench extends LitElement {
 
   protected updated(): void {
     void this._syncCard();
+    // The picker shows the chosen device even after the user picked another
+    // option once (a picked option is "dirty": its `selected` attribute no
+    // longer decides).
+    const picker = this.renderRoot.querySelector<HTMLSelectElement>('#dz-device');
+    if (picker && picker.dataset.value && picker.value !== picker.dataset.value) picker.value = picker.dataset.value;
     // Once the shell has handed the edited design back.
     if (this._focusSelection && this._focusSelection === this.design) {
       this._focusSelection = undefined;
@@ -341,6 +346,9 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _press(e: PointerEvent, d: Omit<Drag, 'pointerId' | 'el' | 'x0' | 'y0' | 'active'>): void {
+    // A drag whose captured element left the DOM got its lostpointercapture at
+    // the document, not here; it must not block this press.
+    if (this._drag && !this._drag.el.isConnected) this._endDrag();
     if (e.button !== 0 || this._drag) return;
     const el = e.currentTarget as Element;
     try { el.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over it */ }
@@ -418,6 +426,13 @@ export class HddDzWorkbench extends LitElement {
     else this._commit(movePart(this.design, d.from!, target.parentPath, target.index));
   };
 
+  /** Capture lost without a pointerup (the element went away, or the browser
+   *  took the pointer): the drag ends, so it cannot block every later press.
+   *  On a normal release this arrives after pointerup, when the drag is gone. */
+  private _onLostCapture = (e: PointerEvent): void => {
+    if (this._drag && e.pointerId === this._drag.pointerId) this._endDrag();
+  };
+
   private _endDrag(): void {
     const d = this._drag;
     if (d) { try { d.el.releasePointerCapture(d.pointerId); } catch { /* already released */ } }
@@ -478,6 +493,7 @@ export class HddDzWorkbench extends LitElement {
                 title="Drag onto the tile, or press Enter to add it"
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+                @lostpointercapture=${this._onLostCapture}
                 @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
             : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
         })}
@@ -489,7 +505,7 @@ export class HddDzWorkbench extends LitElement {
     return html`
       <div class="picker">
         <label for="dz-device">Device</label>
-        <select id="dz-device" ?disabled=${!list.length}
+        <select id="dz-device" data-value=${this._deviceId} ?disabled=${!list.length}
           @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._settled = false; }}>
           ${list.length ? list.map(d => html`
             <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
@@ -535,7 +551,8 @@ export class HddDzWorkbench extends LitElement {
             <div class="tile-host"></div>
             <div class="overlay" tabindex="0" role="group" aria-label="Tile preview" aria-describedby="dz-tile-help"
               @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
-              @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}>
+              @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+              @lostpointercapture=${this._onLostCapture}>
               ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
               ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
             </div>

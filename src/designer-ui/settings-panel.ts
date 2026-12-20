@@ -23,6 +23,7 @@
 import { LitElement, html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
 import { isContainer, nodeLabel, roleLabel, stylePatch, toggleRoles, valueRoles } from './bench-model';
@@ -53,6 +54,21 @@ export class HddDzSettings extends LitElement {
     this._patch(stylePatch(this.node, key, value));
   }
 
+  /**
+   * Each select shows what the node has. `?selected` on the options is not
+   * enough: once the user picks an option it is "dirty" (HTML spec), and adding
+   * `selected` to it later no longer selects it — so moving between two parts
+   * of one type could show the other part's value, or Default. After every
+   * render each select's own `value` is set from its `data-value`, once the
+   * options it needs exist.
+   */
+  protected updated(): void {
+    for (const sel of this.renderRoot.querySelectorAll<HTMLSelectElement>('select[data-value]')) {
+      const want = sel.dataset.value ?? '';
+      if (sel.value !== want) sel.value = want;
+    }
+  }
+
   /** A `<select>` whose first option ("Default") clears the key. */
   private _select(id: string, label: string, value: string | undefined,
     options: ReadonlyArray<{ value: string; label: string }>, onPick: (v: string | undefined) => void,
@@ -60,7 +76,7 @@ export class HddDzSettings extends LitElement {
     return html`
       <div class="field">
         <label for=${id}>${label}</label>
-        <select id=${id} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; onPick(v === '' ? undefined : v); }}>
+        <select id=${id} data-value=${value ?? ''} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; onPick(v === '' ? undefined : v); }}>
           ${withDefault ? html`<option value="" ?selected=${value === undefined}>Default</option>` : nothing}
           ${options.map(o => html`<option value=${o.value} ?selected=${o.value === value}>${o.label}</option>`)}
         </select>
@@ -92,7 +108,7 @@ export class HddDzSettings extends LitElement {
       ${own ? html`
         <div class="field">
           <label for="dz-set-text">Text</label>
-          <input id="dz-set-text" type="text" autocomplete="off" .value=${n.text ?? ''}
+          <input id="dz-set-text" type="text" autocomplete="off" .value=${live(n.text ?? '')}
             @change=${(e: Event) => this._patch({ text: (e.target as HTMLInputElement).value })}>
         </div>` : nothing}
       ${this._size(n)}`;
@@ -103,7 +119,7 @@ export class HddDzSettings extends LitElement {
       ${this._roleSelect(n, valueRoles(roles, n.role))}
       <div class="field">
         <label for="dz-set-unit">Unit</label>
-        <input id="dz-set-unit" type="text" autocomplete="off" placeholder="The device's own" .value=${n.unit ?? ''}
+        <input id="dz-set-unit" type="text" autocomplete="off" placeholder="The device's own" .value=${live(n.unit ?? '')}
           @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); this._patch({ unit: v || undefined }); }}>
       </div>
       ${this._size(n)}`;
@@ -114,7 +130,7 @@ export class HddDzSettings extends LitElement {
     return html`
       <div class="field">
         <label for="dz-set-gap">Gap <span class="hint">px, 0–32</span></label>
-        <input id="dz-set-gap" type="number" min="0" max="32" step="1" placeholder="Default" .value=${gap === undefined ? '' : String(gap)}
+        <input id="dz-set-gap" type="number" min="0" max="32" step="1" placeholder="Default" .value=${live(gap === undefined ? '' : String(gap))}
           @change=${(e: Event) => {
             const raw = (e.target as HTMLInputElement).value.trim();
             const v = Number(raw);
