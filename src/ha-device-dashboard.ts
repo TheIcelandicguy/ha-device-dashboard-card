@@ -3,7 +3,7 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { HomeAssistant, fireEvent } from 'custom-card-helpers';
-import { HADeviceDashboardConfig, HADevice, TileBlockId, DeviceProfileResult, EntityAnimationType, TileStyle, PowerMonitorVariant, HassAttrs, ViewConfig, CustomStyleDef, TileLayout, EnergyPeriod, DetailHistoryRange, InputActionConfig, InputHoldConfig, AreaStyle } from './types';
+import { HADeviceDashboardConfig, HADevice, TileBlockId, DeviceProfileResult, EntityAnimationType, TileStyle, PowerMonitorVariant, HassAttrs, ViewConfig, CustomStyleDef, TileLayout, EnergyPeriod, DetailHistoryRange, InputActionConfig, InputHoldConfig, AreaStyle, HAEntity } from './types';
 import type { LovelaceCardConfig } from 'custom-card-helpers';
 import { BUNDLED_FONT_CSS } from './fonts';
 import { cdnFontHref, usesCdnFont } from './font-options';
@@ -45,6 +45,8 @@ import {
   getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
+import { deviceChannels } from './channels';
+import type { ChannelKind } from './channels';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
@@ -877,33 +879,17 @@ export class HADeviceDashboard extends LitElement {
     return found ? total : null;
   }
 
-  /** A switch entity that is a device config toggle, not the load relay — e.g.
-   *  the Shelly Bluetooth-gateway enable (`aioshelly_ble_integration`). These
-   *  must never be treated as the tile's primary on/off. */
-  private static _isConfigSwitch(entityId: string): boolean {
-    return /aioshelly_ble|ble_integration|bluetooth_gateway/i.test(entityId);
-  }
-
   private _getPrimarySwitch(device: HADevice): {
     entityId: string; isOn: boolean; brightness?: number;
     colorModes?: string[]; rgbColor?: [number, number, number]; whiteValue?: number;
   } | null {
-    // Rank candidates so the load relay wins over a config toggle: a light, or a
-    // relay-shaped switch id, ranks above a plain switch, which ranks above a
-    // config toggle (BLE gateway etc.). Fixes 1PMs that expose both a relay
-    // (`_switch_0`, on) and a BLE toggle (`_aioshelly_ble_integration`, off).
-    const rank = (e: { domain: string; entity_id: string }): number => {
-      if (e.domain === 'light') return 0;
-      if (HADeviceDashboard._isConfigSwitch(e.entity_id)) return 3;
-      if (/_switch_\d|_relay|_output/i.test(e.entity_id)) return 1;
-      return 2;
-    };
-    // An entity_category marks a setting or a diagnostic (child lock, LED mode),
-    // never the load: it is not a candidate at all, so a sensor-only device
-    // whose one switch is a config toggle gets no on/off button.
-    const candidates = device.entities
-      .filter(e => (e.domain === 'switch' || e.domain === 'light') && !e.entity_category && this.hass.states[e.entity_id])
-      .sort((a, b) => rank(a) - rank(b));
+    // The channel order (a light, then a relay-shaped switch, then the rest; config
+    // toggles and entity_category entities excluded) lives in channels.ts.
+    const states = this.hass.states as never;
+    const candidates = deviceChannels(device, states)
+      .filter(c => c.kind === 'light' || c.kind === 'switch')
+      .map(c => device.entities.find(e => e.entity_id === c.entityId))
+      .filter((e): e is HAEntity => !!e);
     for (const e of candidates) {
       const s = this.hass.states[e.entity_id];
       if (!s) continue;
@@ -935,8 +921,14 @@ export class HADeviceDashboard extends LitElement {
     return null;
   }
 
+  /** The entity of the device's first channel of one kind, via channels.ts. */
+  private _firstChannel(device: HADevice, kind: ChannelKind): HAEntity | undefined {
+    const c = deviceChannels(device, this.hass.states as never).find(ch => ch.kind === kind);
+    return c ? device.entities.find(e => e.entity_id === c.entityId) : undefined;
+  }
+
   private _getTrv(device: HADevice): TrvInfo | null {
-    const ent = device.entities.find(e => e.domain === 'climate');
+    const ent = this._firstChannel(device, 'climate');
     if (!ent) return null;
     const s = this.hass.states[ent.entity_id];
     if (!s) return null;
@@ -968,7 +960,7 @@ export class HADeviceDashboard extends LitElement {
   }
 
   private _getCover(device: HADevice): CoverInfo | null {
-    const ent = device.entities.find(e => e.domain === 'cover');
+    const ent = this._firstChannel(device, 'cover');
     if (!ent) return null;
     const s = this.hass.states[ent.entity_id];
     if (!s) return null;
@@ -976,7 +968,7 @@ export class HADeviceDashboard extends LitElement {
   }
 
   private _getValve(device: HADevice): ValveInfo | null {
-    const ent = device.entities.find(e => e.domain === 'valve');
+    const ent = this._firstChannel(device, 'valve');
     if (!ent) return null;
     const s = this.hass.states[ent.entity_id];
     if (!s) return null;

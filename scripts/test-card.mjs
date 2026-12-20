@@ -172,7 +172,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -191,6 +191,7 @@ try {
   const sk  = req(join(process.cwd(), OUT, 'sensor-keys.js'));
   const rf  = req(join(process.cwd(), OUT, 'room-filter.js'));
   const vf  = req(join(process.cwd(), OUT, 'view-filter.js'));
+  const chn = req(join(process.cwd(), OUT, 'channels.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -2355,6 +2356,88 @@ try {
       { a: 1, b: null, c: false, d: '' });
     eq('a block of only unset keys is empty, so its entry can go',
       Object.keys(ig.dropUndefined({ theme: undefined, radio_stations: undefined })).length, 0);
+  }
+
+  // ── channels ────────────────────────────────────────────────────────────────
+  console.log('\nchannels — deviceChannels');
+  {
+    const E = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {}, ...extra });
+    const dev = (name, entities) => ({ device_id: name, name, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
+    const S = (entities, cls = {}) => Object.fromEntries(entities.map(e =>
+      [e.entity_id, { state: 'on', attributes: cls[e.entity_id] ? { device_class: cls[e.entity_id] } : {} }]));
+
+    // 1PM
+    const pmEnts = [
+      E('binary_sensor.pm_input_0_input'), E('switch.pm_switch_0'),
+      E('sensor.pm_switch_0_power'), E('sensor.pm_switch_0_energy'),
+      E('switch.pm_aioshelly_ble_integration'), E('button.pm_reboot', { entity_category: 'config' }),
+    ];
+    const pmCls = { 'sensor.pm_switch_0_power': 'power', 'sensor.pm_switch_0_energy': 'energy', 'binary_sensor.pm_input_0_input': 'power' };
+    const pm = chn.deviceChannels(dev('pm', pmEnts), S(pmEnts, pmCls));
+    eq('a 1PM has one switch channel with its power and energy', pm,
+      [{ index: 1, kind: 'switch', entityId: 'switch.pm_switch_0', power: 'sensor.pm_switch_0_power', energy: 'sensor.pm_switch_0_energy' }]);
+
+    // 2PM, entities listed out of order
+    const p2 = [
+      E('switch.x_switch_1'), E('switch.x_switch_0'),
+      E('sensor.x_switch_1_power'), E('sensor.x_switch_0_power'),
+    ];
+    const p2c = chn.deviceChannels(dev('x', p2), S(p2, { 'sensor.x_switch_1_power': 'power', 'sensor.x_switch_0_power': 'power' }));
+    eq('a 2PM has two channels in number order, each with its own power',
+      p2c.map(c => [c.index, c.entityId, c.power]),
+      [[1, 'switch.x_switch_0', 'sensor.x_switch_0_power'], [2, 'switch.x_switch_1', 'sensor.x_switch_1_power']]);
+
+    // RGBW2 in two-light mode
+    const rg = [E('light.rg_light_0'), E('light.rg_light_1'), E('sensor.rg_power')];
+    const rgc = chn.deviceChannels(dev('rg', rg), S(rg, { 'sensor.rg_power': 'power' }));
+    eq('an RGBW2 with two lights has two light channels', rgc.map(c => [c.kind, c.entityId]),
+      [['light', 'light.rg_light_0'], ['light', 'light.rg_light_1']]);
+    eq('and a multi-channel device leaves an unmatched power undefined', rgc.map(c => c.power), [undefined, undefined]);
+
+    // i4
+    const i4e = [
+      E('binary_sensor.i4_input_0'), E('binary_sensor.i4_input_1'), E('binary_sensor.i4_input_2'), E('binary_sensor.i4_input_3'),
+      E('event.i4_input_0'), E('event.i4_input_1'), E('event.i4_input_2'), E('event.i4_input_3'),
+    ];
+    const i4cls = Object.fromEntries(i4e.filter(e => e.domain === 'binary_sensor').map(e => [e.entity_id, 'power']));
+    const i4c = chn.deviceChannels(dev('i4', i4e), S(i4e, i4cls));
+    eq('an i4 has four input channels and no output', i4c.map(c => c.kind), ['input', 'input', 'input', 'input']);
+    eq('numbered 1..4', i4c.map(c => c.index), [1, 2, 3, 4]);
+
+    ok('a 1PM\'s inputs are not channels', !pm.some(c => c.kind === 'input' || c.entityId.includes('input')));
+
+    const cfgEnts = [E('switch.c_switch_0', { entity_category: 'config' }), E('switch.c_aioshelly_ble_integration')];
+    eq('a config switch is never a channel', chn.deviceChannels(dev('c', cfgEnts), S(cfgEnts)), []);
+    ok('isConfigSwitch names the BLE gateway toggle', chn.isConfigSwitch('switch.x_aioshelly_ble_integration') && !chn.isConfigSwitch('switch.x_switch_0'));
+
+    // renamed ids carry no channel number: keep them all, entity_id order
+    const rn = [E('switch.zeta_lamp'), E('switch.alpha_lamp'), E('switch.mid_lamp')];
+    eq('outputs with renamed ids are all kept, in entity_id order',
+      chn.deviceChannels(dev('rn', rn), S(rn)).map(c => c.entityId),
+      ['switch.alpha_lamp', 'switch.mid_lamp', 'switch.zeta_lamp']);
+
+    // every fixture device: first channel == the old primary-switch pick
+    const { devices: rows } = JSON.parse(readFileSync(join('scripts', 'fixtures', 'detection-devices.json'), 'utf8'));
+    // The ranking `_getPrimarySwitch` used before it moved into channels.ts.
+    const oldRank = (e) => e.domain === 'light' ? 0
+      : /aioshelly_ble|ble_integration|bluetooth_gateway/i.test(e.entity_id) ? 3
+      : /_switch_\d|_relay|_output/i.test(e.entity_id) ? 1 : 2;
+    let compared = 0; const bad = [];
+    rows.forEach((row, i) => {
+      const ents = row.entities.map(e => ({ entity_id: e.entity_id, domain: e.domain, state: 'on',
+        attributes: e.attributes ?? {}, entity_category: e.entity_category }));
+      const d = { device_id: 'f' + i, name: row.name, integration: row.integration, isShelly: true, entities: ents };
+      const states = Object.fromEntries(ents.map(e => [e.entity_id, { state: 'on', attributes: e.attributes }]));
+      const old = ents
+        .filter(e => (e.domain === 'switch' || e.domain === 'light') && !e.entity_category)
+        .sort((a, b) => oldRank(a) - oldRank(b))[0];
+      const mine = chn.deviceChannels(d, states).find(c => c.kind === 'light' || c.kind === 'switch');
+      if (!old) { if (mine) bad.push(`${row.name}: gained ${mine.entityId}`); return; }
+      compared++;
+      if (!mine || mine.entityId !== old.entity_id) bad.push(`${row.name}: old ${old.entity_id} new ${mine?.entityId}`);
+    });
+    ok('the first channel is the primary switch for every fixture device', bad.length === 0 && compared > 20,
+      `${compared} compared; ${bad.join('; ')}`);
   }
 
 } finally {

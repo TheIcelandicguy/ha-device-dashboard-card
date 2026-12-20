@@ -5,6 +5,7 @@ import { formatPower, getIntegrationLabel, isPrivateIp, delegatableEntities, DEL
 import type { EntityAnimationType, TileBlockId, HassAttrs } from '../types';
 import type { TileCtx, SensorChip } from './tile-context';
 import { renderInputRow, renderEffectPicker } from './tile-parts';
+import { deviceChannels } from '../channels';
 import { isEntityKey } from '../sensor-keys';
 import * as cascade from '../cascade';
 import { t, tOr } from '../localize';
@@ -331,9 +332,9 @@ export function renderBlockTile(ctx: TileCtx, blockId: TileBlockId): TemplateRes
     }
 
     case 'relay_channels': {
-      const relayEnts = device.entities.filter(e =>
-        e.domain === 'switch' && /_(switch|relay|channel)_\d/.test(e.entity_id)
-      );
+      const relayEnts = deviceChannels(device, hass.states as never)
+        .filter(c => c.kind === 'switch' && /_(switch|relay|channel)_\d/.test(c.entityId))
+        .map(c => ({ entity_id: c.entityId }));
       if (relayEnts.length <= 1) return html``;
       return html`
         <div class="relay-channels" @click=${(e: Event) => e.stopPropagation()}>

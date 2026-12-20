@@ -1869,7 +1869,7 @@ function isInputEvent(e: HAEntity): boolean {
 
 /** Channel number as the integration names it — `channel_1` → 1, `input_2` → 2.
  *  HA's own friendly name uses the same number, so it is NOT shifted by one. */
-function channelNumber(entityId: string): number | null {
+export function channelNumber(entityId: string): number | null {
   const m = entityId.match(/(?:input|channel|button)[_\s]*(\d+)/i);
   return m ? parseInt(m[1], 10) : null;
 }
@@ -1921,7 +1921,7 @@ export function shellyHostname(device: HADevice): string | undefined {
 
 /** Channel number of an OUTPUT entity — `switch_0`, `relay_1`, `light_0`,
  *  `channel_2` (Gen1 names its relays by channel too). */
-function outputChannelNumber(entityId: string): number | null {
+export function outputChannelNumber(entityId: string): number | null {
   const m = entityId.match(/(?:switch|relay|light|channel)[_\s]*(\d+)/i);
   return m ? parseInt(m[1], 10) : null;
 }
