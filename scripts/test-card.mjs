@@ -173,7 +173,7 @@ try {
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
-    'src/designer/roles.ts', 'src/designer/validate.ts',
+    'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -195,6 +195,7 @@ try {
   const chn = req(join(process.cwd(), OUT, 'channels.js'));
   const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
+  const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -2660,6 +2661,69 @@ try {
     const withDesigns = { designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
     ok('migrateConfig leaves a config with designs alone', h.migrateConfig(withDesigns) === withDesigns);
     ok('and designs is a known config key', h.CONFIG_KEYS.includes('designs'));
+  }
+
+  // ── designer compile ────────────────────────────────────────────────────────
+  console.log('\ndesigner compile — compileDesign / compiledFor');
+  {
+    const textOnly = (t = 'Hi') => ({ root: { type: 'row', children: [{ type: 'text', text: t }] } });
+
+    dc.clearCompileCache();
+    const bad = dc.compileDesign({ root: { type: 'bogus' } });
+    ok('an invalid design compiles to ok:false with its errors',
+      bad.ok === false && bad.errors.length > 0 && bad.design === undefined && bad.usesRoles === false);
+
+    dc.clearCompileCache();
+    const a = textOnly();
+    const c1 = dc.compiledFor(a);
+    const c2 = dc.compiledFor(a);
+    const s1 = dc.compileCacheStats();
+    ok('the same design object hits the cache', c1 === c2 && s1.hits === 1 && s1.misses === 1 && s1.size === 1, JSON.stringify(s1));
+
+    dc.clearCompileCache();
+    dc.compiledFor(textOnly());
+    const eqHit = dc.compiledFor(textOnly());
+    const s2 = dc.compileCacheStats();
+    ok('an equal design from a different object hits the cache', s2.hits === 1 && s2.misses === 1 && s2.size === 1 && eqHit.ok, JSON.stringify(s2));
+
+    dc.clearCompileCache();
+    const x = dc.compiledFor(textOnly('A'));
+    const y = dc.compiledFor(textOnly('B'));
+    const s3 = dc.compileCacheStats();
+    ok('a changed design misses', x !== y && x.hash !== y.hash && s3.misses === 2 && s3.hits === 0 && s3.size === 2, JSON.stringify(s3));
+
+    dc.clearCompileCache();
+    const first = textOnly('d0');
+    const firstCompiled = dc.compiledFor(first);
+    for (let i = 1; i <= 64; i++) dc.compiledFor(textOnly('d' + i));
+    eq('the cache holds at most 64', dc.compileCacheStats().size, 64);
+    const before = dc.compileCacheStats();
+    const again = dc.compiledFor(textOnly('d0'));
+    ok('the 65th design evicts the first', again !== firstCompiled && dc.compileCacheStats().misses === before.misses + 1);
+
+    ok('usesRoles is false for a text-only design', dc.compileDesign(textOnly()).usesRoles === false);
+    ok('usesRoles is true when a node binds a role',
+      dc.compileDesign({ root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } }).usesRoles === true);
+    ok('usesRoles is true when only a state binds a role',
+      dc.compileDesign({ root: { type: 'row', children: [{ type: 'text', text: 'x' }] },
+        states: [{ when: { role: 'battery', below: 20 }, style: { color: 'warn' } }] }).usesRoles === true);
+
+    // never throws on what JSON cannot carry
+    dc.clearCompileCache();
+    const cyc = { type: 'row' }; cyc.children = [cyc];
+    let cr, threw = '';
+    try { cr = dc.compiledFor({ root: cyc }); dc.compileDesign({ root: cyc }); dc.compiledFor(undefined); dc.compiledFor(() => 1); } catch (e) { threw = String(e); }
+    ok('a cyclic object compiles to ok:false and does not throw', threw === '' && cr.ok === false && cr.errors.length >= 1, threw);
+    eq('and is not stored in the keyed cache', dc.compileCacheStats().size, 0);
+
+    // an identity hit does not re-serialise
+    dc.clearCompileCache();
+    let calls = 0;
+    const counted = { root: { type: 'row', children: [{ type: 'spacer' }] } };
+    Object.defineProperty(counted, 'toJSON', { enumerable: false, value: () => { calls++; return { root: counted.root }; } });
+    dc.compiledFor(counted); const afterFirst = calls;
+    dc.compiledFor(counted); dc.compiledFor(counted);
+    ok('an identity hit does not re-serialise', afterFirst === 1 && calls === 1, `calls=${calls}`);
   }
 
 } finally {

@@ -279,6 +279,9 @@ src/
   designer/validate.ts  validateDesign() — turns untrusted YAML-derived data into
                         a typed TileDesign or a capped list of path-tagged
                         errors, with depth and node limits. Pure.
+  designer/compile.ts   compiledFor() — validates a tile design once and caches the
+                        result (by object identity, then by the design's JSON,
+                        64 entries) so the render path never re-validates. Pure.
   detection-report.ts   The redacted "what did the card detect" report behind
                         the editor's Copy detection report button, built from
                         an allow-list of the fields detection reads — no names,
