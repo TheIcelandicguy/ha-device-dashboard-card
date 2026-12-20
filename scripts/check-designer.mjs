@@ -20,8 +20,10 @@
  * another release each say so and leave the editor working); the shell (lists,
  * new design, save and where, a refused save, publish and its note, reopening,
  * unpublish, Use on for a room and for No room — checked by drawing the card
- * with the config the editor ends up with —, closing with unsaved work,
- * Escape, and that the editor takes only design keys); the workbench (drag from
+ * with the config the editor ends up with —, closing with unsaved work, that
+ * Discard saves nothing, that removing the editor saves the open design's
+ * private copy and nothing else, Escape, and that the editor takes only design
+ * keys); the workbench (drag from
  * the palette, reorder, Delete, undo / redo, a refused drop, a kind with no
  * device, keyboard add, settings that follow the selection); the preview (the
  * devices it picks, redrawing on an edit and on undo, pinning, the empty state,
@@ -630,12 +632,18 @@ try {
   await click(p, R, '.prompt .discard');
   await p.evaluate(settle);
   check('Discard closes the designer', !(await p.evaluate(`!!${D}`)));
+  await sleep(300);
+  check('…and saves nothing: the discarded name is in neither store',
+    !(await p.evaluate(`JSON.stringify(window.__userData).includes('Eldhús rofi 2') || JSON.stringify({ ...localStorage }).includes('Eldhús rofi 2')`)));
 
   const s1 = await openDesigner(p);
   check('Design tiles opens it again', s1.overlay);
   await p.evaluate(settle); await sleep(200);
   const chip = await text(p, R, '.mine .row[data-id="eldhus_rofi"] .chip');
   check('reopened, the list says the published design is stored when the dashboard is saved', chip === 'published · stored when the dashboard is saved', chip);
+  const dashBtn = await p.evaluate(`(() => { const b = ${R}.querySelector('.dash .row[data-id="eldhus_rofi"] .delete'); return b ? [b.textContent.trim(), b.getAttribute('aria-label')] : null; })()`);
+  check('On this dashboard: the button says Unpublish, as its accessible name does',
+    JSON.stringify(dashBtn) === '["Unpublish","Unpublish Eldhús rofi"]', JSON.stringify(dashBtn));
   await click(p, R, '.dash .row[data-id="eldhus_rofi"] .open');
   await sleep(200); await p.evaluate(settle);
   check('…and so does the bar, never a plain "Published"', (await text(p, R, '.state')) === 'Published · stored when the dashboard is saved', await text(p, R, '.state'));
@@ -724,6 +732,35 @@ try {
   check('nothing on this page made a service call', (await actuations(q)).length === 0, JSON.stringify(await actuations(q)));
   check('no uncaught exception on the page', q.errors.length === 0, JSON.stringify(q.errors));
   await q.close();
+
+  section('the editor goes away with unsaved work');
+  const g = await newPage('dist');
+  await openDesigner(g);
+  await click(g, R, '.new-design');
+  await setInput(g, R, '#dz-new-name', 'Gleymt');
+  await click(g, R, '.pill[data-kind="relay"]');
+  await click(g, R, '.create');
+  await sleep(300); await g.evaluate(settle);
+  await setInput(g, R, '.name-input', 'Gleymt breytt', 'change');
+  check('(the design is unsaved)', await g.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+  const gc0 = await g.evaluate('window.__configs.length');
+  // What Home Assistant does when the edit dialog closes: the editor leaves the page.
+  await g.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  check('removing the editor closes the designer at once, without a prompt', !(await g.evaluate(`!!${D}`)));
+  const kept = await g.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).find(d => d.id === 'gleymt')?.design.name ?? null`);
+  check('…the edit was saved to the private copy', kept === 'Gleymt breytt', String(kept));
+  check('…and nothing was published or sent to the editor', (await g.evaluate('window.__configs.length')) === gc0
+    && !(await g.evaluate(`JSON.stringify(window.__ed._config).includes('gleymt')`)));
+  await g.evaluate(`(async () => { const ed = window.__ed; document.body.appendChild(ed); await ed.updateComplete;
+    ed._tab = 'design'; ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+  const g1 = await openDesigner(g);
+  await g.evaluate(settle); await sleep(200);
+  check('reopened, My designs has the edit', g1.overlay && (await text(g, R, '.mine .row[data-id="gleymt"] .nm')) === 'Gleymt breytt',
+    await text(g, R, '.mine .row[data-id="gleymt"] .nm'));
+  check('nothing on this page made a service call', (await actuations(g)).length === 0, JSON.stringify(await actuations(g)));
+  check('no uncaught exception on the page', g.errors.length === 0, JSON.stringify(g.errors));
+  await g.close();
 
   section('notices on a design for a device with native controls (fan)');
   const fanCfg = { ...CONFIG, designs: { vifta: { name: 'Vifta', applies_to: ['plug'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } } } };

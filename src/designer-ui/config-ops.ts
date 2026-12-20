@@ -238,7 +238,8 @@ export function unpublishDesign(config: Config, id: string): { config: Config; r
  * `on` names, keeping every other id there. Added after the rung's ids and
  * before its `none`; never twice. A single id left is written as a string; none
  * left removes the key (and an emptied room or device block, and an emptied
- * map). A view that does not exist is not created: the same config comes back.
+ * map). A view that does not exist is not created, and a view id shared by two
+ * views names neither: the same config comes back.
  */
 export function setUseOn(config: Config, id: string, on: UseOn, used: boolean): Config {
   if (!isUsableDesignId(id)) return config;
@@ -249,9 +250,11 @@ export function setUseOn(config: Config, id: string, on: UseOn, used: boolean): 
       return r.changed ? setTop(config, 'design', r.value) : config;
     }
     case 'view': {
-      if (!Array.isArray(config.views)) return config;
-      const i = config.views.findIndex(v => isPlainObject(v) && v.id === on.id);
-      if (i < 0) return config;
+      if (!Array.isArray(config.views) || typeof on.id !== 'string') return config;
+      const at = (v: unknown) => isPlainObject(v) && v.id === on.id;
+      const i = config.views.findIndex(at);
+      // Two views with one id cannot be told apart: write neither rather than guess.
+      if (i < 0 || config.views.findIndex((v, j) => j > i && at(v)) >= 0) return config;
       const view = config.views[i];
       const r = edit(view.design);
       if (!r.changed) return config;

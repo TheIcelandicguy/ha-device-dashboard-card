@@ -235,7 +235,7 @@ export function matchDevices(fleet: readonly FleetDevice[], query: string, max =
 
 /**
  * Every place "Use on" offers for design `id`, ticked where the config uses it.
- * Views come from the config; rooms are `areaKeyUniverse` over the fleet (No
+ * Views come from the config, those with an id no other view shares; rooms are `areaKeyUniverse` over the fleet (No
  * room when a device has none), plus any room the config already names, so a
  * tick can always be taken back; devices are the ones that use it and then the
  * matches for `query`.
@@ -247,8 +247,13 @@ export function useOnChoices(config: Config, id: string, fleet: readonly FleetDe
 
   const everywhere = choice({ kind: 'everywhere' }, 'Everywhere');
 
-  const views = (Array.isArray(config?.views) ? config.views : [])
-    .filter(v => isPlainObject(v) && typeof v.id === 'string')
+  // Only views with an id of their own: an id-less view cannot be named, and
+  // one id shared by two views would tick and write the wrong one.
+  const allViews = Array.isArray(config?.views) ? config.views : [];
+  const idCount = new Map<unknown, number>();
+  for (const v of allViews) if (isPlainObject(v)) idCount.set(v.id, (idCount.get(v.id) ?? 0) + 1);
+  const views = allViews
+    .filter(v => isPlainObject(v) && typeof v.id === 'string' && idCount.get(v.id) === 1)
     .map(v => choice({ kind: 'view', id: v.id }, typeof v.name === 'string' && v.name ? v.name : v.id));
 
   const names = [...new Set(fleet.map(d => d.area).filter(a => a !== NO_AREA))]
@@ -285,4 +290,18 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
     case 'type': return `every ${profileLabel(scope.profile)} (type)`;
     case 'device': return `device “${fleet.find(d => d.id === scope.id)?.name ?? scope.id}”`;
   }
+}
+
+/**
+ * What to save when the designer is closed from outside — the editor going
+ * away — rather than by the user: the open design's private copy when it has
+ * unsaved changes, else nothing. Only the private copy: a forced close never
+ * publishes and never sends a config. The user's own Close keeps its Save /
+ * Discard / Cancel prompt and does not come here.
+ */
+export function forcedCloseCopy(o: {
+  dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string;
+}, now: string): PrivateDesign | undefined {
+  if (!o.dirty || !o.id || !o.design || typeof o.design !== 'object') return undefined;
+  return { id: o.id, design: o.design, updated: now, ...(o.publishedAs ? { publishedAs: o.publishedAs } : {}) };
 }

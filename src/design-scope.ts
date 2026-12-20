@@ -275,12 +275,19 @@ export function designAssignments(config: HADeviceDashboardConfig): Array<{ scop
 
 /**
  * `base` with every design key taken from `from`: `designs`, the card's
- * `design`, and the `design` of each view (matched by id), room, type and device
- * block. Nothing else of `from` is read, so the editor stays the owner of every
- * other key; this is how it takes what the tile designer sends back. A block
- * left empty is removed, and a map with no block left; a block or map in `base`
- * that is not a plain object is left alone, and a view `base` lacks is not
- * created. Blocks and views whose design did not change keep their identity.
+ * `design`, and the `design` of each view, room, type and device block. Nothing
+ * else of `from` is read, so the editor stays the owner of every other key;
+ * this is how it takes what the tile designer sends back. A block left empty is
+ * removed, and a map with no block left; a block or map in `base` that is not a
+ * plain object is left alone, and a view `base` lacks is not created. Blocks
+ * and views whose design did not change keep their identity.
+ *
+ * Views are matched by position, not by id: ids can be missing or repeated, and
+ * a lookup by id would hand one view's design to another. That relies on the
+ * designer being modal and never adding, removing or reordering views — so the
+ * two lists have the same length. A view is taken only when it is a plain object
+ * at the same index in both lists with the same `id` (or none in both); when the
+ * lengths differ, no view is taken at all.
  */
 export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<string, unknown>): HADeviceDashboardConfig {
   type O = Record<string, unknown>;
@@ -296,8 +303,10 @@ export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<strin
     return Object.keys(next).length ? next : undefined;
   };
   const out: O = { ...base, designs: from.designs, design: from.design };
-  const fv = Array.isArray(from.views) ? from.views : [];
-  if (Array.isArray(base.views)) out.views = base.views.map(v => pick(v, fv.find(x => own(x, 'id') === own(v, 'id'))) ?? v);
+  const fv = from.views, bv = base.views;
+  if (Array.isArray(bv) && Array.isArray(fv) && fv.length === bv.length) {
+    out.views = bv.map((v, i) => (isPlainObject(fv[i]) && own(fv[i], 'id') === own(v, 'id') && pick(v, fv[i])) || v);
+  }
   for (const key of ['area_styles', 'profile_styles', 'device_styles'] as const) {
     const b: unknown = base[key], f = from[key];
     if (b !== undefined && !isPlainObject(b)) continue;

@@ -3692,6 +3692,14 @@ try {
     const v1 = co.setUseOn(bare, 'hiti', { kind: 'view', id: 'allt' }, true);
     eq('a view rung', v1.views, [{ id: 'allt', name: 'Allt', design: 'hiti' }]);
     ok('a view that does not exist is not created', co.setUseOn(bare, 'hiti', { kind: 'view', id: 'engin' }, true) === bare);
+    {
+      const dupViews = deepFreeze({ views: [{ id: 'v', name: 'A' }, { id: 'v', name: 'B', design: 'ljos' }, { name: 'C' }] });
+      ok('a view id shared by two views is written to neither',
+        co.setUseOn(dupViews, 'hiti', { kind: 'view', id: 'v' }, true) === dupViews
+        && co.setUseOn(dupViews, 'ljos', { kind: 'view', id: 'v' }, false) === dupViews);
+      ok('a view UseOn without an id writes no id-less view',
+        co.setUseOn(dupViews, 'hiti', { kind: 'view', id: undefined }, true) === dupViews);
+    }
     ok('setUseOn(…, false) where the id is not set is a no-op', co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Stofa' }, false) === bare);
     ok('setUseOn refuses none and __proto__',
       co.setUseOn(bare, 'none', { kind: 'everywhere' }, true) === bare
@@ -3990,6 +3998,24 @@ try {
     eq('useOnChoices: devices already using it first (even unknown), then search matches',
       ch.devices.map(c => [c.key, c.label, c.ticked]), [['device:dev_x', 'dev_x (not found)', true], ['device:b', 'Eldhús relay · Eldhús', false]]);
     eq('useOnChoices for the card-wide design ticks Everywhere', ush.useOnChoices(cfg, 'hiti', F).everywhere.ticked, true);
+    eq('useOnChoices offers no id-less view and no view whose id another shares',
+      ush.useOnChoices({ type: 'x', views: [{ name: 'Úti' }, { id: 'v', name: 'A' }, null, { id: 'v', name: 'B' }, { id: 'w', name: 'W' }] }, 'hiti', F)
+        .views.map(c => c.key), ['view:w']);
+
+    // forcedCloseCopy: what the editor's teardown saves.
+    {
+      const d = { name: 'Ljós', applies_to: ['light'], root: { type: 'spacer' } };
+      const T = '2026-12-20T12:00:00.000Z';
+      eq('forcedCloseCopy: unsaved changes give the private copy, with publishedAs',
+        ush.forcedCloseCopy({ dirty: true, id: 'ljos', design: d, publishedAs: 'ljos_2' }, T),
+        { id: 'ljos', design: d, updated: T, publishedAs: 'ljos_2' });
+      eq('…and without publishedAs when it was never published',
+        ush.forcedCloseCopy({ dirty: true, id: 'ljos', design: d }, T), { id: 'ljos', design: d, updated: T });
+      ok('forcedCloseCopy: nothing when nothing is unsaved, or no design is open',
+        ush.forcedCloseCopy({ dirty: false, id: 'ljos', design: d }, T) === undefined
+        && ush.forcedCloseCopy({ dirty: true, design: d }, T) === undefined
+        && ush.forcedCloseCopy({ dirty: true, id: 'ljos' }, T) === undefined);
+    }
     // Each choice round-trips through setUseOn.
     const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
     eq('a choice\'s UseOn goes straight into setUseOn', on.views[0].design, 'stofa_ljos');
@@ -4028,7 +4054,7 @@ try {
     const from = {
       ...base, title: 'HACKED', theme: 'x', columns: 9,
       designs: { a: { root: { type: 'spacer' } }, b: { root: { type: 'spacer' } } }, design: undefined,
-      views: [{ id: 'v1', name: 'X', design: 'b' }, { id: 'v2', name: 'V2' }, { id: 'v3', name: 'new', design: 'b' }],
+      views: [{ id: 'v1', name: 'X', design: 'b' }, { id: 'v2', name: 'V2' }],
       area_styles: { Stofa: { columns: 1, design: 'b' }, 'No Area': { design: 'b' }, Tómt: {} },
       device_styles: { d1: { confirm_off: false } },
       profile_styles: { relay: { design: 'b' } },
@@ -4037,7 +4063,7 @@ try {
     eq('takes designs', Object.keys(out.designs), ['a', 'b']);
     ok('a design key the designer removed is removed', !('design' in out));
     eq('other top-level keys stay the editor\'s', [out.title, out.theme, out.columns], ['Heimili', 'midnight', undefined]);
-    eq('views: only design changes, by id, and no view is created',
+    eq('views: only design changes, matched by position and id',
       out.views, [{ id: 'v1', name: 'V1', columns: 2, design: 'b' }, { id: 'v2', name: 'V2' }]);
     eq('rooms: design only, a new block for a new room, an emptied block removed',
       out.area_styles, { Stofa: { columns: 4, design: 'b' }, Tómt: {}, 'No Area': { design: 'b' } });
@@ -4053,6 +4079,37 @@ try {
     ok('a map emptied by the change is removed', !('device_styles' in gone));
     const odd = ds.takeDesignKeys({ type: 'x', area_styles: 'nonsense', device_styles: { d1: 'bad' } }, { area_styles: { S: { design: 'a' } }, device_styles: { d1: { design: 'a' } } });
     eq('a map or block that is not a plain object is left alone', [odd.area_styles, odd.device_styles], ['nonsense', { d1: 'bad' }]);
+
+    // Views without a usable id: each must keep its own design.
+    const take = (views, fromViews) => ds.takeDesignKeys({ type: 'x', views }, { views: fromViews }).views;
+    const idless = [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari', design: 'c' }];
+    eq('id-less views: an unchanged emit moves no design',
+      take(idless, structuredClone(idless)), idless);
+    eq('id-less views: a change to the second applies there only',
+      take(idless, [{ name: 'Úti', design: 'a' }, { name: 'Inni', design: 'b' }, { name: 'Kjallari', design: 'c' }]),
+      [{ name: 'Úti', design: 'a' }, { name: 'Inni', design: 'b' }, { name: 'Kjallari', design: 'c' }]);
+    eq('id-less views: a removal on the third applies there only',
+      take(idless, [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari' }]),
+      [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari' }]);
+    const dup = [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B' }];
+    eq('duplicate ids: an unchanged emit moves no design', take(dup, structuredClone(dup)), dup);
+    eq('duplicate ids: a change to the second applies there only',
+      take(dup, [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B', design: 'b' }]),
+      [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B', design: 'b' }]);
+    eq('duplicate ids: a removal on the first applies there only',
+      take(dup, [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]), [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]);
+    const withNull = [null, { id: 'v1', design: 'a' }, { name: 'Bílskúr', design: 'c' }];
+    eq('a null entry: kept, and no design moves', take(withNull, structuredClone(withNull)), withNull);
+    eq('a null entry: a change after it still applies to its own view',
+      take(withNull, [null, { id: 'v1' }, { name: 'Bílskúr', design: 'b' }]), [null, { id: 'v1' }, { name: 'Bílskúr', design: 'b' }]);
+    eq('a null in the emit is not read as a view without a design',
+      take([{ name: 'Úti', design: 'a' }], [null]), [{ name: 'Úti', design: 'a' }]);
+    eq('a different id at the same index: that view is left alone',
+      take([{ id: 'v1', design: 'a' }, { id: 'v2' }], [{ id: 'v2' }, { id: 'v1', design: 'b' }]), [{ id: 'v1', design: 'a' }, { id: 'v2' }]);
+    const two = [{ id: 'v1', design: 'a' }, { id: 'v2' }];
+    const longer = take(two, [{ id: 'v1' }, { id: 'v2', design: 'b' }, { id: 'v3', design: 'b' }]);
+    const shorter = take(two, [{ id: 'v2', design: 'b' }]);
+    ok('differing lengths: no view is taken and none created', longer === two && shorter === two, JSON.stringify([longer, shorter]));
   }
 
   console.log('\ndesigner workbench — drop targets');
@@ -4260,6 +4317,19 @@ try {
     eq('toggle roles', [bm.toggleRoles(roles), bm.toggleRoles({ device: [], channel: [], maxChannels: 0 }, 'state')], [['state', 'input'], ['state']]);
     eq('a style change merges into the node\'s style', bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'align', 'center'), { style: { gap: 8, align: 'center' } });
     ok('…and clearing its last key removes the style', (() => { const p = bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'gap', undefined); return 'style' in p && p.style === undefined; })());
+    {
+      const bound = { type: 'text', role: 'power', text: 'Afl' };
+      eq('textBindingNote: a text bound to a role is shown read-only, never as Own text',
+        bm.textBindingNote(bound), `Reads ${bm.roleLabel('power')}. Edit in YAML.`);
+      eq('…a text bound to a fixed entity likewise',
+        bm.textBindingNote({ type: 'text', entity: 'sensor.eldhus_afl', text: 'x' }), 'Reads a fixed entity, sensor.eldhus_afl. Edit it in YAML.');
+      eq('…and an ordinary text node, own or sourced, is not',
+        [bm.textBindingNote({ type: 'text', text: 'Halló' }), bm.textBindingNote({ type: 'text', source: 'name' }), bm.textBindingNote({ type: 'value', role: 'power' })],
+        [undefined, undefined, undefined]);
+      const sized = um.updateNode({ name: 'x', applies_to: ['relay'], root: { type: 'row', children: [bound] } }, 'root.children.0',
+        bm.stylePatch(bound, 'size', 'l'));
+      eq('the field still offered on it (Size) keeps the role', sized.ok && sized.design.root.children[0], { ...bound, style: { size: 'l' } });
+    }
   }
 
 } finally {

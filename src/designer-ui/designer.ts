@@ -46,7 +46,7 @@ import {
 } from './config-ops';
 import { newDesignId, rolesAvailable, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, kindsLabel, myDesignRows, privateFor, publishLabel,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, forcedCloseCopy, kindsLabel, myDesignRows, privateFor, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
@@ -188,9 +188,22 @@ export class HddDesigner extends LitElement {
     return this.renderRoot.querySelector('dialog');
   }
 
-  /** Close now, without asking — what the editor calls when it goes away. The
-   *  user's Close and Escape go through `_requestClose`, which asks first. */
+  /** Close now, without asking — what the editor calls when it goes away. Unsaved
+   *  changes to the open design are first saved, best effort, to its private
+   *  copy only (`forcedCloseCopy`): nothing is published or sent, nothing throws
+   *  and the close does not wait. The user's Close and Escape go through
+   *  `_requestClose`, which asks first, and its Discard saves nothing. */
   close(): void {
+    try {
+      const copy = forcedCloseCopy({
+        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
+      }, new Date().toISOString());
+      if (copy) this._getStore().save(copy).catch(() => undefined);
+    } catch { /* closing matters more than this save */ }
+    this._closeNow();
+  }
+
+  private _closeNow(): void {
     const dlg = this._dialog;
     if (dlg?.open) dlg.close();
     else this._onClosed();
@@ -447,7 +460,7 @@ export class HddDesigner extends LitElement {
   private _requestClose(): void {
     if (this._prompt) return;
     if (this._dirty()) this._openPrompt({ kind: 'leave', then: 'close' });
-    else this.close();
+    else this._closeNow();
   }
 
   private _backToList(): void {
@@ -482,7 +495,7 @@ export class HddDesigner extends LitElement {
   private async _leaveThen(then: 'close' | 'list', save: boolean): Promise<void> {
     if (save && !(await this._save())) { this._prompt = undefined; return; }
     this._prompt = undefined;
-    if (then === 'close') this.close();
+    if (then === 'close') this._closeNow();
     else this._leaveEdit();
   }
 
@@ -590,7 +603,7 @@ export class HddDesigner extends LitElement {
               <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
                 @click=${() => this._openPublished(r.id)}>Open</button>
               <button type="button" class="danger delete" aria-label="Unpublish ${r.name}" ?disabled=${this._busy}
-                @click=${() => this._askUnpublish(r.id)}>Delete</button>
+                @click=${() => this._askUnpublish(r.id)}>Unpublish</button>
             </li>`)}</ul>`
           : html`<div class="list"><p class="empty">No design is published on this dashboard.</p></div>`}
         </section>

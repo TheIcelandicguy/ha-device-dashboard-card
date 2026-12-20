@@ -26,7 +26,7 @@ import { property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
-import { isContainer, nodeLabel, roleLabel, stylePatch, toggleRoles, valueRoles } from './bench-model';
+import { isContainer, nodeLabel, roleLabel, stylePatch, textBindingNote, toggleRoles, valueRoles } from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
 const SIZES: ReadonlyArray<NonNullable<DesignStyle['size']>> = ['xs', 's', 'm', 'l', 'xl'];
@@ -97,6 +97,10 @@ export class HddDzSettings extends LitElement {
   }
 
   private _textBody(n: DesignNode): TemplateResult {
+    // Bound to a role or an entity (YAML only): read-only, and Size patches only
+    // `style`, so the binding is kept.
+    const bound = textBindingNote(n);
+    if (bound) return html`<p class="note text-binding">${bound}</p>${this._size(n)}`;
     const own = n.source === undefined;
     return html`
       ${this._select('dz-set-source', 'Shows', own ? 'own' : n.source,

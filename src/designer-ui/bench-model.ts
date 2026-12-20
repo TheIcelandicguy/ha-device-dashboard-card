@@ -302,6 +302,19 @@ export function toggleRoles(roles: AvailableRoles, current?: DesignRole): Design
   return out;
 }
 
+/**
+ * The read-only line the settings show for a text node with no `source` that is
+ * bound to a role or a fixed entity — only YAML writes one. Its Shows / Text
+ * fields would call it "Own text" and an edit there would lose what the binding
+ * means, so they are not offered. Undefined for an ordinary text node.
+ */
+export function textBindingNote(n: DesignNode): string | undefined {
+  if (n?.type !== 'text' || n.source !== undefined) return undefined;
+  if (n.role !== undefined) return `Reads ${roleLabel(n.role)}. Edit in YAML.`;
+  if (n.entity !== undefined) return `Reads a fixed entity, ${n.entity}. Edit it in YAML.`;
+  return undefined;
+}
+
 /** The patch that sets (or, with undefined, clears) one style key of a node. */
 export function stylePatch<K extends keyof DesignStyle>(
   node: DesignNode, key: K, value: DesignStyle[K] | undefined,
