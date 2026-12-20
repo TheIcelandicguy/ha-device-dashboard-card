@@ -889,6 +889,54 @@ the right preset automatically.)
 
 ---
 
+## Designer
+
+The designer builds a [design](#designs) by dragging parts onto a real tile,
+instead of writing YAML. Open the card's editor, go to the **Design** tab and press
+**◇ Design tiles** (it is at the top of the tab, whatever the scope). The designer
+opens over the whole screen; Close or Escape leaves it, and it asks first when
+something is not saved.
+
+![The tile designer: the parts on the left, the tile being built in the middle with its outline and settings, and the same design previewed on three devices on the right](docs/images/screenshots/11-designer.png)
+
+- **New design** asks for a name and the kinds of device it is for (only kinds you
+  have can be picked), and starts from *Simple* (the name and, where there is one,
+  a switch) or *Blank*.
+- **The workbench.** Drag a part from the list on the left onto the tile; an amber
+  line shows where it will land. Drag a part of the tile to move it, select it to
+  change it on the right, Delete to remove it, Ctrl+Z / Ctrl+Shift+Z to undo and
+  redo. The outline on the right reaches every part from the keyboard: Enter on a
+  part in the list adds it, Alt with an arrow key moves the selected one.
+- **The preview** shows the design on a few of your own devices of those kinds —
+  one of each channel count, and an unavailable one when there is one — and
+  redraws with every change. **Pin a device** to add the one you care about. A
+  device the design does not fit shows its normal tile, and the preview names it.
+  Nothing in the designer switches a device: the preview's controls work only
+  while **Live controls** is on, and it says "Controls now switch real devices."
+  for as long as it is. It is off again whenever the designer or another design
+  is opened.
+
+**What it can do so far.** The parts are a row, a column, the name or the room as
+text, a reading as a value (with its unit and size), and a switch. The other parts
+(icon, bar, badge, slider, grid, a repeat per channel), colours, `states` rules,
+and starting from one of the built-in tiles are not in the designer yet: add them
+in YAML. A design that has them still opens, and the designer keeps them.
+
+**Private and published.** **Save** keeps a design private to you — in your Home
+Assistant user data, or in this browser when that cannot be written — and no
+dashboard sees it. **Publish** copies it into this card's `designs:`; like every
+other edit in the dialog, a published design is **stored when the dashboard is
+saved**. After that, **Update published copy** sends your later changes, and
+**Unpublish** takes it off the card and out of every place it is used (your private
+copy stays).
+
+**Use on** says where a published design draws: the whole card, a view, a room
+(including the devices with no room) or one device. Each tick adds the design to
+that layer's [`design`](#designs-and-design), after any design already there — a
+layer can hold a list, and each tile draws the first design in its list that fits
+it. A device the design does not fit keeps its normal tile, or the next design in
+line.
+
 ## Designs
 
 A **design** is a tile layout you write once, in YAML, and give to every device of
@@ -899,9 +947,11 @@ so one design covers a 1PM, a 2PM and a 4PM alike, and a light from any
 integration. Use one when the built-in tile styles are close but not the tile you
 want.
 
-Designs are written in YAML for now. The editor has a **Design** picker (Design tab
-→ Tile, at any scope) once the card has at least one design: it lists them, shows
-what the chosen one applies to and lists its errors.
+Build one in the [designer](#designer), or write it in YAML as below — the format
+is the same, and YAML reaches the parts the designer does not have yet. The editor
+also has a **Design** picker (Design tab → Tile, at any scope) once the card has at
+least one design: it lists them, shows what the chosen one applies to and lists its
+errors.
 
 Two examples to copy, each a complete snippet with the `design:` line to go with it:
 
