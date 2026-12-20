@@ -739,6 +739,23 @@ try {
     ds.ALL_DESIGN_KEYS.includes('theme') && ds.ALL_DESIGN_KEYS.includes('columns')
     && ds.ALL_DESIGN_KEYS.includes('style'));
 
+  ok('design is a Tile-family key', ds.DESIGN_KEYS.tile.includes('design'));
+  eq('a design counts in the "n set here" badge at every rung',
+    [{ kind: 'global' }, { kind: 'view', id: 'v' }, { kind: 'room', name: 'Stofa' },
+      { kind: 'type', profile: 'relay' }, { kind: 'device', id: 'a' }].map(sc => ds.overrideCount({
+      design: 'x', views: [{ id: 'v', design: 'x' }], area_styles: { Stofa: { design: 'x' } },
+      profile_styles: { relay: { design: 'x' } }, device_styles: { a: { design: 'none' } },
+    }, sc, ds.keysForScope(sc))), [1, 1, 1, 1, 1]);
+  ok('a design is part of a device\'s look', ds.DEVICE_LOOK_KEYS.includes('design'));
+  eq('designAssignments names every layer, card first, none included, empty skipped',
+    ds.designAssignments({
+      design: 'a', views: [{ id: 'v1', design: 'b' }, { id: 'v2' }, { id: 'v3', design: '' }],
+      area_styles: { Stofa: { design: 'none' }, Hall: {} }, profile_styles: { relay: { design: 'c' } },
+      device_styles: { d1: { design: 'a' }, d2: { color: '#fff' } },
+    }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
+    ['global=a', 'view:v1=b', 'room:Stofa=none', 'type:relay=c', 'device:d1=a']);
+  eq('and nothing for a config without designs', ds.designAssignments({}), []);
+
   // confirm_off is device-only: it must count towards the device badge, the
   // Changes panel and Reset all, and must NOT be offered at any other scope.
   ok('confirm_off is a device-only key', ds.DEVICE_ONLY_KEYS.includes('confirm_off'));
@@ -2334,6 +2351,26 @@ try {
       eq('a whole config round-trips through a real YAML parser', jsYaml.load(y.toYaml(cfg)), cfg);
       const retyped = ['y', 'N', 'yes', 'off', '1_000', '0o17', '017', '<<', '=', '+.inf', '.NaN'];
       eq('so do the strings only a YAML 1.1 reader retypes', jsYaml.load(y.toYaml({ a: retyped })), { a: retyped });
+      // Designs are written by hand in YAML, so the YAML tab and migrateConfig
+      // must hand them back exactly, nested trees, states and the `none` undo.
+      const designed = {
+        type: 'custom:ha-device-dashboard', design: 'compact',
+        designs: {
+          compact: { name: 'Compact: small # tile', applies_to: ['relay', 'light'],
+            root: { type: 'row', style: { gap: 4, justify: 'between' }, children: [
+              { type: 'text', source: 'name' },
+              { type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] },
+              { type: 'value', role: 'power', channel: 1, unit: 'W' }] },
+            states: [{ when: { role: 'state', channel: 1, is: ['on', 'yes'] }, style: { color: 'accent' } }] },
+          draft: { root: { type: 'gauge' } },
+        },
+        views: [{ id: 'v', name: 'V', design: 'none' }],
+        area_styles: { Stofa: { design: 'draft' } },
+        profile_styles: { relay: { design: 'compact' } },
+        device_styles: { abc: { design: 'none' } },
+      };
+      eq('designs and design round-trip through the YAML tab', jsYaml.load(y.toYaml(designed)), designed);
+      eq('and through migrateConfig', h.migrateConfig(JSON.parse(JSON.stringify(designed))), designed);
     } else {
       console.log('  - js-yaml not installed; round-trip check skipped');
     }

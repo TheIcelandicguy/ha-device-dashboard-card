@@ -15,7 +15,7 @@ import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designAssignments,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import {
@@ -24,7 +24,8 @@ import {
   resolveCloudImage as sciResolveImage, isStockRoomImage as sciIsStockImage,
   cloudMac as sciMac, type RegistryDeviceLike as SciRegistryDevice,
 } from './shelly-cloud-import';
-import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY } from './cascade';
+import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN } from './cascade';
+import { compiledFor } from './designer/compile';
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
@@ -3893,6 +3894,7 @@ export class HADeviceDashboardEditor extends LitElement {
           (val) => this._patchScope({ show_graphs: val }),
           sc.kind === 'global' ? undefined : { variantSet: v['power_monitor_variant'] !== undefined },
         ))}
+      ${this._renderDesignRow()}
 
       ${this._designRow('Blocks', 'tile_layout',
         showCanvas
@@ -4329,6 +4331,70 @@ export class HADeviceDashboardEditor extends LitElement {
         </div>
         <div class="field-note">every ${PROFILE_LABELS[profile]} tile, unless a device sets its own. Outranks the room's accent.</div>
       </div>`;
+  }
+
+  /**
+   * The tile `design` this scope draws with — a picker over the ids in
+   * `designs`, which are written in YAML for now. Renders nothing while there
+   * are no designs, so a card without them keeps the editor it had. Under the
+   * picker: the design's validation errors, or what it applies to.
+   */
+  private _renderDesignRow(): TemplateResult | typeof nothing {
+    const designs = this._config.designs;
+    if (!isPlainObject(designs)) return nothing;
+    // `none` is the undo value, so a design keyed `none` could never be chosen.
+    const ids = Object.keys(designs).filter(id => id !== NO_DESIGN);
+    if (!ids.length) return nothing;
+    const sc = this._designScope;
+    const isGlobal = sc.kind === 'global';
+    const str = (x: unknown) => (typeof x === 'string' && x !== '' ? x : undefined);
+    const own = str(this._scopeValues()['design']);
+    const inherited = isGlobal ? undefined : str(this._inheritedFrom('design')?.value);
+    // Own keys only, as the card reads them.
+    const has = (id: string) => Object.prototype.hasOwnProperty.call(designs, id);
+    const named = (id: string) => {
+      const n = (designs[id] as { name?: unknown } | undefined)?.name;
+      return typeof n === 'string' && n.trim() ? `${n.trim()} (${id})` : id;
+    };
+    const describe = (id: string) => (id === NO_DESIGN ? 'None' : has(id) ? named(id) : `${id} — missing`);
+    const missingOwn = own !== undefined && own !== NO_DESIGN && !has(own);
+    const inheritLabel = isGlobal ? 'No design' : inherited ? `Inherit — ${describe(inherited)}` : 'Inherit';
+
+    // What the tiles here draw with: this scope's own pick, else the one above.
+    const eff = own ?? inherited;
+    let note: TemplateResult | typeof nothing = nothing;
+    if (eff !== undefined && eff !== NO_DESIGN) {
+      if (!has(eff)) {
+        note = html`<div class="dsn-design-err">There is no design called ${eff} in designs — these tiles draw normally.</div>`;
+      } else {
+        const compiled = compiledFor(designs[eff]);
+        if (!compiled.ok) {
+          const shown = compiled.errors.slice(0, 5);
+          const more = compiled.errors.length - shown.length;
+          note = html`<div class="dsn-design-err" data-ctl="design-errors">
+            ${shown.map(e => html`<div>${e.path || '(design)'}: ${e.message}</div>`)}
+            ${more > 0 ? html`<div>+${more} more</div>` : nothing}
+          </div>`;
+        } else {
+          const types = compiled.design?.applies_to;
+          note = html`<div class="hint" style="margin-top:4px" data-ctl="design-applies">${types?.length
+            ? `Applies to ${types.map(t => PROFILE_LABELS[t] ?? t).join(', ')}; other types keep their normal tile.`
+            : 'Applies to any device type.'}</div>`;
+        }
+      }
+    }
+
+    return this._designRow('Design', 'design', html`
+      <select class="inline-text" data-ctl="design-pick" style="width:100%"
+        @change=${(e: Event) => this._patchScope({ design: (e.target as HTMLSelectElement).value || undefined })}>
+        <option value="" ?selected=${own === undefined}>${inheritLabel}</option>
+        ${isGlobal && own !== NO_DESIGN ? nothing : html`<option value=${NO_DESIGN} ?selected=${own === NO_DESIGN}>None</option>`}
+        ${missingOwn ? html`<option value=${own} selected>${own} — missing</option>` : nothing}
+        ${ids.map(id => html`<option value=${id} ?selected=${own === id}>${named(id)}</option>`)}
+      </select>
+      ${note}
+      <div class="hint" style="margin-top:2px">Designs are written in YAML for now —
+        <a href="#" class="dsn-link" @click=${(e: Event) => { e.preventDefault(); this._tab = 'yaml'; }}>open the YAML tab</a>.</div>`);
   }
 
   private _renderDeviceIdentityBlock(deviceId: string): TemplateResult {
@@ -6523,6 +6589,64 @@ export class HADeviceDashboardEditor extends LitElement {
       });
     }
 
+    // Tile designs. `design` is an id into `designs`: the card draws normally
+    // where the id is not there, and draws the errors where the design is broken.
+    {
+      const designs = isPlainObject(c.designs) ? c.designs : undefined;
+      const has = (id: string) => !!designs && Object.prototype.hasOwnProperty.call(designs, id);
+      const devs = this._allDevices();
+      const layer = (sc: DesignScope) => (sc.kind === 'global' ? 'Card' : scopeLabel(sc, {
+        viewName: (id) => (c.views ?? []).find(x => x.id === id)?.name || id,
+        deviceName: (id) => devs.find(d => d.device_id === id)?.name ?? id,
+      }));
+      // `none` undoes a design set above; it names no design, so it cannot dangle.
+      const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
+      if (!designs || !Object.keys(designs).length) {
+        if (assigned.length) {
+          out.push({
+            title: 'A tile design is set but there are no designs',
+            detail: `design is set at ${assigned.map(a => `${layer(a.scope)} (${a.id})`).join(', ')}, and the card has no designs: map, `
+              + 'so it does nothing. Write the design under designs: in the YAML tab, or remove it.',
+          });
+        }
+      } else {
+        const missing = new Map<string, string[]>();
+        for (const a of assigned) {
+          if (has(a.id)) continue;
+          if (!missing.has(a.id)) missing.set(a.id, []);
+          missing.get(a.id)!.push(layer(a.scope));
+        }
+        for (const [id, layers] of missing) {
+          out.push({
+            title: `Tile design not found: ${id}`,
+            detail: `Set at ${layers.join(', ')}. There is no ${id} under designs:, so those tiles draw normally. Add it, or pick another design in Design → Tile.`,
+          });
+        }
+        for (const [id, raw] of Object.entries(designs)) {
+          const compiled = compiledFor(raw);
+          if (compiled.ok) continue;
+          const first = compiled.errors[0];
+          const n = compiled.errors.length;
+          out.push({
+            title: `Tile design "${id}" has ${n} error${n === 1 ? '' : 's'}`,
+            detail: `${first ? `${first.path || '(design)'}: ${first.message}. ` : ''}`
+              + 'Every tile that uses it shows the errors instead of the device until the design is fixed.',
+          });
+        }
+        // A view's design outranks the card's. With every view setting one,
+        // the card-wide design is never reached.
+        const views = c.views ?? [];
+        const set = (x: unknown) => typeof x === 'string' && x !== '';
+        if (set(c.design) && views.length && views.every(v => set(v.design))) {
+          out.push({
+            title: 'The card-wide tile design never shows',
+            detail: `Every view sets its own design, and a view's design outranks the card's (${c.design}). `
+              + 'Set one view back to Inherit to let it fall back, or remove the card-wide design.',
+          });
+        }
+      }
+    }
+
     // The glance number opens the first view that is not a glance. With every
     // view on glance there is none, and the tap does nothing.
     const viewList = c.views ?? [];
@@ -6731,6 +6855,9 @@ export class HADeviceDashboardEditor extends LitElement {
     'light_labels', 'light_entities',
     'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
     'sort_by', 'show_rooms',
+    // Tile designs are written by hand in YAML; which layer uses one is the
+    // look and goes, the designs themselves stay.
+    'designs',
   ];
 
   /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode). */
@@ -7223,6 +7350,8 @@ export class HADeviceDashboardEditor extends LitElement {
     .dsn-badge.on { background:var(--accentbg); color:var(--accent); font-weight:700; }
     .dsn-family { border:1px solid var(--border2); border-radius:8px; padding:8px 10px; }
     .dsn-family.off { opacity:.65; }
+    .dsn-link { color:#f4601e; text-decoration:underline; text-underline-offset:2px; }
+    .dsn-design-err { font-size:11.5px; line-height:1.45; color:#dba25c; margin-top:4px; word-break:break-word; }
     .dsn-family-hdr { font-size:.72em; text-transform:uppercase; letter-spacing:.05em; color:var(--t3); margin-bottom:6px; }
     .dsn-row { padding:6px 0; border-top:1px solid var(--border2); }
     .dsn-row:first-of-type { border-top:none; }

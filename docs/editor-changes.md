@@ -11,6 +11,31 @@ difference.
 
 ---
 
+## Unreleased — a Design picker in the Tile family
+
+Design → any scope → Tile. Tile designs are written in YAML under `designs:`;
+choosing one for a layer meant writing `design: <id>` by hand.
+
+**What to look at** (the card here has two designs, a valid *Compact* and a
+broken *draft*, and `design: compact` at card level):
+
+- The new **Design** row directly under **Tile style**. At Global it reads
+  *Compact (compact)* with **set here**; its first option is *No design*. At a
+  device it reads **Inherit — Compact (compact)** with **from Card**, and
+  offers *None* to undo the card's design for this device only.
+- The line under the picker says what the design in force applies to. Pick
+  *draft* and it lists the design's errors instead, five at most.
+- The one-line pointer to the YAML tab, where designs are written for now.
+- With no `designs:` in the config the row is not drawn at all, so most cards
+  see no change.
+
+| Before | After |
+|---|---|
+| ![Global scope before](images/editor/v1.8.0-design-row-global-before.png) | ![Global scope with the Design row](images/editor/v1.8.0-design-row-global-after.png) |
+| ![Device scope before](images/editor/v1.8.0-design-row-device-before.png) | ![Device scope with the Design row](images/editor/v1.8.0-design-row-device-after.png) |
+
+---
+
 ## v1.8.0 — a device's colour, type and energy source get controls
 
 Design → pick a device. Three per-device keys the card has always read could

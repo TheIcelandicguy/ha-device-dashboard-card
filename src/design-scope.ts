@@ -182,7 +182,7 @@ export function overrideCount(config: HADeviceDashboardConfig, scope: DesignScop
  */
 export const DESIGN_KEYS = {
   tile: ['theme', 'color', 'tile_style', 'power_monitor_variant', 'tile_layout',
-    'sensors', 'show_graphs', 'elements', 'energy_period'],
+    'sensors', 'show_graphs', 'elements', 'energy_period', 'design'],
   /** `tileGap` is AreaStyle's spelling of the same idea as `tile_gap`. */
   container: ['columns', 'tile_size', 'tileGap', 'tile_gap'],
   /**
@@ -224,7 +224,7 @@ export const DEVICE_ONLY_KEYS: string[] = [
  */
 export const DEVICE_LOOK_KEYS: string[] = [
   'theme', 'color', 'tile_style', 'power_monitor_variant', 'tile_layout',
-  'show_graphs', 'elements',
+  'show_graphs', 'elements', 'design',
   'bg_image', 'bg_image_size',
   'tile_icon', 'tile_icon_off', 'tile_icon_speed', 'tile_icon_size', 'entity_animations',
 ];
@@ -244,6 +244,27 @@ export function keepDeviceContent(
     if (Object.keys(kept).length) out[id] = kept as DeviceStyle;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Every layer that sets a tile `design`, card first and most specific last, the
+ * Tile family's rungs in the order `designs`' conflict checks name them. Only
+ * non-empty strings count — the same test `cascade.designId` applies — and
+ * `'none'` is included, since it is a setting too.
+ */
+export function designAssignments(config: HADeviceDashboardConfig): Array<{ scope: DesignScope; id: string }> {
+  const out: Array<{ scope: DesignScope; id: string }> = [];
+  const add = (scope: DesignScope, v: unknown) => {
+    if (typeof v === 'string' && v !== '') out.push({ scope, id: v });
+  };
+  add(GLOBAL_SCOPE, config.design);
+  for (const v of config.views ?? []) add({ kind: 'view', id: v.id }, v?.design);
+  for (const [name, b] of Object.entries(config.area_styles ?? {})) add({ kind: 'room', name }, b?.design);
+  for (const [profile, b] of Object.entries(config.profile_styles ?? {})) {
+    add({ kind: 'type', profile: profile as DeviceProfile }, b?.design);
+  }
+  for (const [id, b] of Object.entries(config.device_styles ?? {})) add({ kind: 'device', id }, b?.design);
+  return out;
 }
 
 export const ALL_DESIGN_KEYS: string[] = [
