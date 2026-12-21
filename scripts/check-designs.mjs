@@ -33,7 +33,10 @@
  * that fits it and a design that does not fit hands the tile on. Then the look:
  * custom hex colours on text, a toggle and a bar, weight, a value's icon, a
  * Label in a grid, and that a toggle in a transparent colour keeps the card's
- * focus ring and its tile's offline dimming.
+ * focus ring and its tile's offline dimming. Then toggle shapes (button, pill:
+ * on / off, click, Space, Enter, disabled, momentary input, size, Icelandic
+ * words) and slider thickness (each track's height from the input's user-agent
+ * shadow tree, a vertical one's 7em, a real drag).
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -757,6 +760,135 @@ async function runOn(b, port) {
     && clear.outline === 'solid' && clear.outlineW === '2px' && !/rgba\(0, 0, 0, 0\)/.test(clear.outlineColor), JSON.stringify(clear));
   check('look: the same design on an offline device is still dimmed', clear.unaDesigned && clear.unaOffline && Number(clear.unaOpacity) < 1, JSON.stringify(clear));
   await p7.close();
+
+  // the look: toggle shapes and slider thickness
+  const SHAPES = { name: 'Lögun', root: { type: 'column', style: { gap: 6 }, children: [
+    { type: 'text', source: 'name' },
+    { type: 'row', style: { gap: 8 }, children: [
+      { type: 'toggle', role: 'state', shape: 'button' }, { type: 'toggle', role: 'state', shape: 'pill' },
+      { type: 'toggle', role: 'state', shape: 'button', style: { size: 'xl' } }, { type: 'toggle', role: 'state', shape: 'pill', style: { size: 'xl' } },
+      { type: 'toggle', role: 'input', shape: 'button' }, { type: 'toggle', role: 'input', shape: 'pill' },
+    ] },
+    { type: 'row', style: { gap: 8 }, children: [
+      { type: 'slider', role: 'brightness', thickness: 's', style: { grow: 1 } },
+      { type: 'slider', role: 'brightness', thickness: 'm', style: { grow: 1 } },
+      { type: 'slider', role: 'brightness', thickness: 'l', style: { grow: 1 } },
+      { type: 'slider', role: 'brightness', thickness: 'l', orientation: 'vertical' },
+      { type: 'slider', role: 'brightness', orientation: 'vertical' },
+    ] },
+  ] } };
+  const SHAPE_CONFIG = { type: 'custom:ha-device-dashboard', show_rooms: false, design: 'shapes', designs: { shapes: SHAPES },
+    device_styles: { i4: { input_actions: { 'event.forstofa_i4_input_0': { action: 'toggle', entity: 'switch.uti_relay_switch_0' } } } } };
+  const p8 = await mount(SHAPE_CONFIG);
+  await p8.evaluate(`(window.__at = (tile, sel, i = 0) => { const el = window.__tile(tile).querySelectorAll(sel)[i];
+    el.scrollIntoView({ block: 'center' }); return window.__center(el); }, 1)`);
+  const shapes = await J(p8, `(() => {
+    const look = (tile, sel) => { const el = window.__tile(tile)?.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+      return { bg: cs.backgroundColor, checked: el.getAttribute('aria-checked'), role: el.getAttribute('role'), label: el.getAttribute('aria-label'),
+        on: el.classList.contains('dz-on'), disabled: el.disabled, una: el.classList.contains('dz-unavailable'), text: el.textContent.trim(),
+        w: r.width, h: r.height, before: getComputedStyle(el, '::before').content, after: getComputedStyle(el, '::after').display }; };
+    const ctl = [...window.__card.shadowRoot.querySelectorAll('.tile--designed .dz-ctl')].map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+    const out = { ctl };
+    for (const s of ['button', 'pill']) {
+      out[s] = { on: look('Eldhús relay', '.dz-t-' + s), off: look('Úti relay', '.dz-t-' + s), una: look('Bílskúr relay', '.dz-t-' + s),
+        xl: (() => { const el = window.__tile('Úti relay').querySelectorAll('.dz-t-' + s)[1]; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height }; })(),
+        input: [...window.__tile('Forstofa i4').querySelectorAll('.dz-t-' + s)].map(t => ({ on: t.classList.contains('dz-on'), checked: t.getAttribute('aria-checked') })) };
+    }
+    return out; })()`);
+  for (const s of ['button', 'pill']) {
+    const v = shapes[s];
+    check(`shape ${s}: on and off look different (computed background)`, v.on && v.off && v.on.on && !v.off.on && v.on.bg !== v.off.bg, JSON.stringify(v));
+    check(`shape ${s}: role switch, aria-checked follows, named after the entity`, v.on.role === 'switch' && v.on.checked === 'true' && v.off.checked === 'false'
+      && v.on.label === 'Eldhús relay' && v.off.label === 'Úti relay', JSON.stringify(v));
+    check(`shape ${s}: an unavailable one is disabled and dimmed`, v.una?.disabled === true && v.una.una, JSON.stringify(v.una));
+    check(`shape ${s}: size xl scales it`, v.xl.w > v.off.w * 1.4 && v.xl.h > v.off.h * 1.4, JSON.stringify([v.off, v.xl]));
+    check(`shape ${s}: an input one is momentary, never on`, v.input.length === 1 && v.input.every(t => !t.on && t.checked === 'false'), JSON.stringify(v.input));
+  }
+  check('shape button: round, 2.2em, with its power glyph drawn in CSS', Math.abs(shapes.button.off.w - shapes.button.off.h) < 1 && shapes.button.off.before !== 'none'
+    && shapes.button.off.text === '', JSON.stringify(shapes.button.off));
+  check('shape button: outlined (transparent) when off', shapes.button.off.bg === 'rgba(0, 0, 0, 0)', shapes.button.off.bg);
+  check('shape pill: at least 3.2em wide, no knob, the English word', shapes.pill.off.w >= shapes.pill.off.h * 1.5 && shapes.pill.off.after === 'none'
+    && shapes.pill.on.text === 'On' && shapes.pill.off.text === 'Off', JSON.stringify(shapes.pill));
+  check('shapes and thickness: every control wrapper is at least 40×40 px', shapes.ctl.length > 0 && shapes.ctl.every(([w, h]) => w >= 40 && h >= 40), JSON.stringify(shapes.ctl));
+  const key = async (p, k) => {
+    const d = k === 'Enter' ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' } : { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' };
+    await p.S('Input.dispatchKeyEvent', { type: 'keyDown', ...d });
+    await p.S('Input.dispatchKeyEvent', { type: 'keyUp', ...d });
+    await sleep(150);
+  };
+  for (const s of ['button', 'pill']) {
+    await reset(p8);
+    await click(p8, await J(p8, `window.__at('Úti relay', '.dz-t-${s}')`));
+    c = await calls(p8);
+    check(`shape ${s}: a click sends exactly one toggle call`, c.length === 1 && c[0].service === 'turn_on' && c[0].data.entity_id === 'switch.uti_relay_switch_0'
+      && !(await J(p8, `window.__card._detailDevice`)), JSON.stringify(c));
+    for (const k of ['Space', 'Enter']) {
+      await reset(p8);
+      await p8.evaluate(`(window.__tile('Úti relay').querySelector('.dz-t-${s}').focus(), 1)`);
+      await key(p8, k);
+      c = await calls(p8);
+      check(`shape ${s}: ${k} on it sends one toggle call`, c.length === 1 && c[0].data.entity_id === 'switch.uti_relay_switch_0', JSON.stringify(c));
+    }
+    await reset(p8);
+    await click(p8, await J(p8, `window.__at('Bílskúr relay', '.dz-t-${s}')`));
+    check(`shape ${s}: the unavailable one sends nothing`, (await calls(p8)).length === 0);
+    await reset(p8);
+    await click(p8, await J(p8, `window.__at('Forstofa i4', '.dz-t-${s}')`));
+    c = await calls(p8);
+    check(`shape ${s}: a momentary input one presses its input`, c.length === 1 && c[0].service === 'toggle' && c[0].data.entity_id[0] === 'switch.uti_relay_switch_0', JSON.stringify(c));
+  }
+  await p8.evaluate(`window.__push({ 'switch.uti_relay_switch_0': { state: 'on' } }).then(() => 1)`);
+  const flipped = await J(p8, `['.dz-t-button', '.dz-t-pill'].map(s => { const el = window.__tile('Úti relay').querySelector(s); return [el.classList.contains('dz-on'), el.getAttribute('aria-checked'), el.textContent.trim()]; })`);
+  check('shapes: after the relay turns on, both show on and aria-checked follows', JSON.stringify(flipped) === JSON.stringify([[true, 'true', ''], [true, 'true', 'On']]), JSON.stringify(flipped));
+
+  // thickness: the track's own height, read from the slider's user-agent shadow tree
+  await p8.evaluate(`([...window.__tile('Herbergi dimmer').querySelectorAll('.dz-slider')].forEach((s, i) => s.setAttribute('data-thk', String(i))), 1)`);
+  const { root } = await p8.S('DOM.getDocument', { depth: -1, pierce: true });
+  const tracks = {};
+  const walk = (n, owner) => {
+    const attrs = n.attributes ?? [];
+    const at = (name) => { const i = attrs.indexOf(name); return i >= 0 && i % 2 === 0 ? attrs[i + 1] : undefined; };
+    const own = at('data-thk') ?? owner;
+    if (owner !== undefined && at('pseudo') === '-webkit-slider-runnable-track') tracks[owner] = n.nodeId;
+    for (const k of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(k, own);
+  };
+  walk(root, undefined);
+  const trackSize = {};
+  for (const [i, nodeId] of Object.entries(tracks)) {
+    const { model } = await p8.S('DOM.getBoxModel', { nodeId });
+    trackSize[i] = [model.width, model.height];
+  }
+  const sl = await J(p8, `[...window.__tile('Herbergi dimmer').querySelectorAll('.dz-slider')].map(s => { const r = s.getBoundingClientRect();
+    return { cls: s.className, w: r.width, h: r.height, font: parseFloat(getComputedStyle(s).fontSize), fill: s.style.getPropertyValue('--dz-f') }; })`);
+  check('thickness: s / m / l tracks are 4 / 8 / 14 px tall (±1)', [4, 8, 14].every((h, i) => trackSize[i] && Math.abs(trackSize[i][1] - h) <= 1 && trackSize[i][0] > 20),
+    JSON.stringify(trackSize));
+  check('thickness: a vertical l track is 14 px wide (±1) and runs the slider\'s height', trackSize[3] && Math.abs(trackSize[3][0] - 14) <= 1 && trackSize[3][1] > 50, JSON.stringify(trackSize));
+  check('thickness: a vertical one keeps its 7em height, like the one without', Math.abs(sl[3].h - 7 * sl[3].font) <= 1 && Math.abs(sl[3].h - sl[4].h) <= 1, JSON.stringify(sl));
+  check('thickness: the fill starts at the reading (brightness 50 %)', sl.slice(0, 4).every(s => s.fill === '50%') && sl[4].fill === '', JSON.stringify(sl));
+  for (let i = 0; i < 4; i++) {
+    await reset(p8);
+    const r = await J(p8, `(() => { const el = window.__tile('Herbergi dimmer').querySelectorAll('.dz-slider')[${i}]; el.scrollIntoView({ block: 'center' });
+      const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`);
+    const vert = i === 3;
+    const from = vert ? { x: r.x + r.w / 2, y: r.y + r.h * 0.7 } : { x: r.x + r.w * 0.3, y: r.y + r.h / 2 };
+    const to = vert ? { x: from.x, y: r.y + r.h * 0.15 } : { x: r.x + r.w * 0.85, y: from.y };
+    await p8.S('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 });
+    for (let s = 1; s <= 5; s++) {
+      await p8.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + (to.x - from.x) * s / 5, y: from.y + (to.y - from.y) * s / 5, button: 'left', buttons: 1 });
+      await sleep(20);
+    }
+    const mid = await J(p8, `window.__tile('Herbergi dimmer').querySelectorAll('.dz-slider')[${i}].style.getPropertyValue('--dz-f')`);
+    await p8.S('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(200);
+    c = await calls(p8);
+    check(`thickness ${['s', 'm', 'l', 'l vertical'][i]}: a drag sends one brightness call, and the fill follows it`, c.length === 1 && c[0].domain === 'light'
+      && c[0].data.entity_id === 'light.herbergi_dimmer_light_0' && c[0].data.brightness_pct > 60 && parseFloat(mid) > 60, JSON.stringify({ c, mid }));
+  }
+  await p8.close();
+  const p9 = await mount(SHAPE_CONFIG, '/fake-is.json');
+  const isPill = await J(p9, `[window.__tile('Eldhús relay').querySelector('.dz-t-pill').textContent.trim(), window.__tile('Úti relay').querySelector('.dz-t-pill').textContent.trim()]`);
+  check('shape pill: in Icelandic it reads Kveikt / Slökkt', isPill[0] === 'Kveikt' && isPill[1] === 'Slökkt', JSON.stringify(isPill));
+  await p9.close();
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');

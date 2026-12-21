@@ -63,8 +63,10 @@ const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Obj
 // key is an error rather than ignored: a misspelt `orientaton` used to vanish.
 const NODE_KEY_SET: Record<keyof DesignNode, true> = {
   type: true, children: true, of: true, columns: true, role: true, channel: true, entity: true,
-  source: true, text: true, unit: true, icon: true, orientation: true, min: true, max: true, style: true,
+  source: true, text: true, unit: true, icon: true, shape: true, thickness: true, orientation: true, min: true, max: true, style: true,
 };
+const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
+const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
 const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true };
 const STATE_KEY_SET: Record<keyof DesignState, true> = { when: true, style: true };
 const WHEN_KEY_SET: Record<keyof DesignState['when'], true> = { role: true, channel: true, is: true, above: true, below: true };
@@ -208,6 +210,12 @@ export function validateDesign(raw: unknown):
       if (typeof n.icon !== 'boolean') err(`${path}.icon`, 'icon must be true or false');
       else if (type !== 'value') err(`${path}.icon`, 'icon applies only to a value');
       else if (n.role === undefined) err(`${path}.icon`, 'icon needs a role; a fixed entity has no role icon');
+    }
+    for (const [k, set, on] of [['shape', SHAPE_SET, 'toggle'], ['thickness', THICK_SET, 'slider']] as const) {
+      const v = n[k];
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || !own(set, v)) err(`${path}.${k}`, `${k} must be one of ${Object.keys(set).join(', ')}`);
+      else if (type !== on) err(`${path}.${k}`, `${k} applies only to a ${on}`);
     }
     if (n.orientation !== undefined && n.orientation !== 'horizontal' && n.orientation !== 'vertical') {
       err(`${path}.orientation`, 'orientation must be horizontal or vertical');

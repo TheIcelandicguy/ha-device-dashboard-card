@@ -2847,6 +2847,35 @@ try {
       rejects('icon that is not a boolean does not', design(row({ type: 'value', role: 'power', icon: 'mdi:flash' })), 'root.children[0].icon');
     }
 
+    // the look: toggle shapes and slider thickness
+    {
+      for (const shape of ['switch', 'button', 'pill']) {
+        accepts(`shape: ${shape} validates on a toggle`, design(row({ type: 'toggle', role: 'state', shape })));
+        for (const other of [{ type: 'slider', role: 'brightness' }, { type: 'value', role: 'power' }, { type: 'text', text: 'x' }, { type: 'badge', text: 'x' }]) {
+          rejects(`shape: ${shape} on a ${other.type} does not`, design(row({ ...other, shape })), 'root.children[0].shape');
+        }
+        rejects(`shape: ${shape} on a row does not`, design({ type: 'row', shape, children: [{ type: 'spacer' }] }), 'root.shape');
+      }
+      for (const thickness of ['s', 'm', 'l']) {
+        accepts(`thickness: ${thickness} validates on a slider`, design(row({ type: 'slider', role: 'brightness', thickness })));
+        accepts(`thickness: ${thickness} validates on a vertical slider`, design(row({ type: 'slider', role: 'cover', orientation: 'vertical', thickness })));
+        for (const other of [{ type: 'toggle', role: 'state' }, { type: 'bar', role: 'power' }, { type: 'value', role: 'power' }]) {
+          rejects(`thickness: ${thickness} on a ${other.type} does not`, design(row({ ...other, thickness })), 'root.children[0].thickness');
+        }
+      }
+      const msg = (n) => { const r = dv.validateDesign(design(row(n))); return r.ok ? '' : r.errors.map(e => `${e.path}: ${e.message}`).join(' | '); };
+      const badShape = msg({ type: 'toggle', role: 'state', shape: 'round' });
+      ok('an unknown shape is one error naming switch, button, pill', /^root\.children\[0\]\.shape: /.test(badShape)
+        && badShape.includes('switch, button, pill') && !badShape.includes(' | '), badShape);
+      const badThick = msg({ type: 'slider', role: 'brightness', thickness: 'xl' });
+      ok('an unknown thickness is one error naming s, m, l', /^root\.children\[0\]\.thickness: /.test(badThick)
+        && badThick.includes('s, m, l') && !badThick.includes(' | '), badThick);
+      ok('a shape that is not text is an error too', /shape/.test(msg({ type: 'toggle', role: 'state', shape: 2 })));
+      ok('a shape on a slider says it is a toggle\'s', /toggle/.test(msg({ type: 'slider', role: 'brightness', shape: 'pill' })));
+      ok('a thickness on a toggle says it is a slider\'s', /slider/.test(msg({ type: 'toggle', role: 'state', thickness: 's' })));
+      accepts('a shape on an entity-bound toggle validates', design(row({ type: 'toggle', entity: 'light.x', shape: 'pill' })));
+    }
+
     // unknown keys are named, wherever they are
     rejects('an unknown key on a node', design(row({ type: 'bar', role: 'power', orientaton: 'vertical' })), 'root.children[0].orientaton');
     eq('and the error names the key',
@@ -2973,6 +3002,8 @@ try {
     eq('anything else is undefined', [drn.colorValue('red'), drn.colorValue('#fff; background:url(x)'), drn.colorValue(' #fff'),
       drn.colorValue('constructor'), drn.colorValue(undefined), drn.colorValue(7)], [undefined, undefined, undefined, undefined, undefined, undefined]);
     eq('the weight classes', drn.WEIGHT_CLASS, { normal: 'dz-w-normal', medium: 'dz-w-medium', bold: 'dz-w-bold' });
+    eq('the shape classes (a switch is today\'s toggle, no class)', drn.SHAPE_CLASS, { switch: '', button: 'dz-t-button', pill: 'dz-t-pill' });
+    eq('the thickness classes', drn.THICK_CLASS, { s: 'dz-th-s', m: 'dz-th-m', l: 'dz-th-l' });
   }
 
   // ── designer expand ─────────────────────────────────────────────────────────
@@ -3018,6 +3049,31 @@ try {
       eq('a value\'s icon is carried to its draw node, and absent where it was not set',
         (withIcon.root?.children ?? []).map(k => k.icon), [true, undefined]);
       ok('…the key is not present at all without it', !('icon' in (withIcon.root?.children?.[1] ?? { icon: 1 })));
+    }
+
+    {
+      const kids = (design, device, states, opts) => {
+        const c = dc.compileDesign(design);
+        return xp.expandDesign(c, device, rl.resolveRoles(device, states, {}), states, opts).root?.children ?? [];
+      };
+      const shaped = kids({ root: row({ type: 'toggle', role: 'state', shape: 'button' }, { type: 'toggle', role: 'state', shape: 'pill' },
+        { type: 'toggle', role: 'state', shape: 'switch' }, { type: 'toggle', role: 'state' }) }, pm, pmS());
+      eq('a toggle\'s shape is carried to its draw node, and absent where it was not set',
+        shaped.map(k => k.shape), ['button', 'pill', 'switch', undefined]);
+      ok('…the key is not present at all without it', !('shape' in (shaped[3] ?? { shape: 1 })));
+      eq('a pill carries the On / Off word for its reading; the other shapes carry no text',
+        shaped.map(k => k.text), [undefined, 'On', undefined, undefined]);
+      const IS = { on: 'Kveikt', off: 'Slökkt', open: 'Opið', closed: 'Lokað', online: 'Tengt', offline: 'Ótengt', upToDate: 'Nýjasta', update: 'Uppfærsla' };
+      eq('…in the labels the card passes: Kveikt on, Slökkt off',
+        [kids({ root: row({ type: 'toggle', role: 'state', shape: 'pill' }) }, pm, pmS('on'), { labels: IS })[0]?.text,
+          kids({ root: row({ type: 'toggle', role: 'state', shape: 'pill' }) }, pm, pmS('off'), { labels: IS })[0]?.text], ['Kveikt', 'Slökkt']);
+      const i4on = Object.fromEntries([0, 1, 2, 3].map(n => [`binary_sensor.i4_input_${n}`, ON]));
+      eq('an input pill is momentary: it reads Off even while its input is on',
+        kids({ root: row({ type: 'toggle', role: 'input', shape: 'pill' }) }, i4, i4on)[0]?.text, 'Off');
+      const sl = kids({ root: row({ type: 'slider', role: 'brightness', thickness: 'l' }, { type: 'slider', role: 'brightness' }) },
+        dev('dl', [E('light.dl_0')]), { 'light.dl_0': { state: 'on', attributes: { brightness: 128, supported_color_modes: ['brightness'] } } });
+      eq('a slider\'s thickness is carried, and absent where it was not set', sl.map(k => k.thickness), ['l', undefined]);
+      ok('…the key is not present at all without it', sl.length === 2 && !('thickness' in sl[1]), JSON.stringify(sl));
     }
 
     {

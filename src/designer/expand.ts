@@ -20,7 +20,10 @@
  *   two children on a 2PM and four on an i4. Each group carries the `each` node's
  *   own style. An iteration whose children all drop yields no group; an `each` at
  *   the root yields a `column` holding the groups, or `null` when there are none.
- * - Only the named `DrawNode` fields are copied; the raw node is never spread.
+ * - Only the named `DrawNode` fields are copied; the raw node is never spread. A
+ *   toggle's `shape` and a slider's `thickness` are copied only onto those types;
+ *   a `pill` also gets `text`, the On / Off word from `labels` (Off for an `input`
+ *   toggle, which is momentary).
  * - Every drawn node carries `path`, the source node's place in the design
  *   (`root.children.1.children.0`). The index is the source's, so a dropped
  *   sibling does not shift it, and every repeat of an `each` shares it.
@@ -78,6 +81,10 @@ export interface DrawNode {
   unit?: string;
   /** value: draw the role's icon before the number. */
   icon?: boolean;
+  /** toggle: its shape. A pill's word is in `text`. */
+  shape?: 'switch' | 'button' | 'pill';
+  /** slider: its track thickness. */
+  thickness?: 's' | 'm' | 'l';
   columns?: number;
   orientation?: 'horizontal' | 'vertical';
   min?: number; max?: number;
@@ -205,6 +212,13 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (text !== undefined) d.text = text;
   if (node.unit !== undefined) d.unit = node.unit;
   if (node.icon === true && node.type === 'value' && node.role !== undefined) d.icon = true;
+  if (node.shape !== undefined && node.type === 'toggle') {
+    d.shape = node.shape;
+    // A pill says On / Off in the dashboard's language; an input one is momentary
+    // and never on (render.ts reads `on` the same way).
+    if (node.shape === 'pill') d.text = reading?.on === true && node.role !== 'input' ? ctx.labels.on : ctx.labels.off;
+  }
+  if (node.thickness !== undefined && node.type === 'slider') d.thickness = node.thickness;
   if (node.orientation !== undefined) d.orientation = node.orientation;
   if (node.min !== undefined) d.min = node.min;
   if (node.max !== undefined) d.max = node.max;

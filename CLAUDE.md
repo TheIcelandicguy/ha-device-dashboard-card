@@ -116,7 +116,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   fleet includes renamed multi-channel devices, so a channel-order change shows.
   `on`: one design on the same fleet — taps, sliders, colours, accessible names,
   translations, `designRects()` / `data-p`, and that an `inert` card makes no call
-  and opens nothing on real and scripted taps, drags and keys. Not in `npm test` / CI. Run it after touching `_tileShell`,
+  and opens nothing on real and scripted taps, drags and keys; then the look —
+  each toggle shape (click, Space, Enter, momentary input, Icelandic pill words)
+  and each slider thickness (the track's height read from the input's user-agent
+  shadow tree over CDP, a real drag). Not in `npm test` / CI. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws.
 - `npm run check:designer` — the tile designer end to end in headless Chrome,
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
@@ -253,7 +256,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     The one value written as it is, a custom colour, goes through `colorValue`,
     which tests `HEX_COLOR` (validate.ts) again: `#rgb` / `#rrggbb` / `#rrggbbaa`
     or nothing. A value's `icon` draws through its own template, so a value
-    without one keeps its markup byte for byte. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    without one keeps its markup byte for byte. A toggle's `shape` (`SHAPE_CLASS`;
+    `switch` adds nothing) and a slider's `thickness` (`THICK_CLASS`, plus `dz-th`
+    and a `--dz-f` fill it computes) are classes on the same element; only the pill,
+    which holds the On / Off word `expand.ts` puts in `text`, has its own template.
+    A shaped `input` toggle is never on. `src/styles/designer.ts` ships unminified,
+    so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
 - `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
   `designer.ts` is it (lists, New design, the edit bar, the undo history;

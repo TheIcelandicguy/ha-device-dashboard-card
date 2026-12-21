@@ -152,6 +152,14 @@ More of what a design does:
   key. `weight: normal | medium | bold` sets the font weight, and a `value`
   bound to a role can set `icon: true` to draw that role's icon before the
   number. A colour cannot hide the focus ring or an offline tile's dimming.
+- **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
+  round power button, filled when on) or `shape: pill` (the On / Off word, in the
+  dashboard's language); `switch`, or no shape, is the switch it has always been.
+  An `input` toggle with a shape is a momentary button that never shows as on. A
+  `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
+  to match, upright too. Both keep the focus ring, the disabled look and the
+  40 px touch target; a shape on anything but a toggle, or a thickness on anything
+  but a slider, is an error that names it.
 - **A Label in a grid** keeps its text's width instead of stretching across
   its cell.
 - **The Conflicts panel** flags a type or device that picks a design whose

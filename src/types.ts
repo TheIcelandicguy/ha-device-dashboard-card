@@ -1192,6 +1192,13 @@ export interface DesignNode {
   /** value, with a `role` only: draw the role's icon before the number. A fixed
    *  `entity` has no role, so no role icon. */
   icon?: boolean;
+  /** toggle: `switch` (absent; today's sliding switch), `button` (a round power
+   *  button) or `pill` (the On / Off word in a rounded box). An `input` toggle with
+   *  a shape is momentary and never shows as on. Sized in em, so `style.size` scales it. */
+  shape?: 'switch' | 'button' | 'pill';
+  /** slider: track height 4 / 8 / 14 px (`s` / `m` / `l`) with a thumb to match;
+   *  absent keeps the browser's own slider. */
+  thickness?: 's' | 'm' | 'l';
   /** slider, bar */
   orientation?: 'horizontal' | 'vertical';
   /** bar, slider */
