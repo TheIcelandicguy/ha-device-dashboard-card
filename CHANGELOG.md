@@ -5,6 +5,53 @@ installs from them.
 
 ## Unreleased
 
+**The resource must be a JavaScript Module.** From this version the card is an
+ES module only. The Marketplace registers it that way, and the README has always
+said to, but a resource added by hand as a plain JavaScript file (`type: js`)
+will no longer load the card: change its type to JavaScript Module.
+
+### The tile designer
+
+Build a design by dragging parts onto a real tile instead of writing YAML. The
+editor's Design tab has a **◇ Design tiles** button that opens the designer over
+the whole screen. It is a second file, `ha-device-dashboard-designer.js`, fetched
+from beside the card the first time the button is pressed, so the card itself
+grows by only a few kilobytes; a manual install copies both files. If the file is missing,
+or comes from another release, the editor says so under the button and carries on.
+
+- **Lists and new designs.** *My designs* and *On this dashboard*. A new design
+  has a name, the kinds of device it is for, and starts from *Simple* (the name
+  and a switch, and for lights that dim a second line with a brightness slider)
+  or *Blank*. The tile stacks its parts: a part added to it goes
+  under the first line, and a Row is one more line.
+- **The workbench.** Drag a row, a column, the name or room, a reading, a switch
+  or a slider (brightness, position or temperature, where the devices have one)
+  onto the tile; an amber line shows where it lands. Move parts by dragging,
+  select one to set its reading, unit, size, alignment, gap or grow, a slider's
+  role and its Min and Max, or turn a
+  row, a column or the tile itself side by side or stacked (Direction), Delete to
+  remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
+  reach every part from the keyboard. A move the design cannot take — a row into
+  itself — is refused, and the reason shows under the tile.
+- **The preview.** The design on a few of your own devices of those kinds — one per
+  channel count, plus an unavailable one — redrawn with every change. Pin a device
+  to add it. A device the design does not fit shows its normal tile, and the
+  preview names it.
+- **Nothing switches by accident.** Both of the designer's cards are inert: no tap
+  reaches a device. The preview's **Live controls** makes its controls work, says
+  "Controls now switch real devices." while it is on, and is off again for every
+  design opened.
+- **Private, then published.** Save keeps a design in your Home Assistant user
+  data (or this browser when that cannot be written), where no dashboard sees it.
+  Publish copies it into the card's `designs:` — stored when the dashboard is
+  saved — and **Use on** picks the card, a view, a room (including No room) or a
+  device, adding the design to that layer's list. Unpublish takes it off the card
+  and out of every layer; the private copy stays. The designer changes no other
+  setting of the card.
+- **Not in the designer yet:** the other parts (icon, bar, badge, grid,
+  a repeat per channel), colours, `states` rules and starting from a built-in
+  tile. Write those in YAML; the designer keeps them when it opens such a design.
+
 ### Designed tiles
 
 A design is your own layout for a tile: a small tree of rows, columns, text,
@@ -24,10 +71,10 @@ types, or one that finds nothing on the device to show — is skipped, and the
 tile takes the next design in line, or its normal tile when none is left; so
 does an id that is not under `designs`. A design with a mistake in it draws its
 errors in place of the tile, so it cannot fail silently — on the device types
-it is for, when its `applies_to` is itself correct. Designs are written in YAML for now; the editor's
-Design tab has a **Design** picker for every layer, shows what the chosen
-design applies to or what is wrong with it, and lists broken or missing
-designs among its conflict warnings.
+it is for, when its `applies_to` is itself correct. Designs are written in YAML
+or built in the designer (above); the editor's Design tab has a **Design**
+picker for every layer, shows what the chosen design applies to or what is
+wrong with it, and lists broken or missing designs among its conflict warnings.
 
 More of what a design does:
 
@@ -44,6 +91,8 @@ More of what a design does:
 - **Colour and controls.** A state's colour reaches a bar's fill, an on toggle
   and a slider. Controls are named after their entity for screen readers, have
   a larger touch target for wall panels, and the error tile names the device.
+  A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
+  fills its row instead of keeping the browser's default width.
 - **The Conflicts panel** flags a type or device that picks a design whose
   `applies_to` leaves it out, a missing id inside a list (that id only), a
   card-wide design every view stops before with `none`, and a design called

@@ -304,6 +304,7 @@
       "note": "Everything for one device in one place. Pick a device, then style just that device or every device of its detected type; either look can be saved as a reusable named style.",
       "groups": [
         { "name": "Scope", "controls": [
+          { "control": "◇ Design tiles", "fn": "Open the tile designer full screen over the editor (a second file, loaded on first press): make, save and publish tile designs and choose where they are used. It writes only `designs` and each layer's `design`. At the top of the tab at every scope; if the designer file is missing or from another release, a line under the button says so.", "key": "designs, design", "scope": "global", "default": "—", "advanced": false },
           { "control": "Device to style", "fn": "Device picker, grouped by room", "key": "none", "scope": "local", "default": "none selected", "advanced": false },
           { "control": "This device / All <type>s", "fn": "Switch between the per-device and per-profile writer", "key": "none", "scope": "local", "default": "this device", "advanced": false }
         ]},
@@ -530,7 +531,7 @@
           { "control": "💾 Save (colours)", "fn": "Save the colours currently rendering — the preset behind `theme` plus any style overrides — as a named palette in this browser", "key": "localStorage", "scope": "local", "default": "—", "advanced": false },
           { "control": "🎲 Random / ✨ Surprise me", "fn": "Roll a colour scheme — a random built-in preset, or a palette generated from a random hue with every text colour contrast-checked (WCAG 7:1 primary, 4.5:1 secondary). Current colours are stashed under ★ Saved first.", "key": "theme / style.*", "scope": "global", "default": "—", "advanced": false },
           { "control": "Default tile style (+ ↺)", "fn": "Global default tile layout style", "key": "tile_style", "scope": "global", "default": "adaptive", "advanced": false },
-          { "control": "Design", "fn": "Card-wide tile design, by id into `designs` (written in YAML), or a list tried in order. Appears once the card has at least one design; \"No design\" leaves the card on its normal tiles. A list set here shows read-only.", "key": "design", "scope": "global", "default": "none", "advanced": false },
+          { "control": "Design", "fn": "Card-wide tile design, by id into `designs` (made with ◇ Design tiles or written in YAML), or a list tried in order. Appears once the card has at least one design; \"No design\" leaves the card on its normal tiles. A list set here shows read-only.", "key": "design", "scope": "global", "default": "none", "advanced": false },
           { "control": "Power-monitor variant", "fn": "Sub-variant for the default tile style", "key": "power_monitor_variant", "scope": "global", "default": "big-number", "advanced": false },
           { "control": "Open Tiles →", "fn": "Jump to Design → Tiles (Global scope), where Smart tile styles and Native controls live", "key": "none", "scope": "local", "default": "—", "advanced": false },
           { "control": "Default columns", "fn": "Default grid columns", "key": "columns", "scope": "global", "default": "3", "advanced": false },

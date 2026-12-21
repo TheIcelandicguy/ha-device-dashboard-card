@@ -1,0 +1,590 @@
+/**
+ * `hdd-dz-workbench` — where a tile design is built: the parts palette, a real
+ * tile to drop them on, the outline and breadcrumb that select a part, and the
+ * selected part's settings (`hdd-dz-settings`).
+ *
+ * The tile is a real `<ha-device-dashboard>` — the element the card bundle
+ * already defined on the page; this bundle never imports it — made `inert`, so
+ * nothing on it can be pressed and it never reaches a device. Its config is the
+ * user's own narrowed to the chosen device, with the draft as that device's only
+ * design (`benchConfig`). The draft is not stored anywhere by this element: the
+ * only thing that leaves it is `hdd-dz-edit`.
+ *
+ * An inert element lets pointer events through, so a transparent overlay above
+ * the card takes them and hit-tests against `card.designRects()` (viewport
+ * rects, read fresh on every pointer event). The overlay also draws the
+ * selection outline (every repeat of an `each` child shares a path, so it
+ * outlines all of them) and the amber drop marker.
+ *
+ * Pointer: press and move 4 px to drag — a palette part (inserted) or a part of
+ * the tile (moved; a press inside the selected part drags that part, so a
+ * container its children cover can be moved); a press without moving selects
+ * the innermost part under it. Where it lands is
+ * `dropTarget`; what the edit does is `bench-model.ts`. An edit the model
+ * refuses changes nothing and its reason shows under the tile for 4 s.
+ *
+ * Keyboard (the inert card is invisible to assistive technology, so the outline
+ * is the way to reach a part): the outline and the breadcrumb select; Enter or
+ * Space on a palette part adds it to the selected container (after a selected
+ * leaf; to the tile when nothing is selected); Delete / Backspace removes the
+ * selection; Alt+Arrow moves it among its siblings; Escape cancels a drag.
+ * Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the history.
+ *
+ * Properties: `design`, `hass`, `config` (the designer's working copy),
+ * `profiles` (the kinds the design is for). Event (bubbling, composed):
+ * `hdd-dz-edit` — `detail: { design }`, the whole design after one edit.
+ *
+ * May import pure modules only; never the card, the editor, tiles or the detail
+ * sheet.
+ */
+import { LitElement, html, nothing } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
+import { property, state } from 'lit/decorators.js';
+import type { HomeAssistant } from 'custom-card-helpers';
+import type { DesignNode, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { States } from '../channels';
+import { validateDesign } from '../designer/validate';
+import { nodeAt, updateNode, type EditResult } from './model';
+import { paletteFor, paletteNote, rolesAvailable, type AvailableRoles, type PaletteItem } from './palette';
+import { pickPreviewDevices } from './preview-pick';
+import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
+import { cardDefined, mountCard, type DesignerCard } from './card-host';
+import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
+import {
+  benchConfig, boxesFor, crumbsOf, deletePart, insertPart, isContainer, movePart, outlineOf, parentOf, indexOf,
+  sameDesign, setDirection, shiftPart, targetRect,
+} from './bench-model';
+import { controlStyles, workbenchStyles } from './styles';
+
+type Config = HADeviceDashboardConfig;
+
+interface Drag {
+  kind: 'new' | 'move';
+  item?: PaletteItem;
+  from?: string;
+  label: string;
+  pointerId: number;
+  el: Element;
+  x0: number;
+  y0: number;
+  active: boolean;
+}
+
+/** How far a press must move before it is a drag. */
+const DRAG_START = 4;
+/** How long a refusal stays under the tile. */
+const REFUSAL_MS = 4000;
+/** The coalescing window of the card's sensor-only renders, plus a margin. */
+const SENSOR_SETTLE_MS = 2200;
+
+const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
+  { id: 'layout', label: 'Layout' }, { id: 'show', label: 'Show' }, { id: 'control', label: 'Control' },
+];
+
+const contains = (r: Rect, x: number, y: number): boolean =>
+  x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+
+export class HddDzWorkbench extends LitElement {
+  @property({ attribute: false }) design?: TileDesign;
+  @property({ attribute: false }) hass?: HomeAssistant;
+  @property({ attribute: false }) config?: Config;
+  @property({ attribute: false }) profiles: DeviceProfile[] = [];
+
+  @state() private _deviceId = '';
+  @state() private _selected?: string;
+  /** Drawn nodes, relative to the overlay. */
+  @state() private _rects: Array<{ path: string; rect: Rect }> = [];
+  @state() private _drawn = false;
+  @state() private _settled = false;
+  @state() private _drag?: Drag;
+  @state() private _marker?: Rect;
+  @state() private _overSelf = false;
+  @state() private _ghost?: { x: number; y: number };
+  @state() private _refusal = '';
+
+  private _card?: DesignerCard;
+  private _cardKey?: unknown[];
+  private _sentHass?: HomeAssistant;
+  private _sync = 0;
+  private _refusalTimer?: ReturnType<typeof setTimeout>;
+  private _refusals = 0;
+  private _settleTimer?: ReturnType<typeof setTimeout>;
+  private _resize?: ResizeObserver;
+  private _observed?: Element;
+  private _suppressClick = false;
+  /** The last design sent with `hdd-dz-edit`. */
+  private _lastSent?: TileDesign;
+  /** When this design comes back, focus the selection's outline row. */
+  private _focusSelection?: TileDesign;
+  /** The innermost part under the last press on the tile. */
+  private _pressHit?: string;
+
+  private _fleetKey?: { hass: unknown; config: unknown; profiles: unknown };
+  private _kindDevices: HADevice[] = [];
+  private _roles: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this._refusalTimer);
+    clearTimeout(this._settleTimer);
+    this._resize?.disconnect();
+    this._resize = undefined;
+    this._observed = undefined;
+  }
+
+  // ── data ────────────────────────────────────────────────────────────────
+
+  /** The devices of the design's kinds and the roles they have, recomputed when
+   *  hass, the config or the kinds change. */
+  private _fleetNow(): void {
+    const cfg = this.config ?? ({} as Config);
+    if (this._fleetKey?.hass === this.hass && this._fleetKey?.config === cfg && this._fleetKey?.profiles === this.profiles) return;
+    this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };
+    if (!this.hass) { this._kindDevices = []; this._roles = { device: [], channel: [], maxChannels: 0 }; return; }
+    this._kindDevices = devicesOfKinds(discoverDevices(this.hass, cfg), cfg, this.profiles ?? []);
+    this._roles = rolesAvailable(this._kindDevices, (this.hass.states ?? {}) as States, cfg);
+  }
+
+  /** The selection, when it is still a part of the design. */
+  private get _sel(): string | undefined {
+    return this.design && this._selected && nodeAt(this.design, this._selected) ? this._selected : undefined;
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
+    if (!this._kindDevices.some(d => d.device_id === this._deviceId)) {
+      const pick = pickPreviewDevices(this._kindDevices, (this.hass?.states ?? {}) as States, [], [], 1)[0];
+      this._deviceId = pick?.device_id ?? this._kindDevices[0]?.device_id ?? '';
+    }
+  }
+
+  protected updated(): void {
+    void this._syncCard();
+    // The picker shows the chosen device even after the user picked another
+    // option once (a picked option is "dirty": its `selected` attribute no
+    // longer decides).
+    const picker = this.renderRoot.querySelector<HTMLSelectElement>('#dz-device');
+    if (picker && picker.dataset.value && picker.value !== picker.dataset.value) picker.value = picker.dataset.value;
+    // Once the shell has handed the edited design back.
+    if (this._focusSelection && this._focusSelection === this.design) {
+      this._focusSelection = undefined;
+      const sel = this._sel ?? 'root';
+      [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+    }
+    const wrap = this.renderRoot.querySelector('.tile-wrap') ?? undefined;
+    if (wrap !== this._observed) {
+      this._resize ??= new ResizeObserver(() => this._refreshRects());
+      if (this._observed) this._resize.unobserve(this._observed);
+      if (wrap) this._resize.observe(wrap);
+      this._observed = wrap;
+    }
+  }
+
+  // ── the card ────────────────────────────────────────────────────────────
+
+  private get _overlay(): HTMLElement | null {
+    return this.renderRoot.querySelector<HTMLElement>('.overlay');
+  }
+
+  /** Create the card once, hand it the narrowed config when the design, config
+   *  or device changes and `hass` when that does, then read where it drew. */
+  private async _syncCard(): Promise<void> {
+    const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
+    if (!host || !this.design || !this._deviceId || !cardDefined()) {
+      if (this._card && !host?.contains(this._card)) this._card = undefined;
+      return;
+    }
+    const key = [this.design, this.config, this._deviceId];
+    const configChanged = !this._cardKey || key.some((v, i) => v !== this._cardKey![i]);
+    const hassChanged = this.hass !== this._sentHass;
+    if (this._card && !host.contains(this._card)) { this._card = undefined; }
+    const created = !this._card;
+    if (!this._card) {
+      this._card = mountCard(host, benchConfig(this.config, this._deviceId, this.design), this.hass);
+    } else {
+      if (configChanged) this._card.setConfig(benchConfig(this.config, this._deviceId, this.design));
+      if (hassChanged) this._card.hass = this.hass;
+    }
+    if (!created && !configChanged && !hassChanged && this._settled) return;
+    this._cardKey = key;
+    this._sentHass = this.hass;
+    const run = ++this._sync;
+    await this._card.updateComplete;
+    await new Promise(r => requestAnimationFrame(() => r(undefined)));
+    if (run !== this._sync) return;
+    this._refreshRects();
+    this._settled = true;
+    if (hassChanged) {
+      // A sensor-only push is drawn up to ~2 s later; read again after it.
+      clearTimeout(this._settleTimer);
+      this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
+    }
+  }
+
+  /** The card's drawn nodes in viewport coordinates (for hit-testing). */
+  private _viewportRects(): Array<{ path: string; rect: Rect }> {
+    const raw = this._card?.isConnected ? this._card.designRects?.() ?? [] : [];
+    return raw.filter(r => !r.deviceId || r.deviceId === this._deviceId)
+      .map(r => ({ path: r.path, rect: { x: r.rect.x, y: r.rect.y, width: r.rect.width, height: r.rect.height } }));
+  }
+
+  private _toOverlay(r: Rect): Rect {
+    const o = this._overlay?.getBoundingClientRect();
+    return o ? { x: r.x - o.x, y: r.y - o.y, width: r.width, height: r.height } : r;
+  }
+
+  private _refreshRects(): void {
+    const vr = this._viewportRects();
+    this._rects = vr.map(r => ({ path: r.path, rect: this._toOverlay(r.rect) }));
+    this._drawn = vr.length > 0;
+  }
+
+  // ── edits ───────────────────────────────────────────────────────────────
+
+  private _refuse(reason: string): void {
+    clearTimeout(this._refusalTimer);
+    const n = ++this._refusals;
+    // Re-set even when it is the same text, so a live region says it again.
+    this._refusal = '';
+    void this.updateComplete.then(() => {
+      if (n !== this._refusals) return;
+      this._refusal = reason;
+      this._refusalTimer = setTimeout(() => { if (n === this._refusals) this._refusal = ''; }, REFUSAL_MS);
+    });
+  }
+
+  /** Report one edit, or show why it was refused. An edit that leaves the
+   *  design as it was is not reported. True when an edit went out. */
+  private _commit(r: EditResult, select?: string): boolean {
+    if (!r.ok) { this._refuse(r.reason); return false; }
+    if (sameDesign(r.design, this.design)) return false;
+    this._lastSent = r.design;
+    this.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: r.design }, bubbles: true, composed: true }));
+    const next = select ?? r.path;
+    if (next !== undefined) this._selected = next;
+    return true;
+  }
+
+  /** Where a part added from the keyboard goes: into a selected container (at
+   *  its end), after a selected leaf, else at the end of the tile. */
+  private _addTarget(): { parent: string; index: number } {
+    const d = this.design!;
+    const sel = this._sel;
+    if (sel && isContainer(nodeAt(d, sel))) return { parent: sel, index: nodeAt(d, sel)!.children?.length ?? 0 };
+    if (sel && parentOf(sel) !== undefined) return { parent: parentOf(sel)!, index: indexOf(sel) + 1 };
+    return { parent: 'root', index: nodeAt(d, 'root')?.children?.length ?? 0 };
+  }
+
+  private _addFromPalette(item: PaletteItem): void {
+    if (!this.design) return;
+    const t = this._addTarget();
+    this._commit(insertPart(this.design, t.parent, t.index, item.node));
+  }
+
+  private _deleteSelected(): boolean {
+    const sel = this._sel;
+    if (!this.design || !sel) return false;
+    // The parent is selected after a delete; after the root's last part goes, the tile.
+    return this._commit(deletePart(this.design, sel));
+  }
+
+  private _shiftSelected(delta: -1 | 1): boolean {
+    const sel = this._sel;
+    if (!this.design || !sel) return false;
+    return this._commit(shiftPart(this.design, sel, delta));
+  }
+
+  private _onPatch = (e: Event): void => {
+    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode> }>).detail;
+    if (!this.design || !d?.path || !d.patch) return;
+    e.stopPropagation();
+    // Direction: a row turned into a column or back, children and style kept.
+    const keys = Object.keys(d.patch);
+    if (keys.length === 1 && keys[0] === 'type') {
+      this._commit(setDirection(this.design, d.path, d.patch.type as 'row' | 'column'), d.path);
+      return;
+    }
+    this._commit(updateNode(this.design, d.path, d.patch), d.path);
+  };
+
+  // ── pointer ─────────────────────────────────────────────────────────────
+
+  private _boxes(): DropBox[] {
+    const o = this._overlay?.getBoundingClientRect();
+    const tile = o ? { x: o.x, y: o.y, width: o.width, height: o.height } : undefined;
+    return this.design ? boxesFor(this.design, this._viewportRects(), tile) : [];
+  }
+
+  /** The rect a drawn node is hit and outlined by (`targetRect`). */
+  private _target(path: string, rect: Rect): Rect {
+    return this.design ? targetRect(nodeAt(this.design, path), rect) : rect;
+  }
+
+  /** The smallest drawn node under a viewport point. */
+  private _hit(x: number, y: number): string | undefined {
+    let best: { path: string; a: number } | undefined;
+    for (const r0 of this._viewportRects()) {
+      const r = { path: r0.path, rect: this._target(r0.path, r0.rect) };
+      if (!contains(r.rect, x, y)) continue;
+      const a = r.rect.width * r.rect.height;
+      if (!best || a < best.a || (a === best.a && r.path.length > best.path.length)) best = { path: r.path, a };
+    }
+    return best?.path;
+  }
+
+  private _press(e: PointerEvent, d: Omit<Drag, 'pointerId' | 'el' | 'x0' | 'y0' | 'active'>): void {
+    // A drag whose captured element left the DOM got its lostpointercapture at
+    // the document, not here; it must not block this press.
+    if (this._drag && !this._drag.el.isConnected) this._endDrag();
+    if (e.button !== 0 || this._drag) return;
+    const el = e.currentTarget as Element;
+    try { el.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over it */ }
+    this._drag = { ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false };
+  }
+
+  private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
+    this._press(e, { kind: 'new', item, label: item.label });
+  }
+
+  private _onOverlayPointerDown(e: PointerEvent): void {
+    if (e.button !== 0) return;
+    // No text selection and no native drag (which would cancel this pointer).
+    e.preventDefault();
+    this._overlay?.focus({ preventScroll: true });
+    const path = this._hit(e.clientX, e.clientY);
+    // A press inside the selected part drags that part, so a container its
+    // children cover can still be moved; a press that does not drag selects
+    // the innermost part under it (`_onPointerUp`).
+    const sel = this._sel;
+    const from = path && sel && sel !== 'root' && withinPath(path, sel) ? sel : path;
+    this._press(e, { kind: 'move', from, label: '' });
+    this._pressHit = path;
+  }
+
+  /** Where the pointer would drop: the marker (overlay coordinates), or none.
+   *  `self` when a moved part is over itself, where nothing can land. */
+  private _targetAt(d: Drag, x: number, y: number): { target: DropResult | null; self: boolean } {
+    const boxes = this._boxes();
+    if (d.kind === 'move' && d.from) {
+      const self = boxes.some(b => withinPath(b.path, d.from!) && contains(b.rect, x, y));
+      // Over itself, the drop goes to whatever container is under the pointer —
+      // itself or a part inside it — so the model says why that cannot be.
+      return { target: dropTarget({ x, y }, boxes, self ? undefined : d.from), self };
+    }
+    return { target: dropTarget({ x, y }, boxes), self: false };
+  }
+
+  private _onPointerMove = (e: PointerEvent): void => {
+    const d = this._drag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.active) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DRAG_START) return;
+      // The root cannot be moved, and a press on nothing drags nothing.
+      if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
+      const label = d.kind === 'move' ? crumbsOf(this.design, d.from!).pop()?.label ?? '' : d.label;
+      this._drag = { ...d, active: true, label };
+      if (d.kind === 'move') this._selected = d.from;
+    }
+    const { target, self } = this._targetAt(d, e.clientX, e.clientY);
+    this._overSelf = self;
+    this._marker = target && !self ? this._toOverlay(target.marker) : undefined;
+    this._ghost = { x: e.clientX, y: e.clientY };
+  };
+
+  private _onPointerUp = (e: PointerEvent): void => {
+    const d = this._drag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    this._endDrag();
+    if (!d.active) {
+      // A press without a drag: on the tile it selects; on the palette the
+      // button's own click adds the part.
+      if (d.kind === 'move') this._selected = this._pressHit;
+      return;
+    }
+    if (d.kind === 'new') {
+      // The button's click follows this pointerup; it must not add the part again.
+      this._suppressClick = true;
+      setTimeout(() => { this._suppressClick = false; }, 0);
+    }
+    if (!this.design) return;
+    const { target } = this._targetAt(d, e.clientX, e.clientY);
+    if (!target) return;   // dropped outside the tile: nothing happens
+    if (d.kind === 'new') this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node));
+    else this._commit(movePart(this.design, d.from!, target.parentPath, target.index));
+  };
+
+  /** Capture lost without a pointerup (the element went away, or the browser
+   *  took the pointer): the drag ends, so it cannot block every later press.
+   *  On a normal release this arrives after pointerup, when the drag is gone. */
+  private _onLostCapture = (e: PointerEvent): void => {
+    if (this._drag && e.pointerId === this._drag.pointerId) this._endDrag();
+  };
+
+  private _endDrag(): void {
+    const d = this._drag;
+    if (d) { try { d.el.releasePointerCapture(d.pointerId); } catch { /* already released */ } }
+    this._drag = undefined;
+    this._marker = undefined;
+    this._ghost = undefined;
+    this._overSelf = false;
+  }
+
+  private _onPaletteClick(item: PaletteItem): void {
+    if (this._suppressClick) { this._suppressClick = false; return; }
+    this._addFromPalette(item);
+  }
+
+  // ── keyboard ────────────────────────────────────────────────────────────
+
+  private _onKeydown = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && this._drag) {
+      e.stopPropagation();
+      e.preventDefault();
+      this._endDrag();
+      return;
+    }
+    const t = e.composedPath()[0] as HTMLElement | undefined;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    // The outline row or crumb that had focus is redrawn for the new tree, so
+    // focus follows the selection there; the shell's keys keep working.
+    const follow = !!t?.closest?.('.outline, .crumbs');
+    let done = false;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!this._sel) return;
+      e.preventDefault();
+      done = this._deleteSelected();
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+      if (!this._sel) return;
+      e.preventDefault();
+      done = this._shiftSelected(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+    }
+    if (done && follow) this._focusSelection = this._lastSent;
+  };
+
+  // ── render ──────────────────────────────────────────────────────────────
+
+  private _renderPalette(): TemplateResult {
+    const items = paletteFor(this._roles, 1);
+    const note = paletteNote(this._roles);
+    return html`
+      <section class="palette" aria-labelledby="dz-parts-h">
+        <h3 id="dz-parts-h">Parts</h3>
+        <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
+        ${note ? html`<p class="note warn palette-note">${note}</p>` : nothing}
+        ${GROUPS.map(g => {
+          const list = items.filter(i => i.group === g.id);
+          return html`
+            <h4>${g.label}</h4>
+            ${list.length ? html`<ul role="list">${list.map(i => html`
+              <li><button type="button" class="part" data-part=${i.id} aria-describedby="dz-parts-help"
+                title="Drag onto the tile, or press Enter to add it"
+                @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
+                @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+                @lostpointercapture=${this._onLostCapture}
+                @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
+            : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
+        })}
+      </section>`;
+  }
+
+  private _renderPicker(): TemplateResult {
+    const list = this._kindDevices;
+    return html`
+      <div class="picker">
+        <label for="dz-device">Device</label>
+        <select id="dz-device" data-value=${this._deviceId} ?disabled=${!list.length}
+          @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._settled = false; }}>
+          ${list.length ? list.map(d => html`
+            <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
+          : html`<option value="">No device of this kind</option>`}
+        </select>
+      </div>`;
+  }
+
+  /** One line about the tile when it is not simply the design. */
+  private _tileStatus(): string {
+    if (!this.design) return '';
+    if (!this._kindDevices.length) {
+      return 'There is no device of this kind on this dashboard, so there is no tile to design on. The outline and the parts still work.';
+    }
+    if (!cardDefined()) return 'The card is not loaded on this page, so the tile cannot be shown.';
+    const v = validateDesign(this.design);
+    if ('errors' in v) return `The design has an error, so the card draws its error tile: ${v.errors[0]?.message ?? ''}.`;
+    if (this._settled && !this._drawn) {
+      const name = this._kindDevices.find(d => d.device_id === this._deviceId)?.name ?? 'this device';
+      return `None of this design's parts apply to ${name}, so the card draws its normal tile.`;
+    }
+    return '';
+  }
+
+  private _renderStage(): TemplateResult {
+    const sel = this._sel;
+    const crumbs = sel ? crumbsOf(this.design, sel) : [];
+    const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
+    const status = this._tileStatus();
+    const hasTile = this._kindDevices.length > 0 && cardDefined();
+    return html`
+      <section class="stage" aria-label="Tile">
+        ${this._renderPicker()}
+        <nav class="crumbs" aria-label="Selected part">
+          ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
+            <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
+              data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
+              @click=${() => { this._selected = c.path; }}>${c.label}</button></li>`)}</ol>`
+          : html`<span class="note">Nothing selected</span>`}
+        </nav>
+        ${hasTile ? html`
+          <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
+            <div class="tile-host"></div>
+            <div class="overlay" tabindex="0" role="group" aria-label="Tile preview" aria-describedby="dz-tile-help"
+              @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
+              @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+              @lostpointercapture=${this._onLostCapture}>
+              ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
+              ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
+            </div>
+          </div>` : nothing}
+        <p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
+          Delete removes the selected part, Alt with an arrow key moves it, and Enter on a part in the list adds it.</p>
+        ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
+        <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
+      </section>`;
+  }
+
+  private _renderSide(): TemplateResult {
+    const sel = this._sel;
+    const rows = outlineOf(this.design);
+    return html`
+      <section class="side" aria-label="Outline and settings">
+        <h3 id="dz-outline-h">Outline</h3>
+        <ul class="outline" aria-labelledby="dz-outline-h">
+          ${rows.map(r => html`
+            <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
+              style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
+              @click=${() => { this._selected = r.path; }}>${r.label}</button></li>`)}
+        </ul>
+        <h3>Settings</h3>
+        <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
+          @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+      </section>`;
+  }
+
+  protected render(): TemplateResult {
+    if (!this.design) return html`<p class="note">No design is open.</p>`;
+    return html`
+      <div class="bench" @keydown=${this._onKeydown} @dragstart=${(e: Event) => e.preventDefault()}>
+        ${this._renderPalette()}
+        ${this._renderStage()}
+        ${this._renderSide()}
+      </div>
+      ${this._drag?.active && this._ghost ? html`
+        <div class="ghost ${this._overSelf ? 'no-drop' : ''}" aria-hidden="true"
+          style="left:${this._ghost.x + 12}px;top:${this._ghost.y + 12}px">${this._drag.label}</div>` : nothing}`;
+  }
+
+  static styles = [controlStyles, workbenchStyles];
+}
+
+declare global {
+  interface HTMLElementTagNameMap { 'hdd-dz-workbench': HddDzWorkbench }
+}
