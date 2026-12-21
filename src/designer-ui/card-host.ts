@@ -2,6 +2,8 @@
  * The designer's real cards — the workbench's one tile and the preview — made
  * the same way, here and only here.
  *
+ * `syncCard` keeps either card in step with what its element was last given.
+ *
  * The card element is the one the card bundle already defined on the page:
  * `document.createElement('ha-device-dashboard')`, never an import (that would
  * pull the card into this bundle). Each one starts `inert` (the browser's own
@@ -46,6 +48,58 @@ export function mountCard(host: HTMLElement, config: HADeviceDashboardConfig, ha
   host.appendChild(card);
   Object.assign(card, NOTICES_OFF);
   return card;
+}
+
+/** One designer card and what it was last handed. Owned by the element that
+ *  draws it; `syncCard` reads and writes it. */
+export interface CardSync {
+  card?: DesignerCard;
+  /** What the config was last built from (compared item by item, by identity). */
+  key?: unknown[];
+  hass?: HomeAssistant;
+  run: number;
+}
+
+export const newCardSync = (): CardSync => ({ run: 0 });
+
+/**
+ * Keep the card in `host` in step: create it once (`mountCard`, inert), hand it
+ * `configFn()` when `next.key` changed and `next.hass` when that did, then wait
+ * until it has drawn. Resolves `{ hassChanged }` once drawn — the caller then
+ * reads what it drew — or undefined when there was nothing to do (`again` asks
+ * to wait for a draw anyway), no `host` (the caller passes null when it has
+ * nothing to show), no card element on the page, or a newer call took over.
+ *
+ * It never touches `inert` after creating the card: the workbench's card stays
+ * inert, and the preview's belongs to Live controls, which sets it after this
+ * returns its promise (the card exists by then: everything up to the first
+ * `await` runs at once).
+ */
+export async function syncCard(host: HTMLElement | null, s: CardSync, configFn: () => HADeviceDashboardConfig,
+  next: { key: unknown[]; hass: HomeAssistant | undefined; again?: boolean }): Promise<{ hassChanged: boolean } | undefined> {
+  if (!host || !cardDefined()) {
+    // Forget a card that has left the page, never one still attached: with no
+    // host to ask (the pane not drawn yet this render), `isConnected` is the
+    // only test, and forgetting a live card would mount a second one.
+    if (s.card && !(host ? host.contains(s.card) : s.card.isConnected)) s.card = undefined;
+    return undefined;
+  }
+  const configChanged = !s.key || s.key.length !== next.key.length || next.key.some((v, i) => v !== s.key![i]);
+  const hassChanged = next.hass !== s.hass;
+  if (s.card && !host.contains(s.card)) s.card = undefined;
+  const created = !s.card;
+  const card = s.card ??= mountCard(host, configFn(), next.hass);
+  if (!created) {
+    if (configChanged) card.setConfig(configFn());
+    if (hassChanged) card.hass = next.hass;
+  }
+  if (!created && !configChanged && !hassChanged && !next.again) return undefined;
+  s.key = next.key;
+  s.hass = next.hass;
+  const run = ++s.run;
+  await card.updateComplete;
+  await new Promise(r => requestAnimationFrame(() => r(undefined)));
+  return run === s.run ? { hassChanged } : undefined;
 }
 
 /**

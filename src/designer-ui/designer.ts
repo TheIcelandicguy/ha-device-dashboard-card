@@ -28,36 +28,47 @@
  *                           the editor should take.
  *   `hdd-designer-close`  — the overlay closed and removed itself.
  * Listens for, from the workbench: `hdd-dz-edit` — `detail: { design }`, the
- *   design after one edit; it becomes an undo step.
+ *   design after one edit; it becomes an undo step; `hdd-dz-tab` —
+ *   `detail: { event }`, something that may change the phone layout's tab.
+ *
+ * Phone layout: below 700 px of the dialog's own width (a ResizeObserver on the
+ * dialog, not a device or viewport check — `isNarrow`) the top bar is two lines,
+ * the second scrolling sideways, and the workbench's panels and the preview take
+ * turns behind a tab strip the workbench draws. The tab is view state here
+ * (`tabAfter` in `phone-tabs.ts`); the preview gets `shown`, and turns Live
+ * controls off when it is hidden. Only the bar differs between the layouts: the
+ * workbench and preview are the same elements on either side of 700 px.
  */
 import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BUILD_TAG } from '../build-tag';
-import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DeviceProfile, HADeviceDashboardConfig, TileDesign } from '../types';
 import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
-import type { States } from '../channels';
 import { createHistory, type History } from './history';
-import { createUserStore, type DesignStore, type PrivateDesign } from './store';
+import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   PUBLISH_NOTE, publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
-import { newDesignId, rolesAvailable, simpleDesign } from './palette';
+import { newDesignId, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, forcedCloseCopy, kindsLabel, myDesignRows, privateFor, publishLabel,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy, kindsLabel, myDesignRows, openChoice, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
+import { DEFAULT_TAB, isNarrow, liveAllowed, tabAfter, type DzTab, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
+type PublishStatus = ReturnType<typeof publishedStatus>;
 type Mode = 'list' | 'new' | 'edit';
 type Prompt =
   | { kind: 'leave'; then: 'close' | 'list' }
   | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config }
-  | { kind: 'delete'; id: string; name: string; published: boolean };
+  | { kind: 'delete'; id: string; name: string; published: boolean }
+  | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
 
 /** The element that has focus, looking through open shadow roots. */
@@ -92,17 +103,29 @@ export class HddDesigner extends LitElement {
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
   @state() private _busy = false;
+  /** Below 700 px of the dialog's width: the phone layout. */
+  @state() private _narrow = false;
+  /** The phone layout's tab; kept, unseen, while wide. */
+  @state() private _tab: DzTab = DEFAULT_TAB;
+  private _widthWatch?: ResizeObserver;
+  /** The name field's text while it is being typed (until `change`). */
+  private _nameDraft?: string;
+  /** Whether the last list of private designs included the account's. */
+  private _accountRead = true;
 
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
   private _publishedAs?: string;
   /** A new design, or a copy made from the dashboard, not yet in the store. */
   private _neverSaved = false;
+  /** The dashboard's version is open over a private copy that differs, and
+   *  has not been saved yet: a forced close must not write over that copy. */
+  private _overPrivate = false;
   private _configSeen?: Config;
   private _store?: DesignStore;
-  private _fleetKey?: { hass: unknown; cfg: unknown };
-  private _devices: HADevice[] = [];
-  private _fleet: FleetDevice[] = [];
+  /** Discovery and kinds, worked out once per change that can alter them —
+   *  a registry or the config — not on every `hass` push. */
+  private _fc = createFleetCache();
   private _toastTimer?: ReturnType<typeof setTimeout>;
   private _promptReturn: HTMLElement | null = null;
   private _focusAfterRender?: string;
@@ -156,6 +179,8 @@ export class HddDesigner extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._inertGuard?.disconnect();
+    this._widthWatch?.disconnect();
+    this._widthWatch = undefined;
     clearTimeout(this._toastTimer);
   }
 
@@ -172,6 +197,15 @@ export class HddDesigner extends LitElement {
     const dlg = this._dialog;
     if (dlg) {
       try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
+      // The dialog's own width decides the phone layout — never the device.
+      this._setNarrow(isNarrow(dlg.getBoundingClientRect().width));
+      if (typeof ResizeObserver !== 'undefined') {
+        this._widthWatch = new ResizeObserver(entries => {
+          const w = entries[entries.length - 1]?.contentRect.width;
+          if (w !== undefined) this._setNarrow(isNarrow(w));
+        });
+        this._widthWatch.observe(dlg);
+      }
     }
     this.renderRoot.querySelector<HTMLElement>('.new-design')?.focus();
     void this._reload();
@@ -184,19 +218,33 @@ export class HddDesigner extends LitElement {
     this.renderRoot.querySelector<HTMLElement>(sel)?.focus();
   }
 
+  private _setNarrow(narrow: boolean): void {
+    if (narrow === this._narrow) return;
+    this._tab = tabAfter(this._tab, { kind: 'width', narrow });
+    this._narrow = narrow;
+  }
+
+  private _onTab = (e: Event): void => {
+    const ev = (e as CustomEvent<{ event?: TabEvent } | undefined>).detail?.event;
+    if (ev && typeof ev === 'object') this._tab = tabAfter(this._tab, ev);
+  };
+
   private get _dialog(): HTMLDialogElement | null {
     return this.renderRoot.querySelector('dialog');
   }
 
   /** Close now, without asking — what the editor calls when it goes away. Unsaved
-   *  changes to the open design are first saved, best effort, to its private
-   *  copy only (`forcedCloseCopy`): nothing is published or sent, nothing throws
-   *  and the close does not wait. The user's Close and Escape go through
-   *  `_requestClose`, which asks first, and its Discard saves nothing. */
+   *  changes to the open design are first saved, best effort, as a private
+   *  design only (`forcedCloseCopy`: its private copy, or — when the dashboard's
+   *  version is open over a differing private copy and not saved yet — nothing
+   *  if untouched, else a new "(unsaved copy)"). Nothing is published or sent,
+   *  nothing throws and the close does not wait. The user's Close and Escape go
+   *  through `_requestClose`, which asks first, and its Discard saves nothing. */
   close(): void {
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
+        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(),
       }, new Date().toISOString());
       if (copy) this._getStore().save(copy).catch(() => undefined);
     } catch { /* closing matters more than this save */ }
@@ -239,20 +287,15 @@ export class HddDesigner extends LitElement {
   }
 
   private async _reload(): Promise<void> {
-    this._privates = await this._getStore().list();
+    const r = await this._getStore().listAll();
+    this._privates = r.designs;
+    this._accountRead = r.accountRead;
     this._loaded = true;
   }
 
-  /** Discovered devices and their kinds, recomputed when hass or the config moves. */
+  /** Discovered devices and their kinds and rooms. */
   private _fleetNow(): FleetDevice[] {
-    const cfg = this._cfg ?? ({} as Config);
-    if (!this.hass) return [];
-    if (this._fleetKey?.hass !== this.hass || this._fleetKey?.cfg !== cfg) {
-      this._devices = discoverDevices(this.hass, cfg);
-      this._fleet = fleetOf(this._devices, cfg);
-      this._fleetKey = { hass: this.hass, cfg };
-    }
-    return this._fleet;
+    return this._fc.fleet(this.hass, this._cfg ?? ({} as Config));
   }
 
   private get _design(): TileDesign | undefined {
@@ -281,24 +324,42 @@ export class HddDesigner extends LitElement {
 
   // ── list and opening ────────────────────────────────────────────────────
 
-  private _openDesign(p: PrivateDesign, neverSaved = false): void {
+  private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false): void {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
     this._publishedAs = p.publishedAs;
     this._neverSaved = neverSaved;
+    this._overPrivate = overPrivate;
     this._useOnOpen = false;
     this._deviceQuery = '';
+    this._nameDraft = undefined;
+    this._tab = tabAfter(this._tab, { kind: 'open' });
     this._mode = 'edit';
     this._rev++;
     this._focusAfterRender = '.name-input';
   }
 
-  /** Open a design from "On this dashboard": its private copy, or a new one
-   *  made from the published design and stored straight away. */
+  /** Open a design from "On this dashboard": its private copy; or, when that
+   *  differs from the dashboard's, the one the user picks (`openChoice`); or a
+   *  new one made from the published design and stored straight away. */
   private async _openPublished(id: string): Promise<void> {
-    const mine = privateFor(this._privates, id);
-    if (mine) { this._openDesign(mine); return; }
-    const copy = privateFromPublished(this._cfg ?? ({} as Config), id, new Date().toISOString());
+    const cfg = this._cfg ?? ({} as Config);
+    const now = new Date().toISOString();
+    const choice = openChoice(this._privates, cfg, id, now, this._accountRead);
+    if (choice.kind === 'none') return;
+    if (choice.kind === 'private') { this._openDesign(choice.copy); return; }
+    if (choice.kind === 'unread') {
+      // The account may hold a private copy the list could not see: open the
+      // dashboard's version without storing anything over it.
+      this._openDesign(choice.dashboard, true, true);
+      this._say('Your designs could not be read from your account, so this opens unsaved. Nothing is stored until you save.', true);
+      return;
+    }
+    if (choice.kind === 'ask') {
+      this._openPrompt({ kind: 'open', name: designName((cfg.designs ?? {})[id], id), mine: choice.mine, dashboard: choice.dashboard });
+      return;
+    }
+    const copy = privateFromPublished(cfg, id, now);
     if (!copy) return;
     this._busy = true;
     try {
@@ -329,22 +390,24 @@ export class HddDesigner extends LitElement {
     const name = this._newName.trim();
     if (!name || !this._newKinds.length) return;
     const cfg = this._cfg ?? ({} as Config);
-    const taken = [
-      ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
-      ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
-    ];
-    const id = newDesignId(name, taken);
+    const id = newDesignId(name, this._takenIds());
     const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
     let design: TileDesign;
     if (this._newStart === 'simple') {
-      const fleet = this._fleetNow();
-      const ofKinds = new Set(fleet.filter(d => kinds.includes(d.profile)).map(d => d.id));
-      const devices = this._devices.filter(d => ofKinds.has(d.device_id));
-      design = simpleDesign(name, kinds, rolesAvailable(devices, (this.hass?.states ?? {}) as States, cfg));
+      design = simpleDesign(name, kinds, this._fc.roles(this.hass, cfg, kinds));
     } else {
       design = blankDesign(name, kinds);
     }
     this._openDesign({ id, design, updated: new Date().toISOString() }, true);
+  }
+
+  /** Every design id in use: private, published-as and on the dashboard. */
+  private _takenIds(): string[] {
+    const cfg = this._cfg ?? ({} as Config);
+    return [
+      ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
+      ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
+    ];
   }
 
   private _askDelete(p: PrivateDesign): void {
@@ -387,6 +450,7 @@ export class HddDesigner extends LitElement {
   };
 
   private _rename(value: string): void {
+    this._nameDraft = undefined;
     const d = this._design;
     if (!d) return;
     const name = value.trim();
@@ -419,7 +483,7 @@ export class HddDesigner extends LitElement {
         ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
       });
       // Only what was written counts as saved: an edit made meanwhile stays dirty.
-      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; }
+      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; this._overPrivate = false; }
       if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
       void this._reload();
       this._rev++;
@@ -473,6 +537,7 @@ export class HddDesigner extends LitElement {
     this._id = undefined;
     this._publishedAs = undefined;
     this._neverSaved = false;
+    this._overPrivate = false;
     this._useOnOpen = false;
     this._mode = 'list';
     this._focusAfterRender = '.new-design';
@@ -499,12 +564,37 @@ export class HddDesigner extends LitElement {
     else this._leaveEdit();
   }
 
+  /** Delete the private copy. Only a design really gone loses its row: when
+   *  the store could not confirm it, the row stays and the user is told which
+   *  place kept it (`deleteFailedText`) and to try again. */
   private async _confirmDelete(id: string): Promise<void> {
     this._prompt = undefined;
-    await this._getStore().remove(id);
-    await this._reload();
-    this._say('Deleted from your designs.');
-    this._focusAfterRender = '.new-design';
+    this._busy = true;
+    let r: RemoveResult = { gone: false, where: 'browser' };
+    try {
+      r = await this._getStore().remove(id);
+      await this._reload();
+    } finally {
+      this._busy = false;
+    }
+    if (r.gone) {
+      this._say('Deleted from your designs.');
+      this._focusAfterRender = '.new-design';
+    } else {
+      this._say(deleteFailedText(r.where), true);
+      this._focusAfterRender = `.mine .row[data-id="${CSS.escape(id)}"] .delete`;
+    }
+  }
+
+  /** The answer to "Open which copy?". The dashboard's version is opened over
+   *  the private copy's id with unsaved changes: nothing is written until the
+   *  user's next Save, Discard leaves the private copy as it was, and a forced
+   *  close never writes over it either (`overPrivate`, `forcedCloseCopy`). */
+  private _openCopy(which: 'mine' | 'dashboard', p: { mine: PrivateDesign; dashboard: PrivateDesign }): void {
+    this._prompt = undefined;
+    this._promptReturn = null;
+    if (which === 'mine') this._openDesign(p.mine);
+    else this._openDesign(p.dashboard, true, true);
   }
 
   private _confirmUnpublish(next: Config): void {
@@ -544,7 +634,7 @@ export class HddDesigner extends LitElement {
 
   protected render(): TemplateResult {
     return html`
-      <dialog aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
+      <dialog class=${this._narrow ? 'narrow' : ''} aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
         <div class="frame">
           <div class="frame" ?inert=${!!this._prompt}>
             ${this._mode === 'edit' ? this._renderEdit() : this._mode === 'new' ? this._renderNew() : this._renderList()}
@@ -669,36 +759,110 @@ export class HddDesigner extends LitElement {
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
-    const stateChip = html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
+    // One template for both widths: only the bar is chosen by width, so
+    // `<main>` and the workbench and preview in it are the same elements on
+    // either side of 700 px, and keep the selection, the device and the pins.
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
+      ${this._narrow ? this._renderBarNarrow(design, id, pubId, status, errors) : this._renderBarWide(design, id, pubId, status, errors)}
+      <main class="edit">${this._renderWorkbench(design)}</main>`;
+  }
+
+  /** The top bar at 700 px and wider: one line. */
+  private _renderBarWide(design: TileDesign, id: string, pubId: string, status: PublishStatus,
+    errors: number): TemplateResult {
+    return html`
       <header>
-        <button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>
-        <input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
-          @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>
+        ${this._backButton()}
+        ${this._nameInput(design)}
         <span class="id" title="Design id">${id}</span>
         <span class="sep" aria-hidden="true"></span>
-        <button type="button" class="undo" ?disabled=${!this._history.canUndo()} title="Undo (Ctrl+Z)"
-          @click=${() => this._undo()}>↶ Undo</button>
-        <button type="button" class="redo" ?disabled=${!this._history.canRedo()} title="Redo (Ctrl+Shift+Z)"
-          @click=${() => this._redo()}>↷ Redo</button>
-        ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
-        ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
+        ${this._historyButtons()}
+        ${this._statusChips(errors)}
         <span class="grow"></span>
-        ${this._renderUseOn(status !== 'unpublished', pubId)}
+        <div class="useon-wrap">
+          ${this._useOnButton(status !== 'unpublished')}
+          ${this._useOnPanel(status !== 'unpublished', pubId)}
+        </div>
         <span class="sep" aria-hidden="true"></span>
-        ${stateChip}
-        ${status === 'unpublished'
-          ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
-          : html`
-            ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
-              @click=${() => this._publish()}>Update published copy</button>` : nothing}
-            <button type="button" class="publish unpublish" ?disabled=${this._busy}
-              @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}
-        <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>
+        ${this._publishButtons(status, pubId)}
+        ${this._saveButton()}
         ${this._closeButton()}
+      </header>`;
+  }
+
+  /** The top bar below 700 px: back, the name (which shrinks) and Save on one
+   *  line; everything else on a second that scrolls sideways, never a third. Use
+   *  on's panel opens under the bar, outside the scrolling line, which would clip it.
+   *  Both bars are built from the same pieces, so a button's rule cannot differ. */
+  private _renderBarNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
+    errors: number): TemplateResult {
+    return html`
+      <header class="two-line">
+        <div class="bar1">
+          ${this._backButton()}
+          ${this._nameInput(design)}
+          ${this._saveButton()}
+        </div>
+        <div class="more">
+          <span class="id" title="Design id">${id}</span>
+          ${this._historyButtons()}
+          ${this._statusChips(errors)}
+          <div class="useon-wrap">${this._useOnButton(status !== 'unpublished')}</div>
+          ${this._publishButtons(status, pubId)}
+          ${this._closeButton()}
+        </div>
       </header>
-      <main class="edit">${this._renderWorkbench(design)}</main>`;
+      <div class="useon-wrap useon-under">${this._useOnPanel(status !== 'unpublished', pubId)}</div>`;
+  }
+
+  // The edit bar's pieces, shared by the desktop and the phone bar.
+
+  private _backButton(): TemplateResult {
+    return html`<button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>`;
+  }
+
+  /** The name field. What is typed but not yet committed (`change`) is kept
+   *  in `_nameDraft`, so the other bar's field, drawn when the width crosses
+   *  700 px, shows it too. */
+  private _nameInput(design: TileDesign): TemplateResult {
+    return html`<input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${this._nameDraft ?? design.name ?? ''}
+      @input=${(e: Event) => { this._nameDraft = (e.target as HTMLInputElement).value; }}
+      @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>`;
+  }
+
+  private _historyButtons(): TemplateResult {
+    const h = this._history;
+    return html`
+      <button type="button" class="undo" ?disabled=${!h?.canUndo()} title="Undo (Ctrl+Z)"
+        @click=${() => this._undo()}>↶ Undo</button>
+      <button type="button" class="redo" ?disabled=${!h?.canRedo()} title="Redo (Ctrl+Shift+Z)"
+        @click=${() => this._redo()}>↷ Redo</button>`;
+  }
+
+  /** The errors count, when there are any, and *unsaved*. */
+  private _statusChips(errors: number): TemplateResult {
+    return html`
+      ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
+      ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}`;
+  }
+
+  /** The state chip, then Publish — or Update published copy (when it differs)
+   *  and Unpublish. */
+  private _publishButtons(status: PublishStatus, pubId: string): TemplateResult {
+    return html`
+      <span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>
+      ${status === 'unpublished'
+        ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
+        : html`
+          ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
+            @click=${() => this._publish()}>Update published copy</button>` : nothing}
+          <button type="button" class="publish unpublish" ?disabled=${this._busy}
+            @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}`;
+  }
+
+  private _saveButton(): TemplateResult {
+    return html`<button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>`;
   }
 
   /**
@@ -710,35 +874,47 @@ export class HddDesigner extends LitElement {
    * working config and the kinds the design is for, so the preview redraws on
    * every edit, undo and redo; the preview also gets the design's id, and starts
    * with Live controls off for each design. The workbench reports each edit with
-   * `hdd-dz-edit`.
+   * `hdd-dz-edit`. Below 700 px the workbench draws the tab strip and the
+   * preview is one of its tabs: it is hidden, and gets `shown` false, unless
+   * that tab is chosen.
    */
   private _renderWorkbench(design: TileDesign): TemplateResult {
     const profiles = Array.isArray(design.applies_to) ? design.applies_to : [];
     const ready = !!customElements.get('hdd-dz-workbench');
     const preview = !!customElements.get('hdd-dz-preview');
+    const narrow = this._narrow;
+    const shown = liveAllowed(this._tab, narrow);
     return html`
-      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit}>
+      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}>
         ${ready ? html`
-          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-workbench>
+          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+            .narrow=${narrow} .tab=${this._tab}></hdd-dz-workbench>
           ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .designId=${this._id}></hdd-dz-preview>` : nothing}`
+            .designId=${this._id} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
+            id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
             The design can still be named, saved, published and put to use.</p></div>`}
       </div>`;
   }
 
-  private _renderUseOn(enabled: boolean, id: string): TemplateResult {
+  private _useOnButton(enabled: boolean): TemplateResult {
     const open = enabled && this._useOnOpen;
+    return html`<button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
+          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
+          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>`;
+  }
+
+  private _useOnPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
+    if (!(enabled && this._useOnOpen)) return nothing;
     const box = (c: UseOnChoice) => html`
       <label class="check" data-key=${c.key}>
         <input type="checkbox" .checked=${c.ticked}
           @change=${(e: Event) => this._toggleUse(c, (e.target as HTMLInputElement).checked)}>
         <span>${c.label}</span>
+        ${c.after ? html`<span class="after" title="The card tries ${c.after} first here, for the same kinds of device">after ${c.after}</span>` : nothing}
       </label>`;
-    let panel: TemplateResult | typeof nothing = nothing;
-    if (open) {
-      const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
-      panel = html`
+    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
+    return html`
         <div class="useon" role="group" aria-label="Use on">
           <h4>Card</h4>
           ${box(ch.everywhere)}
@@ -754,14 +930,6 @@ export class HddDesigner extends LitElement {
           <p class="note use-on-note">${USE_ON_NOTE}</p>
           <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }}>Done</button>
         </div>`;
-    }
-    return html`
-      <div class="useon-wrap">
-        <button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
-          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
-          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>
-        ${panel}
-      </div>`;
   }
 
   private _renderToast(): TemplateResult | typeof nothing {
@@ -793,6 +961,14 @@ export class HddDesigner extends LitElement {
         <p>Those tiles go back to the normal tile. Your private copy is kept.</p>`;
       acts = html`
         <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'open') {
+      title = `Open which “${p.name}”?`;
+      body = html`<p id="dz-prompt-desc">Your private copy is not the same as the version on this dashboard.</p>
+        <p>The dashboard's version replaces your private copy only when you next save.</p>`;
+      acts = html`
+        <button type="button" class="primary open-mine" @click=${() => this._openCopy('mine', p)}>Open your private copy</button>
+        <button type="button" class="open-dashboard" @click=${() => this._openCopy('dashboard', p)}>Open the dashboard's version</button>
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else {
       title = `Delete “${p.name}”?`;

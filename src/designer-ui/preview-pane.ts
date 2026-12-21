@@ -20,8 +20,14 @@
  * stopped at the pane: Home Assistant would open that dialog beneath the
  * designer, out of sight.
  *
+ * In the phone layout the preview is a tab. When it is hidden (`shown` goes
+ * false: another tab chosen, or the designer narrowed onto another tab) Live
+ * controls turns off and the card is inert again — a hidden preview must not
+ * keep switching real devices out of sight. Coming back finds it off.
+ *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
- * `profiles` (the kinds the design is for), `designId`. Sends no events: the
+ * `profiles` (the kinds the design is for), `designId`, `shown` (false while
+ * the phone layout hides it; true by default). Sends no events: the
  * preview never edits the design.
  *
  * May import pure modules only; never the card, the editor, tiles or the detail
@@ -35,9 +41,9 @@ import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } fro
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
-import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
+import { createFleetCache, roomLabel } from './shell-model';
 import { previewConfig } from './bench-model';
-import { cardDefined, closeDetailSheet, mountCard, type DesignerCard } from './card-host';
+import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { controlStyles, previewStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -53,18 +59,19 @@ export class HddDzPreview extends LitElement {
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
   @property({ attribute: false }) designId?: string;
+  /** False while the phone layout shows another tab. */
+  @property({ attribute: false }) shown = true;
 
   @state() private _pinned: string[] = [];
   @state() private _live = false;
   /** Names of shown devices the draft draws nothing on, once the card settled. */
   @state() private _missing: string[] = [];
 
-  private _card?: DesignerCard;
-  private _cardKey?: unknown[];
-  private _sentHass?: HomeAssistant;
-  private _sync = 0;
+  /** The preview card (`syncCard`). Its `inert` is Live controls' alone. */
+  private _cs = newCardSync();
   private _settleTimer?: ReturnType<typeof setTimeout>;
-  private _fleetKey?: { hass: unknown; config: unknown; profiles: unknown };
+  /** Discovery, worked out once per change that can alter it, not per `hass` push. */
+  private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _shown: HADevice[] = [];
   private _seenDesignId?: string;
@@ -80,14 +87,15 @@ export class HddDzPreview extends LitElement {
       if (this._seenDesignId !== undefined) { this._live = false; this._pinned = []; }
       this._seenDesignId = this.designId;
     }
-    const cfg = this.config ?? ({} as Config);
-    if (this._fleetKey?.hass !== this.hass || this._fleetKey?.config !== cfg || this._fleetKey?.profiles !== this.profiles) {
-      this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };
-      this._kindDevices = devicesOfKinds(discoverDevices(this.hass, cfg), cfg, this.profiles ?? []);
-      const ids = new Set(this._kindDevices.map(d => d.device_id));
+    if (changed.has('shown') && !this.shown && this._live) this._setLive(false);
+    const kinds = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
+    if (kinds !== this._kindDevices) {
+      this._kindDevices = kinds;
+      const ids = new Set(kinds.map(d => d.device_id));
       if (this._pinned.some(id => !ids.has(id))) this._pinned = this._pinned.filter(id => ids.has(id));
     }
-    // Already of the design's kinds (by the editor's override too): no type filter here.
+    // Already of the design's kinds (by the editor's override too): no type filter
+    // here. Read on every push: which device is online is in the states.
     this._shown = pickPreviewDevices(this._kindDevices, (this.hass?.states ?? {}) as States, [], this._pinned, PREVIEW_MAX);
   }
 
@@ -97,36 +105,21 @@ export class HddDzPreview extends LitElement {
 
   // ── the card ────────────────────────────────────────────────────────────
 
-  /** Create the card once; hand it the narrowed config when the design, config
-   *  or devices change and `hass` when that does; keep `inert` in step with
+  /** Keep the card in step (`syncCard`: the narrowed config when the design,
+   *  config or devices change, `hass` when that does); keep `inert` in step with
    *  Live controls; then see which devices the draft was drawn on. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.prev-host');
-    if (!host || !this.design || !this._shown.length || !cardDefined()) {
-      if (this._card && !host?.contains(this._card)) this._card = undefined;
-      return;
-    }
+    const design = this.design;
     const ids = this._shown.map(d => d.device_id);
-    const key = [this.design, this.config, ids.join('\n')];
-    const configChanged = !this._cardKey || key.some((v, i) => v !== this._cardKey![i]);
-    const hassChanged = this.hass !== this._sentHass;
-    if (this._card && !host.contains(this._card)) this._card = undefined;
-    const created = !this._card;
-    if (!this._card) this._card = mountCard(host, previewConfig(this.config, ids, this.design), this.hass);
-    else {
-      if (configChanged) this._card.setConfig(previewConfig(this.config, ids, this.design));
-      if (hassChanged) this._card.hass = this.hass;
-    }
-    this._card.inert = !this._live;
-    if (!created && !configChanged && !hassChanged) return;
-    this._cardKey = key;
-    this._sentHass = this.hass;
-    const run = ++this._sync;
-    await this._card.updateComplete;
-    await new Promise(r => requestAnimationFrame(() => r(undefined)));
-    if (run !== this._sync) return;
+    const drawing = syncCard(design && ids.length ? host : null, this._cs, () => previewConfig(this.config, ids, design!),
+      { key: [design, this.config, ids.join('\n')], hass: this.hass });
+    // The card exists by now (syncCard creates it before it first waits).
+    if (this._cs.card) this._cs.card.inert = !this._live;
+    const drawn = await drawing;
+    if (!drawn) return;
     this._readMissing();
-    if (hassChanged) {
+    if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; look again after it.
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._readMissing(), SENSOR_SETTLE_MS);
@@ -135,7 +128,7 @@ export class HddDzPreview extends LitElement {
 
   /** The shown devices the card drew no part of the draft on. */
   private _readMissing(): void {
-    const card = this._card;
+    const card = this._cs.card;
     if (!card?.isConnected) return;
     const drawn = new Set((card.designRects?.() ?? []).map(r => r.deviceId));
     const missing = this._shown.filter(d => !drawn.has(d.device_id)).map(d => d.name);
@@ -146,10 +139,11 @@ export class HddDzPreview extends LitElement {
 
   private _setLive(on: boolean): void {
     this._live = on;
-    if (this._card) {
-      this._card.inert = !on;
+    const card = this._cs.card;
+    if (card) {
+      card.inert = !on;
       // An inert card hides its sheet only at its next render; close it now.
-      if (!on) closeDetailSheet(this._card);
+      if (!on) closeDetailSheet(card);
     }
   }
 
@@ -162,7 +156,7 @@ export class HddDzPreview extends LitElement {
   }
 
   private _onKeydown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape' && closeDetailSheet(this._card)) {
+    if (e.key === 'Escape' && closeDetailSheet(this._cs.card)) {
       e.stopPropagation();
       e.preventDefault();
     }

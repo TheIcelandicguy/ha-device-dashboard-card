@@ -11,7 +11,8 @@
  * `compiledFor` caches by object identity, and undo history holds old trees).
  * Only the nodes on the path to the change are copied; untouched subtrees keep
  * their identity. Every edit ends with `validateDesign`; a result that fails is
- * refused with the validator's first message and no design.
+ * refused with the validator's first message (`UI_REASONS` rewords one that
+ * names the format) and no design.
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
@@ -25,8 +26,14 @@ export type EditResult =
 const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
 
 const GONE = 'That part is no longer in the design.';
-const NOT_CONTAINER = 'Only a row, column, grid or each can hold parts.';
+const NOT_CONTAINER = 'Only a row, column, grid or Per channel block can hold parts.';
 const INTO_ITSELF = 'A part cannot be moved into itself.';
+
+/** Validator messages that name the format rather than the designer's parts,
+ *  in the designer's words. The validator itself is not changed. */
+const UI_REASONS: Readonly<Record<string, string>> = {
+  'each cannot be nested inside another each': 'A Per channel block cannot go inside another Per channel block.',
+};
 
 /** The child indices a path walks from the root, or null when it is not a path. */
 function parsePath(path: string): number[] | null {
@@ -79,7 +86,10 @@ function copyNode(node: DesignNode): DesignNode {
 
 function finish(design: TileDesign, path?: string): EditResult {
   const v = validateDesign(design);
-  if ('errors' in v) return { ok: false, reason: v.errors[0]?.message ?? 'The design is not valid.' };
+  if ('errors' in v) {
+    const m = v.errors[0]?.message;
+    return { ok: false, reason: m === undefined ? 'The design is not valid.' : UI_REASONS[m] ?? m };
+  }
   return path === undefined ? { ok: true, design } : { ok: true, design, path };
 }
 

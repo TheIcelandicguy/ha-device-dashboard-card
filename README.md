@@ -911,11 +911,19 @@ something is not saved.
   settings), filling each line before the next.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
-  change it on the right, Delete to remove it, Ctrl+Z / Ctrl+Shift+Z to undo and
-  redo. A row, column or grid, and the tile itself, has a **Direction**: *Side by
+  change it on the right, Delete to remove it, Ctrl+Z to undo and Ctrl+Y (or
+  Ctrl+Shift+Z) to redo. A row, column or grid, and the tile itself, has a **Direction**: *Side by
   side*, *Stacked* or *Grid* — a design made as one long line is fixed by setting its tile to
   Stacked. The outline on the right reaches every part from the keyboard: Enter on a
-  part in the list adds it, Alt with an arrow key moves the selected one.
+  part in the list adds it; with a part selected, **Alt+↑ / Alt+↓** move it among
+  its neighbours, **Alt+←** moves it out of the row, column, grid or Per channel
+  block it is in, to just after it, and **Alt+→** into the row, column, grid or Per
+  channel block beside it (the one before it, at its end; else the one after it, at
+  its start). The selected outline row shows the same four moves as buttons, on every
+  screen size, greyed out when the move cannot be made — the way to move a part
+  without a keyboard, and to move a Space, which draws nothing in a column.
+  A row, column, grid or Per channel block a move leaves empty goes with it, and
+  every move is one undo.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
@@ -924,13 +932,24 @@ something is not saved.
   while **Live controls** is on, and it says "Controls now switch real devices."
   for as long as it is. It is off again whenever the designer or another design
   is opened.
+- **On a phone** (the designer narrower than 700 px) the top bar is two lines —
+  back, the name and Save, then the rest scrolling sideways — and the device
+  picker and the tile stay at the top while the rest scrolls. Under them,
+  **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
+  you on Parts, tapping a part of the tile opens its Settings, and leaving the
+  Preview tab turns Live controls off. In Parts a swipe scrolls the list and a
+  tap adds a part; to drag one onto the tile, hold it for a moment first (it
+  lights up), then drag. Turning the phone, or resizing the window across
+  700 px, keeps the selected part, the chosen device and the pins.
 
-**What it can do so far.** The parts are a row, a column, a **Space**, the name
-or the room as text, a reading as a value (with its unit and size), a **bar** for
+**What it can do so far.** The parts are a **Row**, a **Column**, a **Grid**, a
+**Space**, **Per channel** (below), the name or the room as text, a reading as a
+value (with its unit and size), a **bar** for
 a reading with a natural range (power, brightness, humidity, battery, signal
 strength, a cover's position) with its own Min and Max and a horizontal or
 vertical Direction, an **icon** showing a state (on/off, battery, signal, online,
-update), a **Label** with its own text or a reading, a switch, and a slider for
+update), a **Label** with its own text or a reading, a **Switch**, an **Input
+button** (for a device with inputs), and a slider for
 brightness, a cover's position or a thermostat's temperature — each offered only
 when the devices have the reading — with its own Min and Max (empty: 0–100, or
 the thermostat's own range). A slider, a bar and a Space take the room their line
@@ -953,19 +972,32 @@ dashboard sees it. **Publish** copies it into this card's `designs:`; like every
 other edit in the dialog, a published design is **stored when the dashboard is
 saved**. After that, **Update published copy** sends your later changes, and
 **Unpublish** takes it off the card and out of every place it is used (your private
-copy stays).
+copy stays). **Delete** removes the private copy only, and only says so when it
+could make sure: when Home Assistant cannot be reached or refuses, the designer says
+"Could not delete it from your account. Try again.", and when this browser cannot
+let go of its copy, "Could not delete it. Try again." — either way the design stays
+in the list. **Open** on a design on this dashboard whose private copy
+is not the same asks which to open — *Open your private copy* or *Open the
+dashboard's version*; the second replaces the private copy only when you next save.
+If the dashboard's edit dialog closes before then, the private copy is kept as it
+was: nothing is saved if you changed nothing, and your changes are saved as a new
+private design named "*name* (unsaved copy)". Otherwise, when the dialog closes
+with the designer open, unsaved changes are saved to the private copy; nothing is
+ever published that way.
 
 **Use on** says where a published design draws: the whole card, a view, a room
 (including the devices with no room) or one device. Each tick adds the design to
 that layer's [`design`](#designs-and-design), after any design already there — a
 layer can hold a list, and each tile draws the first design in its list that fits
 it. A device the design does not fit keeps its normal tile, or the next design in
-line.
+line. When a design earlier in a layer's list is for the same kinds of device, the
+tick says **after** *its name*: the card tries that one first there, so the tick may
+change nothing.
 
 ## Designs
 
-A **design** is a tile layout you write once, in YAML, and give to every device of
-a kind. It is a small tree of nodes — rows, columns, a name, a number, a bar, a
+A **design** is a tile layout you make once — in the [designer](#designer) or in
+YAML — and give to every device of a kind. It is a small tree of nodes — rows, columns, a name, a number, a bar, a
 switch — and each node reads a **role** (`power`, `brightness`, `state`…) instead
 of an entity id. The card works out which entity plays that role on each device,
 so one design covers a 1PM, a 2PM and a 4PM alike, and a light from any

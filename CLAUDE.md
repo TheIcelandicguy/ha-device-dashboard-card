@@ -122,18 +122,42 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
   names, nothing reaches HA or `Z:`). Mounts the editor, opens the designer by
   its button, and walks the flows: missing / stale designer, lists, New design,
-  drag and drop, undo / redo, keyboard, settings, pins, Save / Publish / Use on
+  drag and drop, undo / redo, keyboard (Alt+Right into the line before, Alt+Left
+  out again, one undo each), settings, pins, Save / Publish / Use on
   (No room included), the preview and Live controls (zero service calls while
   off), both notices hushed, a phone (412×915, touch input: Row and two values
-  on a Simple design, a touch drag into a fresh Row), a dimmer design's
+  on a Simple design, a touch drag into a fresh Row, the outline's four move
+  buttons — 40 px each, out of a Row that then goes, up, down, in), the phone
+  layout (a two-line top bar, the sticky tile, each tab showing only its panel,
+  nothing wider than the screen, the Parts hint, a touch swipe on a part scrolling
+  Parts and adding nothing, a quick touch drag adding nothing, a held part (its
+  held look) dragged from scrolled Parts onto the sticky tile with the page not
+  scrolling, a tile tap opening Settings, focus never under the tile, the last
+  setting 56 px clear of the bottom, a keyboard-opening resize scrolling the
+  focused field back, tabs by arrow keys with Alt+Arrow still moving the part,
+  Live controls off on leaving Preview), a dimmer design's
   Brightness slider (starter line, tap and drag, widths in a row and a column,
   settings, zero calls from drags on the inert tiles, a brightness call with Live
   controls on), a bar, an icon, a Label and a Space by tap and by drag (real
   sizes — `ha-icon` gets a stand-in sized by `--mdc-icon-size`, since the page has
-  none —, the Label's text, the missing-reading line on a relay), Direction, and the
-  1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
+  none —, the Label's text, the missing-reading line on a relay), Grid, Per channel
+  (a fixed channel, a block into a block refused in the designer's words),
+  Direction, at 412×915 Open asking which copy (both answers fit, the dashboard's
+  version unsaved until Save, and a forced close over it: untouched saves
+  nothing, edited adds "<name> (unsaved copy)", after a Save the private copy),
+  "after <name>" beside a Use on tick, a delete the account refuses
+  (`window.__refuseSet`: the alert, the row kept) and one this browser cannot
+  finish ("Could not delete it. Try again."), a long design name's "after" note
+  cut with an ellipsis inside a 412 px panel, a Per channel block added later
+  moving the workbench to the 2-channel relay (a user's pick kept), 1280 → 600 →
+  1280 px in place (the same workbench and preview elements, the selection, the
+  device, a typed name, Live controls off while hidden), and the
+  1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
+  recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
-  the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
+  the phone's Parts tab (and `<png>-outline/-settings/-preview.png` beside it),
+  `--slider-shot <png>` the phone with the dimmer design. A phone page drops the
+  test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -234,13 +258,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   real card with an overlay for drag and drop, outline, breadcrumb) and
   `settings-panel.ts` is `hdd-dz-settings`, `preview-pane.ts` is `hdd-dz-preview`
   (the draft on up to four devices of its kind, Pin a device, Live controls) and
-  `card-host.ts` mounts the inert card both use (`mountCard`, `NOTICES_OFF`); the
+  `card-host.ts` mounts the inert card both use and keeps it in step (`mountCard`,
+  `NOTICES_OFF`, `syncCard` over a `CardSync`); the
   rest is pure, tested by `npm run test:card`: `shell-model.ts` (list rows, Use on
-  choices, the fleet's kinds, `discoverDevices`, `devicesOfKinds`), `drop.ts`
+  choices with `useOnAfter`, the fleet's kinds, `discoverDevices`, `devicesOfKinds`,
+  `createFleetCache`, `openChoice`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
-  `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
+  `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
+  message that names the format), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
   name, room, values, switch, input button and a slider per slider role
   (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
@@ -250,11 +277,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   an icon per `ICONS` role (state, battery, signal, online, update), a Label
   (`{ badge, text: 'Label' }`) and Per channel (`{ each, of: channels }` holding the
   placeholder; offered when a device has more than one channel or any channel role);
-  `paletteFor(roles, 1)` is slice 1's list, unchanged —
+  `paletteFor(roles, 1)` leaves those out (the first list, kept for its tests;
+  the workbench passes 2) —
   the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on; `pickBenchDevice`, the workbench's first device — the most channels
-  for a design with a per-channel block), `store.ts` (private designs: the user's HA storage, then
-  localStorage) and `config-ops.ts` (publish, unpublish, Use on).
+  preview on; `pickBenchDevice`, the workbench's device — the most channels
+  for a design with a per-channel block — and `benchNeedsPick`, when it picks again:
+  the device left, or the design gained its first block while the device is still
+  the workbench's own choice; a device the user picked stays), `store.ts` (private
+  designs: the user's HA storage, then localStorage; `remove` resolves
+  `{ gone: false, where }` when a place refused; `listAll` also says whether the
+  account was read, and `openChoice` opens a dashboard design unsaved, storing no
+  copy, when it was not), `config-ops.ts`
+  (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
+  (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
+  `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
+  `pressBlocksScroll`, `pressRelease`).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -560,7 +597,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   as perpetually modified. Don't hand-edit it — it's generated.
 - **The tile designer is a second bundle, loaded on demand.** Rollup builds an
   array of two configs: the card (`src/index.ts`) and then the designer
-  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~122 KB,
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~151 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(import.meta.url)` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -581,9 +618,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   never by id alone, since ids can be missing or repeated; the designer never
   adds or reorders views — and its `disconnectedCallback` closes an open overlay.
   That `close()` never asks: unsaved changes to the open design are saved, best
-  effort, to its private copy only (`forcedCloseCopy` in `shell-model.ts`; never
-  published, no config sent). The user's Close and Escape ask Save / Discard /
-  Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
+  effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
+  published, no config sent) — to its private copy, except while the dashboard's
+  version is open over a differing private copy and not yet saved
+  (`_overPrivate`): then that copy is never written, an untouched design saves
+  nothing, and real edits become a new private design under a fresh id
+  (`newDesignId` over every id in use), named "<name> (unsaved copy)". After the
+  first Save the ordinary rule applies. The user's Close and Escape ask Save /
+  Discard / Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
   bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
@@ -620,26 +662,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   becoming a grid adds `columns: 2` when absent, leaving one drops `columns`; an
   `each` has none. That is how a design made with a row root is fixed. A grid also
   has Columns (1–6, `gridColumnsPatch`; empty clears, i.e. the card's one column).
-  A grid wraps, so `dropTarget` judges it by line (`gridTarget` in `drop.ts`): cells
-  overlapping vertically are one line, the nearest line by y is picked, then the gap
-  by x midpoints; past a line's last cell is the next line's first index, below the
-  last line `n`; the marker is a vertical bar as tall as the line, beside the cell.
   A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
   empty clears) — the format has no `step` (1, or the thermostat's own) — and a
   YAML-only `orientation` survives an edit, since a patch names only
-  what it changes. **Per channel** (an `each`) draws once per channel, so it and
-  every part in it has one rect per repeat under one `data-p`: `childrenIn` in
-  `drop.ts` counts only the parts inside the repeat under the pointer, and the
-  selection outline draws every rect of the path. It has no Direction (each
+  what it changes. **Per channel** (an `each`) has no Direction (each
   channel's parts stack — the card draws a `column` per channel — and those
   columns are items of whatever holds the block; the settings say so in one
-  line). A part bound to a channel role has **Channel** — First (unset, read as 1)
-  or 1…n (`channelChoices(maxChannels, current)`, `channelPatch`) — outside a
-  block, and reads "Channel: each" inside one (`channelSetting`); a Reads change
-  to a device role drops the channel (`rolePatch`). `insertPart` / `movePart`
-  strip every `channel` from a part (and its insides) landing in a block
-  (`insideEach`), in the same edit; a block into a block is the validator's
-  refusal, "each cannot be nested inside another each". A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
+  line). A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
   puts its `grow` on the wrapper too; on the control alone it never reached the
   row, and a slider kept the browser's ~130 px.
   A bar's settings are Reads (`barRoles`), Min, Max (`barBoundPatch`, the slider's
@@ -655,18 +684,85 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   draw (the card drops them) — a fixed channel past the device's last is named as
   the channel ("…has no channel 2 and no Battery reading, so…"); the workbench shows that line under the tile, in
   the same place as its other tile notes. A vertical bar is `max-width:.5em` in
-  `designer.ts`, or `grow` stretched it into a block.
+  `src/styles/designer.ts`, or `grow` stretched it into a block.
+  Without a pointer, `partMove` is the one decision: Alt+Up / Down are `shiftPart`,
+  Alt+Left `outdentPart` (to just after its container; "Already at the top
+  level." at the root's children) and Alt+Right `indentPart` (into the container
+  before it, at its end, else the one after, at its start; "No row, column, grid
+  or Per channel block beside it to move into."). Both go through `movePart` and return the
+  part's real new path, which matters when the move empties a container. The
+  bare placeholder is never moved in or out. The selected outline row shows the
+  four as 40 px buttons (`moveButtons`, disabled where `partMove` refuses) on every
+  screen size — on a phone, and for a Space in a column, which draws nothing, the
+  only way.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
   selects the innermost part.
+- **Drop targets in a grid and in a Per channel block are not a row's.** A grid
+  wraps, so `dropTarget` judges it by line (`gridTarget` in `drop.ts`): cells
+  overlapping vertically are one line, the nearest line by y is picked, then the gap
+  by x midpoints; past a line's last cell is the next line's first index, below the
+  last line `n`; the marker is a vertical bar as tall as the line, beside the cell.
+  A Per channel block draws once per channel, so it and every part in it have one
+  rect per repeat under one `data-p`: `childrenIn` counts only the parts inside the
+  repeat under the pointer (counting every repeat put the gap in the wrong place),
+  and the selection outline draws every rect of the path.
+- **Whatever lands in a Per channel block loses `channel`.** `insertPart` /
+  `movePart` strip every `channel` from the part and its insides in the same edit
+  (`insideEach`) — inside a block the repeat gives the channel, and the validator
+  refuses `channel` there. A block into a block (also a Row or Column holding one)
+  is refused; the validator says "each cannot be nested inside another each" and
+  `model.ts`'s `UI_REASONS` shows "A Per channel block cannot go inside another Per
+  channel block." instead. Outside a block a channel-role part has **Channel** —
+  First (unset, read as 1) or 1…n (`channelChoices(maxChannels, current)`,
+  `channelPatch`) — and inside one it reads "Channel: each" (`channelSetting`). A
+  Reads change to a device role drops `channel` (`rolePatch`): a device role has
+  none, and the validator would refuse it.
+- **The designer's derived data is cached per registry, not per push.** Each of
+  the shell, the workbench and the preview has a `createFleetCache()`: discovery
+  is keyed on `hass.entities` / `hass.devices` / `hass.areas`, the config object
+  and the count of registry entities with a state (and with a `device_class`) —
+  the card's own device-cache key — so ten state pushes run it once.
+  `statesReady` in `shell-model.ts` duplicates the card's `_statesReadyCount`
+  (`ha-device-dashboard.ts`), since the designer may not import the card: change
+  one and the other must agree. `roles`
+  reads `hass.states` (a reading's `device_class`, whether a light dims, the
+  update entity) and is worked out per new `states`, returning the previous object
+  while equal. The preview's device pick (online status) and the workbench's
+  missing-reading line also read the states; the line is memoised on the design,
+  device, config and `states`, so a drag's pointer moves do not redo it. The cards
+  themselves still get every `hass`. A new piece of derived data goes through the
+  cache or names what it reads.
+- **Delete and Open tell the truth.** `DesignStore.remove` resolves `{ gone:
+  true }` only when it could confirm the design is gone, else `{ gone: false,
+  where }`. `account`: Home Assistant could not be read or refused the write —
+  then nothing is touched, this browser's copy included, so the row and the
+  design stay together; the store cannot tell a failed read from a browser with
+  no Home Assistant (both are a rejected `callWS`), so there is no browser-only
+  delete. `browser`: this browser's copy could not be written. The shell's alert
+  is `deleteFailedText(where)`: "Could not delete it from your account. Try
+  again." / "Could not delete it. Try again." A design only this browser holds,
+  with the account readable, has no account write to refuse.
+  Open on "On this dashboard" asks (`openChoice`, the `publishedStatus` comparison)
+  when the private copy differs: "Open your private copy" / "Open the dashboard's
+  version" — the second opens with unsaved changes over the private copy's id, so
+  nothing is written until Save, Discard keeps the private copy, and a forced
+  close keeps it too (see the second-bundle bullet). Use on's
+  "after <name>" (`useOnAfter`) names the first earlier id at that rung — before a
+  `none`, existing in `designs` — whose `applies_to` (read as the card reads it,
+  `compiledFor`) shares a kind with this design; a tick there may change nothing.
+  It cannot know what fits, so it never says more.
 - **The preview is a second inert card, and Live controls is the only way to
   un-inert one.** `hdd-dz-preview` mounts `ha-device-dashboard` through
   `card-host.ts` with `previewConfig(…)`: several `devices`, `designs.__draft`,
   the card-rung `design: '__draft'` and every other rung's `design` removed so
   the draft wins everywhere. Live controls sets `inert = false` on the
   *preview* card only (never the workbench's), shows "Controls now switch real
-  devices." while on, and resets on reopen and on another design. A tap then
+  devices." while on, and resets on reopen, on another design, and when the phone
+  layout hides the preview (`shown` false). `syncCard` creates and feeds the card
+  but never sets `inert` after creating it; the pane sets it from Live controls
+  right after calling it. A tap then
   reaches the card's own handlers: toggles call `hass`, a tile body opens the
   card's detail sheet inside the preview (Escape closes the sheet, not the
   designer), `hass-more-info` is stopped at the pane, and `hdd-editor-goto` is
@@ -676,6 +772,37 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
+- **Below 700 px the designer is a phone layout, decided by its own width.** The
+  shell's `ResizeObserver` on the dialog sets `_narrow` (`isNarrow`), never a
+  media query or a device check, because the layout changes DOM, not just CSS:
+  a two-line top bar (back, name, Save; the rest in `.more`, scrolling sideways,
+  Use on's panel opened under the bar since `.more` would clip it), and the
+  workbench (`narrow`, reflected) renders the tile block first, sticky and at
+  most `40dvh`, then a tab strip, then one panel. The shell owns the tab
+  (`tabAfter`); the workbench sends `hdd-dz-tab { event }`. The bench is
+  `display: block` there: a sticky child of a grid cell cannot move. Panels
+  hide with `hidden` (`[hidden] { display: none !important }` in
+  `controlStyles`), so their content stays rendered. Crossing 700 px swaps only
+  the top bar: `_renderEdit` is one template, `<main class="edit">` and the
+  workbench and preview in it in the same place for both widths, so those
+  elements — and the selection, the chosen device and the pins they hold —
+  survive a resize either way; a name typed but not committed is kept in
+  `_nameDraft` for the other bar's field. A finger on a part in Parts scrolls
+  the list there (`touch-action: pan-y` on `.part`, narrow only), a tap adds it,
+  and it drags only after `HOLD_MS` (350 ms) within `HOLD_SLOP` (8 px):
+  `partPress` decides, the button turns `held`, and a non-passive `touchmove`
+  listener then stops the scroll (`pressBlocksScroll`), so the part can be
+  dragged up onto the sticky tile. A mouse, a pen, and the wide layout drag after
+  4 px as before; a narrow-only line in Parts says "Tap a part to add it, or hold
+  and drag it onto the tile." `--dz-stage-h` (the tile
+  block's height, measured) is the panels' and settings fields' `scroll-margin-top`,
+  or anything scrolled into view lands under the tile. The Live controls checkbox
+  is styled as `label.live`, never `.live`: the preview card's host gets a `live`
+  class while it is on, and `inline-flex` there shrank the card to its content. At
+  phone width a prompt's buttons stack full width (`dialog.narrow .prompt .acts`).
+  At 700 px and wider the
+  key rectangles are pinned by `check:designer` (`DESKTOP_RECTS`), so any change
+  to them is a deliberate re-record.
 - **The designer writes the No room rung to `area_styles['No Area']`** — the key
   the cascade reads for unassigned devices — never to `''` (`NO_AREA`, the view
   filter's key). Use on (`setUseOn` in `config-ops.ts`) adds the id to a

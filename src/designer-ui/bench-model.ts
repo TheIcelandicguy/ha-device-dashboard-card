@@ -252,6 +252,96 @@ export function shiftPart(design: TileDesign, path: string, delta: -1 | 1): Edit
   return moveNode(design, path, parent, delta < 0 ? i - 1 : i + 2);
 }
 
+const TOP_LEVEL = 'Already at the top level.';
+const NOTHING_BESIDE = 'No row, column, grid or Per channel block beside it to move into.';
+const PLACEHOLDER_STAYS = 'This space only keeps its container open, so it stays where it is.';
+const TILE_MOVE = 'The tile itself cannot be moved.';
+
+/**
+ * The node at `path` moved out of its container, to just after it. Through
+ * `movePart`, so a container the move empties goes in the same edit and `path`
+ * in the result is where the part is now. Refused at the root's own children,
+ * and for the placeholder spacer, which is not a part.
+ */
+export function outdentPart(design: TileDesign, path: string): EditResult {
+  const parent = parentOf(path);
+  if (parent === undefined) return { ok: false, reason: TILE_MOVE };
+  const node = nodeAt(design, path);
+  if (!node) return moveNode(design, path, parent, 0);   // the model's "gone"
+  const grand = parentOf(parent);
+  if (grand === undefined) return { ok: false, reason: TOP_LEVEL };
+  if (isPlaceholder(node)) return { ok: false, reason: PLACEHOLDER_STAYS };
+  return movePart(design, path, grand, indexOf(parent) + 1);
+}
+
+/**
+ * The node at `path` moved into the container directly before it, at its end;
+ * with no container there, into the one directly after it, at its start. Through
+ * `movePart`, so a fresh Row's placeholder is replaced, a part landing in a
+ * per-channel block loses its channel and a block into a block is the
+ * validator's refusal. Refused for the placeholder spacer.
+ */
+export function indentPart(design: TileDesign, path: string): EditResult {
+  const parent = parentOf(path);
+  if (parent === undefined) return { ok: false, reason: TILE_MOVE };
+  const node = nodeAt(design, path);
+  if (!node) return moveNode(design, path, parent, 0);   // the model's "gone"
+  if (isPlaceholder(node)) return { ok: false, reason: PLACEHOLDER_STAYS };
+  const i = indexOf(path);
+  const before = i > 0 ? child(parent, i - 1) : undefined;
+  const beforeNode = before !== undefined ? nodeAt(design, before) : undefined;
+  if (before !== undefined && isContainer(beforeNode)) return movePart(design, path, before, beforeNode!.children?.length ?? 0);
+  const after = child(parent, i + 1);
+  if (isContainer(nodeAt(design, after))) return movePart(design, path, after, 0);
+  return { ok: false, reason: NOTHING_BESIDE };
+}
+
+/** The four ways a part moves without a pointer: among its siblings (up, down),
+ *  out of its container and into the one beside it. */
+export type MoveDir = 'up' | 'down' | 'out' | 'in';
+
+/** One move of the part at `path` — what Alt+Arrow and the outline's buttons do. */
+export function partMove(design: TileDesign, path: string, dir: MoveDir): EditResult {
+  switch (dir) {
+    case 'up': return shiftPart(design, path, -1);
+    case 'down': return shiftPart(design, path, 1);
+    case 'out': return outdentPart(design, path);
+    case 'in': return indentPart(design, path);
+  }
+}
+
+export interface MoveButton {
+  dir: MoveDir;
+  /** What the button shows. */
+  glyph: string;
+  /** Its accessible name: "Move Power value up". */
+  name: string;
+  /** True when the move is refused; `reason` says why. */
+  disabled: boolean;
+  reason?: string;
+}
+
+const MOVE_DIRS: ReadonlyArray<{ dir: MoveDir; glyph: string }> = [
+  { dir: 'up', glyph: '↑' }, { dir: 'down', glyph: '↓' }, { dir: 'out', glyph: '←' }, { dir: 'in', glyph: '→' },
+];
+
+/**
+ * The selected outline row's four move buttons, each disabled when `partMove`
+ * refuses it — the same function the keys call, so a button and its key cannot
+ * disagree. A move that would change nothing counts as refused. None for the
+ * tile itself or a path the design does not have.
+ */
+export function moveButtons(design: TileDesign | undefined, path: string): MoveButton[] {
+  if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return [];
+  const label = nodeLabel(nodeAt(design, path));
+  return MOVE_DIRS.map(({ dir, glyph }) => {
+    const r = partMove(design, path, dir);
+    const name = `Move ${label} ${dir}`;
+    if ('reason' in r) return { dir, glyph, name, disabled: true, reason: r.reason };
+    return { dir, glyph, name, disabled: sameDesign(r.design, design) };
+  });
+}
+
 // ── drop boxes ──────────────────────────────────────────────────────────────
 
 /** The axis a node lays its children out along: an `each` repeats as columns,

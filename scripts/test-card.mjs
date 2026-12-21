@@ -177,7 +177,7 @@ try {
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
-    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -211,6 +211,7 @@ try {
   const ush = req(join(process.cwd(), OUT, 'designer-ui', 'shell-model.js'));
   const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
   const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
+  const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3368,7 +3369,7 @@ try {
     eq('insert into a nested container', texts(iDeep.design.root.children[1]), ['b', 'x', 'c']);
     ok('an untouched sibling keeps its identity', iDeep.design.root.children[0] === d0.root.children[0]);
     const leafIns = um.insertNode(d0, 'root.children.0', 0, T('x'));
-    eq('a leaf cannot take children', [leafIns.ok, leafIns.reason], [false, 'Only a row, column, grid or each can hold parts.']);
+    eq('a leaf cannot take children', [leafIns.ok, leafIns.reason], [false, 'Only a row, column, grid or Per channel block can hold parts.']);
     const goneIns = um.insertNode(d0, 'root.children.7', 0, T('x'));
     ok('inserting under a missing path is refused', goneIns.ok === false && typeof goneIns.reason === 'string');
     const badIns = um.insertNode(d0, 'root', 0, { type: 'value' });
@@ -3844,6 +3845,14 @@ try {
     eq('…without one, the preview\'s first pick', upp.pickBenchDevice([pm2b, pm1, pm2a, plug], states, false)?.name,
       upp.pickPreviewDevices([pm2b, pm1, pm2a, plug], states, [], [], 1)[0]?.name);
     eq('…none at all, none', upp.pickBenchDevice([], states, true), undefined);
+    const repick = (o) => upp.benchNeedsPick({ inList: true, userPicked: false, perChannelBefore: false, perChannelNow: false, ...o });
+    eq('benchNeedsPick: the device left the list (or none was chosen yet) → pick again, whoever chose it',
+      [repick({ inList: false }), repick({ inList: false, userPicked: true })], [true, true]);
+    eq('…the design gains its first Per channel block and the device was picked for the user → pick again',
+      repick({ perChannelNow: true }), true);
+    eq('…but never over the user\'s own pick', repick({ perChannelNow: true, userPicked: true }), false);
+    eq('…a design that already had a block, or still has none, keeps its device',
+      [repick({ perChannelBefore: true, perChannelNow: true }), repick({}), repick({ perChannelBefore: true })], [false, false, false]);
     eq('the preview shows a 2-channel device for a design with a per-channel block (one per channel count)',
       upp.pickPreviewDevices(all, states, profs, []).some(d => d.name === 'Stofa A'), true);
   }
@@ -4067,6 +4076,10 @@ try {
       eq('a failed read is not followed by a write (no clobbering) → browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
       ok('…set_user_data was never called', !h.calls.includes('frontend/set_user_data') && h.value.designs[0].id === 'eldra');
       eq('list still answers from the browser', ids(await store.list()), ['nytt']);
+      const all = await store.listAll();
+      eq('listAll says the account was not read', [ids(all.designs), all.accountRead], [['nytt'], false]);
+      h.failGet = false;
+      eq('…and that it was, once Home Assistant answers', [ids((await store.listAll()).designs), (await store.listAll()).accountRead], [['nytt', 'eldra'], true]);
     }
     {
       const h = fakeHass(null, { throwSync: true }), s = fakeStorage(null);
@@ -4087,10 +4100,10 @@ try {
       const s = fakeStorage('x', { failGet: true });
       const store = ust.createUserStore(h, s);
       eq('localStorage throwing on read: list still answers from the account', ids(await store.list()), ['eldra']);
-      let threw = false;
-      try { await store.remove('eldra'); } catch { threw = true; }
+      let threw = false, gone;
+      try { gone = await store.remove('eldra'); } catch { threw = true; }
       ok('…and remove does not throw', !threw);
-      eq('…and removed it from the account', h.value.designs, []);
+      eq('…and removed it from the account, and says it is gone', [h.value.designs, gone], [[], { gone: true }]);
     }
     {
       for (const garbage of ['{not json', 'null', '[1,2]', '"text"', '{"version":1,"designs":"nope"}', '42']) {
@@ -4140,12 +4153,42 @@ try {
       const h = fakeHass({ version: 1, designs: [P('a', '2026-12-20T10:00:00Z'), P('b', '2026-12-20T10:00:00Z')] });
       const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('a', '2026-12-20T09:00:00Z'), P('c', '2026-12-20T09:00:00Z')] }));
       const store = ust.createUserStore(h, s);
-      await store.remove('a');
-      eq('remove takes the id out of both places', [h.value.designs.map(d => d.id), browserIds(s)], [['b'], ['c']]);
+      eq('remove takes the id out of both places, and says it is gone', [await store.remove('a'), h.value.designs.map(d => d.id), browserIds(s)], [{ gone: true }, ['b'], ['c']]);
       h.failSet = true;
-      let threw = false;
-      try { await store.remove('b'); } catch { threw = true; }
+      let threw = false, gone;
+      try { gone = await store.remove('b'); } catch { threw = true; }
       ok('remove never rejects when Home Assistant refuses', !threw);
+      eq('…it says the account kept it, and the account still holds it', [gone, h.value.designs.map(d => d.id)], [{ gone: false, where: 'account' }, ['b']]);
+      eq('a design only this browser holds: no account write to refuse → gone', [await store.remove('c'), browserIds(s)], [{ gone: true }, []]);
+    }
+    {
+      // The account refuses while this browser also has a copy: neither is
+      // touched, so the row and the design stay together.
+      const h = fakeHass({ version: 1, designs: [P('bada', '2026-12-20T10:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('bada', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      eq('account refused, a browser copy too → not gone (account), both kept', [await store.remove('bada'), h.value.designs.map(d => d.id), browserIds(s)], [{ gone: false, where: 'account' }, ['bada'], ['bada']]);
+      eq('…and it is still listed', ids(await store.list()), ['bada']);
+    }
+    {
+      // Home Assistant cannot be read. The store cannot tell that from a
+      // browser with no Home Assistant at all (both are a rejected callWS), and
+      // the account may hold the design: nothing is touched, and it is not gone.
+      const h = fakeHass({ version: 1, designs: [P('vafri', '2026-12-20T10:00:00Z')] }, { failGet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      eq('account unreadable → not gone (account); the browser copy is left too',
+        [await store.remove('vafri'), browserIds(s), h.value.designs.map(d => d.id)], [{ gone: false, where: 'account' }, ['vafri'], ['vafri']]);
+      const s2 = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      const store2 = ust.createUserStore(fakeHass(null), s2);
+      s2.failSet = true;
+      eq('the browser copy cannot be written → not gone (browser)', [await store2.remove('vafri'), browserIds(s2)], [{ gone: false, where: 'browser' }, ['vafri']]);
+      const s3 = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      eq('an id that is not a string → not gone, nothing touched',
+        [await ust.createUserStore(fakeHass(null), s3).remove(7), browserIds(s3)], [{ gone: false, where: 'browser' }, ['vafri']]);
+      eq('deleteFailedText: an account refusal, or an account that could not be read',
+        ush.deleteFailedText('account'), 'Could not delete it from your account. Try again.');
+      eq('deleteFailedText: this browser could not let it go', ush.deleteFailedText('browser'), 'Could not delete it. Try again.');
     }
     {
       // Review focus 4: publish, then cancel the dashboard's edit dialog.
@@ -4294,6 +4337,25 @@ try {
         ush.forcedCloseCopy({ dirty: false, id: 'ljos', design: d }, T) === undefined
         && ush.forcedCloseCopy({ dirty: true, design: d }, T) === undefined
         && ush.forcedCloseCopy({ dirty: true, id: 'ljos' }, T) === undefined);
+
+      // The dashboard's version opened over a private copy that differs, not
+      // saved yet: neither copy may be lost.
+      const over = { dirty: true, id: 'ljos', design: d, publishedAs: 'ljos', overPrivate: true };
+      eq('over the private copy, untouched → nothing (the private copy stays as it was)',
+        ush.forcedCloseCopy({ ...over, edited: false, taken: ['ljos'] }, T), undefined);
+      const edited = { ...d, name: 'Ljós', root: { type: 'text', role: 'name' } };
+      const c = ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'] }, T);
+      eq('over the private copy, edited → a new private design: fresh id, "(unsaved copy)" name, not published',
+        c, { id: 'ljos_unsaved_copy', design: { ...edited, name: 'Ljós (unsaved copy)' }, updated: T });
+      ok('…the old copy\'s id is not reused, and the edited design is not changed in place', c.id !== 'ljos' && edited.name === 'Ljós');
+      eq('…the fresh id avoids private ids, published-as ids and dashboard ids alike',
+        ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos', 'ljos_unsaved_copy', 'ljos_unsaved_copy_2', 'ljos_unsaved_copy_3'] }, T).id,
+        'ljos_unsaved_copy_4');
+      eq('…and the open id is avoided even when the caller left it out of taken',
+        ush.forcedCloseCopy({ ...over, id: 'ljos_unsaved_copy', design: edited, edited: true, taken: [] }, T).id, 'ljos_unsaved_copy_2');
+      eq('after the first Save (no longer over the private copy) → the ordinary rule',
+        ush.forcedCloseCopy({ ...over, overPrivate: false, design: edited, edited: true, taken: ['ljos'] }, T),
+        { id: 'ljos', design: edited, updated: T, publishedAs: 'ljos' });
     }
     // Each choice round-trips through setUseOn.
     const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
@@ -4317,6 +4379,108 @@ try {
       && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\ndesigner shell — work per hass push');
+  {
+    // Home Assistant replaces `hass` and `hass.states` on every state change;
+    // the registries keep their identity until a registry changes.
+    const push = (base, edit = {}) => ({ ...base, states: { ...Object.fromEntries(Object.entries(base.states).map(([k, v]) => [k, { ...v }])), ...edit } });
+    let calls = 0;
+    const fc = ush.createFleetCache((hs, c) => { calls++; return ush.discoverDevices(hs, c); });
+    const cfgU = { mode: 'universal', universal_scope: 'all' };
+    let hs = hass;
+    const first = fc.devices(hs, cfgU);
+    eq('(the cache discovers what discoverDevices does)', first.map(d => d.device_id), ush.discoverDevices(hass, cfgU).map(d => d.device_id));
+    for (let i = 0; i < 10; i++) { hs = push(hs); fc.devices(hs, cfgU); }
+    eq('ten state pushes with unchanged registries run discovery once', calls, 1);
+    ok('…and hand back the same list', fc.devices(hs, cfgU) === first);
+    const fl0 = fc.fleet(hs, cfgU);
+    ok('the fleet (kinds and rooms) is the same array across pushes', fc.fleet(push(hs), cfgU) === fl0);
+    const oven = byName(first, 'Oven relay');
+    const ovenKind = ush.fleetOf([oven], cfgU)[0].profile;
+    const kd0 = fc.ofKinds(hs, cfgU, [ovenKind]);
+    ok('the devices of a design\'s kinds are the same array across pushes, for an equal list of kinds',
+      fc.ofKinds(push(hs), cfgU, [ovenKind]) === kd0 && kd0.some(d => d.name === 'Oven relay'));
+    const r0 = fc.roles(hs, cfgU, [ovenKind]);
+    const hasPower = (r) => [...r.device, ...r.channel].includes('power');
+    ok('the roles they have are the same object after a push that changes no role', fc.roles(push(hs), cfgU, [ovenKind]) === r0 && hasPower(r0), JSON.stringify(r0));
+    // A state change that alters a role without touching what discovery reads:
+    // the meter now says it measures something else.
+    const pw = hs.states['sensor.oven_relay_switch_0_power'];
+    hs = push(hs, { 'sensor.oven_relay_switch_0_power': { ...pw, attributes: { ...pw.attributes, device_class: 'voltage' } } });
+    const r1 = fc.roles(hs, cfgU, [ovenKind]);
+    ok('…and are worked out again from the states when the states change a role (roles read states)', r1 !== r0 && !hasPower(r1), JSON.stringify(r1));
+    eq('…with discovery still run once', calls, 1);
+    fc.devices({ ...hs, entities: { ...hs.entities } }, cfgU);
+    eq('a registry change runs discovery again', calls, 2);
+    fc.devices({ ...hs, entities: hs.entities }, { ...cfgU });
+    eq('so does another config', calls, 3);
+    const late = { ...hs, entities: { ...hs.entities, 'sensor.late_power': { device_id: 'pm1', platform: 'shelly' } } };
+    fc.devices(late, cfgU);
+    eq('(a registry entry whose state has not arrived)', calls, 4);
+    fc.devices(push(late, { 'sensor.late_power': st('3', { device_class: 'power' }) }), cfgU);
+    eq('its state arriving runs discovery again, as the card\'s own cache does', calls, 5);
+    eq('no hass: nothing, and no discovery', [fc.devices(undefined, cfgU), calls], [[], 5]);
+  }
+
+  console.log('\ndesigner shell — open the right copy');
+  {
+    const D = (name) => ({ name, applies_to: ['relay'], root: { type: 'text', source: 'name' } });
+    const cfg = { type: 'x', designs: { a: D('A'), b: D('B'), c: D('C') } };
+    const mine = [
+      { id: 'a', design: D('A'), updated: 'T1', publishedAs: 'a' },
+      { id: 'b', design: D('B breytt'), updated: 'T1', publishedAs: 'b' },
+    ];
+    eq('the private copy is the dashboard\'s design: open it', [ush.openChoice(mine, cfg, 'a', 'T2').kind, ush.openChoice(mine, cfg, 'a', 'T2').copy?.design.name], ['private', 'A']);
+    eq('no private copy: make one', ush.openChoice(mine, cfg, 'c', 'T2').kind, 'copy');
+    const ask = ush.openChoice(mine, cfg, 'b', 'T2');
+    eq('a private copy that differs: ask', ask.kind, 'ask');
+    eq('…"Open your private copy" is the private copy', ask.mine, mine[1]);
+    eq('…"Open the dashboard\'s version" is the published design under the private copy\'s id and publish id',
+      [ask.dashboard.id, ask.dashboard.publishedAs, ask.dashboard.design.name, ask.dashboard.updated], ['b', 'b', 'B', 'T2']);
+    ok('…sharing nothing with the config', ask.dashboard.design !== cfg.designs.b && ask.dashboard.design.root !== cfg.designs.b.root);
+    const linked = [{ id: 'mitt', design: D('Annað'), updated: 'T1', publishedAs: 'b' }];
+    const askL = ush.openChoice(linked, cfg, 'b', 'T2');
+    eq('a copy published under another id is compared the same way', [askL.kind, askL.dashboard?.id, askL.dashboard?.publishedAs], ['ask', 'mitt', 'b']);
+    eq('"differs" is the published-status rule', ush.openChoice(mine, cfg, 'b', 'T2').kind === 'ask', co.publishedStatus(cfg, 'b', mine[1].design) === 'differs');
+    eq('a design the dashboard does not have: nothing to open', ush.openChoice(mine, cfg, 'ekki', 'T2').kind, 'none');
+    const unread = ush.openChoice(mine, cfg, 'c', 'T2', false);
+    eq('no private copy listed, but the account could not be read: open the dashboard\'s version unsaved, make no copy',
+      [unread.kind, unread.dashboard?.id, unread.dashboard?.publishedAs, unread.dashboard?.design.name], ['unread', 'c', 'c', 'C']);
+    eq('…a private copy that was listed is opened as before, account read or not',
+      [ush.openChoice(mine, cfg, 'a', 'T2', false).kind, ush.openChoice(mine, cfg, 'b', 'T2', false).kind], ['private', 'ask']);
+    eq('…and with the account read, no private copy still makes one', ush.openChoice(mine, cfg, 'c', 'T2', true).kind, 'copy');
+  }
+
+  console.log('\ndesigner shell — Use on says when a tick does nothing ("after <name>")');
+  {
+    const D = (name, applies_to) => ({ ...(name ? { name } : {}), ...(applies_to ? { applies_to } : {}), root: { type: 'text', source: 'name' } });
+    const cfg = {
+      type: 'x',
+      designs: { a: D('Fyrsta', ['relay']), b: D('Önnur', ['relay', 'plug']), l: D('Ljós', ['dimmer']), n: D(undefined, undefined) },
+      design: ['l', 'a', 'b'],
+      views: [{ id: 'v', design: 'a' }, { id: 'w' }],
+      area_styles: { 'No Area': { design: ['a', 'none'] }, Stofa: { design: 'l' } },
+      device_styles: { d1: { design: ['none', 'a'] } },
+    };
+    const after = (id, on, c = cfg) => ush.useOnAfter(c, id, on);
+    eq('a ticked rung with an earlier design for the same kinds: after its name', after('b', { kind: 'everywhere' }), 'Fyrsta');
+    eq('an earlier design for other kinds only: nothing', after('a', { kind: 'everywhere' }), undefined);
+    eq('an unticked rung: where a tick would put it, after a single string', after('b', { kind: 'view', id: 'v' }), 'Fyrsta');
+    eq('…and an empty rung says nothing', after('b', { kind: 'view', id: 'w' }), undefined);
+    eq('the No room rung reads area_styles["No Area"], and a tick lands before its none', after('b', { kind: 'room', area: '' }), 'Fyrsta');
+    eq('an earlier design whose applies_to leaves the kinds out: nothing', after('b', { kind: 'room', area: 'Stofa' }), undefined);
+    eq('ids after a none are never reached, and say nothing', [after('a', { kind: 'device', id: 'd1' }), after('b', { kind: 'device', id: 'd1' })], [undefined, undefined]);
+    eq('a design for any kind sits behind any earlier design', after('n', { kind: 'everywhere' }), 'Ljós');
+    eq('an earlier design for any kind, with no name: its id', after('b', { kind: 'everywhere' }, { ...cfg, design: ['n', 'b'] }), 'n');
+    eq('an earlier id the card has no design for is skipped, as the card skips it', after('b', { kind: 'everywhere' }, { ...cfg, design: ['ghost', 'b'] }), undefined);
+    eq('the design itself first: nothing', after('a', { kind: 'view', id: 'v' }), undefined);
+    const F = [{ id: 'd1', name: 'Tæki', area: 'Stofa', profile: 'relay' }, { id: 'd2', name: 'Laust', area: '', profile: 'relay' }];
+    const ch = ush.useOnChoices(cfg, 'b', F);
+    eq('useOnChoices carries it on each choice',
+      [ch.everywhere.after, ch.views.map(c => c.after), ch.rooms.map(c => [c.key, c.after])],
+      ['Fyrsta', ['Fyrsta', undefined], [['room:Stofa', undefined], ['room:', 'Fyrsta']]]);
   }
 
   console.log('\ntakeDesignKeys — what the editor takes from the designer');
@@ -4573,6 +4737,95 @@ try {
     ok('…not past either end', !bm.shiftPart(base, 'root.children.0', -1).ok && !bm.shiftPart(base, 'root.children.1', 1).ok);
     eq('the input design is never written', JSON.stringify(base), baseJson);
 
+    {
+      // Out of a container and into one, without a pointer (Alt+Left / Alt+Right, the outline's buttons).
+      const row = (...children) => ({ type: 'row', children });
+      const each = (...children) => ({ type: 'each', of: 'channels', children });
+      const pw = { type: 'value', role: 'power' };
+      const inRow = D({ type: 'column', children: [row(text('name'), pw), text('model')] });
+      const inRowJson = JSON.stringify(inRow);
+      const o1 = bm.outdentPart(inRow, 'root.children.0.children.1');
+      eq('outdent: a part in a row inside the root moves out, to just after the row', o1.ok && o1.design.root.children,
+        [row(text('name')), pw, text('model')]);
+      eq('…and says where it landed', o1.path, 'root.children.1');
+      const o2 = bm.outdentPart(nest, 'root.children.0.children.0');
+      eq('outdent that empties its row removes the row, in the same edit', o2.ok && o2.design.root.children, [text('name'), text('area')]);
+      eq('…and the path is where the part is now, not after the row that went', o2.path, 'root.children.0');
+      const deepOut = D({ type: 'column', children: [text('model'), row({ type: 'column', children: [pw] }, text('name'))] });
+      const o3 = bm.outdentPart(deepOut, 'root.children.1.children.0.children.0');
+      eq('…also one level down: the emptied column goes and the part takes its place', o3.ok && o3.design.root.children,
+        [text('model'), row(pw, text('name'))]);
+      eq('…path', o3.path, 'root.children.1.children.0');
+      const top = bm.outdentPart(inRow, 'root.children.1');
+      ok('outdent at the root\'s own children is refused: "Already at the top level."', !top.ok && top.reason === 'Already at the top level.', top.reason);
+      ok('…and the tile itself cannot be moved out', !bm.outdentPart(inRow, 'root').ok);
+
+      const ind = D({ type: 'column', children: [row(text('name')), pw, text('model')] });
+      const i1 = bm.indentPart(ind, 'root.children.1');
+      eq('indent: a part moves into the container directly before it, at its end', i1.ok && i1.design.root.children,
+        [row(text('name'), pw), text('model')]);
+      eq('…path', i1.path, 'root.children.0.children.1');
+      const after = D({ type: 'column', children: [pw, row(text('name'))] });
+      const i2 = bm.indentPart(after, 'root.children.0');
+      eq('…with no container before it, into the one directly after it, at its start', i2.ok && i2.design.root.children, [row(pw, text('name'))]);
+      eq('…path (the container moved up one place)', i2.path, 'root.children.0.children.0');
+      const both = D({ type: 'column', children: [row(text('name')), pw, row(text('model'))] });
+      eq('…the one before wins over the one after', bm.indentPart(both, 'root.children.1').path, 'root.children.0.children.1');
+      const fresh2 = D({ type: 'column', children: [row({ type: 'spacer' }), pw] });
+      const i3 = bm.indentPart(D({ type: 'column', children: [pw, row({ type: 'spacer' })] }), 'root.children.0');
+      eq('…into a fresh Row it replaces the placeholder', i3.ok && i3.design.root.children, [row(pw)]);
+      eq('…path', i3.path, 'root.children.0.children.0');
+      eq('…a leaf before it is not a container: the one after is used', bm.indentPart(D({ type: 'column', children: [text('name'), pw, row(text('model'))] }), 'root.children.1').path,
+        'root.children.1.children.0');
+      const f2 = bm.indentPart(fresh2, 'root.children.1');
+      eq('…into a fresh Row before it, the placeholder is replaced too', f2.ok && f2.design.root.children, [row(pw)]);
+      eq('…path', f2.path, 'root.children.0.children.0');
+      const none = bm.indentPart(base, 'root.children.0');
+      ok('indent with no container beside it is refused: "No row, column, grid or Per channel block beside it to move into."',
+        !none.ok && none.reason === 'No row, column, grid or Per channel block beside it to move into.', none.reason);
+      ok('…and the tile itself cannot be moved in', !bm.indentPart(base, 'root').ok);
+
+      const blocks = D({ type: 'column', children: [each(text('name')), each(text('area'))] });
+      const blocksJson = JSON.stringify(blocks);
+      const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
+      const ib = bm.indentPart(blocks, 'root.children.1');
+      ok('indenting a Per channel block into the one before it is refused, in the designer\'s words',
+        !ib.ok && !vReason.ok && ib.reason === 'A Per channel block cannot go inside another Per channel block.', ib.reason);
+      eq('…and leaves the design identical', JSON.stringify(blocks), blocksJson);
+      const ic = bm.indentPart(D({ type: 'column', children: [each(text('name')), { type: 'value', role: 'power', channel: 2 }] }), 'root.children.1');
+      eq('a part with a channel indented into a block loses the channel', ic.ok && ic.design.root.children, [each(text('name'), pw)]);
+      const oc = bm.outdentPart(D({ type: 'column', children: [each(text('name'), pw)] }), 'root.children.0.children.1');
+      eq('…and outdented out of one has none to get back', oc.ok && oc.design.root.children, [each(text('name')), pw]);
+
+      const ph = D({ type: 'column', children: [row({ type: 'spacer' }), text('name')] });
+      const phJson = JSON.stringify(ph);
+      const po = bm.outdentPart(ph, 'root.children.0.children.0');
+      ok('a placeholder spacer is not a part: it cannot be moved out', !po.ok && po.reason.length > 0, JSON.stringify(po));
+      const pi = bm.indentPart(D({ type: 'column', children: [{ type: 'spacer' }, row(text('name'))] }), 'root.children.0');
+      ok('…or in', !pi.ok && pi.reason === po.reason, JSON.stringify(pi));
+      const userSpace = { type: 'spacer', style: { grow: 1 } };
+      const us = bm.indentPart(D({ type: 'column', children: [row(text('name')), userSpace] }), 'root.children.1');
+      eq('…a Space the user added is a part and moves', us.ok && us.design.root.children, [row(text('name'), userSpace)]);
+      eq('refused moves leave their input identical', [JSON.stringify(ph), JSON.stringify(inRow)], [phJson, inRowJson]);
+      ok('a refused move returns no design', !('design' in top) && !('design' in none) && !('design' in ib));
+
+      // partMove: the one decision the keys and the outline's buttons share.
+      eq('partMove up / down are the sibling moves', [bm.partMove(base, 'root.children.0', 'down').path, bm.partMove(base, 'root.children.1', 'up').path],
+        ['root.children.1', 'root.children.0']);
+      eq('partMove out / in are outdent / indent', [bm.partMove(inRow, 'root.children.0.children.1', 'out').path, bm.partMove(ind, 'root.children.1', 'in').path],
+        ['root.children.1', 'root.children.0.children.1']);
+      const mb = bm.moveButtons(inRow, 'root.children.0.children.1');
+      eq('moveButtons: four, up, down, out, in, each named for the part', mb.map(b => [b.dir, b.name]), [
+        ['up', 'Move Power value up'], ['down', 'Move Power value down'], ['out', 'Move Power value out'], ['in', 'Move Power value in']]);
+      eq('…disabled where the move is refused (the last in its row; nothing beside it to go into)', mb.map(b => b.disabled), [false, true, false, true]);
+      ok('…a disabled one carries the reason', mb[3].reason === 'No row, column, grid or Per channel block beside it to move into.' && mb[0].reason === undefined, JSON.stringify(mb));
+      eq('…at the root\'s own children Out is disabled', bm.moveButtons(ind, 'root.children.1').map(b => b.disabled), [false, false, true, false]);
+      eq('…none for the tile itself or a path the design does not have', [bm.moveButtons(ind, 'root'), bm.moveButtons(ind, 'root.children.9')], [[], []]);
+      const mph = bm.moveButtons(ph, 'root.children.0.children.0');
+      eq('…a placeholder\'s Out and In are disabled', mph.map(b => b.disabled).slice(2), [true, true]);
+      eq('no move writes its input', [JSON.stringify(inRow), JSON.stringify(ph)], [inRowJson, phJson]);
+    }
+
     const boxes = bm.boxesFor(nest, [
       { path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } },
       { path: 'root.children.0', rect: { x: 0, y: 0, width: 10, height: 5 } },
@@ -4797,16 +5050,19 @@ try {
       eq('…a part with a channel moved into a fresh block replaces the placeholder and loses its channel', fillMove.ok && fillMove.design.root.children,
         [each({ type: 'value', role: 'power' })]);
 
-      // A block into a block: the validator's reason, the design unchanged.
+      // A block into a block: refused in the designer's words (the validator's
+      // own message names `each`), the design unchanged.
+      const BLOCK_IN_BLOCK = 'A Per channel block cannot go inside another Per channel block.';
       const nested = bm.insertPart(pd, 'root.children.1', 0, each({ type: 'spacer' }));
       const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
-      ok('a Per channel block dropped into another is refused with the validator\'s reason',
-        !nested.ok && !vReason.ok && nested.reason === vReason.errors[0].message && /nested/.test(nested.reason), nested.reason);
+      ok('(the validator still says each cannot be nested)', !vReason.ok && /nested/.test(vReason.errors[0].message));
+      ok('a Per channel block dropped into another is refused, in the designer\'s words',
+        !nested.ok && nested.reason === BLOCK_IN_BLOCK, nested.reason);
       const inRow = D({ type: 'column', children: [each(text('name')), { type: 'row', children: [each(text('area'))] }] });
       const nestedMove = bm.movePart(inRow, 'root.children.1', 'root.children.0', 0);
-      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === vReason.errors[0].message, nestedMove.reason);
+      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === BLOCK_IN_BLOCK, nestedMove.reason);
       const nestedDeep = bm.insertPart(pd, 'root.children.1.children.1', 0, { type: 'column', children: [each({ type: 'spacer' })] });
-      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === vReason.errors[0].message, nestedDeep.reason);
+      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === BLOCK_IN_BLOCK, nestedDeep.reason);
       eq('no edit writes its input', JSON.stringify(pd), pdJson);
 
       // The Channel setting.
@@ -4834,6 +5090,64 @@ try {
       const toBattery = um.updateNode(pd, 'root.children.0.children.1', bm.rolePatch(pd.root.children[0].children[1], 'battery'));
       ok('…so a Reads change to Battery on a part set to channel 2 is accepted', toBattery.ok && !('channel' in toBattery.design.root.children[0].children[1]), toBattery.reason);
     }
+  }
+
+  console.log('\nphone-tabs — the designer below 700 px: which panel shows');
+  {
+    eq('four tabs, in this order, with these names', pt.DZ_TABS.map(t => [t.id, t.label]),
+      [['parts', 'Parts'], ['outline', 'Outline'], ['settings', 'Settings'], ['preview', 'Preview']]);
+    eq('the default tab is Parts', pt.DEFAULT_TAB, 'parts');
+    eq('narrow below 700 px of the designer\'s own width; 700 is wide; 0 (not laid out yet) is not narrow',
+      [412, 699, 699.5, 700, 1280, 0].map(pt.isNarrow), [true, true, true, false, false, false]);
+    const after = (tab, ev) => pt.tabAfter(tab, ev);
+    eq('choosing a tab shows it', pt.DZ_TABS.map(t => after('parts', { kind: 'choose', tab: t.id })), ['parts', 'outline', 'settings', 'preview']);
+    eq('…an unknown tab changes nothing', after('outline', { kind: 'choose', tab: 'nope' }), 'outline');
+    eq('adding a part from Parts keeps the user on Parts (and on any other tab)',
+      [after('parts', { kind: 'add' }), after('outline', { kind: 'add' })], ['parts', 'outline']);
+    eq('a tap that selects a part on the tile switches to Settings, from any tab',
+      pt.DZ_TABS.map(t => after(t.id, { kind: 'tile-tap', hit: true })), ['settings', 'settings', 'settings', 'settings']);
+    eq('…a tap on nothing (it clears the selection) leaves the tab', after('parts', { kind: 'tile-tap', hit: false }), 'parts');
+    eq('a breadcrumb (it selects a part of the tile) switches to Settings', after('outline', { kind: 'crumb' }), 'settings');
+    eq('selecting in the outline stays on Outline (its move buttons are there)', after('outline', { kind: 'outline' }), 'outline');
+    eq('opening another design starts on Parts', after('settings', { kind: 'open' }), 'parts');
+    eq('crossing 700 px either way keeps the chosen tab',
+      [after('settings', { kind: 'width', narrow: false }), after('preview', { kind: 'width', narrow: true })], ['settings', 'preview']);
+    eq('arrow keys move between tabs and wrap; Home and End go to the ends',
+      [pt.tabByKey('parts', 'ArrowRight'), pt.tabByKey('preview', 'ArrowRight'), pt.tabByKey('parts', 'ArrowLeft'),
+        pt.tabByKey('settings', 'ArrowLeft'), pt.tabByKey('settings', 'Home'), pt.tabByKey('outline', 'End')],
+      ['outline', 'parts', 'preview', 'outline', 'parts', 'preview']);
+    eq('…Alt, Ctrl or Meta with an arrow is not the tab strip\'s (Alt+Arrow moves the selected part)',
+      [pt.tabByKey('parts', 'ArrowRight', { alt: true }), pt.tabByKey('parts', 'ArrowLeft', { ctrl: true }),
+        pt.tabByKey('parts', 'End', { meta: true }), pt.tabByKey('parts', 'ArrowDown'), pt.tabByKey('parts', 'Enter')],
+      [undefined, undefined, undefined, undefined, undefined]);
+    eq('wide: every panel shows, whatever the tab', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', false)), [true, true, true, true]);
+    eq('narrow: only the chosen tab\'s panel', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', true)), [false, true, false, false]);
+    eq('fieldScrollDelta: a field already between the sticky tile and the keyboard stays put',
+      pt.fieldScrollDelta({ top: 400, bottom: 430 }, 300, 585), 0);
+    eq('…one under the keyboard is brought up to the middle of what is visible',
+      pt.fieldScrollDelta({ top: 700, bottom: 730 }, 300, 585), 715 - 442.5);
+    eq('…one under the sticky tile is brought down to it', pt.fieldScrollDelta({ top: 250, bottom: 280 }, 300, 585), 265 - 442.5);
+    eq('…a field taller than the gap lines its top up under the tile', pt.fieldScrollDelta({ top: 600, bottom: 900 }, 300, 585), 300);
+    eq('…no gap at all: nothing to do', pt.fieldScrollDelta({ top: 700, bottom: 730 }, 500, 480), 0);
+    const press = (o) => pt.partPress({ pointerType: 'touch', narrow: true, elapsed: 0, moved: 0, held: false, ...o });
+    eq('partPress: a finger on a part in the phone layout waits; held still for 350 ms it is held',
+      [press({}), press({ elapsed: 349 }), press({ elapsed: 350 }), press({ elapsed: 350, moved: 8 })], ['wait', 'wait', 'held', 'held']);
+    eq('…moving more than 8 px before that is a scroll, however long it took',
+      [press({ moved: 9 }), press({ moved: 9, elapsed: 600 }), press({ moved: 30, elapsed: 100 })], ['scroll', 'scroll', 'scroll']);
+    eq('…once held, a move of 4 px starts the drag', [press({ held: true, moved: 3 }), press({ held: true, moved: 4, elapsed: 900 })], ['held', 'drag']);
+    eq('…a mouse or a pen, and a finger in the wide layout, drag after 4 px with no hold, as before',
+      [press({ pointerType: 'mouse', moved: 4 }), press({ pointerType: 'pen', moved: 4 }), press({ narrow: false, moved: 4 }),
+        press({ pointerType: 'mouse', moved: 3, elapsed: 900 }), press({ pointerType: 'mouse', moved: 40 })], ['drag', 'drag', 'drag', 'wait', 'drag']);
+    eq('pressNeedsHold: only a finger in the phone layout',
+      [pt.pressNeedsHold('touch', true), pt.pressNeedsHold('touch', false), pt.pressNeedsHold('pen', true), pt.pressNeedsHold('mouse', true)], [true, false, false, false]);
+    eq('pressBlocksScroll: a finger in the phone layout scrolls until the hold, never after',
+      ['wait', 'held', 'drag'].map(state => pt.pressBlocksScroll({ pointerType: 'touch', narrow: true, state })), [false, true, true]);
+    eq('…every other press blocks it from the start, as before',
+      [pt.pressBlocksScroll({ pointerType: 'pen', narrow: true, state: 'wait' }), pt.pressBlocksScroll({ pointerType: 'touch', narrow: false, state: 'wait' })], [true, true]);
+    eq('pressRelease: lifted while waiting it is a tap (the part is added), while held nothing, after a drag a drop',
+      ['wait', 'held', 'drag', 'scroll'].map(pt.pressRelease), ['add', 'nothing', 'drop', 'nothing']);
+    eq('Live controls may stay on only while the preview shows',
+      [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
   }
 
 } finally {
