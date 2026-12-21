@@ -250,7 +250,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     every repeat of an `each` shares it, and the index is the source's.
   - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
-    Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    The one value written as it is, a custom colour, goes through `colorValue`,
+    which tests `HEX_COLOR` (validate.ts) again: `#rgb` / `#rrggbb` / `#rrggbbaa`
+    or nothing. A value's `icon` draws through its own template, so a value
+    without one keeps its markup byte for byte. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
 - `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
   `designer.ts` is it (lists, New design, the edit bar, the undo history;
@@ -898,7 +901,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `expandDesign` as `ExpandOptions`. A design supplies strings and numbers, never
   CSS; a new node field or style key needs a row in the validator (whose key
   tables are typed against the interfaces, and which rejects an unknown key by
-  name), the expander and a lookup table in `render.ts`, or it is dropped. The
+  name), the expander and a lookup table in `render.ts`, or it is dropped — and
+  `check:designs -- on` compares every designed tile of its fixed configs with
+  `scripts/fixtures/designs-on-baseline.json` (markup and each part's size), so a
+  new field must leave designs that do not use it unchanged; re-record it with
+  `--write-baseline` only for a change that is meant to show. The
   `update` and `battery` roles bind what Needs attention reads (no beta unless
   `include_beta_updates`; the lowest battery). A `toggle` with a fixed `entity`
   is limited to `TOGGLE_ENTITY_DOMAINS`, which the card's toggle action also

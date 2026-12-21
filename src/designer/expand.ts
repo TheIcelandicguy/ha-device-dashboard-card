@@ -76,6 +76,8 @@ export interface DrawNode {
   reading?: RoleReading;
   text?: string;
   unit?: string;
+  /** value: draw the role's icon before the number. */
+  icon?: boolean;
   columns?: number;
   orientation?: 'horizontal' | 'vertical';
   min?: number; max?: number;
@@ -202,6 +204,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (reading !== undefined) d.reading = reading;
   if (text !== undefined) d.text = text;
   if (node.unit !== undefined) d.unit = node.unit;
+  if (node.icon === true && node.type === 'value' && node.role !== undefined) d.icon = true;
   if (node.orientation !== undefined) d.orientation = node.orientation;
   if (node.min !== undefined) d.min = node.min;
   if (node.max !== undefined) d.max = node.max;

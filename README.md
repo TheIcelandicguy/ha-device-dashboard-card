@@ -1073,9 +1073,9 @@ normally. An id listed at two layers is tried once, at the more specific one.
 | `each` | Its children, repeated once per channel (`of: channels`) |
 | `text` | A `source` — `name`, `area` or `model` — or your own `text` |
 | `icon` | An icon that follows the role (on/off), or a generic one for a fixed `entity` |
-| `value` | A reading as text, with an optional `unit` |
+| `value` | A reading as text, with an optional `unit`; `icon: true` draws the role's icon before it (a `role` only — a fixed `entity` has no role icon) |
 | `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
-| `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline) |
+| `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline); in a `grid` it keeps its text's width rather than filling the cell |
 | `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve` |
 | `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up |
 | `spacer` | Flexible empty space |
@@ -1160,16 +1160,20 @@ A node and a state may carry these and nothing else:
 
 | Key | Values |
 |---|---|
-| `color`, `background` | A token: `accent`, `text`, `muted`, `surface`, `warn`, `ok` |
+| `color`, `background` | A token — `accent`, `text`, `muted`, `surface`, `warn`, `ok` — or a hex colour: `#rgb`, `#rrggbb` or `#rrggbbaa` |
 | `gap`, `padding` | 0–32 (px) |
 | `align`, `justify` | `align`: `start`, `center`, `end`, `stretch`; `justify`: `start`, `center`, `end`, `between` |
 | `size` | `xs`, `s`, `m`, `l`, `xl` |
+| `weight` | `normal`, `medium`, `bold` (400, 500, 700) |
 | `grow` | 0–4: how much of the spare room the node takes |
 
-Colours are tokens, never hex codes, so a design follows the theme: `accent` is the
+A token follows the theme: `accent` is the
 theme accent, `text` and `muted` are the primary and secondary text, `surface` is the
 fill sensor chips use, `warn` is the alert colour the offline dot uses and `ok` is
-the online colour.
+the online colour. A hex colour (`"#38d9c0"`, `"#abc"`, `"#38d9c080"` with alpha —
+quote it, or YAML reads `#` as a comment) stays that colour whatever the theme. Nothing
+else is a colour: no names (`red`), no `rgb(…)`, no spaces. A colour cannot hide what
+the card draws on every tile: the focus ring and the offline dimming stay.
 
 ### Limits, and when a design does not apply
 

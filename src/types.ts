@@ -1142,13 +1142,21 @@ export interface RoleReading {
 export type DesignNodeType = 'row' | 'column' | 'grid' | 'each'
   | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer';
 
-/** A colour a design may use. Tokens, never raw colours, so a design follows the theme. */
+/** A theme colour a design may use: follows the theme. */
 export type DesignToken = 'accent' | 'text' | 'muted' | 'surface' | 'warn' | 'ok';
+
+/** A design colour: a token, or a custom colour written `#rgb`, `#rrggbb` or
+ *  `#rrggbbaa` (any case) and nothing else — `HEX_COLOR` in validate.ts checks
+ *  it, and render.ts checks it again where it becomes a style. A custom colour
+ *  does not follow the theme. */
+export type DesignColor = DesignToken | `#${string}`;
 
 /** The only styling a node or state may carry. */
 export interface DesignStyle {
-  color?: DesignToken;
-  background?: DesignToken;
+  color?: DesignColor;
+  background?: DesignColor;
+  /** Font weight: 400 / 500 / 700, through the `dz-w-` classes. */
+  weight?: 'normal' | 'medium' | 'bold';
   /** px, 0–32 */
   gap?: number;
   /** px, 0–32 */
@@ -1181,6 +1189,9 @@ export interface DesignNode {
   text?: string;
   /** value */
   unit?: string;
+  /** value, with a `role` only: draw the role's icon before the number. A fixed
+   *  `entity` has no role, so no role icon. */
+  icon?: boolean;
   /** slider, bar */
   orientation?: 'horizontal' | 'vertical';
   /** bar, slider */

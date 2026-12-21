@@ -146,6 +146,14 @@ More of what a design does:
   a larger touch target for wall panels, and the error tile names the device.
   A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
   fills its row instead of keeping the browser's default width.
+- **Custom colours, weight and value icons.** `color` and `background` take a
+  hex colour — `"#38d9c0"`, `"#abc"`, or `"#38d9c080"` with alpha — as well as
+  the theme tokens; anything else (`red`, `rgb(…)`) is an error that names the
+  key. `weight: normal | medium | bold` sets the font weight, and a `value`
+  bound to a role can set `icon: true` to draw that role's icon before the
+  number. A colour cannot hide the focus ring or an offline tile's dimming.
+- **A Label in a grid** keeps its text's width instead of stretching across
+  its cell.
 - **The Conflicts panel** flags a type or device that picks a design whose
   `applies_to` leaves it out, a missing id inside a list (that id only), a
   card-wide design every view stops before with `none`, and a design called

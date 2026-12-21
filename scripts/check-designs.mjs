@@ -30,7 +30,10 @@
  * back, the error tile, every tap and slider, colour reaching the fills, the
  * accessible names, translated readings and the control hit area. Then lists:
  * a card-wide list plus a room design, where each tile draws the first design
- * that fits it and a design that does not fit hands the tile on.
+ * that fits it and a design that does not fit hands the tile on. Then the look:
+ * custom hex colours on text, a toggle and a bar, weight, a value's icon, a
+ * Label in a grid, and that a toggle in a transparent colour keeps the card's
+ * focus ring and its tile's offline dimming.
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -695,6 +698,65 @@ async function runOn(b, port) {
   check('lists: and is skipped on a relay, which takes the next design', l5.ren === 'MARK-POWER' && l5.pm1 === 'MARK-POWER', JSON.stringify(l5));
   check('lists: nothing after none is tried — a design for any type stays out, and a missing view id is skipped', l5.trv === 'normal' && l5.ht === 'normal', JSON.stringify(l5));
   await p5.close();
+
+  // the look: custom colours, weight, an icon on a value, a Label in a grid
+  const LOOK = { name: 'Útlit', root: { type: 'column', style: { gap: 6 }, children: [
+    { type: 'text', source: 'name', style: { color: '#38d9c0', weight: 'bold' } },
+    { type: 'row', style: { gap: 8 }, children: [
+      { type: 'toggle', role: 'state', style: { color: '#E0A030' } },
+      { type: 'bar', role: 'power', max: 100, style: { color: '#e0a030' } },
+    ] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'value', role: 'power', icon: true }, { type: 'value', role: 'power' }] },
+    { type: 'grid', columns: 2, style: { gap: 8 }, children: [{ type: 'badge', text: 'Merki' }, { type: 'text', text: 'Annað' }] },
+  ] } };
+  /** A toggle drawn in a fully transparent colour: the focus ring and the offline dimming are the card's. */
+  const CLEAR = { root: { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state', style: { color: '#00000000' } }] } };
+  const p7 = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, design: 'look', designs: { look: LOOK, clear: CLEAR },
+    device_styles: { pm1: { design: 'clear' }, una: { design: 'clear' } } });
+  const look = await J(p7, `(() => {
+    const cs = (el) => getComputedStyle(el);
+    const t = window.__tile('Stofa 2PM');
+    const name = t.querySelector('.dz-text');
+    const tog = t.querySelector('.dz-toggle');
+    const bar = t.querySelector('.dz-bar');
+    const [withIcon, plain] = t.querySelectorAll('.dz-value');
+    const grid = t.querySelector('.dz-grid');
+    const badge = grid.querySelector('.dz-badge');
+    const gap = parseFloat(cs(grid).columnGap) || 0;
+    const icon = withIcon.firstElementChild;
+    return {
+      nameColor: cs(name).color, nameWeight: cs(name).fontWeight,
+      togOn: tog.classList.contains('dz-on'), togBg: cs(tog).backgroundColor, togStyle: tog.getAttribute('style'),
+      barFill: cs(bar.querySelector('.dz-bar-fill')).backgroundColor,
+      iconTag: icon?.tagName, iconCls: icon?.className, iconHidden: icon?.getAttribute('aria-hidden'), iconName: icon?.icon,
+      iconFirst: withIcon.innerHTML.indexOf('<ha-icon') >= 0 && withIcon.innerHTML.indexOf('<ha-icon') < withIcon.innerHTML.indexOf(plain.textContent.trim()),
+      withText: withIcon.textContent.trim(), plainText: plain.textContent.trim(), plainHasIcon: !!plain.querySelector('ha-icon'),
+      badgeW: badge.getBoundingClientRect().width, cellW: (grid.getBoundingClientRect().width - gap) / 2,
+    }; })()`);
+  check('look: a text with color #38d9c0 computes that colour', look.nameColor === 'rgb(56, 217, 192)', JSON.stringify(look));
+  check('look: weight bold computes 700', look.nameWeight === '700', JSON.stringify(look));
+  check('look: an on toggle with a custom colour fills in it, written lower-cased', look.togOn && look.togBg === 'rgb(224, 160, 48)'
+    && /color: ?#e0a030/.test(look.togStyle ?? ''), JSON.stringify(look));
+  check('look: a bar with a custom colour fills in it', look.barFill === 'rgb(224, 160, 48)', JSON.stringify(look));
+  check('look: a value with icon draws the role\'s icon first, hidden from assistive technology',
+    look.iconTag === 'HA-ICON' && /dz-value-icon/.test(look.iconCls) && look.iconHidden === 'true' && look.iconName === 'mdi:flash' && look.iconFirst, JSON.stringify(look));
+  check('look: …its accessible text is the number alone, the same as the value without one',
+    look.withText === look.plainText && /W$/.test(look.plainText) && !look.plainHasIcon, JSON.stringify(look));
+  check('look: a Label in a 2-column grid is narrower than its cell', look.badgeW > 0 && look.badgeW < look.cellW - 4, JSON.stringify(look));
+  const clear = await J(p7, `(async () => {
+    const tog = window.__tile('Eldhús relay').querySelector('.dz-toggle');
+    tog.focus(); await new Promise(r => setTimeout(r, 50));
+    const cs = getComputedStyle(tog);
+    // Bílskúr's relay is unavailable but its power sensor still reads: take that too, so the device is offline.
+    await window.__push({ 'sensor.bilskur_relay_switch_0_power': { state: 'unavailable' } });
+    const una = window.__tile('Bílskúr relay');
+    return { focused: window.__card.shadowRoot.activeElement === tog, visible: tog.matches(':focus-visible'), bg: cs.backgroundColor,
+      outline: cs.outlineStyle, outlineW: cs.outlineWidth, outlineColor: cs.outlineColor,
+      unaDesigned: una.classList.contains('tile--designed'), unaOffline: una.classList.contains('offline'), unaOpacity: getComputedStyle(una).opacity }; })()`);
+  check('look: a toggle in #00000000 (transparent), focused, still shows the card\'s focus ring', clear.focused && clear.visible && clear.bg === 'rgba(0, 0, 0, 0)'
+    && clear.outline === 'solid' && clear.outlineW === '2px' && !/rgba\(0, 0, 0, 0\)/.test(clear.outlineColor), JSON.stringify(clear));
+  check('look: the same design on an offline device is still dimmed', clear.unaDesigned && clear.unaOffline && Number(clear.unaOpacity) < 1, JSON.stringify(clear));
+  await p7.close();
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');

@@ -12,7 +12,7 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignNode, DesignNodeType, DesignRole, DesignState, DesignToken, DeviceRole, TileDesign,
+  ChannelRole, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignToken, DeviceRole, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -40,6 +40,10 @@ const TOKEN_SET: Record<DesignToken, true> = {
   accent: true, text: true, muted: true, surface: true, warn: true, ok: true,
 };
 
+/** A custom design colour: `#rgb`, `#rrggbb` or `#rrggbbaa`, any case, and nothing
+ *  else — no spaces, no names, no functions. render.ts tests it again. */
+export const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
 export const DEVICE_ROLES = Object.keys(DEVICE_ROLE_SET) as DeviceRole[];
 export const CHANNEL_ROLES = Object.keys(CHANNEL_ROLE_SET) as ChannelRole[];
 
@@ -49,6 +53,7 @@ const ENUMS: Record<string, readonly string[]> = {
   align: ['start', 'center', 'end', 'stretch'],
   justify: ['start', 'center', 'end', 'between'],
   size: ['xs', 's', 'm', 'l', 'xl'],
+  weight: ['normal', 'medium', 'bold'],
 };
 const NUMERIC_STYLE: Record<string, [number, number]> = { gap: [0, 32], padding: [0, 32], grow: [0, 4] };
 const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Object.keys(NUMERIC_STYLE)]);
@@ -58,7 +63,7 @@ const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Obj
 // key is an error rather than ignored: a misspelt `orientaton` used to vanish.
 const NODE_KEY_SET: Record<keyof DesignNode, true> = {
   type: true, children: true, of: true, columns: true, role: true, channel: true, entity: true,
-  source: true, text: true, unit: true, orientation: true, min: true, max: true, style: true,
+  source: true, text: true, unit: true, icon: true, orientation: true, min: true, max: true, style: true,
 };
 const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true };
 const STATE_KEY_SET: Record<keyof DesignState, true> = { when: true, style: true };
@@ -79,6 +84,11 @@ const isRole = (v: unknown): v is DesignRole =>
   typeof v === 'string' && (own(DEVICE_ROLE_SET, v) || own(CHANNEL_ROLE_SET, v));
 const isDeviceRole = (v: unknown): boolean => typeof v === 'string' && own(DEVICE_ROLE_SET, v);
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** A token or a hex colour (`HEX_COLOR`). */
+export function isDesignColor(v: unknown): v is DesignColor {
+  return typeof v === 'string' && (own(TOKEN_SET, v) || HEX_COLOR.test(v));
+}
 
 export function validateDesign(raw: unknown):
   { ok: true; design: TileDesign } | { ok: false; errors: DesignError[] } {
@@ -113,8 +123,8 @@ export function validateDesign(raw: unknown):
       const p = `${path}.${key}`;
       if (!STYLE_KEYS.has(key)) { err(p, `unknown style key "${key}"`); continue; }
       if (key === 'color' || key === 'background') {
-        if (typeof v !== 'string' || !own(TOKEN_SET, v)) {
-          err(p, `${key} must be one of ${Object.keys(TOKEN_SET).join(', ')}`);
+        if (!isDesignColor(v)) {
+          err(p, `${key} must be one of ${Object.keys(TOKEN_SET).join(', ')}, or a hex colour such as #38d9c0`);
         }
       } else if (own(ENUMS, key)) {
         if (typeof v !== 'string' || !ENUMS[key].includes(v)) err(p, `${key} must be one of ${ENUMS[key].join(', ')}`);
@@ -194,6 +204,11 @@ export function validateDesign(raw: unknown):
       err(`${path}.text`, 'text must be a string');
     }
     if (n.unit !== undefined && typeof n.unit !== 'string') err(`${path}.unit`, 'unit must be a string');
+    if (n.icon !== undefined) {
+      if (typeof n.icon !== 'boolean') err(`${path}.icon`, 'icon must be true or false');
+      else if (type !== 'value') err(`${path}.icon`, 'icon applies only to a value');
+      else if (n.role === undefined) err(`${path}.icon`, 'icon needs a role; a fixed entity has no role icon');
+    }
     if (n.orientation !== undefined && n.orientation !== 'horizontal' && n.orientation !== 'vertical') {
       err(`${path}.orientation`, 'orientation must be horizontal or vertical');
     }

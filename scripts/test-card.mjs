@@ -174,7 +174,7 @@ try {
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
-    'src/designer-loader.ts',
+    'src/designer/render.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
@@ -201,6 +201,8 @@ try {
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
   const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
+  // render.ts imports Lit, which is ESM: Node's require(esm) loads its node build.
+  const drn = req(join(process.cwd(), OUT, 'designer', 'render.js'));
   const dl  = req(join(process.cwd(), OUT, 'designer-loader.js'));
   const um  = req(join(process.cwd(), OUT, 'designer-ui', 'model.js'));
   const uh  = req(join(process.cwd(), OUT, 'designer-ui', 'history.js'));
@@ -2798,13 +2800,52 @@ try {
     rejects('icon with neither role nor entity', design(row({ type: 'icon' })), 'root.children[0]');
     rejects('text with neither source nor text', design(row({ type: 'text' })), 'root.children[0]');
     rejects('a style key outside DesignStyle', design(row({ type: 'spacer', style: { margin: 4 } })), 'root.children[0].style.margin');
-    rejects('a colour that is not a token', design(row({ type: 'spacer', style: { color: '#ff0000' } })), 'root.children[0].style.color');
+    rejects('a colour that is neither a token nor a hex colour', design(row({ type: 'spacer', style: { color: 'red' } })), 'root.children[0].style.color');
     rejects('a number out of range', design(row({ type: 'spacer', style: { gap: 33 } })), 'root.children[0].style.gap');
     rejects('grow out of range', design(row({ type: 'spacer', style: { grow: 5 } })), 'root.children[0].style.grow');
     rejects('grid columns out of range', design({ type: 'grid', columns: 7, children: [{ type: 'spacer' }] }), 'root.columns');
     rejects('applies_to entry not a profile', { root: row({ type: 'spacer' }), applies_to: ['relay', 'dimmer', 'toaster'] }, 'applies_to[2]');
     rejects('a state naming an unknown role', { root: row({ type: 'spacer' }), states: [{ when: { role: 'nope' }, style: {} }] }, 'states[0].when.role');
     rejects('a state with a bad style colour', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { color: 'red' } }] }, 'states[0].style.color');
+
+    // the look: hex colours, weight, an icon on a value
+    {
+      const colourIn = (key, v) => [design(row({ type: 'text', text: 'x', style: { [key]: v } })),
+        { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { [key]: v } }] }];
+      for (const v of ['#38d9c0', '#ABC', '#38d9c080']) {
+        for (const key of ['color', 'background']) {
+          const [onNode, inState] = colourIn(key, v);
+          accepts(`${key}: ${v} validates on a node`, onNode);
+          accepts(`${key}: ${v} validates in states[].style`, inState);
+        }
+      }
+      for (const v of ['#12', '#12345', '#gggggg', 'red', 'rgb(1,2,3)', '#fff; background:url(x)', ' #fff', '38d9c0']) {
+        for (const key of ['color', 'background']) {
+          const [onNode, inState] = colourIn(key, v);
+          const r1 = dv.validateDesign(onNode); const r2 = dv.validateDesign(inState);
+          ok(`${key}: ${JSON.stringify(v)} is one error naming the key, on a node and in a state`,
+            !r1.ok && r1.errors.length === 1 && r1.errors[0].path === `root.children[0].style.${key}`
+            && !r2.ok && r2.errors.length === 1 && r2.errors[0].path === `states[0].style.${key}`,
+            JSON.stringify([r1.errors, r2.errors]));
+        }
+      }
+      const colourMsg = (() => { const r = dv.validateDesign(colourIn('color', 'red')[0]); return r.ok ? '' : r.errors[0].message; })();
+      ok('the colour error names the tokens and a hex colour such as #38d9c0',
+        colourMsg.includes('accent, text, muted, surface, warn, ok') && colourMsg.includes('or a hex colour such as #38d9c0'), colourMsg);
+      ok('HEX_COLOR takes #rgb, #rrggbb and #rrggbbaa, any case, and nothing else',
+        ['#abc', '#ABCDEF', '#38d9c080'].every(v => dv.HEX_COLOR.test(v)) && !['#abcd', '#abcde', 'abc', '#abc ', '#abc\n'].some(v => dv.HEX_COLOR.test(v)));
+      ok('isDesignColor: tokens and hex colours only',
+        dv.isDesignColor('accent') && dv.isDesignColor('#fff') && !dv.isDesignColor('red') && !dv.isDesignColor(3) && !dv.isDesignColor('constructor'));
+      accepts('weight: bold validates', design(row({ type: 'text', text: 'x', style: { weight: 'bold' } })));
+      accepts('weight: normal and medium validate, in a state too',
+        { root: row({ type: 'text', text: 'x', style: { weight: 'normal' } }), states: [{ when: { role: 'state' }, style: { weight: 'medium' } }] });
+      rejects('weight: 900 does not', design(row({ type: 'text', text: 'x', style: { weight: 900 } })), 'root.children[0].style.weight');
+      accepts('icon: true on a value with a role validates', design(row({ type: 'value', role: 'power', icon: true })));
+      accepts('icon: false on a value with a role validates', design(row({ type: 'value', role: 'power', icon: false })));
+      rejects('icon on a text node does not', design(row({ type: 'text', text: 'x', icon: true })), 'root.children[0].icon');
+      rejects('icon on an entity-bound value does not', design(row({ type: 'value', entity: 'sensor.x', icon: true })), 'root.children[0].icon');
+      rejects('icon that is not a boolean does not', design(row({ type: 'value', role: 'power', icon: 'mdi:flash' })), 'root.children[0].icon');
+    }
 
     // unknown keys are named, wherever they are
     rejects('an unknown key on a node', design(row({ type: 'bar', role: 'power', orientaton: 'vertical' })), 'root.children[0].orientaton');
@@ -2923,6 +2964,17 @@ try {
     ok('an identity hit does not re-serialise', afterFirst === 1 && calls === 1, `calls=${calls}`);
   }
 
+  // ── designer render — colorValue ───────────────────────────────────────────
+  console.log('\ndesigner render — colorValue');
+  {
+    eq('a token is its palette variable', drn.colorValue('accent'), 'var(--sc-accent)');
+    eq('a hex colour is re-checked and lower-cased', drn.colorValue('#ABC'), '#abc');
+    eq('an 8-digit hex keeps its alpha', drn.colorValue('#38D9C080'), '#38d9c080');
+    eq('anything else is undefined', [drn.colorValue('red'), drn.colorValue('#fff; background:url(x)'), drn.colorValue(' #fff'),
+      drn.colorValue('constructor'), drn.colorValue(undefined), drn.colorValue(7)], [undefined, undefined, undefined, undefined, undefined, undefined]);
+    eq('the weight classes', drn.WEIGHT_CLASS, { normal: 'dz-w-normal', medium: 'dz-w-medium', bold: 'dz-w-bold' });
+  }
+
   // ── designer expand ─────────────────────────────────────────────────────────
   console.log('\ndesigner expand — expandDesign / shouldFallBack');
   {
@@ -2959,6 +3011,13 @@ try {
       eq('a relay design on a 1PM yields one toggle and one value',
         [x.root?.type, kids.map(k => k.type), kids.map(k => k.entityId), kids[1]?.reading?.value, x.bound],
         ['row', ['toggle', 'value'], ['switch.pm_switch_0', 'sensor.pm_switch_0_power'], 12.5, 2]);
+    }
+
+    {
+      const withIcon = ex({ root: row({ type: 'value', role: 'power', icon: true }, { type: 'value', role: 'power' }) }, pm, pmS()).x;
+      eq('a value\'s icon is carried to its draw node, and absent where it was not set',
+        (withIcon.root?.children ?? []).map(k => k.icon), [true, undefined]);
+      ok('…the key is not present at all without it', !('icon' in (withIcon.root?.children?.[1] ?? { icon: 1 })));
     }
 
     {

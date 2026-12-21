@@ -11,6 +11,8 @@ import { css } from 'lit';
  *   warn    → var(--sc-offline-dot)     (what the Needs attention block and offline dots use)
  *   ok      → var(--sc-online-color)    (the online dot / badge)
  * The mapping itself lives in render.ts (TOKEN_VAR); keep the two in step.
+ * A custom `#hex` colour skips the table: render.ts (colorValue) checks it again
+ * and writes it as it is.
  */
 export const designerStyles = css`
 .dz-root { display:flex; flex-direction:column; min-width:0; width:100%; box-sizing:border-box; color:var(--sc-text-primary); }
@@ -25,11 +27,16 @@ export const designerStyles = css`
 .dz-xs { font-size:.72em; --mdc-icon-size:.72em; } .dz-s { font-size:.85em; --mdc-icon-size:.85em; }
 .dz-m { font-size:1em; --mdc-icon-size:1em; } .dz-l { font-size:1.3em; --mdc-icon-size:1.3em; }
 .dz-xl { font-size:1.8em; --mdc-icon-size:1.8em; }
+.dz-w-normal { font-weight:400; } .dz-w-medium { font-weight:500; } .dz-w-bold { font-weight:700; }
 .dz-text, .dz-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dz-value { font-variant-numeric:tabular-nums; color:var(--sc-text-value); }
 .dz-icon { --mdc-icon-size:1.25em; color:var(--sc-accent); flex:none; }
+/* Inside a value, before its number: one line high, in the value's own colour. */
+.dz-value-icon { --mdc-icon-size:1.1em; color:inherit; display:inline-block; vertical-align:-.2em; margin-right:.25em; }
 .dz-badge { display:inline-block; padding:.1em .6em; border-radius:999px; font-size:.8em;
   background:var(--sc-sensor-bg); border:1px solid var(--sc-tile-border); white-space:nowrap; }
+/* A grid item stretches to its cell; a Label keeps its text's width instead. */
+.dz-grid > .dz-badge { justify-self:start; }
 .dz-spacer { flex:1 1 0; min-width:0; min-height:0; }
 .dz-unavailable { opacity:.45; }
 /* Bar, toggle and slider draw their fill in currentColor, which defaults to the
