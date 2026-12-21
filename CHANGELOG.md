@@ -160,6 +160,14 @@ More of what a design does:
   to match, upright too. Both keep the focus ring, the disabled look and the
   40 px touch target; a shape on anything but a toggle, or a thickness on anything
   but a slider, is an error that names it.
+- **The tile's own look, and wide tiles.** A design's `tile` block sets that
+  tile's `background` and `accent` (a toggle, bar or slider inside follows the
+  accent), `radius`, `padding` and `min_height`, over the theme, for the tiles
+  that draw the design only. `span: 2` to `4` makes the tile that many grid cells
+  wide — never more than the room's columns, at most 2 on a card 600 px wide or
+  less, 1 at 380 px, and not in Favourites. Tiles keep their order, so a row can
+  end with a gap. Tapping, long-press, the focus ring and an offline tile's
+  dimming stay the card's. `docs/examples/design-wide-tile.yaml` uses all of it.
 - **A Label in a grid** keeps its text's width instead of stretching across
   its cell.
 - **The Conflicts panel** flags a type or device that picks a design whose

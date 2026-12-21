@@ -1213,6 +1213,29 @@ export interface DesignState {
   style: DesignStyle;
 }
 
+/** A design's `tile` block: the tile's own look, and how many grid cells it asks
+ *  for. Drawn on the tile element by `tileLook()` (src/designer/tile-look.ts),
+ *  over the theme, for that tile only. It never sets the grid's tile size,
+ *  columns or gap, and the card's offline dimming, focus ring and tap / hold
+ *  stay the card's. */
+export interface DesignTile {
+  /** The tile's background (`--sc-tile-bg`). */
+  background?: DesignColor;
+  /** The tile's accent: `--sc-accent` and the graph line, which a toggle, bar or
+   *  slider inside follows; a 6-digit hex also sets the glow. */
+  accent?: DesignColor;
+  /** Corner radius, px, 0–32. */
+  radius?: number;
+  /** Inner padding, px, 0–32. */
+  padding?: number;
+  /** Minimum height, px, 0–400. */
+  min_height?: number;
+  /** Grid cells wide, a whole number 1–4; never more than the room's columns, at
+   *  most 2 on a card 600 px wide or less and 1 at 380 px or less. Ignored in the
+   *  Favourites strip. */
+  span?: number;
+}
+
 /** A whole tile design, as written under `designs:`. */
 export interface TileDesign {
   name?: string;
@@ -1220,6 +1243,8 @@ export interface TileDesign {
   applies_to?: DeviceProfile[];
   root: DesignNode;
   states?: DesignState[];
+  /** The tile's own look and width. */
+  tile?: DesignTile;
 }
 
 // ─── Global augmentation ────────────────────────────────────────────────────────

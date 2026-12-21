@@ -12,7 +12,7 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignToken, DeviceRole, TileDesign,
+  ChannelRole, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -67,7 +67,15 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
 };
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
 const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
-const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true };
+const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true, tile: true };
+const TILE_KEY_SET: Record<keyof DesignTile, true> = {
+  background: true, accent: true, radius: true, padding: true, min_height: true, span: true,
+};
+/** The tile block's numbers, px. `span` is a whole number of its own (1–4). */
+export const TILE_NUMBERS: Record<'radius' | 'padding' | 'min_height', [number, number]> = {
+  radius: [0, 32], padding: [0, 32], min_height: [0, 400],
+};
+export const MAX_TILE_SPAN = 4;
 const STATE_KEY_SET: Record<keyof DesignState, true> = { when: true, style: true };
 const WHEN_KEY_SET: Record<keyof DesignState['when'], true> = { role: true, channel: true, is: true, above: true, below: true };
 
@@ -246,6 +254,26 @@ export function validateDesign(raw: unknown):
           if (typeof v !== 'string' || !known.includes(v)) {
             err(`applies_to[${i}]`, `unknown device type ${typeof v === 'string' ? JSON.stringify(v.slice(0, 40)) : '(not text)'}; expected one of ${known.join(', ')}`);
           }
+        }
+      }
+    }
+
+    if (raw.tile !== undefined) {
+      const t = raw.tile;
+      if (!isObj(t)) err('tile', 'tile must be an object');
+      else {
+        checkKeys(t, TILE_KEY_SET, 'tile', 'a tile');
+        for (const k of ['background', 'accent'] as const) {
+          if (t[k] !== undefined && !isDesignColor(t[k])) {
+            err(`tile.${k}`, `${k} must be one of ${Object.keys(TOKEN_SET).join(', ')}, or a hex colour such as #38d9c0`);
+          }
+        }
+        for (const [k, [lo, hi]] of Object.entries(TILE_NUMBERS)) {
+          const v = t[k];
+          if (v !== undefined && (!isFiniteNum(v) || v < lo || v > hi)) err(`tile.${k}`, `${k} must be a number from ${lo} to ${hi} (px)`);
+        }
+        if (t.span !== undefined && (typeof t.span !== 'number' || !Number.isInteger(t.span) || t.span < 1 || t.span > MAX_TILE_SPAN)) {
+          err('tile.span', `span must be a whole number from 1 to ${MAX_TILE_SPAN}`);
         }
       }
     }

@@ -174,7 +174,7 @@ try {
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
-    'src/designer/render.ts', 'src/designer-loader.ts',
+    'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
@@ -203,6 +203,7 @@ try {
   const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
   // render.ts imports Lit, which is ESM: Node's require(esm) loads its node build.
   const drn = req(join(process.cwd(), OUT, 'designer', 'render.js'));
+  const tl  = req(join(process.cwd(), OUT, 'designer', 'tile-look.js'));
   const dl  = req(join(process.cwd(), OUT, 'designer-loader.js'));
   const um  = req(join(process.cwd(), OUT, 'designer-ui', 'model.js'));
   const uh  = req(join(process.cwd(), OUT, 'designer-ui', 'history.js'));
@@ -2804,6 +2805,25 @@ try {
     rejects('a number out of range', design(row({ type: 'spacer', style: { gap: 33 } })), 'root.children[0].style.gap');
     rejects('grow out of range', design(row({ type: 'spacer', style: { grow: 5 } })), 'root.children[0].style.grow');
     rejects('grid columns out of range', design({ type: 'grid', columns: 7, children: [{ type: 'spacer' }] }), 'root.columns');
+    // the tile block: the tile's own look and how many grid cells it asks for
+    accepts('accepts a tile block with every field at its limits',
+      { root: row({ type: 'spacer' }), tile: { background: '#102030', accent: 'warn', radius: 32, padding: 0, min_height: 400, span: 4 } });
+    accepts('accepts a tile block at the other limits', { root: row({ type: 'spacer' }), tile: { background: 'surface', accent: '#38D9C080', radius: 0, padding: 32, min_height: 0, span: 1 } });
+    accepts('accepts an empty tile block', { root: row({ type: 'spacer' }), tile: {} });
+    rejects('a tile block that is not an object', { root: row({ type: 'spacer' }), tile: 'big' }, 'tile');
+    rejects('an unknown tile key', { root: row({ type: 'spacer' }), tile: { columns: 2 } }, 'tile.columns');
+    eq('an unknown tile key is named, with the keys a tile has',
+      (() => { const r = dv.validateDesign({ root: row({ type: 'spacer' }), tile: { gap: 4 } }); return r.ok ? '' : r.errors[0].message; })(),
+      'unknown key "gap" on a tile; expected one of background, accent, radius, padding, min_height, span');
+    rejects('a tile background that is not a colour', { root: row({ type: 'spacer' }), tile: { background: 'url(x)' } }, 'tile.background');
+    rejects('a tile accent that is not a colour', { root: row({ type: 'spacer' }), tile: { accent: 'red' } }, 'tile.accent');
+    for (const [k, bad] of [['radius', 33], ['radius', -1], ['padding', 33], ['min_height', 401], ['min_height', -1], ['radius', '8'], ['padding', NaN]]) {
+      rejects(`tile ${k} ${JSON.stringify(bad)} is out of range`, { root: row({ type: 'spacer' }), tile: { [k]: bad } }, `tile.${k}`);
+    }
+    for (const bad of [0, 5, 1.5, '2', Infinity]) {
+      rejects(`tile span ${String(bad)} is refused`, { root: row({ type: 'spacer' }), tile: { span: bad } }, 'tile.span');
+    }
+
     rejects('applies_to entry not a profile', { root: row({ type: 'spacer' }), applies_to: ['relay', 'dimmer', 'toaster'] }, 'applies_to[2]');
     rejects('a state naming an unknown role', { root: row({ type: 'spacer' }), states: [{ when: { role: 'nope' }, style: {} }] }, 'states[0].when.role');
     rejects('a state with a bad style colour', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { color: 'red' } }] }, 'states[0].style.color');
@@ -3004,6 +3024,38 @@ try {
     eq('the weight classes', drn.WEIGHT_CLASS, { normal: 'dz-w-normal', medium: 'dz-w-medium', bold: 'dz-w-bold' });
     eq('the shape classes (a switch is today\'s toggle, no class)', drn.SHAPE_CLASS, { switch: '', button: 'dz-t-button', pill: 'dz-t-pill' });
     eq('the thickness classes', drn.THICK_CLASS, { s: 'dz-th-s', m: 'dz-th-m', l: 'dz-th-l' });
+  }
+
+  // ── designer tile look — tileLook ──────────────────────────────────────────
+  console.log('\ndesigner tile look — tileLook');
+  {
+    eq('no tile block is no look and one cell', tl.tileLook(undefined, 3), { style: {}, span: 1 });
+    eq('an empty tile block is the same', tl.tileLook({}, 3), { style: {}, span: 1 });
+    eq('background is the tile\'s --sc-tile-bg (hex lower-cased, a token its variable)',
+      [tl.tileLook({ background: '#ABCDEF' }, 3).style, tl.tileLook({ background: 'surface' }, 3).style],
+      [{ '--sc-tile-bg': '#abcdef' }, { '--sc-tile-bg': 'var(--sc-sensor-bg)' }]);
+    eq('a 6-digit accent sets the accent, the graph line and a glow at 59',
+      tl.tileLook({ accent: '#E0A030' }, 3).style,
+      { '--sc-accent': '#e0a030', '--sc-graph-line': '#e0a030', '--sc-accent-glow': '#e0a03059' });
+    eq('an 8-digit or 3-digit accent, or a token, sets no glow',
+      [tl.tileLook({ accent: '#e0a03080' }, 3).style, tl.tileLook({ accent: '#abc' }, 3).style, tl.tileLook({ accent: 'warn' }, 3).style],
+      [{ '--sc-accent': '#e0a03080', '--sc-graph-line': '#e0a03080' }, { '--sc-accent': '#abc', '--sc-graph-line': '#abc' },
+        { '--sc-accent': 'var(--sc-offline-dot)', '--sc-graph-line': 'var(--sc-offline-dot)' }]);
+    eq('the accent token leaves --sc-accent alone (it would name itself) but still sets the graph line',
+      tl.tileLook({ accent: 'accent' }, 3).style, { '--sc-graph-line': 'var(--sc-accent)' });
+    eq('radius, padding and min_height in px',
+      tl.tileLook({ radius: 8, padding: 4, min_height: 120 }, 3).style, { '--tile-radius': '8px', padding: '4px', 'min-height': '120px' });
+    eq('numbers are clamped again where they are drawn',
+      [tl.tileLook({ radius: 99 }, 3).style, tl.tileLook({ padding: -5 }, 3).style, tl.tileLook({ min_height: 9999 }, 3).style],
+      [{ '--tile-radius': '32px' }, { padding: '0px' }, { 'min-height': '400px' }]);
+    eq('a colour or number that skipped the validator is never written',
+      tl.tileLook({ background: 'red; x:y', accent: 'constructor', radius: 'big', padding: NaN, min_height: Infinity }, 3), { style: {}, span: 1 });
+    eq('span 4 asks for 4 cells and gets the grid\'s columns: 3, 2, 1 and 0 columns',
+      [3, 2, 1, 0].map(c => tl.tileLook({ span: 4 }, c).span), [3, 2, 1, 1]);
+    eq('span 2 in a 4-column grid is 2; span is clamped to 1–4 and rounded',
+      [tl.tileLook({ span: 2 }, 4).span, tl.tileLook({ span: 9 }, 6).span, tl.tileLook({ span: -3 }, 3).span, tl.tileLook({ span: 2.6 }, 4).span, tl.tileLook({ span: NaN }, 4).span],
+      [2, 4, 1, 3, 1]);
+    eq('span never adds to the style', tl.tileLook({ span: 2 }, 3).style, {});
   }
 
   // ── designer expand ─────────────────────────────────────────────────────────
@@ -3313,6 +3365,7 @@ try {
         const cases = [
           ['design-light.yaml', 'light_slider', ['dimmer', 'rgb'], lamp, lampS],
           ['design-power-monitor.yaml', 'power_rows', ['relay', 'plug'], p2, p2S],
+          ['design-wide-tile.yaml', 'wide_relay', ['relay', 'plug'], p2, p2S],
         ];
         for (const [file, id, types, device, states] of cases) {
           const doc = yml.load(readFileSync(join('docs', 'examples', file), 'utf8'));
@@ -3324,6 +3377,13 @@ try {
           eq(`${file} expands to a drawn tile with bound roles on its own device type`,
             [x.root !== null, x.bound > 0, raw.applies_to, xp.shouldFallBack(c, x, types[0])], [true, true, types, false]);
         }
+        // The wide-tile example uses every field of the tile block, and they reach tileLook.
+        const wide = yml.load(readFileSync(join('docs', 'examples', 'design-wide-tile.yaml'), 'utf8')).designs.wide_relay;
+        eq('the wide-tile example sets every tile field, and in a 3-column room it is 2 cells with its own look',
+          [Object.keys(wide.tile).sort(), tl.tileLook(wide.tile, 3)],
+          [['accent', 'background', 'min_height', 'padding', 'radius', 'span'], { style: {
+            '--sc-tile-bg': '#1b2a3a', '--sc-accent': '#e0a030', '--sc-graph-line': '#e0a030', '--sc-accent-glow': '#e0a03059',
+            '--tile-radius': '18px', padding: '16px', 'min-height': '120px' }, span: 2 }]);
         // One design covers any channel count: the power rows repeat per channel.
         const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
         const rows = x => x.root?.children?.filter(k => k.type === 'column').length;

@@ -36,7 +36,11 @@
  * focus ring and its tile's offline dimming. Then toggle shapes (button, pill:
  * on / off, click, Space, Enter, disabled, momentary input, size, Icelandic
  * words) and slider thickness (each track's height from the input's user-agent
- * shadow tree, a vertical one's 7em, a real drag).
+ * shadow tree, a vertical one's 7em, a real drag). Then the `tile` block: the
+ * tile's background, accent, radius, padding and min-height, none of it on a tile
+ * that falls back; span 2 and 4 in a room, at 560 and 360 px, order, overflow,
+ * Favourites and a glance view unchanged; a 400 px compact tile beside its
+ * neighbours; and the offline dimming under a background in the text colour.
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -889,6 +893,130 @@ async function runOn(b, port) {
   const isPill = await J(p9, `[window.__tile('Eldhús relay').querySelector('.dz-t-pill').textContent.trim(), window.__tile('Úti relay').querySelector('.dz-t-pill').textContent.trim()]`);
   check('shape pill: in Icelandic it reads Kveikt / Slökkt', isPill[0] === 'Kveikt' && isPill[1] === 'Slökkt', JSON.stringify(isPill));
   await p9.close();
+
+  // the tile block: the tile's own look, measured on the tile
+  const TILED = { name: 'Flís', root: { type: 'column', children: [{ type: 'text', source: 'name' },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'toggle', role: 'state' }, { type: 'bar', role: 'power', max: 100 }] }] },
+  tile: { background: '#203040', accent: '#E0A030', radius: 20, padding: 18, min_height: 150 } };
+  const pT = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, design: 'tiled', designs: { tiled: TILED },
+    device_styles: { pm1: { color: '#ff0000' } } });
+  const tl = await J(pT, `(() => {
+    const cs = (el, ps) => getComputedStyle(el, ps);
+    const m = (n) => { const t = window.__tile(n); const s = t.getAttribute('style') ?? ''; return { designed: t.classList.contains('tile--designed'),
+      bg: cs(t, '::after').backgroundColor, radius: cs(t).borderTopLeftRadius, pad: cs(t).paddingTop, h: t.getBoundingClientRect().height,
+      border: cs(t).borderTopColor, glow: cs(t).getPropertyValue('--sc-accent-glow').trim(), style: s,
+      tog: t.querySelector('.dz-toggle.dz-on') && cs(t.querySelector('.dz-toggle.dz-on')).backgroundColor,
+      fill: t.querySelector('.dz-bar-fill') && cs(t.querySelector('.dz-bar-fill')).backgroundColor }; };
+    return { pm1: m('Eldhús relay'), pm2: m('Stofa 2PM'), ht: m('H&T') }; })()`);
+  check('tile: background, radius, padding and min-height are measured on the tile',
+    tl.pm2.designed && tl.pm2.bg === 'rgb(32, 48, 64)' && tl.pm2.radius === '20px' && tl.pm2.pad === '18px' && tl.pm2.h >= 150, JSON.stringify(tl.pm2));
+  check('tile: the accent reaches an on toggle and a bar inside, and a 6-digit accent sets the glow',
+    tl.pm2.tog === 'rgb(224, 160, 48)' && tl.pm2.fill === 'rgb(224, 160, 48)' && tl.pm2.glow === '#e0a03059', JSON.stringify(tl.pm2));
+  check('tile: a device_styles color still draws the border over the design\'s look',
+    tl.pm1.designed && tl.pm1.border === 'rgb(255, 0, 0)' && tl.pm1.bg === 'rgb(32, 48, 64)', JSON.stringify(tl.pm1));
+  check('tile: a tile whose design falls back has none of it',
+    !tl.ht.designed && !/--sc-tile-bg|--sc-accent|--tile-radius|padding|min-height/.test(tl.ht.style) && tl.ht.bg !== 'rgb(32, 48, 64)'
+    && tl.ht.radius !== '20px' && tl.ht.pad !== '18px', JSON.stringify(tl.ht));
+  await pT.close();
+
+  // the tile block: span, in a room grid
+  const NAMED = { root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'badge', role: 'online' }] } };
+  const spanCfg = (pm2, extra = {}) => ({ type: 'custom:ha-device-dashboard', design: 'n',
+    designs: { n: NAMED, wide2: { ...NAMED, tile: { span: 2 } }, wide4: { ...NAMED, tile: { span: 4 } } },
+    device_styles: { pm2: { design: pm2 } }, ...extra });
+  const spanInfo = (p) => J(p, `(() => {
+    const tiles = [...window.__card.shadowRoot.querySelectorAll('.tile')];
+    const t = window.__tile('Stofa 2PM'); const grid = t.parentElement; const gs = getComputedStyle(grid);
+    const cols = gs.gridTemplateColumns.split(' ').length; const gap = parseFloat(gs.columnGap) || 0;
+    const inner = grid.clientWidth - parseFloat(gs.paddingLeft) - parseFloat(gs.paddingRight);
+    const cell = (inner - gap * (cols - 1)) / cols;
+    const order = [...window.__card.shadowRoot.querySelectorAll('[data-d]')].map(e => e.dataset.d);
+    const seen = tiles.map(x => ({ d: x.querySelector('[data-d]')?.dataset.d ?? '', r: x.getBoundingClientRect() }))
+      .sort((a, b) => Math.round(a.r.y) - Math.round(b.r.y) || a.r.x - b.r.x).map(x => x.d).filter(Boolean);
+    const over = [window.__card, ...window.__card.shadowRoot.querySelectorAll('.device-grid, .dash-body')].filter(e => e.scrollWidth > e.clientWidth).length;
+    return { cls: t.className, cells: Math.round((t.getBoundingClientRect().width + gap) / (cell + gap) * 10) / 10, cols, order, seen, over }; })()`);
+  // The card's width rules are container queries on ha-card, which Home Assistant
+  // draws as a block. The test page has no ha-card, and an unknown element is
+  // inline, which no container query can measure: give it HA's display first.
+  const widthAt = async (p, w) => { await p.evaluate(`(() => {
+    if (!customElements.get('ha-card')) customElements.define('ha-card', class extends HTMLElement {
+      constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:block}</style><slot></slot>'; } });
+    document.getElementById('host').style.width = '${w}px';
+    return window.__card.updateComplete.then(() => new Promise(r => setTimeout(r, 200))).then(() => 1); })()`); return spanInfo(p); };
+  const pS0 = await mount(spanCfg('n'));
+  const s0 = await spanInfo(pS0);
+  await pS0.close();
+  const pS2 = await mount(spanCfg('wide2'));
+  const s2 = await spanInfo(pS2);
+  check('span: span 2 is two cells wide among normal-width tiles, with tile-span-2', s2.cells === 2 && /\btile-span-2\b/.test(s2.cls) && s2.cols === 3, JSON.stringify(s2));
+  check('span: the order of the tiles (data-d) is the order without the span, on screen too, and nothing overflows',
+    JSON.stringify(s2.order) === JSON.stringify(s0.order) && JSON.stringify(s2.seen) === JSON.stringify(s2.order) && s2.over === 0, JSON.stringify({ s0: s0.order, s2 }));
+  await pS2.close();
+  const pS4 = await mount(spanCfg('wide4'));
+  const s4 = await spanInfo(pS4);
+  check('span: span 4 in a 3-column room is 3 cells (tile-span-3)', s4.cells === 3 && /\btile-span-3\b/.test(s4.cls) && s4.over === 0, JSON.stringify(s4));
+  const s4m = await widthAt(pS4, 560);
+  check('span: at a 560 px card it is 2 cells, nothing overflows', s4m.cells === 2 && s4m.over === 0, JSON.stringify(s4m));
+  const s4s = await widthAt(pS4, 360);
+  check('span: at a 360 px card it is 1 cell, nothing overflows', s4s.cells === 1 && s4s.over === 0, JSON.stringify(s4s));
+  check('span: the order of the tiles is unchanged at every width', [s4, s4m, s4s].every(s => JSON.stringify(s.order) === JSON.stringify(s0.order)
+    && JSON.stringify(s.seen) === JSON.stringify(s.order)), JSON.stringify([s4.seen, s4m.seen, s4s.seen]));
+  await pS4.close();
+  const room3 = await mount(spanCfg('wide4', { area_styles: { Stofa: { columns: 2 } } }));
+  const r2 = await spanInfo(room3);
+  check('span: a room set to 2 columns gives span 4 two cells', r2.cells === 2 && r2.cols === 2 && /\btile-span-2\b/.test(r2.cls) && r2.over === 0, JSON.stringify(r2));
+  await room3.close();
+  // span is ignored outside the room grid: Favourites, and a glance view draws no tiles
+  const shadowOf = async (cfg, sel) => { const p = await mount(cfg); const h = await J(p, `[...window.__card.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].map(e => e.outerHTML)`); await p.close(); return h; };
+  const favN = await shadowOf(spanCfg('n', { favorites: ['pm2', 'pm1'] }), '.fav-section');
+  const favW = await shadowOf(spanCfg('wide4', { favorites: ['pm2', 'pm1'] }), '.fav-section');
+  check('span: the Favourites strip is unchanged (no tile-span class there)', favN.length === 1 && JSON.stringify(favN) === JSON.stringify(favW)
+    && !/tile-span-/.test(favW[0]), favW[0]?.slice(0, 300));
+  const GL = { views: [{ id: 'g', name: 'G', layout: 'glance' }] };
+  const glN = await shadowOf(spanCfg('n', GL), 'ha-card');
+  const glW = await shadowOf(spanCfg('wide4', GL), 'ha-card');
+  check('span: a glance view is unchanged', glN.length === 1 && JSON.stringify(glN) === JSON.stringify(glW) && /glance/.test(glW[0]), glW[0]?.slice(0, 200));
+
+  // the tile block: a tall tile, and a padded one with a slider
+  const TALL = { root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'slider', role: 'brightness' }, { type: 'toggle', role: 'state' }] },
+    tile: { min_height: 400, padding: 32 } };
+  const tallCfg = (dim) => ({ type: 'custom:ha-device-dashboard', show_rooms: false, tile_size: 'sm', design: 'n',
+    designs: { n: NAMED, tall: TALL }, device_styles: { dim: { design: dim } } });
+  const rectsOf = (p) => J(p, `(() => { const t = window.__tile('Herbergi dimmer');
+    const tiles = [...window.__card.shadowRoot.querySelectorAll('.tile')].map(x => { const r = x.getBoundingClientRect(); return { n: x.textContent.trim().slice(0, 18), x: r.x, y: r.y, w: r.width, h: r.height }; });
+    return { tiles, dim: { h: t.getBoundingClientRect().height, sh: t.scrollHeight, ch: t.clientHeight, sw: t.scrollWidth, cw: t.clientWidth, sm: t.classList.contains('tile-sm'),
+      ctl: [...t.querySelectorAll('.dz-ctl')].map(c => { const r = c.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }) } }; })()`);
+  const pN = await mount(tallCfg('n'));
+  const plain = await rectsOf(pN);
+  await pN.close();
+  const pTall = await mount(tallCfg('tall'));
+  const tall = await rectsOf(pTall);
+  await pTall.close();
+  check('tall: min_height 400 on a compact (sm) tile is at least 400 px, nothing clipped', tall.dim.sm && tall.dim.h >= 400
+    && tall.dim.sh <= tall.dim.ch && tall.dim.sw <= tall.dim.cw, JSON.stringify(tall.dim));
+  check('tall: with padding 32 and a slider, no control is under 40 px', tall.dim.ctl.length >= 2 && tall.dim.ctl.every(([w, h]) => w >= 40 && h >= 40), JSON.stringify(tall.dim.ctl));
+  const dimAt = plain.tiles.findIndex(t => t.n.startsWith('Herbergi dimmer'));
+  const dimY = plain.tiles[dimAt]?.y;
+  const neighbours = plain.tiles.map((t, i) => {
+    const u = tall.tiles[i];
+    if (i === dimAt) return true;
+    const same = u && u.n === t.n && Math.abs(u.x - t.x) < 0.5 && Math.abs(u.w - t.w) < 0.5;
+    // rows above the tall tile do not move at all; its own row and those below only grow or shift down
+    return same && (t.y < dimY - 0.5 ? Math.abs(u.y - t.y) < 0.5 && Math.abs(u.h - t.h) < 0.5 : u.y >= t.y - 0.5);
+  });
+  check('tall: the neighbours keep their rects except for row height', dimAt >= 0 && neighbours.every(Boolean), JSON.stringify({ dimAt, bad: neighbours.map((ok, i) => ok ? null : [plain.tiles[i], tall.tiles[i]]).filter(Boolean) }));
+
+  // Review focus 1 again: a background in the text colour does not undo the offline dimming
+  const pO = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, design: 'n',
+    designs: { n: NAMED, same: { ...NAMED, tile: { background: 'text', accent: 'text' } } }, device_styles: { una: { design: 'same' } } });
+  const off = await J(pO, `(async () => {
+    await window.__push({ 'sensor.bilskur_relay_switch_0_power': { state: 'unavailable' } });
+    const t = window.__tile('Bílskúr relay'); const cs = getComputedStyle(t);
+    return { designed: t.classList.contains('tile--designed'), offline: t.classList.contains('offline'), opacity: cs.opacity, filter: cs.filter,
+      bg: getComputedStyle(t, '::after').backgroundColor, text: cs.getPropertyValue('--sc-text-primary').trim() }; })()`);
+  check('tile: a background in the text colour on an offline device is still dimmed', off.designed && off.offline && Number(off.opacity) < 1
+    && /grayscale/.test(off.filter) && off.bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(off));
+  await pO.close();
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');

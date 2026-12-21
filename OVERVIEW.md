@@ -530,6 +530,10 @@ src/
                         no design string reaches CSS or HTML unescaped. Each
                         node's element gets `data-p` (its path), the wrapper
                         `data-d` (the device id).
+  designer/tile-look.ts tileLook() — a design's `tile` block as the tile's inline
+                        style (background, accent, radius, padding, min-height;
+                        colours through colorValue, numbers clamped again) and
+                        its span, capped by the grid's columns. Pure.
   styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
                         palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
