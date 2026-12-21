@@ -688,8 +688,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Without a pointer, `partMove` is the one decision: Alt+Up / Down are `shiftPart`,
   Alt+Left `outdentPart` (to just after its container; "Already at the top
   level." at the root's children) and Alt+Right `indentPart` (into the container
-  before it, at its end, else the one after, at its start; "No row, column or
-  grid beside it to move into."). Both go through `movePart` and return the
+  before it, at its end, else the one after, at its start; "No row, column, grid
+  or Per channel block beside it to move into."). Both go through `movePart` and return the
   part's real new path, which matters when the move empties a container. The
   bare placeholder is never moved in or out. The selected outline row shows the
   four as 40 px buttons (`moveButtons`, disabled where `partMove` refuses) on every
