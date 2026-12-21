@@ -13,7 +13,9 @@
  *   the root, whose last part is replaced by a spacer.
  * - The palette's Row and Column come holding one spacer (an empty container is
  *   invalid). The first real part put into a container whose only child is that
- *   spacer replaces it, in the same edit.
+ *   spacer replaces it, in the same edit. Only the bare `{ type: 'spacer' }` is
+ *   that placeholder: the palette's Space carries `grow`, so it is a part like
+ *   any other — it replaces a placeholder, and is never replaced itself.
  * - The card draws a container that holds only that spacer 0 × 0, so nothing
  *   could be dropped into it or tapped. Its drop box, hit area and selection
  *   outline are made at least `EMPTY_TARGET` px each way (`targetRect`).
@@ -21,10 +23,11 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type {
-  DesignNode, DesignRole, DesignStyle, HADeviceDashboardConfig, TileDesign,
+  ChannelRole, DesignNode, DesignRole, DesignStyle, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
-import { SLIDERS, type AvailableRoles } from './palette';
+import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
+import { DEVICE_ROLES } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -77,6 +80,11 @@ function shiftForRemove(path: string, removed: string): string {
   return `${head}${Number(m[1]) - 1}${m[2]}`;
 }
 
+/** The palette's bare placeholder spacer — not a Space the user added. */
+export function isPlaceholder(node: DesignNode | undefined): boolean {
+  return !!node && JSON.stringify(node) === JSON.stringify(PLACEHOLDER);
+}
+
 export function isContainer(node: DesignNode | undefined): boolean {
   return !!node && CONTAINERS.has(node.type);
 }
@@ -84,7 +92,7 @@ export function isContainer(node: DesignNode | undefined): boolean {
 /** A container whose only child is the palette's bare spacer. */
 export function holdsOnlyPlaceholder(node: DesignNode | undefined): boolean {
   return isContainer(node) && Array.isArray(node!.children) && node!.children.length === 1
-    && JSON.stringify(node!.children[0]) === JSON.stringify(PLACEHOLDER);
+    && isPlaceholder(node!.children[0]);
 }
 
 /** Same design, compared as data (an edit that changes nothing is not an edit). */
@@ -97,7 +105,7 @@ export function sameDesign(a: TileDesign | undefined, b: TileDesign | undefined)
 /** `node` (a palette part) put into the container at `parentPath`, at gap `index`. */
 export function insertPart(design: TileDesign, parentPath: string, index: number, node: DesignNode): EditResult {
   const parent = nodeAt(design, parentPath);
-  if (holdsOnlyPlaceholder(parent) && node?.type !== 'spacer') {
+  if (holdsOnlyPlaceholder(parent) && !isPlaceholder(node)) {
     const r = insertNode(design, parentPath, 1, node);
     if (!r.ok) return r;
     const r2 = removeNode(r.design, child(parentPath, 0));
@@ -136,7 +144,7 @@ export function movePart(design: TileDesign, from: string, toParent: string, ind
   const target = nodeAt(design, toParent);
   const fromParent = parentOf(from);
   const crossing = fromParent !== toParent;
-  const fills = crossing && holdsOnlyPlaceholder(target) && node?.type !== 'spacer';
+  const fills = crossing && holdsOnlyPlaceholder(target) && !isPlaceholder(node);
   const emptied = node && target && fromParent !== undefined && crossing && !withinPath(toParent, from)
     ? emptiedBy(design, from, toParent) : undefined;
 
@@ -172,7 +180,7 @@ export function deletePart(design: TileDesign, path: string): EditResult {
   const parent = parentOf(gone)!;
   if ((nodeAt(design, parent)?.children?.length ?? 0) > 1) return removeNode(design, gone);
   // `gone` is the root's only part.
-  if (JSON.stringify(nodeAt(design, gone)) === JSON.stringify(PLACEHOLDER)) return { ok: false, reason: LAST_SPACE };
+  if (isPlaceholder(nodeAt(design, gone))) return { ok: false, reason: LAST_SPACE };
   const spaced = insertNode(design, parent, 1, PLACEHOLDER);
   if (!spaced.ok) return spaced;
   const r = removeNode(spaced.design, gone);
@@ -263,6 +271,9 @@ export function roleLabel(role: DesignRole): string {
 
 const SOURCE_LABELS = { name: 'Name', area: 'Room', model: 'Model' } as const;
 
+/** The most characters of a label's own text the outline and breadcrumb show. */
+const BADGE_LABEL_MAX = 20;
+
 /** What the outline and breadcrumb call a node. */
 export function nodeLabel(node: DesignNode | undefined): string {
   if (!node) return '';
@@ -284,9 +295,20 @@ export function nodeLabel(node: DesignNode | undefined): string {
       const named = SLIDERS.find(sl => sl.role === node.role);
       return named ? `${named.label}${ch}` : 'Slider';
     }
-    case 'bar': return 'Bar';
-    case 'badge': return 'Badge';
-    case 'icon': return 'Icon';
+    case 'bar': {
+      if (!node.role) return 'Bar';
+      return `${BARS.find(b => b.role === node.role)?.label ?? `${roleLabel(node.role)} bar`}${ch}`;
+    }
+    case 'icon': {
+      if (!node.role) return 'Icon';
+      return `${ICONS.find(i => i.role === node.role)?.label ?? `${roleLabel(node.role)} icon`}${ch}`;
+    }
+    case 'badge': {
+      // Its own text wins over a role in the card (`expandDesign`), so here too.
+      const t = String(node.text ?? '');
+      if (t) return t.length > BADGE_LABEL_MAX ? `${t.slice(0, BADGE_LABEL_MAX - 1)}…` : t;
+      return node.role ? `${roleLabel(node.role)} label${ch}` : 'Label';
+    }
     default: return String((node as { type?: unknown }).type ?? '');
   }
 }
@@ -346,6 +368,22 @@ export function sliderRoles(roles: AvailableRoles, current?: DesignRole): Design
   return out;
 }
 
+/** Roles a bar can show: the readings with a natural range (`BARS`), where the
+ *  devices have them. The node's own role is kept, as for a value. */
+export function barRoles(roles: AvailableRoles, current?: DesignRole): DesignRole[] {
+  const out = BARS.map(b => b.role).filter(r => has(roles, r));
+  if (current && !out.includes(current)) out.push(current);
+  return out;
+}
+
+/** Roles an icon can show the state of (`ICONS`), where the devices have them.
+ *  The node's own role is kept. */
+export function iconRoles(roles: AvailableRoles, current?: DesignRole): DesignRole[] {
+  const out = ICONS.map(i => i.role).filter(r => has(roles, r));
+  if (current && !out.includes(current)) out.push(current);
+  return out;
+}
+
 /** What a slider's Min / Max fields show as their default, by role: the card
  *  draws brightness and a cover's position over 0–100, and a thermostat over its
  *  own range (`sliderRange` in render.ts). */
@@ -361,6 +399,10 @@ export function sliderBoundPatch(key: 'min' | 'max', raw: string): Partial<Desig
   const v = Number(t);
   return { [key]: t === '' || !Number.isFinite(v) ? undefined : v };
 }
+
+/** The patch a bar's Min or Max field makes — the slider's rule: a number sets
+ *  it, an empty or unreadable field clears it (back to the card's 0–100). */
+export const barBoundPatch = sliderBoundPatch;
 
 /**
  * The read-only line the settings show for a text node with no `source` that is
@@ -405,6 +447,54 @@ export function stylePatch<K extends keyof DesignStyle>(
   if (value === undefined || value === null || (value as unknown) === '') delete style[key];
   else style[key] = value;
   return { style: Object.keys(style).length ? (style as DesignStyle) : undefined };
+}
+
+// ── what the chosen device lacks ────────────────────────────────────────────
+
+const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
+
+export interface MissingPart { path: string; role: DesignRole; label: string }
+
+/**
+ * The parts bound to a role this device does not have, in design order — the
+ * ones the card leaves out of its tile (`expandDesign` drops a node whose role
+ * does not resolve). A channel role reads `channel` (channel 1 when absent);
+ * inside an `each` it counts as there when any channel has it, since the card
+ * draws it on those. Parts that read a fixed entity, and containers, are never
+ * listed.
+ */
+export function missingFor(design: TileDesign | undefined, roles: ResolvedRoles | undefined): MissingPart[] {
+  const out: MissingPart[] = [];
+  if (!design?.root || !roles) return out;
+  const there = (role: DesignRole, channel: number | undefined, inEach: boolean): boolean => {
+    if (DEVICE_ROLE_SET.has(role)) return !!roles.device?.[role as DeviceRole];
+    const chs = roles.channels ?? [];
+    if (inEach) return chs.some(c => !!c?.[role as ChannelRole]);
+    return !!chs[(channel ?? 1) - 1]?.[role as ChannelRole];
+  };
+  const walk = (node: DesignNode, path: string, inEach: boolean): void => {
+    if (!node || typeof node !== 'object') return;
+    if (isContainer(node)) {
+      (node.children ?? []).forEach((c, i) => walk(c, child(path, i), inEach || node.type === 'each'));
+      return;
+    }
+    if (node.role !== undefined && !there(node.role, node.channel, inEach)) {
+      out.push({ path, role: node.role, label: nodeLabel(node) });
+    }
+  };
+  walk(design.root, 'root', false);
+  return out;
+}
+
+/** The line under the workbench tile naming what the device lacks and the parts
+ *  the card leaves out for it; undefined when nothing is missing. */
+export function missingLine(design: TileDesign | undefined, roles: ResolvedRoles | undefined, deviceName: string): string | undefined {
+  const parts = missingFor(design, roles);
+  if (!parts.length) return undefined;
+  const what = [...new Set(parts.map(p => roleLabel(p.role)))];
+  const left = [...new Set(parts.map(p => p.label))];
+  const or = what.length > 1 ? `${what.slice(0, -1).join(', ')} or ${what[what.length - 1]}` : what[0];
+  return `${deviceName || 'This device'} has no ${or} reading, so the card leaves out: ${left.join(', ')}.`;
 }
 
 // ── the workbench's card ────────────────────────────────────────────────────

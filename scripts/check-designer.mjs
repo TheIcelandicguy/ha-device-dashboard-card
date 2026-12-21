@@ -39,7 +39,9 @@
  * the values keep a gap, no placeholder is left) and a touch drag into a fresh
  * Row; a dimmer design and its Brightness slider (the Simple start's slider
  * line, a tap and a drag into the first line, its settings, drags on the inert
- * tiles, and Live controls); Direction turning a one-line design into a stacked one; the layout at
+ * tiles, and Live controls); a bar, an icon, a Label and a Space each added by a
+ * tap and by a drag, drawn with a real size, the Label's text edited, and the
+ * line naming a reading the chosen device lacks; Direction turning a one-line design into a stacked one; the layout at
  * 1280 and 900 px;
  * and that the whole session makes no service call while Live controls is off.
  *
@@ -129,6 +131,7 @@ function fakeFleet(fan = false) {
       supported_color_modes: ['brightness'], color_mode: 'brightness', supported_features: 0 })],
     ['sensor.badherbergi_ht_temperature', 'ht', st('21.4', { device_class: 'temperature', unit_of_measurement: '°C' })],
     ['sensor.badherbergi_ht_humidity', 'ht', st('48', { device_class: 'humidity', unit_of_measurement: '%' })],
+    ['sensor.badherbergi_ht_battery', 'ht', st('87', { device_class: 'battery', unit_of_measurement: '%' })],
     ['light.gangur_pera', 'hue', st('on', { friendly_name: 'Gangur pera', brightness: 200, supported_color_modes: ['brightness'] })],
   ];
   if (fan) rows.push(
@@ -740,7 +743,7 @@ try {
   await click(q, R, '.dash .row[data-id="las"] .open');
   await sleep(300); await q.evaluate(settle);
   const parts2 = await q.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
-  check('the palette offers layout parts, name and room, and says why', JSON.stringify(parts2) === '["row","column","name","room"]'
+  check('the palette offers layout parts, name, room and a label, and says why', JSON.stringify(parts2) === '["row","column","space","name","room","badge"]'
     && /No device of the chosen types/.test(await text(q, WR, '.palette-note') ?? ''), JSON.stringify(parts2));
   check('the tile area says so, with no card and the device picker disabled',
     /no device of this kind/.test(await text(q, WR, '.tile-status') ?? '') && !(await q.evaluate(`!!${BCARD}`)) && await q.evaluate(`${WR}.querySelector('#dz-device').disabled`));
@@ -1043,8 +1046,165 @@ try {
   const rparts = await rl.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(b => b.dataset.part)`);
   check('a relay design offers no slider part, and its Simple start has no slider line',
     rparts.includes('switch') && !rparts.some(id => id.startsWith('slider')) && JSON.stringify(kinds(await design(rl))) === '["row"]', JSON.stringify(rparts));
+  check('…nor a battery, humidity or brightness bar: only the Power bar its relays can fill',
+    rparts.includes('bar-power') && !rparts.some(id => /^(bar|icon)-(battery|humidity|brightness|signal)$/.test(id)), JSON.stringify(rparts));
   await rl.close();
 
+  }
+
+  {
+  section('a bar, an icon, a Label and a Space, by tap and by drag; a device without the bar\'s reading');
+  const b = await newPage('dist');
+  // ha-icon is Home Assistant's; on this page it is not defined, so an icon
+  // would draw 0 × 0. A stand-in sized the way HA's is (by --mdc-icon-size).
+  await b.evaluate(`(() => { if (!customElements.get('ha-icon')) customElements.define('ha-icon', class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:inline-block;width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px)}</style>'; } });
+    return 1; })()`);
+  await openDesigner(b);
+  await click(b, R, '.new-design');
+  await setInput(b, R, '#dz-new-name', 'Mælir og rofi');
+  await click(b, R, '.pill[data-kind="relay"]');
+  await click(b, R, '.pill[data-kind="sensor"]');
+  await click(b, R, '.create');
+  await sleep(300); await b.evaluate(settle);
+  const bparts = await b.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(e => [e.dataset.part, e.textContent.trim(), e.closest('ul').previousElementSibling?.textContent.trim()])`);
+  const bIds = bparts.map(x => x[0]);
+  check('the palette offers Space under Layout, and a Battery / Humidity / Power bar, State / Battery / Online icons and Label under Show',
+    ['space:Space:Layout', 'bar-battery:Battery bar:Show', 'bar-humidity:Humidity bar:Show', 'bar-power:Power bar:Show',
+      'icon-state:State icon:Show', 'icon-battery:Battery icon:Show', 'icon-online:Online icon:Show', 'badge:Label:Show']
+      .every(want => bparts.some(x => x.join(':') === want))
+    && bIds.indexOf('space') === bIds.indexOf('column') + 1 && bIds.indexOf('bar-battery') === bIds.indexOf('value-battery') + 1,
+    JSON.stringify(bparts));
+  const pick = async (id) => { await b.evaluate(`(() => { const s = ${WR}.querySelector('#dz-device'); s.value = '${id}'; s.dispatchEvent(new Event('change')); return 1; })()`);
+    await b.evaluate(settle); await sleep(300); await b.evaluate(settle); };
+  await pick('ht');
+  check('(the workbench shows the H&T)', (await b.evaluate(`${BCARD}._config.devices.join()`)) === 'ht');
+  const tapOn = async (id) => { await b.clickAt(await centre(b, `${WR}.querySelector('[data-part="${id}"]')`)); await b.evaluate(settle); await sleep(150); await b.evaluate(settle); };
+  const elRect = (sel) => b.evaluate(`(() => { const el = ${BCARD}.shadowRoot.querySelector(${JSON.stringify(sel)});
+    if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, text: el.textContent.trim() }; })()`);
+  const tileW = (await rectsOf(b, 'root'))[0]?.w ?? 0;
+
+  // Bar: a tap adds it under the line (the tile is a column), a drag puts one into the line.
+  await click(b, WR, '.outline [data-path="root"]');
+  await tapOn('bar-battery');
+  let bd = await design(b);
+  check('a tap on "Battery bar" adds it to the tile, under the line',
+    JSON.stringify(bd.root.children[1]) === '{"type":"bar","role":"battery","style":{"grow":1}}', JSON.stringify(bd.root));
+  const barCol = await elRect('.dz-bar[data-p="root.children.1"]');
+  check('…drawn across the tile (in a column, ≥ 90% of it) and with a height', !!barCol && barCol.w >= tileW * 0.9 && barCol.w >= 60 && barCol.h >= 4,
+    JSON.stringify({ barCol, tileW }));
+  check('the outline and the settings call it "Battery bar"; its settings: Reads, Min, Max, Direction, Size, Grow',
+    (await text(b, SET, 'h4')) === 'Battery bar' && await b.evaluate(`['#dz-set-role', '#dz-set-min', '#dz-set-max', '#dz-set-orient', '#dz-set-size', '#dz-set-grow']
+      .every(q => !!${SET}.querySelector(q)) && ${SET}.querySelector('#dz-set-role').value === 'battery' && ${SET}.querySelector('#dz-set-orient').value === 'horizontal'`),
+    await text(b, SET, 'h4'));
+  // The H&T has no on/off, so its line draws only the name (the card leaves the switch out).
+  const nm0 = (await rectsOf(b, 'root.children.0.children.0'))[0];
+  await b.drag(await centre(b, `${WR}.querySelector('[data-part="bar-humidity"]')`), { x: nm0.x + 3, y: nm0.y + nm0.h / 2 }, { steps: 12 });
+  await b.evaluate(settle); await sleep(200); await b.evaluate(settle);
+  bd = await design(b);
+  check('a drag puts a Humidity bar into the line, before the name',
+    JSON.stringify(lineKinds(bd)) === '["bar:humidity","text:name","toggle:state"]', JSON.stringify(bd.root.children[0]));
+  const barRow = await elRect('.dz-bar[data-p="root.children.0.children.0"]');
+  check('…drawn at least 60 px wide in the row', !!barRow && barRow.w >= 60 && barRow.h >= 4, JSON.stringify(barRow));
+  await b.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-orient'); s.value = 'vertical'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await b.evaluate(settle); await sleep(150); await b.evaluate(settle);
+  const vbar = await elRect('.dz-bar[data-p="root.children.0.children.0"]');
+  check('Direction Vertical writes orientation and the tile draws it upright',
+    (await design(b)).root.children[0].children[0].orientation === 'vertical' && !!vbar && vbar.h > vbar.w, JSON.stringify(vbar));
+  await click(b, R, '.undo');
+
+  // Icon: by tap (after the selected part) and by drag (into the line).
+  await click(b, WR, '.outline [data-path="root.children.1"]');
+  await tapOn('icon-battery');
+  bd = await design(b);
+  check('a tap on "Battery icon" adds it after the selected bar', JSON.stringify(bd.root.children[2]) === '{"type":"icon","role":"battery"}', JSON.stringify(bd.root));
+  const ic1 = await elRect('ha-icon[data-p="root.children.2"]');
+  check('…drawn with a real size', !!ic1 && ic1.w >= 8 && ic1.h >= 8, JSON.stringify(ic1));
+  check('…its settings: Reads (Battery), Size, Grow', (await text(b, SET, 'h4')) === 'Battery icon'
+    && await b.evaluate(`${SET}.querySelector('#dz-set-role')?.value === 'battery' && !!${SET}.querySelector('#dz-set-size') && !${SET}.querySelector('#dz-set-min')`));
+  const nm = (await rectsOf(b, 'root.children.0.children.0'))[0];
+  await b.drag(await centre(b, `${WR}.querySelector('[data-part="icon-online"]')`), { x: nm.x + 3, y: nm.y + nm.h / 2 }, { steps: 12 });
+  await b.evaluate(settle); await sleep(200); await b.evaluate(settle);
+  bd = await design(b);
+  check('a drag puts an Online icon at the start of the line', JSON.stringify(lineKinds(bd)) === '["icon:online","bar:humidity","text:name","toggle:state"]', JSON.stringify(bd.root.children[0]));
+  const ic2 = await elRect('ha-icon[data-p="root.children.0.children.0"]');
+  check('…drawn with a real size', !!ic2 && ic2.w >= 8 && ic2.h >= 8, JSON.stringify(ic2));
+
+  // Label: by drag (to the end of the line) and by tap; its text edited.
+  const line = (await rectsOf(b, L))[0];
+  const nmL = (await rectsOf(b, `${L}.children.2`))[0];
+  await b.drag(await centre(b, `${WR}.querySelector('[data-part="badge"]')`), { x: line.x + line.w - 2, y: nmL.y + nmL.h / 2 }, { steps: 12 });
+  await b.evaluate(settle); await sleep(200); await b.evaluate(settle);
+  bd = await design(b);
+  check('a drag puts a Label at the end of the line', JSON.stringify(bd.root.children[0].children[4]) === '{"type":"badge","text":"Label"}', JSON.stringify(bd.root.children[0]));
+  const bg1 = await elRect(`.dz-badge[data-p="${L}.children.4"]`);
+  check('…drawn with a real size, saying "Label"', !!bg1 && bg1.w >= 20 && bg1.h >= 10 && bg1.text === 'Label', JSON.stringify(bg1));
+  check('its settings: Shows Own text, Text, Size', (await text(b, SET, 'h4')) === 'Label'
+    && await b.evaluate(`${SET}.querySelector('#dz-set-shows')?.value === 'own' && ${SET}.querySelector('#dz-set-text')?.value === 'Label' && !!${SET}.querySelector('#dz-set-size')`));
+  await setInput(b, SET, '#dz-set-text', 'Heitt vatn', 'change');
+  await sleep(150); await b.evaluate(settle);
+  const bg2 = await elRect(`.dz-badge[data-p="${L}.children.4"]`);
+  check('editing its Text shows on the tile, and in the outline', !!bg2 && bg2.text === 'Heitt vatn'
+    && (await b.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].some(e => e.textContent.trim() === 'Heitt vatn')`)), JSON.stringify(bg2));
+  await b.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-shows'); s.value = 'reading'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await b.evaluate(settle); await sleep(150); await b.evaluate(settle);
+  const bgR = (await design(b)).root.children[0].children[4];
+  check('Shows "A reading" swaps the text for a role, offered in a Reads choice', bgR.text === undefined && typeof bgR.role === 'string'
+    && await b.evaluate(`!${SET}.querySelector('#dz-set-text') && [...(${SET}.querySelector('#dz-set-role')?.options ?? [])].some(o => o.value === 'battery')`), JSON.stringify(bgR));
+  await b.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-role'); s.value = 'battery'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await b.evaluate(settle); await sleep(150); await b.evaluate(settle);
+  const bg3 = await elRect(`.dz-badge[data-p="${L}.children.4"]`);
+  check('…Reads Battery: the tile shows the H&T\'s battery', JSON.stringify((await design(b)).root.children[0].children[4]) === '{"type":"badge","role":"battery"}'
+    && !!bg3 && bg3.text === '87 %', JSON.stringify(bg3));
+  await click(b, R, '.undo');
+  await click(b, R, '.undo');
+  await click(b, WR, '.outline [data-path="root.children.2"]');
+  await tapOn('badge');
+  bd = await design(b);
+  check('a tap on "Label" adds one after the selected icon', JSON.stringify(bd.root.children[3]) === '{"type":"badge","text":"Label"}', JSON.stringify(bd.root));
+  const bg4 = await elRect('.dz-badge[data-p="root.children.3"]');
+  check('…drawn with a real size', !!bg4 && bg4.w >= 20 && bg4.h >= 10, JSON.stringify(bg4));
+
+  // Space: by tap into the selected line, and by drag.
+  await click(b, WR, `.outline [data-path="${L}"]`);
+  await tapOn('space');
+  bd = await design(b);
+  check('a tap on "Space" with the line selected adds it at the line\'s end, with grow 1',
+    JSON.stringify(bd.root.children[0].children.at(-1)) === '{"type":"spacer","style":{"grow":1}}' && bd.root.children[0].children.length === 6, JSON.stringify(bd.root.children[0]));
+  const sp1 = (await rectsOf(b, `${L}.children.5`))[0];
+  check('…in a row it takes the spare width (it has no height of its own)', !!sp1 && sp1.w > 0, JSON.stringify(sp1));
+  check('…the outline lists it as "Space" and the settings offer only Grow',
+    (await text(b, SET, 'h4')) === 'Space' && await b.evaluate(`!!${SET}.querySelector('#dz-set-grow') && ${SET}.querySelector('#dz-set-grow').value === '1' && !${SET}.querySelector('#dz-set-size')`));
+  const before = JSON.stringify(await design(b));
+  const nm2 = (await rectsOf(b, `${L}.children.1`))[0];
+  await b.drag(await centre(b, `${WR}.querySelector('[data-part="space"]')`), { x: nm2.x + 3, y: nm2.y + nm2.h / 2 }, { steps: 12 });
+  await b.evaluate(settle); await sleep(200); await b.evaluate(settle);
+  bd = await design(b);
+  check('a drag puts a Space into the line too', bd.root.children[0].children.filter(c => c.type === 'spacer').length === 2 && JSON.stringify(bd) !== before,
+    JSON.stringify(bd.root.children[0]));
+  // A Space added beside the line's parts is not taken for a placeholder: the next part dropped next to it keeps it.
+  await click(b, WR, `.outline [data-path="${L}.children.6"]`);
+  await tapOn('value-temperature');
+  check('a part added after a Space keeps the Space', (await design(b)).root.children[0].children.filter(c => c.type === 'spacer').length === 2,
+    JSON.stringify((await design(b)).root.children[0]));
+  await click(b, WR, `.outline [data-path="${L}.children.6"]`);
+  await b.evaluate(`${WR}.querySelector('.outline [data-path="${L}.children.6"]').focus()`);
+  await b.key('Delete', 'Delete', 46);
+  await b.evaluate(settle);
+  check('a Space selected in the outline can be deleted', (await design(b)).root.children[0].children.filter(c => c.type === 'spacer').length === 1);
+
+  // The device without the bar's reading.
+  check('on the H&T the line names only what it lacks: the on/off, so the switch',
+    (await text(b, WR, '.tile-status')) === 'Baðherbergi H&T has no On/off reading, so the card leaves out: Switch.', await text(b, WR, '.tile-status'));
+  await pick('pm1');
+  check('(the workbench shows a relay)', (await b.evaluate(`${BCARD}._config.devices.join()`)) === 'pm1');
+  const miss = await text(b, WR, '.tile-status');
+  check('on a relay the line names the missing readings and the parts the card leaves out',
+    /^Eldhús relay has no .*Battery.* reading, so the card leaves out: .*Battery bar.*Battery icon/.test(miss ?? '') && /Humidity bar/.test(miss ?? ''), miss);
+  check('…and the tile draws no bar for them', !(await b.evaluate(`!!${BCARD}.shadowRoot.querySelector('.dz-bar[data-p="root.children.1"]')`)));
+  check('nothing on this page made a service call', (await actuations(b)).length === 0, JSON.stringify(await actuations(b)));
+  check('no uncaught exception on the page', b.errors.length === 0, JSON.stringify(b.errors));
+  await b.close();
   }
 
   section('Direction: a design made as one line is turned to stack');

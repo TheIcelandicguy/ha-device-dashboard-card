@@ -924,14 +924,20 @@ something is not saved.
   for as long as it is. It is off again whenever the designer or another design
   is opened.
 
-**What it can do so far.** The parts are a row, a column, the name or the room as
-text, a reading as a value (with its unit and size), a switch, and a slider for
-brightness, a cover's position or a thermostat's temperature — offered when the
-devices have one — with its own Min and Max (empty: 0–100, or the thermostat's
-own range). A slider takes the room its line has spare. The other parts
-(icon, bar, badge, grid, a repeat per channel), colours, `states` rules,
-and starting from one of the built-in tiles are not in the designer yet: add them
-in YAML. A design that has them still opens, and the designer keeps them.
+**What it can do so far.** The parts are a row, a column, a **Space**, the name
+or the room as text, a reading as a value (with its unit and size), a **bar** for
+a reading with a natural range (power, brightness, humidity, battery, signal
+strength, a cover's position) with its own Min and Max and a horizontal or
+vertical Direction, an **icon** showing a state (on/off, battery, signal, online,
+update), a **Label** with its own text or a reading, a switch, and a slider for
+brightness, a cover's position or a thermostat's temperature — each offered only
+when the devices have the reading — with its own Min and Max (empty: 0–100, or
+the thermostat's own range). A slider, a bar and a Space take the room their line
+has spare. When the device on the workbench lacks a reading a part needs, the
+card leaves that part out, and a line under the tile names the reading and the
+parts. The grid, a repeat per channel, colours, `states` rules, and starting from
+one of the built-in tiles are not in the designer yet: add them in YAML. A design
+that has them still opens, and the designer keeps them.
 
 **Private and published.** **Save** keeps a design private to you — in your Home
 Assistant user data, or in this browser when that cannot be written — and no

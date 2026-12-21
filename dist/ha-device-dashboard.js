@@ -2249,7 +2249,7 @@ function e(e,t,i,s){var n,o=arguments.length,a=o<3?t:null===s?s=Object.getOwnPro
 .dz-bar { position:relative; flex:1 1 auto; min-width:2em; height:.5em; border-radius:999px; overflow:hidden;
   background:var(--sc-tog-off-bg); color:var(--sc-accent); }
 .dz-bar-fill { height:100%; border-radius:inherit; background:currentColor; transition:width .2s, height .2s; }
-.dz-bar.dz-vert { width:.5em; min-width:0; height:6em; flex:none; display:flex; flex-direction:column; justify-content:flex-end; }
+.dz-bar.dz-vert { width:.5em; min-width:0; max-width:.5em; height:6em; flex:none; display:flex; flex-direction:column; justify-content:flex-end; }
 .dz-bar.dz-vert .dz-bar-fill { width:100%; }
 /* A finger-sized target on a 4-inch wall panel: the wrapper, not the control, is
    at least 40px each way. Only designed tiles have .dz-ctl. */

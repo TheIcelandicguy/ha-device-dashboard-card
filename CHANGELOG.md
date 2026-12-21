@@ -48,9 +48,17 @@ or comes from another release, the editor says so under the button and carries o
   device, adding the design to that layer's list. Unpublish takes it off the card
   and out of every layer; the private copy stays. The designer changes no other
   setting of the card.
-- **Not in the designer yet:** the other parts (icon, bar, badge, grid,
-  a repeat per channel), colours, `states` rules and starting from a built-in
-  tile. Write those in YAML; the designer keeps them when it opens such a design.
+- **Bars, icons, Labels and Space.** A bar for a reading with a natural range
+  (power, brightness, humidity, battery, signal, a cover's position), with Min,
+  Max and a horizontal or vertical Direction; an icon for on/off, battery,
+  signal, online or update; a Label with its own text or a reading; and a Space
+  that takes the room its line has spare. Each is offered only when the devices
+  have what it reads. When the device on the workbench lacks a reading a part
+  needs, a line under the tile names it and the parts the card leaves out. A
+  vertical bar now stays thin in a row even when it is set to grow.
+- **Not in the designer yet:** the grid, a repeat per channel, colours, `states`
+  rules and starting from a built-in tile. Write those in YAML; the designer keeps
+  them when it opens such a design.
 
 ### Designed tiles
 

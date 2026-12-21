@@ -330,7 +330,9 @@ src/
                         chosen devices), paletteFor / paletteNote (the parts
                         that can be dropped — row, column, name, room, values,
                         switch, input button, and a brightness / position /
-                        temperature slider where the devices have that role —
+                        temperature slider where the devices have that role;
+                        slice 2 adds a Space, a bar per reading with a range,
+                        an icon per state role and a Label —
                         or why only layout and text), simpleDesign (the
                         starter; a brightness slider line for dimmable
                         devices) and newDesignId. Pure.

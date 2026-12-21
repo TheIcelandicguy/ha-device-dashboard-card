@@ -9,6 +9,13 @@
  *   and Max — the format's only slider fields besides orientation. There is no
  *   step: the card uses 1, or a thermostat's own. Fields the panel does not show
  *   (orientation, channel) are kept, since a patch names only what it changes.
+ * - bar: the reading it shows (among those with a natural range the devices
+ *   have), Min, Max, Direction (horizontal or vertical — its `orientation`), Size
+ * - icon: the role whose state it shows, its size
+ * - label (a badge): what it shows — its own text, or a reading — and its size.
+ *   Choosing its own text clears the role (and a channel with it, which only a
+ *   role may carry); choosing a reading clears the text, which would win.
+ * - space: grow only
  * - row, column: direction (side by side or stacked — the tile's own one too,
  *   so a design started as one line can be made to stack), then as below
  * - row, column, grid, each: gap, align, justify
@@ -34,8 +41,8 @@ import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
 import {
-  directionOf, isContainer, nodeLabel, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch,
-  textBindingNote, toggleRoles, valueRoles,
+  barBoundPatch, barRoles, directionOf, iconRoles, isContainer, nodeLabel, roleLabel, sliderBoundDefault,
+  sliderBoundPatch, sliderRoles, stylePatch, textBindingNote, toggleRoles, valueRoles,
 } from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -45,6 +52,7 @@ const ALIGNS: ReadonlyArray<NonNullable<DesignStyle['align']>> = ['start', 'cent
 const JUSTIFIES: ReadonlyArray<NonNullable<DesignStyle['justify']>> = ['start', 'center', 'end', 'between'];
 const GROWS = [0, 1, 2, 3, 4];
 const DIRECTIONS = [{ value: 'row', label: 'Side by side' }, { value: 'column', label: 'Stacked' }];
+const ORIENTATIONS = [{ value: 'horizontal', label: 'Horizontal' }, { value: 'vertical', label: 'Vertical' }];
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -141,17 +149,61 @@ export class HddDzSettings extends LitElement {
   }
 
   private _sliderBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
-    const bound = (key: 'min' | 'max', label: string) => html`
-      <div class="field">
-        <label for="dz-set-${key}">${label}</label>
-        <input id="dz-set-${key}" type="number" step="any" placeholder=${sliderBoundDefault(n.role, key)}
-          .value=${live(n[key] === undefined ? '' : String(n[key]))}
-          @change=${(e: Event) => this._patch(sliderBoundPatch(key, (e.target as HTMLInputElement).value))}>
-      </div>`;
     return html`
       ${this._roleSelect(n, sliderRoles(roles, n.role), 'Drives')}
-      ${bound('min', 'Min')}
-      ${bound('max', 'Max')}`;
+      ${this._bound(n, 'min', 'Min', sliderBoundDefault(n.role, 'min'), sliderBoundPatch)}
+      ${this._bound(n, 'max', 'Max', sliderBoundDefault(n.role, 'max'), sliderBoundPatch)}`;
+  }
+
+  /** A Min or Max number field; `patch` turns its text into the node's patch. */
+  private _bound(n: DesignNode, key: 'min' | 'max', label: string, placeholder: string,
+    patch: (key: 'min' | 'max', raw: string) => Partial<DesignNode>): TemplateResult {
+    return html`
+      <div class="field">
+        <label for="dz-set-${key}">${label}</label>
+        <input id="dz-set-${key}" type="number" step="any" placeholder=${placeholder}
+          .value=${live(n[key] === undefined ? '' : String(n[key]))}
+          @change=${(e: Event) => this._patch(patch(key, (e.target as HTMLInputElement).value))}>
+      </div>`;
+  }
+
+  private _barBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    // The card fills a bar over 0–100 unless it says otherwise (`barFraction`).
+    return html`
+      ${this._roleSelect(n, barRoles(roles, n.role))}
+      ${this._bound(n, 'min', 'Min', '0', barBoundPatch)}
+      ${this._bound(n, 'max', 'Max', '100', barBoundPatch)}
+      ${this._select('dz-set-orient', 'Direction', n.orientation ?? 'horizontal', ORIENTATIONS,
+        v => { const o = v === 'vertical' ? 'vertical' : undefined; if (o !== n.orientation) this._patch({ orientation: o }); }, false)}
+      ${this._size(n)}`;
+  }
+
+  private _iconBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    return html`${this._roleSelect(n, iconRoles(roles, n.role))}${this._size(n)}`;
+  }
+
+  private _badgeBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    // A fixed entity is YAML's: the note, and Size, which patches only `style`.
+    if (n.entity !== undefined) {
+      return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>${this._size(n)}`;
+    }
+    // Its own text wins over a role in the card, so a badge with text shows text.
+    const own = n.text !== undefined || n.role === undefined;
+    const choices = valueRoles(roles, n.role);
+    return html`
+      ${this._select('dz-set-shows', 'Shows', own ? 'own' : 'reading',
+        [{ value: 'own', label: 'Own text' }, ...(choices.length ? [{ value: 'reading', label: 'A reading' }] : [])],
+        v => {
+          if (v === 'own') { if (!own) this._patch({ role: undefined, channel: undefined, text: 'Label' }); }
+          else if (v === 'reading' && own) this._patch({ text: undefined, role: n.role ?? choices[0] });
+        }, false)}
+      ${own ? html`
+        <div class="field">
+          <label for="dz-set-text">Text</label>
+          <input id="dz-set-text" type="text" autocomplete="off" .value=${live(n.text ?? '')}
+            @change=${(e: Event) => this._patch({ text: (e.target as HTMLInputElement).value })}>
+        </div>` : this._roleSelect(n, choices)}
+      ${this._size(n)}`;
   }
 
   private _containerBody(n: DesignNode): TemplateResult {
@@ -186,6 +238,9 @@ export class HddDzSettings extends LitElement {
     else if (n.type === 'value') body = this._valueBody(n, roles);
     else if (n.type === 'toggle') body = this._roleSelect(n, toggleRoles(roles, n.role));
     else if (n.type === 'slider') body = this._sliderBody(n, roles);
+    else if (n.type === 'bar') body = this._barBody(n, roles);
+    else if (n.type === 'icon') body = this._iconBody(n, roles);
+    else if (n.type === 'badge') body = this._badgeBody(n, roles);
     else if (isContainer(n)) body = this._containerBody(n);
     return html`
       <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n)}" @submit=${(e: Event) => e.preventDefault()}>

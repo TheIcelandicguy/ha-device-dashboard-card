@@ -14,6 +14,12 @@
  * also carry the gap (and the Row the centring) of the Simple start's row, so
  * parts put into them do not touch. A slider carries `grow: 1`: it has no width
  * of its own worth the name, so in a row it takes the room the row has spare.
+ * A bar and a Space carry it for the same reason.
+ *
+ * `slice` keeps parts that came later out of reach of what already uses the
+ * palette: slice 1 is the row, column, text, values, switch and sliders; slice
+ * 2 adds the Space, a bar per reading with a natural range, an icon per role an
+ * icon can show, and a Label (a badge with its own text).
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -79,6 +85,40 @@ export const SLIDERS: ReadonlyArray<{ role: DesignRole; label: string }> = [
   { role: 'climate', label: 'Temperature slider' },
 ];
 
+/** Readings a bar can show, each with a range it fills over (the card's
+ *  default is 0–100, `barFraction`). A signal strength is in dBm, so its bar
+ *  carries -100 to 0, or it would always draw empty. In palette order. */
+export const BARS: ReadonlyArray<{ role: DesignRole; label: string; min?: number; max?: number }> = [
+  { role: 'power', label: 'Power bar' },
+  { role: 'brightness', label: 'Brightness bar' },
+  { role: 'humidity', label: 'Humidity bar' },
+  { role: 'battery', label: 'Battery bar' },
+  { role: 'signal', label: 'Signal bar', min: -100, max: 0 },
+  { role: 'cover', label: 'Position bar' },
+];
+
+/** Roles an icon shows a state of, in palette order. */
+export const ICONS: ReadonlyArray<{ role: DesignRole; label: string }> = [
+  { role: 'state', label: 'State icon' },
+  { role: 'battery', label: 'Battery icon' },
+  { role: 'signal', label: 'Signal icon' },
+  { role: 'online', label: 'Online icon' },
+  { role: 'update', label: 'Update icon' },
+];
+
+/** The palette's Space: unlike the placeholder a Row comes with, it has `grow`,
+ *  so the workbench never takes it for one. */
+const SPACE: DesignNode = { type: 'spacer', style: { grow: 1 } };
+
+function barNode(role: DesignRole): DesignNode {
+  const b = BARS.find(x => x.role === role);
+  const n: DesignNode = { type: 'bar', role };
+  if (b?.min !== undefined) n.min = b.min;
+  if (b?.max !== undefined) n.max = b.max;
+  n.style = { grow: 1 };
+  return n;
+}
+
 /** A slider for `role`, as the palette and the Simple start put it down. */
 const sliderNode = (role: DesignRole): DesignNode => ({ type: 'slider', role, style: { grow: 1 } });
 
@@ -91,17 +131,33 @@ const GAP = 8;
 /** One line of parts, centred across: the Simple start's row and the Row part. */
 const ROW_STYLE = { align: 'center', gap: GAP } as const;
 
-/** The parts slice 1 offers for these roles. A fresh array of fresh nodes each call. */
-export function paletteFor(roles: AvailableRoles, slice: 1): PaletteItem[] {
-  void slice; // only slice 1 exists; the parameter keeps later slices' parts out of reach
+/** The parts a slice offers for these roles. A fresh array of fresh nodes each call. */
+export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
+  const two = slice >= 2;
   const items: PaletteItem[] = [
     { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { ...ROW_STYLE }, children: [{ type: 'spacer' }] } },
     { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+  ];
+  if (two) items.push({ id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode });
+  items.push(
     { id: 'name', label: 'Name', group: 'show', node: { type: 'text', source: 'name' } },
     { id: 'room', label: 'Room', group: 'show', node: { type: 'text', source: 'area' } },
-  ];
+  );
+  const bar = (role: DesignRole): void => {
+    const b = BARS.find(x => x.role === role);
+    if (two && b && has(roles, role)) items.push({ id: `bar-${role}`, label: b.label, group: 'show', node: barNode(role) });
+  };
   for (const { role, label } of READINGS) {
     if (has(roles, role)) items.push({ id: `value-${role}`, label: `${label} value`, group: 'show', node: { type: 'value', role } });
+    bar(role);
+  }
+  // A cover's position has no value part of its own; its bar follows the readings.
+  bar('cover');
+  if (two) {
+    for (const { role, label } of ICONS) {
+      if (has(roles, role)) items.push({ id: `icon-${role}`, label, group: 'show', node: { type: 'icon', role } });
+    }
+    items.push({ id: 'badge', label: 'Label', group: 'show', node: { type: 'badge', text: 'Label' } });
   }
   if (has(roles, 'state')) items.push({ id: 'switch', label: 'Switch', group: 'control', node: { type: 'toggle', role: 'state' } });
   if (has(roles, 'input')) items.push({ id: 'input', label: 'Input button', group: 'control', node: { type: 'toggle', role: 'input' } });
@@ -111,16 +167,24 @@ export function paletteFor(roles: AvailableRoles, slice: 1): PaletteItem[] {
   return items;
 }
 
+/** Parts every fleet is offered, device or not (and the online icon, which
+ *  every device has): they say nothing about what the devices can do. */
+const ALWAYS = new Set(['row', 'column', 'space', 'name', 'room', 'badge', 'icon-online']);
+
 /** One line saying why the palette holds only layout and text, or undefined
  *  when it offers more. */
-export function paletteNote(roles: AvailableRoles): string | undefined {
+export function paletteNote(roles: AvailableRoles, slice: 1 | 2 = 1): string | undefined {
+  const two = slice >= 2;
   // Every device has the `online` role, so no device roles means no devices.
   if (roles.device.length === 0 && roles.channel.length === 0) {
-    return 'No device of the chosen types is on this dashboard, so only layout parts and the name and room are offered.';
+    return two
+      ? 'No device of the chosen types is on this dashboard, so only layout parts, the name and room, and a label are offered.'
+      : 'No device of the chosen types is on this dashboard, so only layout parts and the name and room are offered.';
   }
-  const offersMore = READINGS.some(r => has(roles, r.role)) || SLIDERS.some(r => has(roles, r.role))
-    || has(roles, 'state') || has(roles, 'input');
-  return offersMore ? undefined
+  const offersMore = paletteFor(roles, slice).some(i => !ALWAYS.has(i.id));
+  if (offersMore) return undefined;
+  return two
+    ? 'None of the chosen devices has a reading or a switch, so only layout parts, the name and room, the online icon and a label are offered.'
     : 'None of the chosen devices has a reading or a switch, so only layout parts and the name and room are offered.';
 }
 

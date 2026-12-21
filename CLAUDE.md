@@ -128,7 +128,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   on a Simple design, a touch drag into a fresh Row), a dimmer design's
   Brightness slider (starter line, tap and drag, widths in a row and a column,
   settings, zero calls from drags on the inert tiles, a brightness call with Live
-  controls on), Direction, and the
+  controls on), a bar, an icon, a Label and a Space by tap and by drag (real
+  sizes — `ha-icon` gets a stand-in sized by `--mdc-icon-size`, since the page has
+  none —, the Label's text, the missing-reading line on a relay), Direction, and the
   1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
   the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
@@ -241,8 +243,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
   name, room, values, switch, input button and a slider per slider role
-  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`) — the starter
-  design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
+  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
+  which the workbench uses, adds a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
+  reading (power, brightness, humidity, battery, signal at -100–0, cover; `grow: 1`),
+  an icon per `ICONS` role (state, battery, signal, online, update) and a Label
+  (`{ badge, text: 'Label' }`); `paletteFor(roles, 1)` is slice 1's list, unchanged —
+  the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
   preview on), `store.ts` (private designs: the user's HA storage, then
   localStorage) and `config-ops.ts` (publish, unpublish, Use on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
@@ -614,6 +620,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   what it changes. A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
   puts its `grow` on the wrapper too; on the control alone it never reached the
   row, and a slider kept the browser's ~130 px.
+  A bar's settings are Reads (`barRoles`), Min, Max (`barBoundPatch`, the slider's
+  rule), Direction (`orientation`; Horizontal removes it) and Size; an icon's Reads
+  (`iconRoles`) and Size; a Label's Shows (own text or a reading — choosing text
+  clears `role` and `channel`, choosing a reading clears `text`, which would win)
+  and Size; a Space only Grow. Only the bare `{ type: 'spacer' }` is the
+  placeholder (`isPlaceholder`): a user Space carries `grow`, replaces a fresh
+  Row's placeholder like any part, and is never replaced itself. It has no height,
+  so on the tile it is a gap in a row and nothing in a column: select it in the
+  outline. Clearing its Grow makes it the bare spacer, i.e. a placeholder again.
+  `missingFor` / `missingLine` name the role-bound parts the chosen device cannot
+  draw (the card drops them); the workbench shows that line under the tile, in
+  the same place as its other tile notes. A vertical bar is `max-width:.5em` in
+  `designer.ts`, or `grow` stretched it into a block.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
