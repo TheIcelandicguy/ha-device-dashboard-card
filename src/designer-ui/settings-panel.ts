@@ -7,8 +7,8 @@
  * - toggle: the role it drives
  * - slider: the role it drives (brightness, position, temperature) and its Min
  *   and Max — the format's only slider fields besides orientation. There is no
- *   step: the card uses 1, or a thermostat's own. Fields the panel does not show
- *   (orientation, channel) are kept, since a patch names only what it changes.
+ *   step: the card uses 1, or a thermostat's own. A field the panel does not show
+ *   (orientation) is kept, since a patch names only what it changes.
  * - bar: the reading it shows (among those with a natural range the devices
  *   have), Min, Max, Direction (horizontal or vertical — its `orientation`), Size
  * - icon: the role whose state it shows, its size
@@ -19,7 +19,15 @@
  * - row, column, grid: direction (side by side, stacked or a grid — the tile's
  *   own one too, so a design started as one line can be made to stack), then as
  *   below; a grid also its Columns (1–6)
- * - row, column, grid, each: gap, align, justify
+ * - row, column, grid, each: gap, align, justify. A per-channel block (`each`)
+ *   has no Direction: one line says how it lays out — each channel's parts
+ *   stack (the card draws a column per channel), and those columns are items of
+ *   the container holding the block. Its gap, align and justify are each
+ *   column's.
+ * - a part bound to a channel role: Channel — First (unset, which the card reads
+ *   as 1) or 1…n, n the most channels a device of the kinds has; inside a
+ *   per-channel block "Channel: each", not editable (`channelSetting`). A Reads
+ *   change to a role of the whole device drops the channel (`rolePatch`).
  * - every part: grow
  *
  * Colour and the rest of the look come later; this panel offers none. It edits
@@ -30,7 +38,7 @@
  * `change` (Enter or leaving it), not on every key.
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
- * the design's kinds have). Event (bubbling, composed): `hdd-dz-patch` —
+ * the design's kinds have), `inEach` (the node is inside a per-channel block). Event (bubbling, composed): `hdd-dz-patch` —
  * `detail: { path, patch }`, a `Partial<DesignNode>`; a key set to undefined is
  * removed from the node.
  *
@@ -43,9 +51,9 @@ import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
 import {
-  barBoundPatch, barRoles, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles, isContainer, nodeLabel,
-  roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch, textBindingNote, toggleRoles, valueRoles,
-  type Direction,
+  barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
+  isContainer, nodeLabel, rolePatch, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch, textBindingNote,
+  toggleRoles, valueRoles, type Direction,
 } from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -64,6 +72,8 @@ export class HddDzSettings extends LitElement {
   @property({ attribute: false }) node?: DesignNode;
   @property() path = '';
   @property({ attribute: false }) roles?: AvailableRoles;
+  /** The node sits inside a per-channel block, which supplies its channel. */
+  @property({ type: Boolean }) inEach = false;
 
   private _patch(patch: Partial<DesignNode>): void {
     this.dispatchEvent(new CustomEvent('hdd-dz-patch', {
@@ -115,7 +125,18 @@ export class HddDzSettings extends LitElement {
       return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>`;
     }
     return this._select('dz-set-role', label, n.role, roles.map(r => ({ value: r, label: roleLabel(r) })),
-      v => { if (v) this._patch({ role: v as DesignRole }); }, false);
+      v => { if (v) this._patch(rolePatch(n, v as DesignRole)); }, false);
+  }
+
+  /** Which channel a part bound to a channel role reads (`channelSetting`):
+   *  First or 1…n outside a per-channel block, "each" inside one. */
+  private _channel(n: DesignNode, roles: AvailableRoles): TemplateResult | typeof nothing {
+    const c = channelSetting(n, this.inEach, roles);
+    if (!c) return nothing;
+    if (c.kind === 'each') return html`<p class="note channel-each">Channel: each</p>`;
+    return this._select('dz-set-channel', 'Channel', c.value === undefined ? '' : String(c.value),
+      [{ value: '', label: 'First' }, ...c.choices.map(ch => ({ value: String(ch), label: String(ch) }))],
+      v => this._patch(channelPatch(v ?? '')), false);
   }
 
   private _textBody(n: DesignNode): TemplateResult {
@@ -217,6 +238,7 @@ export class HddDzSettings extends LitElement {
     return html`
       ${dir ? this._select('dz-set-dir', 'Direction', dir, DIRECTIONS,
         v => { if (v && v !== dir) this._patch({ type: v as Direction }); }, false) : nothing}
+      ${n.type === 'each' ? html`<p class="note each-layout">Each channel's parts stack; the channels follow what holds this block: side by side in a row, a cell each in a grid, stacked in a column.</p>` : nothing}
       ${n.type === 'grid' ? this._bound(n, 'columns', 'Columns', String(GRID_COLUMNS_DEFAULT), (_k, raw) => gridColumnsPatch(raw),
         { min: 1, max: 6 }) : nothing}
       <div class="field">
@@ -253,6 +275,7 @@ export class HddDzSettings extends LitElement {
       <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n)}" @submit=${(e: Event) => e.preventDefault()}>
         <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n)}</h4>
         ${body}
+        ${this._channel(n, roles)}
         ${this._select('dz-set-grow', 'Grow', n.style?.grow === undefined ? undefined : String(n.style.grow),
           GROWS.map(g => ({ value: String(g), label: g === 0 ? '0 — keep its own size' : `${g}` })),
           v => this._style('grow', v === undefined ? undefined : Number(v)))}

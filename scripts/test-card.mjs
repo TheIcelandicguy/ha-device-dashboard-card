@@ -3607,8 +3607,8 @@ try {
         upl.paletteFor(roles, 1).map(p => p.id), ['row', 'column', 'name', 'room', 'value-power', 'value-energy', 'value-temperature', 'value-battery', 'switch', 'input']);
       const rich = { device: ['battery', 'signal', 'online', 'update', 'humidity'], channel: ['state', 'power', 'brightness', 'cover'], maxChannels: 1 };
       const p2 = upl.paletteFor(rich, 2);
-      eq('slice 2: Grid and Space after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
-        'row', 'column', 'grid', 'space', 'name', 'room',
+      eq('slice 2: Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
+        'row', 'column', 'grid', 'space', 'each', 'name', 'room',
         'value-power', 'bar-power', 'value-brightness', 'bar-brightness', 'value-humidity', 'bar-humidity',
         'value-battery', 'bar-battery', 'value-signal', 'bar-signal', 'bar-cover',
         'icon-state', 'icon-battery', 'icon-signal', 'icon-online', 'icon-update', 'badge',
@@ -3736,6 +3736,36 @@ try {
           { type: 'bar', role: 'battery' }] } }, rr, 'Eldhús'), 'Eldhús has no Battery or Signal reading, so the card leaves out: Battery bar, Signal icon.');
         eq('…a channel role on a channel the device lacks', bm.missingFor({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] } }, rr).length, 1);
         eq('…inside an each, a role any channel has is there', bm.missingFor({ name: 'x', root: { type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }] } }, rr), []);
+        {
+          // A fixed channel the device does not have.
+          const ch2 = { name: 'x', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' },
+            { type: 'value', role: 'power', channel: 2 }, { type: 'toggle', role: 'state', channel: 2 }, { type: 'bar', role: 'battery' }] } };
+          eq('missingFor names a fixed channel the device lacks, with the channel', bm.missingFor(ch2, rr), [
+            { path: 'root.children.1', role: 'power', label: 'Power value 2', channel: 2 },
+            { path: 'root.children.2', role: 'state', label: 'Switch 2', channel: 2 },
+            { path: 'root.children.3', role: 'battery', label: 'Battery bar' }]);
+          eq('missingLine: "This device has no channel 2", in the one line',
+            bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] } }, rr, ''),
+            'This device has no channel 2, so the card leaves out: Power value 2.');
+          eq('…with a missing reading too, both in one line', bm.missingLine(ch2, rr, 'Eldhús'),
+            'Eldhús has no channel 2 and no Battery reading, so the card leaves out: Power value 2, Switch 2, Battery bar.');
+          eq('…two channels', bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 3 },
+            { type: 'value', role: 'power', channel: 2 }] } }, rr, 'Eldhús'), 'Eldhús has no channel 2 or 3, so the card leaves out: Power value 3, Power value 2.');
+          const two = dev('Herbergi', [E('switch.herb_switch_0'), E('switch.herb_switch_1'), E('sensor.herb_switch_0_power'), E('sensor.herb_switch_1_power')]);
+          const twoS = { ...states, 'switch.herb_switch_0': { state: 'on', attributes: {} }, 'switch.herb_switch_1': { state: 'off', attributes: {} },
+            'sensor.herb_switch_0_power': { state: '60', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+            'sensor.herb_switch_1_power': { state: '0', attributes: { device_class: 'power', unit_of_measurement: 'W' } } };
+          const r2 = rl.resolveRoles(two, twoS, {});
+          eq('(the 2-channel fixture has two channels with power)', r2.channels.map(c => [!!c.state, !!c.power]), [[true, true], [true, true]]);
+          eq('…on a device with channel 2, nothing but the battery is missing', bm.missingFor(ch2, r2).map(m => m.label), ['Battery bar']);
+          // missingFor lists exactly what the card leaves out, for fixed channels too.
+          const leaves = ch2.root.children.map((c, i) => [`root.children.${i}`, c]).filter(([, n]) => n.role !== undefined).map(([p]) => p);
+          for (const [device, r, s] of [[relayDev, rr, states], [two, r2, twoS]]) {
+            const out = new Set(); const walk = (n) => { if (!n) return; out.add(n.path); (n.children ?? []).forEach(walk); };
+            walk(xp.expandDesign(dc.compiledFor(ch2), device, r, s).root);
+            eq(`…a fixed channel: missingFor is exactly what the card leaves out (${device.name})`, bm.missingFor(ch2, r).map(m => m.path), leaves.filter(p => !out.has(p)));
+          }
+        }
         // The rule matches the card: what missingFor lists is exactly what expandDesign leaves out.
         const drawnPaths = (dsg, device, r) => { const out = new Set(); const walk = (n) => { if (!n) return; out.add(n.path); (n.children ?? []).forEach(walk); };
           walk(xp.expandDesign(dc.compiledFor(dsg), device, r, states).root); return out; };
@@ -3746,6 +3776,23 @@ try {
           eq(`…what missingFor lists is exactly what the card leaves out (${device.name})`,
             bm.missingFor(md, r).map(m => m.path), roleLeaves.filter(path => !drawn.has(path)));
         }
+      }
+      {
+        // Per channel: the part, where it is offered, and that it validates.
+        const each = p2.find(p => p.id === 'each');
+        eq('the Per channel part, verbatim', each, { id: 'each', label: 'Per channel', group: 'layout',
+          node: { type: 'each', of: 'channels', children: [{ type: 'spacer' }] } });
+        ok('…it passes validateDesign as the root, in a row and in a column', [each.node, { type: 'row', children: [each.node] },
+          { type: 'column', children: [{ type: 'text', source: 'name' }, each.node] }].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
+        ok('…and a fresh one holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(each.node));
+        eq('…the outline calls it "Per channel"', bm.nodeLabel(each.node), 'Per channel');
+        eq('…not offered to a fleet with only single-output, no-channel-role devices',
+          [upl.paletteFor(bareR, 2).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }, 2).some(p => p.id === 'each'),
+            upl.paletteFor(empty, 2).some(p => p.id === 'each')], [false, false, false]);
+        eq('…offered when a device has more than one channel, or any channel role',
+          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }, 2).some(p => p.id === 'each'),
+            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {}), 2).some(p => p.id === 'each')], [true, true]);
+        ok('…never in slice 1', !upl.paletteFor(rich, 1).some(p => p.id === 'each') && !upl.paletteFor({ ...rich, maxChannels: 4 }, 1).some(p => p.id === 'each'));
       }
       eq('slice 1 is unchanged by slice 2', JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
         upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]), s1Before);
@@ -3789,6 +3836,16 @@ try {
     eq('no device of the chosen kind gives an empty list', upp.pickPreviewDevices(all, states, ['cover'], []), []);
     eq('the order of the input does not matter',
       names(upp.pickPreviewDevices([pm1, pm2a, pm2b, plug, ht], states, profs, [])), ['Eldhúsljós', 'Stofa A', 'Útiinnstunga']);
+    // The workbench's one device: a design with a per-channel block is shown on
+    // the online device with the most channels, so its repeats are seen.
+    eq('pickBenchDevice: with a per-channel block, the online device with the most channels (name order on a tie)',
+      [upp.pickBenchDevice([pm1, pm2b, plug, pm2a], states, true)?.name, upp.pickBenchDevice([pm1, plug], states, true)?.name],
+      ['Stofa A', 'Eldhúsljós']);
+    eq('…without one, the preview\'s first pick', upp.pickBenchDevice([pm2b, pm1, pm2a, plug], states, false)?.name,
+      upp.pickPreviewDevices([pm2b, pm1, pm2a, plug], states, [], [], 1)[0]?.name);
+    eq('…none at all, none', upp.pickBenchDevice([], states, true), undefined);
+    eq('the preview shows a 2-channel device for a design with a per-channel block (one per channel count)',
+      upp.pickPreviewDevices(all, states, profs, []).some(d => d.name === 'Stofa A'), true);
   }
 
   console.log('\ndesigner config — publish, unpublish, use on');
@@ -4616,7 +4673,7 @@ try {
       [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
     eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
       bm.nodeLabel({ type: 'toggle', role: 'input' }), bm.nodeLabel({ type: 'each', of: 'channels', children: [] }), bm.nodeLabel({ type: 'spacer' })],
-      ['Text “Halló”', 'Room', 'Input button', 'Each channel', 'Space']);
+      ['Text “Halló”', 'Room', 'Input button', 'Per channel', 'Space']);
 
     const user = {
       type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', views: [{ id: 'v' }], header_cards: [{ type: 'x' }],
@@ -4696,6 +4753,86 @@ try {
       const sized = um.updateNode({ name: 'x', applies_to: ['relay'], root: { type: 'row', children: [bound] } }, 'root.children.0',
         bm.stylePatch(bound, 'size', 'l'));
       eq('the field still offered on it (Size) keeps the role', sized.ok && sized.design.root.children[0], { ...bound, style: { size: 'l' } });
+    }
+
+    {
+      // Per channel, and a fixed channel on a part.
+      const each = (...children) => ({ type: 'each', of: 'channels', children });
+      const pd = D({ type: 'column', children: [
+        { type: 'row', children: [text('name'), { type: 'value', role: 'power', channel: 2 }] },
+        each({ type: 'toggle', role: 'state' }, { type: 'row', children: [{ type: 'value', role: 'energy' }] }),
+        { type: 'row', children: [{ type: 'bar', role: 'power', channel: 2 }, { type: 'value', role: 'power', channel: 3 }] }] });
+      const pdJson = JSON.stringify(pd);
+      eq('insideEach: a part in a per-channel block (at any depth) is; the block itself, and parts outside, are not',
+        [bm.insideEach(pd, 'root.children.1.children.0'), bm.insideEach(pd, 'root.children.1.children.1.children.0'),
+          bm.insideEach(pd, 'root.children.1'), bm.insideEach(pd, 'root.children.0.children.1'), bm.insideEach(pd, 'root')],
+        [true, true, false, false, false]);
+      eq('…a gap inside a block counts as inside it, even before a part is there', bm.insideEach(pd, 'root.children.1.children.5'), true);
+      eq('hasEach', [bm.hasEach(pd), bm.hasEach(base), bm.hasEach(undefined)], [true, false, false]);
+
+      const mv = bm.movePart(pd, 'root.children.0.children.1', 'root.children.1', 1);
+      eq('moving a part with channel: 2 into a block clears its channel, in the same edit', mv.ok && mv.design.root.children[1].children,
+        [{ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }, { type: 'row', children: [{ type: 'value', role: 'energy' }] }]);
+      eq('…and says where it landed', mv.path, 'root.children.1.children.1');
+      ok('…the result is valid', mv.ok && dv.validateDesign(mv.design).ok);
+      const back = bm.movePart(mv.design, 'root.children.1.children.1', 'root.children.0', 2);
+      eq('…moving it back out leaves it unset (the first channel)', back.ok && back.design.root.children[0].children,
+        [text('name'), { type: 'value', role: 'power' }]);
+      const mvRow = bm.movePart(pd, 'root.children.2', 'root.children.1', 2);
+      eq('a Row holding parts with a channel moved into a block: every channel in it goes', mvRow.ok && mvRow.design.root.children[1].children[2],
+        { type: 'row', children: [{ type: 'bar', role: 'power' }, { type: 'value', role: 'power' }] });
+      ok('…valid', mvRow.ok && dv.validateDesign(mvRow.design).ok, mvRow.reason);
+      const mvDeep = bm.movePart(pd, 'root.children.2', 'root.children.1.children.1', 0);
+      eq('…also into a row that is itself inside a block', mvDeep.ok && mvDeep.design.root.children[1].children[1].children[0],
+        { type: 'row', children: [{ type: 'bar', role: 'power' }, { type: 'value', role: 'power' }] });
+      const ins = bm.insertPart(pd, 'root.children.1', 0, { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] });
+      eq('insertPart: a part carrying a channel dropped into a block loses it', ins.ok && ins.design.root.children[1].children[0],
+        { type: 'row', children: [{ type: 'value', role: 'power' }] });
+      const insOut = bm.insertPart(pd, 'root', 0, { type: 'value', role: 'power', channel: 2 });
+      eq('…outside a block it keeps it', insOut.ok && insOut.design.root.children[0], { type: 'value', role: 'power', channel: 2 });
+      const freshEach = D({ type: 'column', children: [text('name'), each({ type: 'spacer' })] });
+      const fill = bm.insertPart(freshEach, 'root.children.1', 0, { type: 'toggle', role: 'state' });
+      eq('the first part in a fresh Per channel block replaces its placeholder', fill.ok && fill.design.root.children[1].children, [{ type: 'toggle', role: 'state' }]);
+      const fillMove = bm.movePart(D({ type: 'column', children: [{ type: 'value', role: 'power', channel: 2 }, each({ type: 'spacer' })] }), 'root.children.0', 'root.children.1', 0);
+      eq('…a part with a channel moved into a fresh block replaces the placeholder and loses its channel', fillMove.ok && fillMove.design.root.children,
+        [each({ type: 'value', role: 'power' })]);
+
+      // A block into a block: the validator's reason, the design unchanged.
+      const nested = bm.insertPart(pd, 'root.children.1', 0, each({ type: 'spacer' }));
+      const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
+      ok('a Per channel block dropped into another is refused with the validator\'s reason',
+        !nested.ok && !vReason.ok && nested.reason === vReason.errors[0].message && /nested/.test(nested.reason), nested.reason);
+      const inRow = D({ type: 'column', children: [each(text('name')), { type: 'row', children: [each(text('area'))] }] });
+      const nestedMove = bm.movePart(inRow, 'root.children.1', 'root.children.0', 0);
+      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === vReason.errors[0].message, nestedMove.reason);
+      const nestedDeep = bm.insertPart(pd, 'root.children.1.children.1', 0, { type: 'column', children: [each({ type: 'spacer' })] });
+      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === vReason.errors[0].message, nestedDeep.reason);
+      eq('no edit writes its input', JSON.stringify(pd), pdJson);
+
+      // The Channel setting.
+      eq('channelChoices(2) → [1, 2]; (4) → 1–4; none for no channel', [bm.channelChoices(2), bm.channelChoices(4), bm.channelChoices(0)],
+        [[1, 2], [1, 2, 3, 4], []]);
+      eq('…the node\'s own channel is kept when no device has it', bm.channelChoices(2, 3), [1, 2, 3]);
+      eq('channelPatch: empty is First (unset); a channel number sets it; junk clears',
+        [bm.channelPatch(''), bm.channelPatch('2'), bm.channelPatch(' 3 '), bm.channelPatch('0'), bm.channelPatch('1.5'), bm.channelPatch('x')],
+        [{ channel: undefined }, { channel: 2 }, { channel: 3 }, { channel: undefined }, { channel: undefined }, { channel: undefined }]);
+      const r2 = { device: ['online', 'battery'], channel: ['state', 'power'], maxChannels: 2 };
+      eq('channelSetting: a channel-role part outside a block picks First or 1…n; inside one it reads "each"; a device role has none',
+        [bm.channelSetting({ type: 'value', role: 'power' }, false, r2), bm.channelSetting({ type: 'value', role: 'power', channel: 2 }, false, r2),
+          bm.channelSetting({ type: 'toggle', role: 'state' }, true, r2), bm.channelSetting({ type: 'value', role: 'battery' }, false, r2),
+          bm.channelSetting({ type: 'text', source: 'name' }, false, r2), bm.channelSetting({ type: 'badge', text: 'Label' }, false, r2)],
+        [{ kind: 'pick', choices: [1, 2] }, { kind: 'pick', choices: [1, 2], value: 2 }, { kind: 'each' }, undefined, undefined, undefined]);
+      eq('…with one channel in the fleet and none set, nothing to pick', bm.channelSetting({ type: 'value', role: 'power' }, false, { ...r2, maxChannels: 1 }), undefined);
+      eq('…but a channel YAML set is still shown', bm.channelSetting({ type: 'value', role: 'power', channel: 3 }, false, { ...r2, maxChannels: 1 }),
+        { kind: 'pick', choices: [1, 3], value: 3 });
+      const set2 = um.updateNode(pd, 'root.children.0.children.1', bm.channelPatch(''));
+      eq('Channel First removes the key', set2.ok && set2.design.root.children[0].children[1], { type: 'value', role: 'power' });
+      eq('rolePatch: a device role takes the channel away (only a channel role may carry one); a channel role keeps it',
+        [bm.rolePatch({ type: 'value', role: 'power', channel: 2 }, 'battery'), bm.rolePatch({ type: 'value', role: 'power', channel: 2 }, 'energy'),
+          bm.rolePatch({ type: 'value', role: 'power' }, 'battery')],
+        [{ role: 'battery', channel: undefined }, { role: 'energy' }, { role: 'battery' }]);
+      const toBattery = um.updateNode(pd, 'root.children.0.children.1', bm.rolePatch(pd.root.children[0].children[1], 'battery'));
+      ok('…so a Reads change to Battery on a part set to channel 2 is accepted', toBattery.ok && !('channel' in toBattery.design.root.children[0].children[1]), toBattery.reason);
     }
   }
 

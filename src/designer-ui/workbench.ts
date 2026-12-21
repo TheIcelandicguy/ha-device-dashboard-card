@@ -14,7 +14,12 @@
  * the card takes them and hit-tests against `card.designRects()` (viewport
  * rects, read fresh on every pointer event). The overlay also draws the
  * selection outline (every repeat of an `each` child shares a path, so it
- * outlines all of them) and the amber drop marker.
+ * outlines all of them) and the amber drop marker. A per-channel block draws
+ * once per channel, so it and every part in it has a rect per repeat: each
+ * repeat is a drop box of its own (`childrenIn` in drop.ts counts only the
+ * parts inside the box under the pointer), and the outline covers them all.
+ * The first device shown is the one with the most channels when the design
+ * has such a block (`pickBenchDevice`).
  *
  * Pointer: press and move 4 px to drag — a palette part (inserted) or a part of
  * the tile (moved; a press inside the selected part drags that part, so a
@@ -49,13 +54,13 @@ import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, type EditResult } from './model';
 import { paletteFor, paletteNote, rolesAvailable, type AvailableRoles, type PaletteItem } from './palette';
-import { pickPreviewDevices } from './preview-pick';
+import { pickBenchDevice } from './preview-pick';
 import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
 import { cardDefined, mountCard, type DesignerCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, crumbsOf, deletePart, insertPart, isContainer, missingLine, movePart, outlineOf, parentOf,
-  indexOf, sameDesign, setDirection, shiftPart, targetRect, type Direction,
+  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, movePart, outlineOf,
+  parentOf, indexOf, sameDesign, setDirection, shiftPart, targetRect, type Direction,
 } from './bench-model';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -156,8 +161,10 @@ export class HddDzWorkbench extends LitElement {
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
     if (!this._kindDevices.some(d => d.device_id === this._deviceId)) {
-      const pick = pickPreviewDevices(this._kindDevices, (this.hass?.states ?? {}) as States, [], [], 1)[0];
-      this._deviceId = pick?.device_id ?? this._kindDevices[0]?.device_id ?? '';
+      // A design with a per-channel block opens on the device with the most
+      // channels, so its repeats show; the user's own pick is never changed.
+      const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, hasEach(this.design));
+      this._deviceId = pick?.device_id ?? '';
     }
   }
 
@@ -571,7 +578,7 @@ export class HddDzWorkbench extends LitElement {
         </ul>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
-          @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+          .inEach=${!!sel && insideEach(this.design, sel)} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
       </section>`;
   }
 

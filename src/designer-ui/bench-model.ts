@@ -19,6 +19,11 @@
  * - The card draws a container that holds only that spacer 0 × 0, so nothing
  *   could be dropped into it or tapped. Its drop box, hit area and selection
  *   outline are made at least `EMPTY_TARGET` px each way (`targetRect`).
+ * - A part that lands inside a per-channel block (`each`, `insideEach`) loses
+ *   every `channel` in it — on it and on any part inside it — in the same edit:
+ *   the block supplies the channel and the validator refuses one of the part's
+ *   own there. A block landing inside another (on its own or inside a Row) is
+ *   the validator's refusal, with its reason.
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
@@ -27,7 +32,7 @@ import type {
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
-import { DEVICE_ROLES } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -100,10 +105,45 @@ export function sameDesign(a: TileDesign | undefined, b: TileDesign | undefined)
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
+// ── per channel ─────────────────────────────────────────────────────────────
+
+/** True when the node at `path` — or a part that would go there — sits inside
+ *  a per-channel block (`each`), at any depth. The block itself is not. */
+export function insideEach(design: TileDesign | undefined, path: string): boolean {
+  if (!design) return false;
+  for (let p = parentOf(path); p !== undefined; p = parentOf(p)) {
+    if (nodeAt(design, p)?.type === 'each') return true;
+  }
+  return false;
+}
+
+/** True when the design holds a per-channel block anywhere. */
+export function hasEach(design: TileDesign | undefined): boolean {
+  const walk = (n: DesignNode | undefined): boolean =>
+    !!n && (n.type === 'each' || (Array.isArray(n.children) && n.children.some(walk)));
+  return walk(design?.root);
+}
+
+const hasChannel = (n: DesignNode | undefined): boolean =>
+  !!n && (n.channel !== undefined || (Array.isArray(n.children) && n.children.some(hasChannel)));
+
+/** A copy of `node` with `channel` taken off it and every node inside it: a
+ *  per-channel block supplies the channel, and the validator refuses one of a
+ *  part's own there. */
+function withoutChannels(node: DesignNode): DesignNode {
+  const out: DesignNode = { ...node };
+  delete out.channel;
+  if (Array.isArray(node.children)) out.children = node.children.map(withoutChannels);
+  return out;
+}
+
 // ── edits ───────────────────────────────────────────────────────────────────
 
-/** `node` (a palette part) put into the container at `parentPath`, at gap `index`. */
+/** `node` (a palette part) put into the container at `parentPath`, at gap `index`.
+ *  Into a per-channel block it goes without any `channel` it or its parts carry;
+ *  a block holding another block is refused with the validator's reason. */
 export function insertPart(design: TileDesign, parentPath: string, index: number, node: DesignNode): EditResult {
+  if (node && insideEach(design, child(parentPath, 0)) && hasChannel(node)) node = withoutChannels(node);
   const parent = nodeAt(design, parentPath);
   if (holdsOnlyPlaceholder(parent) && !isPlaceholder(node)) {
     const r = insertNode(design, parentPath, 1, node);
@@ -137,9 +177,22 @@ function emptiedBy(design: TileDesign, path: string, keep?: string): string | un
  * The node at `from` moved into the container at `toParent`, at gap `index` (a
  * gap in that container as it is before the move). A move to the node's own
  * place succeeds with the same design (`sameDesign`), which the caller does not
- * report as an edit.
+ * report as an edit. Into a per-channel block the moved part loses every
+ * `channel` in it, in the same edit; out of one it has none to get back.
  */
 export function movePart(design: TileDesign, from: string, toParent: string, index: number): EditResult {
+  const moving = nodeAt(design, from);
+  if (moving && hasChannel(moving) && insideEach(design, child(toParent, 0)) && !withinPath(toParent, from)) {
+    // Taken off where it stands first; a part's channel is optional, so this
+    // step alone is always valid. The refusals below still return a reason and
+    // no design.
+    const stripped = withoutChannels(moving);
+    const patch: Partial<DesignNode> = { channel: undefined };
+    if (stripped.children) patch.children = stripped.children;
+    const r = updateNode(design, from, patch);
+    if (!r.ok) return r;
+    design = r.design;
+  }
   const node = nodeAt(design, from);
   const target = nodeAt(design, toParent);
   const fromParent = parentOf(from);
@@ -283,7 +336,7 @@ export function nodeLabel(node: DesignNode | undefined): string {
     case 'row': return 'Row';
     case 'column': return 'Column';
     case 'grid': return 'Grid';
-    case 'each': return 'Each channel';
+    case 'each': return 'Per channel';
     case 'spacer': return 'Space';
     case 'text': {
       if (node.source && node.source in SOURCE_LABELS) return SOURCE_LABELS[node.source];
@@ -385,6 +438,48 @@ export function iconRoles(roles: AvailableRoles, current?: DesignRole): DesignRo
   return out;
 }
 
+/** The channels a part's Channel setting offers: 1 to the most any device of
+ *  the chosen kinds has, plus the node's own when it is past those (YAML, or a
+ *  device that went away), so the choice shows what is set. */
+export function channelChoices(fleetMaxChannels: number, current?: number): number[] {
+  const max = Number.isFinite(fleetMaxChannels) ? Math.max(0, Math.trunc(fleetMaxChannels)) : 0;
+  const out = Array.from({ length: max }, (_, i) => i + 1);
+  if (current !== undefined && Number.isInteger(current) && current > max) out.push(current);
+  return out;
+}
+
+/** The patch the Channel setting makes: a channel number (1 or more) sets it;
+ *  empty — "First" — or anything else clears it, which the card reads as 1. */
+export function channelPatch(raw: string): Partial<DesignNode> {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  return { channel: t !== '' && Number.isInteger(v) && v >= 1 ? v : undefined };
+}
+
+const CHANNEL_ROLE_SET = new Set<string>(CHANNEL_ROLES);
+
+/**
+ * What the settings show for a part's channel. A part bound to a channel role
+ * outside a per-channel block picks one (`pick`: First, i.e. unset, or 1…n);
+ * inside a block it reads "each" and cannot be changed (`each`). Undefined for
+ * a part with no role or a device role — and for a fleet whose devices have one
+ * channel, where there is nothing to pick, unless the node already says one.
+ */
+export function channelSetting(node: DesignNode | undefined, inEach: boolean, roles: AvailableRoles | undefined):
+  { kind: 'each' } | { kind: 'pick'; choices: number[]; value?: number } | undefined {
+  if (!node || node.role === undefined || !CHANNEL_ROLE_SET.has(node.role) || isContainer(node)) return undefined;
+  if (inEach) return { kind: 'each' };
+  const choices = channelChoices(roles?.maxChannels ?? 0, node.channel);
+  if (choices.length < 2 && node.channel === undefined) return undefined;
+  return node.channel === undefined ? { kind: 'pick', choices } : { kind: 'pick', choices, value: node.channel };
+}
+
+/** The patch a Reads / Drives choice makes: the role, and — for a role of the
+ *  whole device — no channel, which only a channel role may carry. */
+export function rolePatch(node: DesignNode | undefined, role: DesignRole): Partial<DesignNode> {
+  return node?.channel !== undefined && DEVICE_ROLE_SET.has(role) ? { role, channel: undefined } : { role };
+}
+
 /** What a slider's Min / Max fields show as their default, by role: the card
  *  draws brightness and a cover's position over 0–100, and a thermostat over its
  *  own range (`sliderRange` in render.ts). */
@@ -477,22 +572,28 @@ export function stylePatch<K extends keyof DesignStyle>(
 
 const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
 
-export interface MissingPart { path: string; role: DesignRole; label: string }
+export interface MissingPart {
+  path: string; role: DesignRole; label: string;
+  /** Set when what is missing is the part's fixed channel itself: the device has
+   *  fewer channels than that. */
+  channel?: number;
+}
 
 /**
  * The parts bound to a role this device does not have, in design order — the
  * ones the card leaves out of its tile (`expandDesign` drops a node whose role
  * does not resolve). A channel role reads `channel` (channel 1 when absent);
  * inside an `each` it counts as there when any channel has it, since the card
- * draws it on those. Parts that read a fixed entity, and containers, are never
- * listed.
+ * draws it on those. A fixed channel past the device's last is listed with
+ * `channel`, so the line can say the channel is missing rather than the reading.
+ * Parts that read a fixed entity, and containers, are never listed.
  */
 export function missingFor(design: TileDesign | undefined, roles: ResolvedRoles | undefined): MissingPart[] {
   const out: MissingPart[] = [];
   if (!design?.root || !roles) return out;
+  const chs = roles.channels ?? [];
   const there = (role: DesignRole, channel: number | undefined, inEach: boolean): boolean => {
     if (DEVICE_ROLE_SET.has(role)) return !!roles.device?.[role as DeviceRole];
-    const chs = roles.channels ?? [];
     if (inEach) return chs.some(c => !!c?.[role as ChannelRole]);
     return !!chs[(channel ?? 1) - 1]?.[role as ChannelRole];
   };
@@ -503,22 +604,31 @@ export function missingFor(design: TileDesign | undefined, roles: ResolvedRoles 
       return;
     }
     if (node.role !== undefined && !there(node.role, node.channel, inEach)) {
-      out.push({ path, role: node.role, label: nodeLabel(node) });
+      const m: MissingPart = { path, role: node.role, label: nodeLabel(node) };
+      if (!inEach && !DEVICE_ROLE_SET.has(node.role) && node.channel !== undefined && node.channel > chs.length) m.channel = node.channel;
+      out.push(m);
     }
   };
   walk(design.root, 'root', false);
   return out;
 }
 
-/** The line under the workbench tile naming what the device lacks and the parts
- *  the card leaves out for it; undefined when nothing is missing. */
+const orList = (xs: string[]): string =>
+  xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0];
+
+/** The line under the workbench tile naming what the device lacks — channels it
+ *  does not have, then readings — and the parts the card leaves out for it;
+ *  undefined when nothing is missing. */
 export function missingLine(design: TileDesign | undefined, roles: ResolvedRoles | undefined, deviceName: string): string | undefined {
   const parts = missingFor(design, roles);
   if (!parts.length) return undefined;
-  const what = [...new Set(parts.map(p => roleLabel(p.role)))];
+  const channels = [...new Set(parts.filter(p => p.channel !== undefined).map(p => p.channel!))].sort((a, b) => a - b);
+  const readings = [...new Set(parts.filter(p => p.channel === undefined).map(p => roleLabel(p.role)))];
+  const lacks: string[] = [];
+  if (channels.length) lacks.push(`channel ${orList(channels.map(String))}`);
+  if (readings.length) lacks.push(`${orList(readings)} reading`);
   const left = [...new Set(parts.map(p => p.label))];
-  const or = what.length > 1 ? `${what.slice(0, -1).join(', ')} or ${what[what.length - 1]}` : what[0];
-  return `${deviceName || 'This device'} has no ${or} reading, so the card leaves out: ${left.join(', ')}.`;
+  return `${deviceName || 'This device'} has no ${lacks.join(' and no ')}, so the card leaves out: ${left.join(', ')}.`;
 }
 
 // ── the workbench's card ────────────────────────────────────────────────────

@@ -20,7 +20,9 @@
  * palette: slice 1 is the row, column, text, values, switch and sliders; slice
  * 2 adds the Grid (two columns, holding a spacer like the Row), the Space, a bar
  * per reading with a natural range, an icon per role an icon can show, and a
- * Label (a badge with its own text).
+ * Label (a badge with its own text), and Per channel (an `each` over the
+ * channels, holding a spacer like the Row) when a device of the chosen kinds
+ * has more than one channel or any channel role.
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -144,6 +146,11 @@ export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
       { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
       { id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode },
     );
+    // A block repeated once per channel: worth offering only when a device has
+    // more than one channel, or a channel role to repeat.
+    if (roles.maxChannels > 1 || roles.channel.length > 0) {
+      items.push({ id: 'each', label: 'Per channel', group: 'layout', node: { type: 'each', of: 'channels', children: [{ type: 'spacer' }] } });
+    }
   }
   items.push(
     { id: 'name', label: 'Name', group: 'show', node: { type: 'text', source: 'name' } },

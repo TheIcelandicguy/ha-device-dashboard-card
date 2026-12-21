@@ -1302,6 +1302,112 @@ try {
   await g.close();
   }
 
+  {
+  section('Per channel: a block on the 2PM, a fixed channel, a block into a block');
+  const chCfg = { ...CONFIG, designs: { kanalar: { name: 'Kanalar', applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', children: [{ type: 'text', source: 'name' }] }, { type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] }] } } } };
+  const c = await newPage('dist', chCfg);
+  await openDesigner(c);
+  await click(c, R, '.dash .row[data-id="kanalar"] .open');
+  await sleep(300); await c.evaluate(settle);
+  const settledC = async () => { await c.evaluate(settle); await sleep(200); await c.evaluate(settle); };
+  check('a design with a per-channel block opens on the 2-channel relay', (await c.evaluate(`${BCARD}._config.devices.join()`)) === 'pm3',
+    await c.evaluate(`${BCARD}._config.devices.join()`));
+  check('…and the preview shows the 2-channel relay too', (await c.evaluate(`${PCARD}._config.devices`)).includes('pm3'), JSON.stringify(await c.evaluate(`${PCARD}._config.devices`)));
+  await click(c, R, '.back');
+  await click(c, R, '.new-design');
+  await setInput(c, R, '#dz-new-name', 'Rásir');
+  await click(c, R, '.pill[data-kind="relay"]');
+  await click(c, R, '.create');
+  await sleep(300); await c.evaluate(settle);
+  const pickC = async (id) => { await c.evaluate(`(() => { const s = ${WR}.querySelector('#dz-device'); s.value = '${id}'; s.dispatchEvent(new Event('change')); return 1; })()`);
+    await settledC(); await sleep(150); await settledC(); };
+  await pickC('pm3');
+  check('(the workbench shows the 2PM)', (await c.evaluate(`${BCARD}._config.devices.join()`)) === 'pm3');
+  const cparts = await c.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(e => [e.dataset.part, e.textContent.trim(), e.closest('ul').previousElementSibling?.textContent.trim()])`);
+  check('the palette offers "Per channel" under Layout', cparts.some(x => x.join(':') === 'each:Per channel:Layout'), JSON.stringify(cparts));
+  const E = 'root.children.1';
+  const tapC = async (id) => { await c.clickAt(await centre(c, `${WR}.querySelector('[data-part="${id}"]')`)); await settledC(); };
+  const selBoxes = () => c.evaluate(`[...${WR}.querySelectorAll('.overlay .sel')].map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })`);
+  await click(c, WR, '.outline [data-path="root"]');
+  await tapC('each');
+  check('a tap on "Per channel" adds the block under the line, holding the placeholder',
+    JSON.stringify((await design(c)).root.children[1]) === '{"type":"each","of":"channels","children":[{"type":"spacer"}]}', JSON.stringify((await design(c)).root));
+  const reps0 = await rectsOf(c, E);
+  check('…the card draws it once per channel: two repeats', reps0.length === 2, JSON.stringify(reps0));
+  check('…the outline and the settings call it "Per channel": no Direction, one line on how it lays out, a Gap',
+    (await text(c, SET, 'h4')) === 'Per channel' && await c.evaluate(`!${SET}.querySelector('#dz-set-dir') && !!${SET}.querySelector('.each-layout') && !!${SET}.querySelector('#dz-set-gap')`)
+    && (await c.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].some(e => e.dataset.path === '${E}' && e.textContent.trim() === 'Per channel')`)),
+    await text(c, SET, 'h4'));
+  check('…the selection outline covers both repeats, each at least 24 px tall', (await selBoxes()).length === 2 && (await selBoxes()).every(b => b.h >= 24), JSON.stringify(await selBoxes()));
+  await c.drag(await centre(c, `${WR}.querySelector('[data-part="switch"]')`), { x: reps0[0].x + reps0[0].w / 2, y: reps0[0].y + reps0[0].h / 2 }, { steps: 12 });
+  await settledC();
+  check('a Switch dragged onto the block replaces its placeholder', JSON.stringify((await design(c)).root.children[1].children) === '[{"type":"toggle","role":"state"}]',
+    JSON.stringify((await design(c)).root.children[1]));
+  const reps1 = await rectsOf(c, E);
+  await c.drag(await centre(c, `${WR}.querySelector('[data-part="value-power"]')`), { x: reps1[0].x + reps1[0].w / 2, y: reps1[0].y + reps1[0].h - 2 }, { steps: 12 });
+  await settledC();
+  check('a Power value dragged into the first repeat, under its switch, joins the block',
+    JSON.stringify(kinds({ root: (await design(c)).root.children[1] })) === '["toggle:state","value:power"]', JSON.stringify((await design(c)).root.children[1]));
+  const drawnIn = (sel) => c.evaluate(`[...${BCARD}.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].map(e => e.textContent.trim())`);
+  const sw2 = await drawnIn(`.dz-toggle[data-p="${E}.children.0"]`);
+  const val2 = await drawnIn(`.dz-value[data-p="${E}.children.1"]`);
+  check('on the 2PM the tile shows two switches and two readings, one per channel', sw2.length === 2 && JSON.stringify(val2) === '["60 W","0 W"]', JSON.stringify({ sw2, val2 }));
+  await click(c, WR, `.outline [data-path="${E}.children.0"]`);
+  const swRects = await rectsOf(c, `${E}.children.0`);
+  const sb = await selBoxes();
+  check('the selected Switch is outlined on both repeats', sb.length === 2 && swRects.length === 2
+    && sb.every((b, i) => Math.abs(b.x - swRects[i].x) <= 1 && Math.abs(b.y - swRects[i].y) <= 1), JSON.stringify({ sb, swRects }));
+  check('…its settings read "Channel: each" and offer no channel to pick', (await text(c, SET, '.channel-each')) === 'Channel: each'
+    && !(await c.evaluate(`!!${SET}.querySelector('#dz-set-channel')`)), await text(c, SET, '.channel-each'));
+  await pickC('pm1');
+  check('on a 1-channel relay the block shows once', (await drawnIn(`.dz-toggle[data-p="${E}.children.0"]`)).length === 1
+    && (await drawnIn(`.dz-value[data-p="${E}.children.1"]`)).length === 1);
+
+  // A Power value outside the block, set to channel 2.
+  await pickC('pm3');
+  await click(c, WR, '.outline [data-path="root"]');
+  await tapC('value-power');
+  const V = 'root.children.2';
+  check('(a Power value added under the block)', JSON.stringify((await design(c)).root.children[2]) === '{"type":"value","role":"power"}', JSON.stringify((await design(c)).root));
+  const chSel = await c.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-channel'); return s ? [s.value, [...s.options].map(o => o.textContent.trim())] : null; })()`);
+  check('outside the block its settings offer Channel: First, 1, 2 — First chosen', JSON.stringify(chSel) === '["",["First","1","2"]]', JSON.stringify(chSel));
+  await c.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-channel'); s.value = '2'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await settledC();
+  check('Channel 2 is written, and the outline says "Power value 2"', (await design(c)).root.children[2].channel === 2
+    && (await c.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].some(e => e.dataset.path === '${V}' && e.textContent.trim() === 'Power value 2')`)),
+    JSON.stringify((await design(c)).root.children[2]));
+  check('…the 2PM shows channel 2\'s reading', JSON.stringify(await drawnIn(`.dz-value[data-p="${V}"]`)) === '["0 W"]', JSON.stringify(await drawnIn(`.dz-value[data-p="${V}"]`)));
+  await pickC('pm1');
+  check('…the 1-channel relay leaves it out and the line under the tile says why',
+    (await drawnIn(`.dz-value[data-p="${V}"]`)).length === 0
+    && (await text(c, WR, '.tile-status')) === 'Eldhús relay has no channel 2, so the card leaves out: Power value 2.', await text(c, WR, '.tile-status'));
+  await pickC('pm3');
+
+  // That part moved into the block loses its channel; Undo brings it back.
+  const vr2 = (await rectsOf(c, V))[0];
+  const reps2 = await rectsOf(c, E);
+  await click(c, WR, `.outline [data-path="${V}"]`);
+  await c.drag({ x: vr2.x + vr2.w / 2, y: vr2.y + vr2.h / 2 }, { x: reps2[0].x + reps2[0].w / 2, y: reps2[0].y + reps2[0].h - 2 }, { steps: 12 });
+  await settledC();
+  const inBlock = await design(c);
+  check('moved into the block, the Power value 2 loses its channel in the same edit', inBlock.root.children.length === 2
+    && inBlock.root.children[1].children.length === 3 && inBlock.root.children[1].children.every(n => !('channel' in n)), JSON.stringify(inBlock.root));
+  await click(c, R, '.undo');
+  check('…one Undo puts it back outside, on channel 2', (await design(c)).root.children[2]?.channel === 2, JSON.stringify((await design(c)).root));
+
+  // A block into a block.
+  const before = JSON.stringify(await design(c));
+  const reps3 = await rectsOf(c, E);
+  await c.drag(await centre(c, `${WR}.querySelector('[data-part="each"]')`), { x: reps3[0].x + reps3[0].w / 2, y: reps3[0].y + reps3[0].h - 2 }, { steps: 12 });
+  await settledC();
+  check('"Per channel" dropped into a block is refused: the reason under the tile, the design unchanged',
+    (await text(c, WR, '.refusal')) === 'each cannot be nested inside another each' && JSON.stringify(await design(c)) === before, await text(c, WR, '.refusal'));
+  check('nothing on this page made a service call', (await actuations(c)).length === 0, JSON.stringify(await actuations(c)));
+  check('no uncaught exception on the page', c.errors.length === 0, JSON.stringify(c.errors));
+  await c.close();
+  }
+
   section('Direction: a design made as one line is turned to stack');
   const lineCfg = { ...CONFIG, designs: { lina: { name: 'Lína', applies_to: ['relay'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
     { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' },

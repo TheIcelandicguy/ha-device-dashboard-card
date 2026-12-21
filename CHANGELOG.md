@@ -61,7 +61,14 @@ or comes from another release, the editor says so under the button and carries o
   have what it reads. When the device on the workbench lacks a reading a part
   needs, a line under the tile names it and the parts the card leaves out. A
   vertical bar now stays thin in a row even when it is set to grow.
-- **Not in the designer yet:** a repeat per channel, colours, `states`
+- **Per channel.** A block the card draws once for every channel of the device,
+  so one design shows a 2PM's two switches and their power and a 1PM's one;
+  offered when the devices have channels. A part outside it reads the first
+  channel, or the one its **Channel** setting picks; on a device without that
+  channel the line under the tile says "…has no channel 2". A part moved into
+  the block drops its own channel, and a block cannot go inside another. A
+  design with a block opens on the device with the most channels.
+- **Not in the designer yet:** colours, `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.
 

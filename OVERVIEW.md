@@ -257,6 +257,10 @@ src/
                         (4 px to start) insert from the palette or move a part;
                         Enter on a part adds it from the keyboard; Delete,
                         Alt+Arrow. A refused edit shows its reason for 4 s.
+                        A per-channel block draws once per channel, so its
+                        parts have a rect per repeat and the selection outline
+                        covers them all; a design with one opens on the device
+                        with the most channels (pickBenchDevice).
                         Sends only hdd-dz-edit { design }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
@@ -281,7 +285,10 @@ src/
                         unit / size, toggle role, a row's, column's or grid's
                         direction (side by side / stacked / grid,
                         setDirection), a grid's columns (1–6), a container's
-                        gap / align / justify, and grow. Each
+                        gap / align / justify (a per-channel block has no
+                        direction, one line on how it lays out), a channel-role
+                        part's Channel (First or 1…n; "Channel: each" inside a
+                        block, channelSetting), and grow. Each
                         change is one hdd-dz-patch, which the workbench makes
                         one updateNode (setDirection for a direction).
   designer-ui/drop.ts   dropTarget: the innermost container under a point and
@@ -303,7 +310,13 @@ src/
                         tile), setDirection (a row, column or grid turned into
                         another, children and style kept; a new grid gets
                         columns: 2, a former one loses columns),
-                        gridColumnsPatch, outline and breadcrumb
+                        gridColumnsPatch, insideEach / hasEach (a part landing
+                        in a per-channel block loses every channel in it, in
+                        the same edit; a block into a block is the validator's
+                        refusal), channelChoices / channelPatch /
+                        channelSetting / rolePatch, missingFor / missingLine
+                        (what the device lacks — a reading, or a fixed channel:
+                        "…has no channel 2"), outline and breadcrumb
                         labels, the settings' role choices, benchConfig (the
                         workbench card's config) and previewConfig (the
                         preview's: several devices, the draft at the card rung,
@@ -337,12 +350,16 @@ src/
                         switch, input button, and a brightness / position /
                         temperature slider where the devices have that role;
                         slice 2 adds a Grid, a Space, a bar per reading with a range,
-                        an icon per state role and a Label —
+                        an icon per state role, a Label, and Per channel (an
+                        each over the channels) when a device has more than one
+                        channel or any channel role —
                         or why only layout and text), simpleDesign (the
                         starter; a brightness slider line for dimmable
                         devices) and newDesignId. Pure.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
-                        output-channel count, then an unavailable one. Pure.
+                        output-channel count, then an unavailable one; and
+                        pickBenchDevice, the workbench's first device (the most
+                        channels for a design with a per-channel block). Pure.
   designer-ui/store.ts  createUserStore, the DesignStore for designs not yet
                         published: the user's Home Assistant storage
                         (frontend/get|set_user_data, key

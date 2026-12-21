@@ -247,10 +247,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   which the workbench uses, adds a Grid (`{ grid, columns: 2, gap: 8 }` holding the
   placeholder), a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
   reading (power, brightness, humidity, battery, signal at -100–0, cover; `grow: 1`),
-  an icon per `ICONS` role (state, battery, signal, online, update) and a Label
-  (`{ badge, text: 'Label' }`); `paletteFor(roles, 1)` is slice 1's list, unchanged —
+  an icon per `ICONS` role (state, battery, signal, online, update), a Label
+  (`{ badge, text: 'Label' }`) and Per channel (`{ each, of: channels }` holding the
+  placeholder; offered when a device has more than one channel or any channel role);
+  `paletteFor(roles, 1)` is slice 1's list, unchanged —
   the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on), `store.ts` (private designs: the user's HA storage, then
+  preview on; `pickBenchDevice`, the workbench's first device — the most channels
+  for a design with a per-channel block), `store.ts` (private designs: the user's HA storage, then
   localStorage) and `config-ops.ts` (publish, unpublish, Use on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
@@ -623,8 +626,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   last line `n`; the marker is a vertical bar as tall as the line, beside the cell.
   A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
   empty clears) — the format has no `step` (1, or the thermostat's own) — and a
-  YAML-only `orientation` or `channel` survives an edit, since a patch names only
-  what it changes. A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
+  YAML-only `orientation` survives an edit, since a patch names only
+  what it changes. **Per channel** (an `each`) draws once per channel, so it and
+  every part in it has one rect per repeat under one `data-p`: `childrenIn` in
+  `drop.ts` counts only the parts inside the repeat under the pointer, and the
+  selection outline draws every rect of the path. It has no Direction (each
+  channel's parts stack — the card draws a `column` per channel — and those
+  columns are items of whatever holds the block; the settings say so in one
+  line). A part bound to a channel role has **Channel** — First (unset, read as 1)
+  or 1…n (`channelChoices(maxChannels, current)`, `channelPatch`) — outside a
+  block, and reads "Channel: each" inside one (`channelSetting`); a Reads change
+  to a device role drops the channel (`rolePatch`). `insertPart` / `movePart`
+  strip every `channel` from a part (and its insides) landing in a block
+  (`insideEach`), in the same edit; a block into a block is the validator's
+  refusal, "each cannot be nested inside another each". A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
   puts its `grow` on the wrapper too; on the control alone it never reached the
   row, and a slider kept the browser's ~130 px.
   A bar's settings are Reads (`barRoles`), Min, Max (`barBoundPatch`, the slider's
@@ -637,7 +652,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   so on the tile it is a gap in a row and nothing in a column: select it in the
   outline. Clearing its Grow makes it the bare spacer, i.e. a placeholder again.
   `missingFor` / `missingLine` name the role-bound parts the chosen device cannot
-  draw (the card drops them); the workbench shows that line under the tile, in
+  draw (the card drops them) — a fixed channel past the device's last is named as
+  the channel ("…has no channel 2 and no Battery reading, so…"); the workbench shows that line under the tile, in
   the same place as its other tile notes. A vertical bar is `max-width:.5em` in
   `designer.ts`, or `grow` stretched it into a block.
   A drop on a part's own place is not an edit; a refused one shows its reason

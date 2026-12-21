@@ -936,9 +936,16 @@ when the devices have the reading — with its own Min and Max (empty: 0–100, 
 the thermostat's own range). A slider, a bar and a Space take the room their line
 has spare. When the device on the workbench lacks a reading a part needs, the
 card leaves that part out, and a line under the tile names the reading and the
-parts. A repeat per channel, colours, `states` rules, and starting from
-one of the built-in tiles are not in the designer yet: add them in YAML. A design
-that has them still opens, and the designer keeps them.
+parts. **Per channel** is a block whose parts the card draws once for every
+channel of the device — a 2PM's two switches and their power, one under the
+other in a column or side by side in a row — offered when the devices have
+channels; a part inside it reads each channel in turn. A part outside it reads
+the first channel unless its **Channel** setting picks another, and a device
+with fewer channels leaves it out and the line under the tile says so ("…has no
+channel 2"). A part moved into the block loses its own channel, and a block
+cannot go inside another. Colours, `states` rules, and starting from one of the
+built-in tiles are not in the designer yet: add them in YAML. A design that has
+them still opens, and the designer keeps them.
 
 **Private and published.** **Save** keeps a design private to you — in your Home
 Assistant user data, or in this browser when that cannot be written — and no
