@@ -411,7 +411,7 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     const t = this._addTarget();
-    this._commit(insertPart(this.design, t.parent, t.index, item.node));
+    if (this._commit(insertPart(this.design, t.parent, t.index, item.node))) this._tabEvent({ kind: 'add' });
   }
 
   private _deleteSelected(): boolean {
@@ -562,7 +562,7 @@ export class HddDzWorkbench extends LitElement {
     if (!this.design) return;
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
-    if (d.kind === 'new') this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node));
+    if (d.kind === 'new') { if (this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node))) this._tabEvent({ kind: 'add' }); }
     else this._commit(movePart(this.design, d.from!, target.parentPath, target.index));
   };
 
@@ -730,16 +730,18 @@ export class HddDzWorkbench extends LitElement {
       <section class="side" aria-label="Outline and settings"
         ?hidden=${!panelShown('outline', this.tab, this.narrow) && !panelShown('settings', this.tab, this.narrow)}>
         <div class="outline-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-outline' : nothing}
+          aria-labelledby=${narrow ? 'dz-tab-outline' : nothing}
           ?hidden=${!panelShown('outline', this.tab, narrow)}>
         <h3 id="dz-outline-h">Outline</h3>
         <ul class="outline" aria-labelledby="dz-outline-h">
           ${rows.map(r => html`
             <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
               style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
-              @click=${() => { this._selected = r.path; }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
+              @click=${() => { this._selected = r.path; this._tabEvent({ kind: 'outline' }); }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
         </ul>
         </div>
         <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}
+          aria-labelledby=${narrow ? 'dz-tab-settings' : nothing}
           ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}

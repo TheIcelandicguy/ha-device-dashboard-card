@@ -62,6 +62,7 @@ import { DEFAULT_TAB, isNarrow, liveAllowed, tabAfter, type DzTab, type TabEvent
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
+type PublishStatus = ReturnType<typeof publishedStatus>;
 type Mode = 'list' | 'new' | 'edit';
 type Prompt =
   | { kind: 'leave'; then: 'close' | 'list' }
@@ -706,37 +707,24 @@ export class HddDesigner extends LitElement {
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
-    const stateChip = html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
-    if (this._narrow) return this._renderEditNarrow(design, id, pubId, status, errors, stateChip);
+    if (this._narrow) return this._renderEditNarrow(design, id, pubId, status, errors);
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
       <header>
-        <button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>
-        <input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
-          @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>
+        ${this._backButton()}
+        ${this._nameInput(design)}
         <span class="id" title="Design id">${id}</span>
         <span class="sep" aria-hidden="true"></span>
-        <button type="button" class="undo" ?disabled=${!this._history.canUndo()} title="Undo (Ctrl+Z)"
-          @click=${() => this._undo()}>↶ Undo</button>
-        <button type="button" class="redo" ?disabled=${!this._history.canRedo()} title="Redo (Ctrl+Shift+Z)"
-          @click=${() => this._redo()}>↷ Redo</button>
-        ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
-        ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
+        ${this._historyButtons()}
+        ${this._statusChips(errors)}
         <span class="grow"></span>
         <div class="useon-wrap">
           ${this._useOnButton(status !== 'unpublished')}
           ${this._useOnPanel(status !== 'unpublished', pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
-        ${stateChip}
-        ${status === 'unpublished'
-          ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
-          : html`
-            ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
-              @click=${() => this._publish()}>Update published copy</button>` : nothing}
-            <button type="button" class="publish unpublish" ?disabled=${this._busy}
-              @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}
-        <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>
+        ${this._publishButtons(status, pubId)}
+        ${this._saveButton()}
         ${this._closeButton()}
       </header>
       <main class="edit">${this._renderWorkbench(design)}</main>`;
@@ -744,42 +732,75 @@ export class HddDesigner extends LitElement {
 
   /** The top bar below 700 px: back, the name (which shrinks) and Save on one
    *  line; everything else on a second that scrolls sideways, never a third. Use
-   *  on's panel opens under the bar, outside the scrolling line, which would clip it. */
-  private _renderEditNarrow(design: TileDesign, id: string, pubId: string, status: ReturnType<typeof publishedStatus>,
-    errors: number, stateChip: TemplateResult): TemplateResult {
+   *  on's panel opens under the bar, outside the scrolling line, which would clip it.
+   *  Both bars are built from the same pieces, so a button's rule cannot differ. */
+  private _renderEditNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
+    errors: number): TemplateResult {
     const name = designName(design, id);
-    const useOn = status !== 'unpublished';
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
       <header class="two-line">
         <div class="bar1">
-          <button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>
-          <input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
-            @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>
-          <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>
+          ${this._backButton()}
+          ${this._nameInput(design)}
+          ${this._saveButton()}
         </div>
         <div class="more">
           <span class="id" title="Design id">${id}</span>
-          <button type="button" class="undo" ?disabled=${!this._history!.canUndo()} title="Undo (Ctrl+Z)"
-            @click=${() => this._undo()}>↶ Undo</button>
-          <button type="button" class="redo" ?disabled=${!this._history!.canRedo()} title="Redo (Ctrl+Shift+Z)"
-            @click=${() => this._redo()}>↷ Redo</button>
-          ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
-          ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
-          <div class="useon-wrap">${this._useOnButton(useOn)}</div>
-          ${stateChip}
-          ${status === 'unpublished'
-            ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
-            : html`
-              ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
-                @click=${() => this._publish()}>Update published copy</button>` : nothing}
-              <button type="button" class="publish unpublish" ?disabled=${this._busy}
-                @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}
+          ${this._historyButtons()}
+          ${this._statusChips(errors)}
+          <div class="useon-wrap">${this._useOnButton(status !== 'unpublished')}</div>
+          ${this._publishButtons(status, pubId)}
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._useOnPanel(useOn, pubId)}</div>
+      <div class="useon-wrap useon-under">${this._useOnPanel(status !== 'unpublished', pubId)}</div>
       <main class="edit">${this._renderWorkbench(design)}</main>`;
+  }
+
+  // The edit bar's pieces, shared by the desktop and the phone bar.
+
+  private _backButton(): TemplateResult {
+    return html`<button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>`;
+  }
+
+  private _nameInput(design: TileDesign): TemplateResult {
+    return html`<input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
+      @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>`;
+  }
+
+  private _historyButtons(): TemplateResult {
+    const h = this._history;
+    return html`
+      <button type="button" class="undo" ?disabled=${!h?.canUndo()} title="Undo (Ctrl+Z)"
+        @click=${() => this._undo()}>↶ Undo</button>
+      <button type="button" class="redo" ?disabled=${!h?.canRedo()} title="Redo (Ctrl+Shift+Z)"
+        @click=${() => this._redo()}>↷ Redo</button>`;
+  }
+
+  /** The errors count, when there are any, and *unsaved*. */
+  private _statusChips(errors: number): TemplateResult {
+    return html`
+      ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
+      ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}`;
+  }
+
+  /** The state chip, then Publish — or Update published copy (when it differs)
+   *  and Unpublish. */
+  private _publishButtons(status: PublishStatus, pubId: string): TemplateResult {
+    return html`
+      <span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>
+      ${status === 'unpublished'
+        ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
+        : html`
+          ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
+            @click=${() => this._publish()}>Update published copy</button>` : nothing}
+          <button type="button" class="publish unpublish" ?disabled=${this._busy}
+            @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}`;
+  }
+
+  private _saveButton(): TemplateResult {
+    return html`<button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>`;
   }
 
   /**

@@ -953,13 +953,14 @@ try {
     await t.shot(PHONE_SHOT);
     console.log(`(phone screenshot saved to ${PHONE_SHOT})`);
   }
+  await chooseTab(t, 'preview');   // the preview is a tab on the phone: measure it shown
   const reach = await t.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const dlg = ${R}.querySelector('dialog');
     const sc = [dlg, ...dlg.querySelectorAll('*')].find(e => e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY));
     const set = ${WB}.shadowRoot.querySelector('hdd-dz-settings'); const prev = ${PV};
     return { vw: innerWidth, vh: innerHeight, scroller: !!sc, wide: Math.max(r(${WB}).right, r(prev).right) - innerWidth,
-      settingsBottom: r(set).bottom, previewBottom: r(prev).bottom, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : 0 }; })()`);
+      settingsBottom: r(set).bottom, previewBottom: r(prev).bottom, previewShown: prev.getClientRects().length > 0, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : 0 }; })()`);
   check('on the phone nothing is wider than the screen, and what is below the fold can be scrolled to',
-    reach.wide <= 0.5 && (reach.previewBottom <= reach.vh || (reach.scroller && reach.scrollMax > 0)), JSON.stringify(reach));
+    reach.previewShown && reach.wide <= 0.5 && (reach.previewBottom <= reach.vh || (reach.scroller && reach.scrollMax > 0)), JSON.stringify(reach));
 
   section('phone, touch: a part dragged just under the first line lands in a fresh Row');
   await chooseTab(t, 'outline');
@@ -1071,6 +1072,11 @@ try {
     const pn = await ph.evaluate(PANELS);
     const want = { parts: id === 'parts', outline: id === 'outline', settings: id === 'settings', preview: id === 'preview', selected: [id] };
     check(`the ${id} tab shows its panel and hides the others`, JSON.stringify(pn) === JSON.stringify(want), JSON.stringify(pn));
+    if (id !== 'preview') {
+      const named = await ph.evaluate(`(() => { const t = ${WR}.querySelector('[role="tab"][data-tab="${id}"]'); const p = ${WR}.getElementById(t.getAttribute('aria-controls'));
+        return { role: p?.getAttribute('role') ?? null, by: p?.getAttribute('aria-labelledby') ?? null, by2: p?.getAttribute('aria-labelledby') === t.id || (${JSON.stringify(id)} === 'parts' && !!p?.getAttribute('aria-labelledby')) }; })()`);
+      check(`…its panel is a named tabpanel`, named.role === 'tabpanel' && named.by2, JSON.stringify(named));
+    }
     const wide = await ph.evaluate(`(() => { const sc = ${SCROLLER} ?? ${R}.querySelector('.workbench'); const all = [${WB}, ${PV}, ...${WR}.querySelectorAll('*')].filter(e => e.getClientRects().length);
       return { right: Math.max(...all.map(e => e.getBoundingClientRect().right)), vw: innerWidth, sideways: sc.scrollWidth - sc.clientWidth }; })()`);
     check(`…and on ${id} nothing is wider than the screen`, wide.right <= wide.vw + 0.5 && wide.sideways <= 0, JSON.stringify(wide));
@@ -1120,12 +1126,22 @@ try {
   await sleep(300); await ph.evaluate(settle);
 
   section('phone layout: Settings clear the navigation bar; a focused field is scrolled into view');
+  // At 412 × 520 the Settings tab is taller than the screen even without the
+  // bottom padding, so "scrolled to the end" means something: the padding is
+  // what keeps the last control clear of a navigation bar.
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 520, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await ph.evaluate(settle);
   await ph.evaluate(`(() => { const sc = ${SCROLLER}; if (sc) sc.scrollTop = sc.scrollHeight; return 1; })()`);
   await ph.evaluate(settle);
   const lastCtl = await ph.evaluate(`(() => { const ctl = [...${SET}.querySelectorAll('select, input, button')].filter(e => e.getClientRects().length).at(-1);
-    const sc = ${SCROLLER}; return { bottom: ctl.getBoundingClientRect().bottom, vh: innerHeight, pad: sc ? getComputedStyle(sc).paddingBottom : null }; })()`);
+    const sc = ${SCROLLER}; return { bottom: ctl.getBoundingClientRect().bottom, vh: innerHeight, scroller: !!sc, scrolled: sc ? sc.scrollTop : 0,
+      pad: sc ? parseFloat(getComputedStyle(sc).paddingBottom) : 0 }; })()`);
+  check('(at 412 × 520 the Settings tab scrolls, and it was scrolled to the end)', lastCtl.scroller && lastCtl.scrolled > 0, JSON.stringify(lastCtl));
+  check('the scrolling column is padded at the bottom by at least 72 px (16 + 56)', lastCtl.pad >= 72, JSON.stringify(lastCtl));
   check('scrolled to the end, the last settings control is at least 56 px above the bottom of the screen',
     lastCtl.bottom <= lastCtl.vh - 56, JSON.stringify(lastCtl));
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await ph.evaluate(settle);
   await ph.evaluate(`(() => { const sc = ${SCROLLER}; if (sc) sc.scrollTop = 0; return 1; })()`);
   await ph.evaluate(settle);
   await ph.evaluate(`(() => { [...${SET}.querySelectorAll('select, input')].filter(e => e.getClientRects().length).at(-1).focus(); return 1; })()`);
