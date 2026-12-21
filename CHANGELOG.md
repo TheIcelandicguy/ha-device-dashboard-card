@@ -21,11 +21,14 @@ or comes from another release, the editor says so under the button and carries o
 
 - **Lists and new designs.** *My designs* and *On this dashboard*. A new design
   has a name, the kinds of device it is for, and starts from *Simple* (the name
-  and a switch) or *Blank*. The tile stacks its parts: a part added to it goes
+  and a switch, and for lights that dim a second line with a brightness slider)
+  or *Blank*. The tile stacks its parts: a part added to it goes
   under the first line, and a Row is one more line.
-- **The workbench.** Drag a row, a column, the name or room, a reading or a switch
+- **The workbench.** Drag a row, a column, the name or room, a reading, a switch
+  or a slider (brightness, position or temperature, where the devices have one)
   onto the tile; an amber line shows where it lands. Move parts by dragging,
-  select one to set its reading, unit, size, alignment, gap or grow, or turn a
+  select one to set its reading, unit, size, alignment, gap or grow, a slider's
+  role and its Min and Max, or turn a
   row, a column or the tile itself side by side or stacked (Direction), Delete to
   remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
@@ -45,7 +48,7 @@ or comes from another release, the editor says so under the button and carries o
   device, adding the design to that layer's list. Unpublish takes it off the card
   and out of every layer; the private copy stays. The designer changes no other
   setting of the card.
-- **Not in the designer yet:** the other parts (icon, bar, badge, slider, grid,
+- **Not in the designer yet:** the other parts (icon, bar, badge, grid,
   a repeat per channel), colours, `states` rules and starting from a built-in
   tile. Write those in YAML; the designer keeps them when it opens such a design.
 
@@ -88,6 +91,8 @@ More of what a design does:
 - **Colour and controls.** A state's colour reaches a bar's fill, an on toggle
   and a slider. Controls are named after their entity for screen readers, have
   a larger touch target for wall panels, and the error tile names the device.
+  A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
+  fills its row instead of keeping the browser's default width.
 - **The Conflicts panel** flags a type or device that picks a design whose
   `applies_to` leaves it out, a missing id inside a list (that id only), a
   card-wide design every view stops before with `none`, and a design called

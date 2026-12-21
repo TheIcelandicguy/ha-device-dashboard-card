@@ -3557,6 +3557,48 @@ try {
       eq('the outline still calls the column root "Tile"', bm.outlineOf(sd).map(o => o.label), ['Tile', 'Row', 'Name', 'Switch']);
     }
 
+    {
+      // Sliders: one per slider role the devices have, each usable where it lands.
+      const all = { device: ['online'], channel: ['state', 'brightness', 'cover', 'climate'], maxChannels: 1 };
+      const sl = upl.paletteFor(all, 1).filter(p => p.node.type === 'slider');
+      eq('a slider part for each slider role the devices have, under Control',
+        sl.map(p => [p.id, p.label, p.group, p.node.role]),
+        [['slider-brightness', 'Brightness slider', 'control', 'brightness'], ['slider-cover', 'Position slider', 'control', 'cover'],
+          ['slider-climate', 'Temperature slider', 'control', 'climate']]);
+      ok('…each carries grow 1, so it takes the room a row has spare', sl.every(p => p.node.style?.grow === 1));
+      const kindsFor = { brightness: ['dimmer', 'rgb'], cover: ['cover'], climate: ['climate'] };
+      const badSl = [];
+      let tried = 0;
+      for (const p of sl) {
+        for (const kind of kindsFor[p.node.role]) {
+          if (!h.ALL_PROFILES.includes(kind)) badSl.push(`${kind} is not a profile`);
+          tried++;
+          for (const root of [{ type: 'row', children: [{ type: 'text', source: 'name' }, p.node] },
+            { type: 'column', children: [{ type: 'row', children: [p.node] }, p.node] }, p.node]) {
+            const v = dv.validateDesign({ name: 'x', applies_to: [kind], root });
+            if (!v.ok) badSl.push(`${p.id}/${kind}: ${v.errors[0].message}`);
+          }
+        }
+      }
+      ok('every slider part passes validateDesign inside a design for a kind that has the role', tried === 4 && badSl.length === 0, badSl.join('; '));
+      ok('…and the roles are exactly the ones the validator lets a slider drive', ['power', 'state', 'temperature'].every(r =>
+        !dv.validateDesign({ root: { type: 'slider', role: r } }).ok) && upl.SLIDERS.every(x => dv.validateDesign({ root: { type: 'slider', role: x.role } }).ok));
+      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles, 1).some(p => p.node.type === 'slider'), false);
+      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }, 1).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
+      ok('a cover-only fleet gets no "nothing to bind" note', upl.paletteNote({ device: ['online'], channel: ['cover'], maxChannels: 1 }) === undefined);
+
+      const dimR = { device: ['online'], channel: ['state', 'brightness'], maxChannels: 1 };
+      eq('simpleDesign with brightness: a second line holding the brightness slider',
+        upl.simpleDesign('Loftljós', ['dimmer'], dimR).root.children,
+        [{ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] },
+          { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'slider', role: 'brightness', style: { grow: 1 } }] }]);
+      const badD = h.ALL_PROFILES.filter(p => !dv.validateDesign(upl.simpleDesign('Ljós', [p], dimR)).ok);
+      ok('…valid for every profile', badD.length === 0, badD.join(', '));
+      eq('…and a fleet without brightness keeps the one line', upl.simpleDesign('Rofi', ['relay'], roles).root.children.length, 1);
+      eq('the outline calls the starter\'s parts by name', bm.outlineOf(upl.simpleDesign('Loftljós', ['dimmer'], dimR)).map(o => o.label),
+        ['Tile', 'Row', 'Name', 'Switch', 'Row', 'Brightness slider']);
+    }
+
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
     eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
     ok('newDesignId(\'None\', []) is never none', upl.newDesignId('None', []) !== 'none');
@@ -4396,6 +4438,29 @@ try {
     eq('value roles: what the devices have, readings first, no input', bm.valueRoles(roles), ['power', 'battery', 'state', 'online']);
     eq('…plus the node\'s own role when the devices lack it', bm.valueRoles(roles, 'energy'), ['power', 'battery', 'state', 'online', 'energy']);
     eq('toggle roles', [bm.toggleRoles(roles), bm.toggleRoles({ device: [], channel: [], maxChannels: 0 }, 'state')], [['state', 'input'], ['state']]);
+    eq('slider roles: the slider roles the devices have, the node\'s own kept',
+      [bm.sliderRoles({ device: [], channel: ['state', 'brightness', 'climate'], maxChannels: 1 }), bm.sliderRoles(roles), bm.sliderRoles(roles, 'cover')],
+      [['brightness', 'climate'], [], ['cover']]);
+    eq('slider labels, as the palette names them',
+      [bm.nodeLabel({ type: 'slider', role: 'brightness' }), bm.nodeLabel({ type: 'slider', role: 'cover' }),
+        bm.nodeLabel({ type: 'slider', role: 'climate', channel: 2 }), bm.nodeLabel({ type: 'slider' })],
+      ['Brightness slider', 'Position slider', 'Temperature slider 2', 'Slider']);
+    eq('slider Min / Max defaults: 0–100, a thermostat its own',
+      [bm.sliderBoundDefault('brightness', 'min'), bm.sliderBoundDefault('cover', 'max'), bm.sliderBoundDefault('climate', 'min')],
+      ['0', '100', "The thermostat's own"]);
+    eq('slider Min / Max patch: a number sets it, empty or junk clears it',
+      [bm.sliderBoundPatch('min', ' 10 '), bm.sliderBoundPatch('max', '22.5'), bm.sliderBoundPatch('min', ''), bm.sliderBoundPatch('max', 'abc')],
+      [{ min: 10 }, { max: 22.5 }, { min: undefined }, { max: undefined }]);
+    {
+      const yaml = D({ type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'slider', role: 'brightness', orientation: 'vertical', channel: 1, min: 5 }] });
+      const r1 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('max', '80'));
+      eq('a Max edit keeps what YAML wrote that the panel does not show', r1.ok && r1.design.root.children[1],
+        { type: 'slider', role: 'brightness', orientation: 'vertical', channel: 1, min: 5, max: 80 });
+      const r2 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('max', '3'));
+      ok('a Max under Min is refused by the validator, not written', !r2.ok);
+      const r3 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('min', ''));
+      eq('clearing Min removes the key', r3.ok && 'min' in r3.design.root.children[1], false);
+    }
     eq('a style change merges into the node\'s style', bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'align', 'center'), { style: { gap: 8, align: 'center' } });
     ok('…and clearing its last key removes the style', (() => { const p = bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'gap', undefined); return 'style' in p && p.style === undefined; })());
     {

@@ -24,7 +24,7 @@ import type {
   DesignNode, DesignRole, DesignStyle, HADeviceDashboardConfig, TileDesign,
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
-import type { AvailableRoles } from './palette';
+import { SLIDERS, type AvailableRoles } from './palette';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -280,7 +280,10 @@ export function nodeLabel(node: DesignNode | undefined): string {
     }
     case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : 'Value';
     case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
-    case 'slider': return 'Slider';
+    case 'slider': {
+      const named = SLIDERS.find(sl => sl.role === node.role);
+      return named ? `${named.label}${ch}` : 'Slider';
+    }
     case 'bar': return 'Bar';
     case 'badge': return 'Badge';
     case 'icon': return 'Icon';
@@ -333,6 +336,30 @@ export function toggleRoles(roles: AvailableRoles, current?: DesignRole): Design
   const out = (['state', 'input'] as DesignRole[]).filter(r => has(roles, r));
   if (current && !out.includes(current)) out.push(current);
   return out;
+}
+
+/** Roles a slider can drive: brightness, position, temperature, where the
+ *  devices have them. The node's own role is kept, as for a value. */
+export function sliderRoles(roles: AvailableRoles, current?: DesignRole): DesignRole[] {
+  const out = SLIDERS.map(sl => sl.role).filter(r => has(roles, r));
+  if (current && !out.includes(current)) out.push(current);
+  return out;
+}
+
+/** What a slider's Min / Max fields show as their default, by role: the card
+ *  draws brightness and a cover's position over 0–100, and a thermostat over its
+ *  own range (`sliderRange` in render.ts). */
+export function sliderBoundDefault(role: DesignRole | undefined, key: 'min' | 'max'): string {
+  if (role === 'climate') return "The thermostat's own";
+  return key === 'min' ? '0' : '100';
+}
+
+/** The patch a slider's Min or Max field makes: a number sets it, an empty or
+ *  unreadable field clears it (back to the default). */
+export function sliderBoundPatch(key: 'min' | 'max', raw: string): Partial<DesignNode> {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  return { [key]: t === '' || !Number.isFinite(v) ? undefined : v };
 }
 
 /**

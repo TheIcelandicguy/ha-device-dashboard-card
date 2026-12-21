@@ -905,7 +905,7 @@ something is not saved.
 
 - **New design** asks for a name and the kinds of device it is for (only kinds you
   have can be picked), and starts from *Simple* (the name and, where there is one,
-  a switch) or *Blank*. The tile stacks its parts top to bottom: a part added to
+  a switch, with a brightness slider under them for lights that dim) or *Blank*. The tile stacks its parts top to bottom: a part added to
   it goes under what is there, and a **Row** is one more line of parts side by
   side.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
@@ -925,8 +925,11 @@ something is not saved.
   is opened.
 
 **What it can do so far.** The parts are a row, a column, the name or the room as
-text, a reading as a value (with its unit and size), and a switch. The other parts
-(icon, bar, badge, slider, grid, a repeat per channel), colours, `states` rules,
+text, a reading as a value (with its unit and size), a switch, and a slider for
+brightness, a cover's position or a thermostat's temperature — offered when the
+devices have one — with its own Min and Max (empty: 0–100, or the thermostat's
+own range). A slider takes the room its line has spare. The other parts
+(icon, bar, badge, grid, a repeat per channel), colours, `states` rules,
 and starting from one of the built-in tiles are not in the designer yet: add them
 in YAML. A design that has them still opens, and the designer keeps them.
 

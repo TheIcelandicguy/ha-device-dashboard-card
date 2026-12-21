@@ -12,7 +12,8 @@
  * Every node here passes `validateDesign` on its own and inside a row: a
  * container must have a child, so the Row and Column parts carry a spacer. They
  * also carry the gap (and the Row the centring) of the Simple start's row, so
- * parts put into them do not touch.
+ * parts put into them do not touch. A slider carries `grow: 1`: it has no width
+ * of its own worth the name, so in a row it takes the room the row has spare.
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -71,6 +72,16 @@ const READINGS: ReadonlyArray<{ role: DesignRole; label: string }> = [
   { role: 'signal', label: 'Signal' },
 ];
 
+/** Roles a slider drives (the validator's `SLIDER_ROLES`), in palette order. */
+export const SLIDERS: ReadonlyArray<{ role: DesignRole; label: string }> = [
+  { role: 'brightness', label: 'Brightness slider' },
+  { role: 'cover', label: 'Position slider' },
+  { role: 'climate', label: 'Temperature slider' },
+];
+
+/** A slider for `role`, as the palette and the Simple start put it down. */
+const sliderNode = (role: DesignRole): DesignNode => ({ type: 'slider', role, style: { grow: 1 } });
+
 function has(roles: AvailableRoles, role: DesignRole): boolean {
   return (roles.device as string[]).includes(role) || (roles.channel as string[]).includes(role);
 }
@@ -94,6 +105,9 @@ export function paletteFor(roles: AvailableRoles, slice: 1): PaletteItem[] {
   }
   if (has(roles, 'state')) items.push({ id: 'switch', label: 'Switch', group: 'control', node: { type: 'toggle', role: 'state' } });
   if (has(roles, 'input')) items.push({ id: 'input', label: 'Input button', group: 'control', node: { type: 'toggle', role: 'input' } });
+  for (const { role, label } of SLIDERS) {
+    if (has(roles, role)) items.push({ id: `slider-${role}`, label, group: 'control', node: sliderNode(role) });
+  }
   return items;
 }
 
@@ -104,22 +118,26 @@ export function paletteNote(roles: AvailableRoles): string | undefined {
   if (roles.device.length === 0 && roles.channel.length === 0) {
     return 'No device of the chosen types is on this dashboard, so only layout parts and the name and room are offered.';
   }
-  const offersMore = READINGS.some(r => has(roles, r.role)) || has(roles, 'state') || has(roles, 'input');
+  const offersMore = READINGS.some(r => has(roles, r.role)) || SLIDERS.some(r => has(roles, r.role))
+    || has(roles, 'state') || has(roles, 'input');
   return offersMore ? undefined
     : 'None of the chosen devices has a reading or a switch, so only layout parts and the name and room are offered.';
 }
 
 /** The design a new one starts from: the tile stacks its parts top to bottom (a
  *  column), and its first line is a row with the device's name and, when the
- *  devices have an on/off, its switch. A part added to the tile goes under that
- *  line; a Row is one more line. */
+ *  devices have an on/off, its switch. When they have a brightness, a second
+ *  line holds its slider, so a new dimmer design can dim from the start. A part
+ *  added to the tile goes under those lines; a Row is one more line. */
 export function simpleDesign(name: string, profiles: DeviceProfile[], roles: AvailableRoles): TileDesign {
   const children: DesignNode[] = [{ type: 'text', source: 'name', style: { grow: 1 } }];
   if (has(roles, 'state')) children.push({ type: 'toggle', role: 'state' });
+  const lines: DesignNode[] = [{ type: 'row', style: { ...ROW_STYLE }, children }];
+  if (has(roles, 'brightness')) lines.push({ type: 'row', style: { ...ROW_STYLE }, children: [sliderNode('brightness')] });
   return {
     name,
     applies_to: [...(profiles ?? [])],
-    root: { type: 'column', style: { gap: GAP }, children: [{ type: 'row', style: { ...ROW_STYLE }, children }] },
+    root: { type: 'column', style: { gap: GAP }, children: lines },
   };
 }
 

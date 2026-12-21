@@ -7,6 +7,9 @@
  *   npm run check:designer -- --shot <file.png> [--dpr 2]
  *                            also save the designer (workbench + preview) at
  *                            1280×800, after a part was dropped on the tile
+ *   npm run check:designer -- --slider-shot <file.png>
+ *                            also save the designer at 412×915 with a dimmer
+ *                            design and its Brightness slider
  *   npm run check:designer -- --phone-shot <file.png>
  *                            also save the designer at 412×915 (a phone, touch
  *                            input) after the phone section's Row and values
@@ -34,7 +37,9 @@
  * neither designer card shows the card's notices; on a phone with touch input, a
  * Simple design given a Row and two values (the Row goes under the first line,
  * the values keep a gap, no placeholder is left) and a touch drag into a fresh
- * Row; Direction turning a one-line design into a stacked one; the layout at
+ * Row; a dimmer design and its Brightness slider (the Simple start's slider
+ * line, a tap and a drag into the first line, its settings, drags on the inert
+ * tiles, and Live controls); Direction turning a one-line design into a stacked one; the layout at
  * 1280 and 900 px;
  * and that the whole session makes no service call while Live controls is off.
  *
@@ -54,6 +59,7 @@ const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const SHOT = opt('--shot');
 const PHONE_SHOT = opt('--phone-shot');
+const SLIDER_SHOT = opt('--slider-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const HTTP_PORT = 8791;
@@ -96,6 +102,7 @@ function fakeFleet(fan = false) {
     una: dev('una', 'Bílskúr relay', 'Shelly Plus 1PM', 'bilskur', 24),
     loose: dev('loose', 'Laus relay', 'Shelly Plus 1PM', null, 25),
     dim: dev('dim', 'Herbergi dimmer', 'Shelly Plus Wall Dimmer', 'herbergi', 26),
+    loft: dev('loft', 'Stofa loftljós', 'Shelly Plus Wall Dimmer', 'stofa', 29),
     ht: dev('ht', 'Baðherbergi H&T', 'Shelly Plus H&T', 'bad', 27),
     // Not a Shelly: in Shelly mode the card would say "1 more device…" — the
     // discovery notice the designer's cards must not show.
@@ -117,6 +124,8 @@ function fakeFleet(fan = false) {
     ['switch.laus_relay_switch_0', 'loose', st('off', { friendly_name: 'Laus relay' })],
     ['sensor.laus_relay_switch_0_power', 'loose', W(3)],
     ['light.herbergi_dimmer_light_0', 'dim', st('on', { friendly_name: 'Herbergi dimmer', brightness: 128,
+      supported_color_modes: ['brightness'], color_mode: 'brightness', supported_features: 0 })],
+    ['light.stofa_loftljos_light_0', 'loft', st('on', { friendly_name: 'Stofa loftljós', brightness: 110,
       supported_color_modes: ['brightness'], color_mode: 'brightness', supported_features: 0 })],
     ['sensor.badherbergi_ht_temperature', 'ht', st('21.4', { device_class: 'temperature', unit_of_measurement: '°C' })],
     ['sensor.badherbergi_ht_humidity', 'ht', st('48', { device_class: 'humidity', unit_of_measurement: '%' })],
@@ -885,6 +894,158 @@ try {
   check('no service call on the phone', (await actuations(t)).length === 0, JSON.stringify(await actuations(t)));
   check('no uncaught exception on the phone', t.errors.length === 0, JSON.stringify(t.errors));
   await t.close();
+
+  {
+  section('a dimmer (412 × 915, touch): the Simple start has a Brightness slider line, and a tap adds one');
+  const m = await newPage('dist', CONFIG, [412, 915]);
+  await m.phone();
+  await openDesigner(m);
+  await click(m, R, '.new-design');
+  await setInput(m, R, '#dz-new-name', 'Loftljós');
+  await click(m, R, '.pill[data-kind="dimmer"]');
+  await click(m, R, '.create');
+  await sleep(300); await m.evaluate(settle);
+  const md0 = await design(m);
+  check('the Simple start for a dimmer: the name + switch line, then a line holding the brightness slider',
+    JSON.stringify(kinds(md0)) === '["row","row"]' && JSON.stringify(lineKinds(md0)) === '["text:name","toggle:state"]'
+    && JSON.stringify(md0.root.children[1].children) === '[{"type":"slider","role":"brightness","style":{"grow":1}}]', JSON.stringify(md0.root));
+  const dimParts = await m.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(b => [b.dataset.part, b.textContent.trim()])`);
+  check('the palette offers "Brightness slider" under Control, and no position or temperature slider',
+    dimParts.some(([id, l]) => id === 'slider-brightness' && l === 'Brightness slider') && !dimParts.some(([id]) => id === 'slider-cover' || id === 'slider-climate')
+    && await m.evaluate(`!!${WR}.querySelector('[data-part="slider-brightness"]')?.closest('section, div, ul')`), JSON.stringify(dimParts));
+  const sliderEl = (q, path) => q.evaluate(`(() => { const el = ${BCARD}.shadowRoot.querySelector('input.dz-slider[data-p="${path}"]');
+    if (!el) return null; const r = el.getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x, y: r.y, disabled: el.disabled }; })()`);
+  const s1 = await sliderEl(m, 'root.children.1.children.0');
+  check('the workbench tile draws the starter\'s slider with a real width (≥ 60 px) and height', !!s1 && s1.w >= 60 && s1.h >= 8, JSON.stringify(s1));
+  const line1 = (await rectsOf(m, 'root.children.1'))[0];
+  check('…its grow reaches the line: it fills at least 90% of it (a control\'s wrapper used to keep the browser\'s width)',
+    !!s1 && !!line1 && s1.w >= line1.w * 0.9, JSON.stringify({ s1, line1 }));
+  await m.touch.tap(await centre(m, `${WR}.querySelector('[data-part="slider-brightness"]')`));
+  await m.evaluate(settle); await sleep(200); await m.evaluate(settle);
+  const md1 = await design(m);
+  check('a tap on "Brightness slider" adds a slider node with the brightness role, under the lines',
+    JSON.stringify(md1.root.children[2]) === '{"type":"slider","role":"brightness","style":{"grow":1}}', JSON.stringify(md1.root));
+  const s2 = await sliderEl(m, 'root.children.2');
+  const l0 = (await rectsOf(m, 'root.children.1'))[0];
+  check('…drawn under the slider line, at least 60 px wide', !!s2 && !!l0 && s2.w >= 60 && s2.y >= l0.y + l0.h - 0.5, JSON.stringify({ s2, l0 }));
+  check('the outline and the settings call it "Brightness slider"',
+    (await m.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].map(e => e.textContent.trim())`)).filter(t => t === 'Brightness slider').length === 2
+    && (await text(m, SET, 'h4')) === 'Brightness slider', JSON.stringify([await text(m, SET, 'h4')]));
+  const mset = await m.evaluate(`(() => { const r = ${SET}.querySelector('#dz-set-role'); const mn = ${SET}.querySelector('#dz-set-min'); const mx = ${SET}.querySelector('#dz-set-max');
+    return { label: r && ${SET}.querySelector('label[for="dz-set-role"]').textContent.trim(), role: r?.value, opts: r ? [...r.options].map(o => o.textContent.trim()) : null,
+      min: mn?.placeholder, max: mx?.placeholder, grow: ${SET}.querySelector('#dz-set-grow')?.value }; })()`);
+  check('its settings: Drives Brightness (the only slider role a dimmer has), Min 0 and Max 100 by default, Grow 1',
+    JSON.stringify(mset) === '{"label":"Drives","role":"brightness","opts":["Brightness"],"min":"0","max":"100","grow":"1"}', JSON.stringify(mset));
+  const tap0 = await m.evaluate('window.__calls.length');
+  await setInput(m, SET, '#dz-set-min', '10', 'change');
+  await sleep(150); await m.evaluate(settle);
+  const md2 = await design(m);
+  check('Min 10 is written to the node, keeping its role and grow', JSON.stringify(md2.root.children[2]) === '{"type":"slider","role":"brightness","style":{"grow":1},"min":10}', JSON.stringify(md2.root.children[2]));
+  check('…and the tile draws it from 10', (await m.evaluate(`${BCARD}.shadowRoot.querySelector('input.dz-slider[data-p="root.children.2"]')?.min`)) === '10');
+  await click(m, R, '.undo');
+  check('one Undo takes Min away again', JSON.stringify((await design(m)).root.children[2]) === '{"type":"slider","role":"brightness","style":{"grow":1}}');
+  const mw = await m.evaluate(`(() => { const w = ${R}.querySelector('.workbench') ?? ${WB}; const t = ${BCARD}.shadowRoot.querySelector('input.dz-slider[data-p="root.children.2"]').getBoundingClientRect();
+    return { vw: innerWidth, right: t.right, left: t.left, tile: ${BCARD}.getBoundingClientRect().right }; })()`);
+  check('on the phone the slider stays inside the tile and the screen', mw.left >= 0 && mw.right <= mw.tile + 0.5 && mw.right <= mw.vw, JSON.stringify(mw));
+  if (SLIDER_SHOT) {
+    await m.evaluate(`${BCARD}.scrollIntoView({ block: 'start' })`);
+    await m.evaluate(settle);
+    await m.shot(SLIDER_SHOT);
+    console.log(`(slider screenshot saved to ${SLIDER_SHOT})`);
+  }
+  check('no call on the phone', (await m.evaluate('window.__calls.length')) === tap0 && (await actuations(m)).length === 0, JSON.stringify(await actuations(m)));
+  check('no uncaught exception on the phone', m.errors.length === 0, JSON.stringify(m.errors));
+  await m.close();
+
+  section('a dimmer (desktop, pointer): a Brightness slider dragged into the first line; inert tiles; Live controls');
+  const k = await newPage('dist');
+  await openDesigner(k);
+  await click(k, R, '.new-design');
+  await setInput(k, R, '#dz-new-name', 'Dimmir');
+  await click(k, R, '.pill[data-kind="dimmer"]');
+  await click(k, R, '.create');
+  await sleep(300); await k.evaluate(settle);
+  const sw = (await rectsOf(k, 'root.children.0.children.1'))[0];
+  await k.drag(await centre(k, `${WR}.querySelector('[data-part="slider-brightness"]')`), { x: sw.x - 3, y: sw.y + sw.h / 2 }, { steps: 12 });
+  await k.evaluate(settle); await sleep(200); await k.evaluate(settle);
+  const kd = await design(k);
+  check('a drag puts a brightness slider into the first line, before the switch',
+    JSON.stringify(lineKinds(kd)) === '["text:name","slider:brightness","toggle:state"]', JSON.stringify(kd.root.children[0]));
+  const inRow = await sliderEl(k, 'root.children.0.children.1');
+  const under = await sliderEl(k, 'root.children.1.children.0');
+  check('…drawn at least 60 px wide inside the line', !!inRow && inRow.w >= 60, JSON.stringify(inRow));
+  const kline = (await rectsOf(k, 'root.children.1'))[0];
+  check('…and the slider line under it too, filling that line', !!under && !!kline && under.w >= 60 && under.w >= kline.w * 0.9, JSON.stringify({ under, kline }));
+  check('the settings show the slider\'s', (await text(k, SET, 'h4')) === 'Brightness slider' && await k.evaluate(`!!${SET}.querySelector('#dz-set-min') && !!${SET}.querySelector('#dz-set-max')`),
+    await text(k, SET, 'h4'));
+
+  // A slider YAML wrote with a field the panel does not show keeps it.
+  check('(nothing has been called yet)', (await actuations(k)).length === 0, JSON.stringify(await actuations(k)));
+  const before = JSON.stringify(await design(k));
+  const bs = await sliderEl(k, 'root.children.1.children.0');
+  await k.drag({ x: bs.x + 6, y: bs.y + bs.h / 2 }, { x: bs.x + bs.w - 6, y: bs.y + bs.h / 2 }, { steps: 10 });
+  await k.evaluate(settle); await sleep(200); await k.evaluate(settle);
+  check('a drag along the slider on the inert workbench tile makes no service call and moves no part',
+    (await actuations(k)).length === 0 && JSON.stringify(await design(k)) === before, JSON.stringify(await actuations(k)));
+  const pvSlider = `${PCARD}.shadowRoot.querySelector('input.dz-slider[data-p="root.children.1.children.0"]')`;
+  const dragPreview = async () => {
+    const r = await centre(k, pvSlider);
+    await k.drag({ x: r.l + 6, y: r.y }, { x: r.l + r.w * 0.25, y: r.y }, { steps: 10 });
+    await k.evaluate(settle);
+    return r;
+  };
+  const pv0 = await k.evaluate(`${pvSlider}?.value`);
+  const pr0 = await dragPreview();
+  check('the preview draws the slider (≥ 60 px), and a drag on it while inert makes no call and moves nothing',
+    !!pr0 && pr0.w >= 60 && (await actuations(k)).length === 0 && (await k.evaluate(`${pvSlider}.value`)) === pv0,
+    JSON.stringify({ pr0, calls: await actuations(k) }));
+  await k.evaluate(`(() => { const c = ${PR}.querySelector('#dz-live'); c.click(); return 1; })()`);
+  await k.evaluate(settle);
+  await dragPreview();
+  await sleep(150);
+  const kl = await actuations(k);
+  check('Live controls on: a drag on the preview slider reaches the service spy with a brightness call',
+    kl.length >= 1 && kl.every(c => c.domain === 'light' && c.service === 'turn_on' && /^light\.(herbergi_dimmer|stofa_loftljos)_light_0$/.test(c.data?.entity_id)
+      && typeof c.data?.brightness_pct === 'number'), JSON.stringify(kl));
+  await k.evaluate(`(() => { const c = ${PR}.querySelector('#dz-live'); c.click(); return 1; })()`);
+  await k.evaluate(settle);
+  await k.evaluate('window.__calls = window.__calls.filter(c => c.kind !== "service")');
+  await dragPreview();
+  check('…off again: the same drag makes no call', (await actuations(k)).length === 0, JSON.stringify(await actuations(k)));
+  check('no uncaught exception on the page', k.errors.length === 0, JSON.stringify(k.errors));
+  await k.close();
+
+  section('a slider written in YAML keeps what the panel does not show; a relay-only kind offers no slider');
+  const yCfg = { ...CONFIG, designs: { lodrett: { name: 'Lóðrétt', applies_to: ['dimmer'], root: { type: 'row', children: [
+    { type: 'text', source: 'name' }, { type: 'slider', role: 'brightness', orientation: 'vertical', min: 5 }] } } } };
+  const y = await newPage('dist', yCfg);
+  await openDesigner(y);
+  await click(y, R, '.dash .row[data-id="lodrett"] .open');
+  await sleep(300); await y.evaluate(settle);
+  await click(y, WR, '.outline [data-path="root.children.1"]');
+  check('(the settings show its Min, 5)', (await y.evaluate(`${SET}.querySelector('#dz-set-min')?.value`)) === '5');
+  await setInput(y, SET, '#dz-set-max', '80', 'change');
+  await sleep(150); await y.evaluate(settle);
+  check('editing Max keeps its orientation and Min', JSON.stringify((await design(y)).root.children[1]) === '{"type":"slider","role":"brightness","orientation":"vertical","min":5,"max":80}',
+    JSON.stringify((await design(y)).root.children[1]));
+  await setInput(y, SET, '#dz-set-max', '3', 'change');
+  await sleep(150); await y.evaluate(settle);
+  check('a Max under Min is refused, and the design keeps 80', (await design(y)).root.children[1].max === 80, JSON.stringify((await design(y)).root.children[1]));
+  check('no call', (await actuations(y)).length === 0);
+  await y.close();
+  const rl = await newPage('dist');
+  await openDesigner(rl);
+  await click(rl, R, '.new-design');
+  await setInput(rl, R, '#dz-new-name', 'Bara rofi');
+  await click(rl, R, '.pill[data-kind="relay"]');
+  await click(rl, R, '.create');
+  await sleep(300); await rl.evaluate(settle);
+  const rparts = await rl.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(b => b.dataset.part)`);
+  check('a relay design offers no slider part, and its Simple start has no slider line',
+    rparts.includes('switch') && !rparts.some(id => id.startsWith('slider')) && JSON.stringify(kinds(await design(rl))) === '["row"]', JSON.stringify(rparts));
+  await rl.close();
+
+  }
 
   section('Direction: a design made as one line is turned to stack');
   const lineCfg = { ...CONFIG, designs: { lina: { name: 'Lína', applies_to: ['relay'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [

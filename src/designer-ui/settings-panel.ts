@@ -5,6 +5,10 @@
  * - text: what it shows (name, room, model or its own text) and its size
  * - value: the role it reads (among those the devices have), its unit, its size
  * - toggle: the role it drives
+ * - slider: the role it drives (brightness, position, temperature) and its Min
+ *   and Max — the format's only slider fields besides orientation. There is no
+ *   step: the card uses 1, or a thermostat's own. Fields the panel does not show
+ *   (orientation, channel) are kept, since a patch names only what it changes.
  * - row, column: direction (side by side or stacked — the tile's own one too,
  *   so a design started as one line can be made to stack), then as below
  * - row, column, grid, each: gap, align, justify
@@ -29,7 +33,10 @@ import { property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
-import { directionOf, isContainer, nodeLabel, roleLabel, stylePatch, textBindingNote, toggleRoles, valueRoles } from './bench-model';
+import {
+  directionOf, isContainer, nodeLabel, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch,
+  textBindingNote, toggleRoles, valueRoles,
+} from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
 const SIZES: ReadonlyArray<NonNullable<DesignStyle['size']>> = ['xs', 's', 'm', 'l', 'xl'];
@@ -92,11 +99,11 @@ export class HddDzSettings extends LitElement {
       v => this._style('size', v as DesignStyle['size']));
   }
 
-  private _roleSelect(n: DesignNode, roles: DesignRole[]): TemplateResult {
+  private _roleSelect(n: DesignNode, roles: DesignRole[], label = 'Reads'): TemplateResult {
     if (n.entity !== undefined && n.role === undefined) {
       return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>`;
     }
-    return this._select('dz-set-role', 'Reads', n.role, roles.map(r => ({ value: r, label: roleLabel(r) })),
+    return this._select('dz-set-role', label, n.role, roles.map(r => ({ value: r, label: roleLabel(r) })),
       v => { if (v) this._patch({ role: v as DesignRole }); }, false);
   }
 
@@ -133,6 +140,20 @@ export class HddDzSettings extends LitElement {
       ${this._size(n)}`;
   }
 
+  private _sliderBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    const bound = (key: 'min' | 'max', label: string) => html`
+      <div class="field">
+        <label for="dz-set-${key}">${label}</label>
+        <input id="dz-set-${key}" type="number" step="any" placeholder=${sliderBoundDefault(n.role, key)}
+          .value=${live(n[key] === undefined ? '' : String(n[key]))}
+          @change=${(e: Event) => this._patch(sliderBoundPatch(key, (e.target as HTMLInputElement).value))}>
+      </div>`;
+    return html`
+      ${this._roleSelect(n, sliderRoles(roles, n.role), 'Drives')}
+      ${bound('min', 'Min')}
+      ${bound('max', 'Max')}`;
+  }
+
   private _containerBody(n: DesignNode): TemplateResult {
     const gap = n.style?.gap;
     const dir = directionOf(n);
@@ -164,6 +185,7 @@ export class HddDzSettings extends LitElement {
     if (n.type === 'text') body = this._textBody(n);
     else if (n.type === 'value') body = this._valueBody(n, roles);
     else if (n.type === 'toggle') body = this._roleSelect(n, toggleRoles(roles, n.role));
+    else if (n.type === 'slider') body = this._sliderBody(n, roles);
     else if (isContainer(n)) body = this._containerBody(n);
     return html`
       <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n)}" @submit=${(e: Event) => e.preventDefault()}>

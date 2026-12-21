@@ -328,8 +328,12 @@ src/
                         dirty() against the design last marked saved.
   designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
                         chosen devices), paletteFor / paletteNote (the parts
-                        that can be dropped, or why only layout and text),
-                        simpleDesign (the starter) and newDesignId. Pure.
+                        that can be dropped — row, column, name, room, values,
+                        switch, input button, and a brightness / position /
+                        temperature slider where the devices have that role —
+                        or why only layout and text), simpleDesign (the
+                        starter; a brightness slider line for dimmable
+                        devices) and newDesignId. Pure.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one. Pure.
   designer-ui/store.ts  createUserStore, the DesignStore for designs not yet

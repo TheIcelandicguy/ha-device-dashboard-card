@@ -125,10 +125,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   drag and drop, undo / redo, keyboard, settings, pins, Save / Publish / Use on
   (No room included), the preview and Live controls (zero service calls while
   off), both notices hushed, a phone (412×915, touch input: Row and two values
-  on a Simple design, a touch drag into a fresh Row), Direction, and the
+  on a Simple design, a touch drag into a fresh Row), a dimmer design's
+  Brightness slider (starter line, tap and drag, widths in a row and a column,
+  settings, zero calls from drags on the inert tiles, a brightness call with Live
+  controls on), Direction, and the
   1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
-  the phone's. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
+  the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -236,7 +239,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
-  `palette.ts` (what can be dropped for the chosen devices' roles, the starter
+  `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
+  name, room, values, switch, input button and a slider per slider role
+  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`) — the starter
   design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
   preview on), `store.ts` (private designs: the user's HA storage, then
   localStorage) and `config-ops.ts` (publish, unpublish, Use on).
@@ -590,7 +595,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   takes the emptied containers with it in one edit (the root keeps a spacer),
   and the first real part dropped into a fresh Row / Column replaces its spacer.
   **Both starters have a `column` root** — the tile stacks; Simple's first child
-  is the row of name and switch, Blank is a column holding one spacer — so a part
+  is the row of name and switch (and, when the devices have `brightness`, a
+  second row holding the brightness slider), Blank is a column holding one spacer — so a part
   added with nothing selected goes *under* the first line and a Row is one more
   line. They used to have a row root, which made everything, a new Row included,
   continue along one line. The palette's Row / Column carry `gap: 8` (the Row also
@@ -602,6 +608,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   **Direction** setting (Side by side / Stacked): a `type` patch the workbench sends
   through `setDirection`, one undo step, children and style kept; a grid or an
   `each` has none. That is how a design made with a row root is fixed.
+  A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
+  empty clears) — the format has no `step` (1, or the thermostat's own) — and a
+  YAML-only `orientation` or `channel` survives an edit, since a patch names only
+  what it changes. A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
+  puts its `grow` on the wrapper too; on the control alone it never reached the
+  row, and a slider kept the browser's ~130 px.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
