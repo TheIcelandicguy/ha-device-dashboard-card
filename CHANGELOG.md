@@ -21,10 +21,12 @@ or comes from another release, the editor says so under the button and carries o
 
 - **Lists and new designs.** *My designs* and *On this dashboard*. A new design
   has a name, the kinds of device it is for, and starts from *Simple* (the name
-  and a switch) or *Blank*.
+  and a switch) or *Blank*. The tile stacks its parts: a part added to it goes
+  under the first line, and a Row is one more line.
 - **The workbench.** Drag a row, a column, the name or room, a reading or a switch
   onto the tile; an amber line shows where it lands. Move parts by dragging,
-  select one to set its reading, unit, size, alignment, gap or grow, Delete to
+  select one to set its reading, unit, size, alignment, gap or grow, or turn a
+  row, a column or the tile itself side by side or stacked (Direction), Delete to
   remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.

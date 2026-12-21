@@ -7,6 +7,9 @@
  *   npm run check:designer -- --shot <file.png> [--dpr 2]
  *                            also save the designer (workbench + preview) at
  *                            1280×800, after a part was dropped on the tile
+ *   npm run check:designer -- --phone-shot <file.png>
+ *                            also save the designer at 412×915 (a phone, touch
+ *                            input) after the phone section's Row and values
  *   CHROME=<path>            Chrome's path, when it is not in the default place
  *
  * The page loads the built card bundle from an HA-like path
@@ -28,7 +31,11 @@
  * device, keyboard add, settings that follow the selection); the preview (the
  * devices it picks, redrawing on an edit and on undo, pinning, the empty state,
  * the line for a device the design does not fit, Live controls on and off); that
- * neither designer card shows the card's notices; the layout at 1280 and 900 px;
+ * neither designer card shows the card's notices; on a phone with touch input, a
+ * Simple design given a Row and two values (the Row goes under the first line,
+ * the values keep a gap, no placeholder is left) and a touch drag into a fresh
+ * Row; Direction turning a one-line design into a stacked one; the layout at
+ * 1280 and 900 px;
  * and that the whole session makes no service call while Live controls is off.
  *
  * Safety: callService / callApi are spies; callWS keeps the designer's user data
@@ -46,6 +53,7 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const SHOT = opt('--shot');
+const PHONE_SHOT = opt('--phone-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const HTTP_PORT = 8791;
@@ -97,6 +105,7 @@ function fakeFleet(fan = false) {
   const rows = [
     ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
     ['sensor.eldhus_relay_switch_0_power', 'pm1', W(42.5)],
+    ['sensor.eldhus_relay_switch_0_energy', 'pm1', st('5.12', { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' })],
     ['switch.stofa_relay_switch_0', 'pm2', st('off', { friendly_name: 'Stofa relay' })],
     ['sensor.stofa_relay_switch_0_power', 'pm2', W(0)],
     ['switch.herbergi_2pm_switch_0', 'pm3', st('on', { friendly_name: 'Herbergi 2PM Switch 0' })],
@@ -202,11 +211,37 @@ async function launch() {
       await mouse.up(b.x, b.y);
       await sleep(60);
     };
+    /** Touch input (needs `phone()` first): a tap, and a drag a finger makes. */
+    const touch = {
+      tap: async (xy) => {
+        await S('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: xy.x, y: xy.y }] });
+        await sleep(60);
+        await S('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(300);
+      },
+      drag: async (a, b, steps = 14) => {
+        await S('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+        await sleep(50);
+        for (let i = 1; i <= steps; i++) {
+          await S('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + (b.x - a.x) * i / steps, y: a.y + (b.y - a.y) * i / steps }] });
+          await sleep(20);
+        }
+        await sleep(80);
+        await S('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(300);
+      },
+    };
+    /** A phone: mobile viewport and touch emulation. */
+    const phone = async () => {
+      await S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: DPR, mobile: true });
+      await sleep(200);
+    };
     const shot = async (file) => {
       const r = await S('Page.captureScreenshot', { format: 'png' });
       writeFileSync(file, Buffer.from(r.data, 'base64'));
     };
-    return { S, evaluate, key, mouse, clickAt, drag, shot, errors, close: () => send('Target.closeTarget', { targetId }) };
+    return { S, evaluate, key, mouse, clickAt, drag, touch, phone, shot, errors, close: () => send('Target.closeTarget', { targetId }) };
   }
   return { page, close: () => { try { ws.close(); } catch { /* already closed */ } chrome.kill(); } };
 }
@@ -228,7 +263,7 @@ const srv = createServer((req, res) => {
   }
   if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1'))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-  res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
     <body><script type="module" src="${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}"></script></body></html>`);
 });
 await new Promise((r) => srv.listen(HTTP_PORT, '127.0.0.1', r));
@@ -302,6 +337,10 @@ const text = (p, root, sel) => p.evaluate(`${root}.querySelector(${JSON.stringif
 const rectsOf = (p, path) => p.evaluate(`${BCARD}.designRects().filter(r => r.path === ${JSON.stringify(path)}).map(r => ({ x: r.rect.x, y: r.rect.y, w: r.rect.width, h: r.rect.height }))`);
 const design = (p) => p.evaluate(`JSON.parse(JSON.stringify(${WB}.design))`);
 const kinds = (d) => d.root.children.map(c => c.type + (c.role ? ':' + c.role : c.source ? ':' + c.source : ''));
+/** A new Simple design is a column (the tile) whose first line is a row: the
+ *  workbench section works in that line. */
+const L = 'root.children.0';
+const lineKinds = (d) => kinds({ root: d.root.children[0] });
 const actuations = (p) => p.evaluate(`window.__calls.filter(c => c.kind === 'service' || (c.kind === 'ws' && c.msg.type === 'fire_event'))`);
 const lastConfig = (p) => p.evaluate('window.__configs.at(-1) ?? null');
 /** Which of the card's two notices a card draws. Both use `.delegate-notice`;
@@ -407,7 +446,10 @@ try {
     bcfg.devices.length === 1 && bcfg.designs.join() === '__draft' && bcfg.ds === '__draft' && !bcfg.views && !bcfg.hc, JSON.stringify(bcfg));
   const parts = await p.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
   check('the palette offers what relays have', ['row', 'column', 'name', 'room', 'value-power', 'switch'].every(x => parts.includes(x)) && !parts.includes('value-temperature'), JSON.stringify(parts));
-  check('the design starts as name + switch', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]');
+  const d0 = await design(p);
+  check('the design starts as a column (the tile) holding one line: name + switch',
+    d0.root.type === 'column' && d0.root.children.length === 1 && d0.root.children[0].type === 'row'
+    && JSON.stringify(lineKinds(d0)) === '["text:name","toggle:state"]', JSON.stringify(d0.root));
 
   section('the preview');
   const shown = () => p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('.tile')].map(t => t.querySelector('.tile-name, .dz-text')?.textContent.trim() ?? t.textContent.trim().slice(0, 30))`);
@@ -440,8 +482,8 @@ try {
   // ── edits on the workbench, watched in the preview ──
   section('drag "Power value" from the palette onto the tile');
   const partAt = await centre(p, `${WR}.querySelector('[data-part="value-power"]')`);
-  const root = (await rectsOf(p, 'root'))[0];
-  const sw = (await rectsOf(p, 'root.children.1'))[0];
+  const root = (await rectsOf(p, L))[0];
+  const sw = (await rectsOf(p, `${L}.children.1`))[0];
   let mid = {};
   await p.drag(partAt, { x: root.x + root.w - 2, y: sw.y + sw.h / 2 }, { steps: 10, beforeRelease: async () => {
     await p.evaluate(settle);
@@ -450,10 +492,10 @@ try {
   } });
   await p.evaluate(settle);
   check('mid-drag: the drop marker is a thin line and the ghost names the part', mid.marker && mid.w <= 4 && mid.h > 10 && mid.ghost === 'Power value', JSON.stringify(mid));
-  check('the design gained the node, at the end', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state","value:power"]', JSON.stringify(kinds(await design(p))));
-  const tileNum = await p.evaluate(`[...${BCARD}.shadowRoot.querySelectorAll('[data-p="root.children.2"]')].map(e => e.textContent.trim())`);
+  check('the line gained the node, at its end', JSON.stringify(lineKinds(await design(p))) === '["text:name","toggle:state","value:power"]', JSON.stringify(lineKinds(await design(p))));
+  const tileNum = await p.evaluate(`[...${BCARD}.shadowRoot.querySelectorAll('[data-p="${L}.children.2"]')].map(e => e.textContent.trim())`);
   check('the tile shows a number', tileNum.length === 1 && /\d/.test(tileNum[0]), JSON.stringify(tileNum));
-  const prevNums = () => p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="root.children.2"]')].map(e => e.closest('[data-d]')?.dataset.d)`);
+  const prevNums = () => p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="${L}.children.2"]')].map(e => e.closest('[data-d]')?.dataset.d)`);
   check('the preview redraws on the edit: every previewed device shows the value', JSON.stringify((await prevNums()).sort()) === '["pm1","pm3","una"]', JSON.stringify(await prevNums()));
   if (SHOT) {
     await p.evaluate(settle);
@@ -462,12 +504,12 @@ try {
   }
 
   section('reorder, a drop on its own place, Delete, undo and redo');
-  const val = (await rectsOf(p, 'root.children.2'))[0];
-  const nm = (await rectsOf(p, 'root.children.0'))[0];
+  const val = (await rectsOf(p, `${L}.children.2`))[0];
+  const nm = (await rectsOf(p, `${L}.children.0`))[0];
   await p.drag({ x: val.x + val.w / 2, y: val.y + val.h / 2 }, { x: nm.x + 3, y: nm.y + nm.h / 2 });
   await p.evaluate(settle);
-  check('dragging it before the name reorders: value, name, switch', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","toggle:state"]', JSON.stringify(kinds(await design(p))));
-  const v2 = (await rectsOf(p, 'root.children.0'))[0];
+  check('dragging it before the name reorders: value, name, switch', JSON.stringify(lineKinds(await design(p))) === '["value:power","text:name","toggle:state"]', JSON.stringify(lineKinds(await design(p))));
+  const v2 = (await rectsOf(p, `${L}.children.0`))[0];
   const before = JSON.stringify(await design(p));
   await p.drag({ x: v2.x + v2.w / 2, y: v2.y + v2.h / 2 }, { x: v2.x + 2, y: v2.y + v2.h / 2 });
   await p.evaluate(settle);
@@ -475,47 +517,47 @@ try {
   check('the tile area has focus', await p.evaluate(`${WR}.activeElement?.classList.contains('overlay')`));
   await p.key('Delete', 'Delete', 46);
   await p.evaluate(settle);
-  check('Delete removes the selected part', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]', JSON.stringify(kinds(await design(p))));
+  check('Delete removes the selected part', JSON.stringify(lineKinds(await design(p))) === '["text:name","toggle:state"]', JSON.stringify(lineKinds(await design(p))));
   check('…and the preview drops it from every device', (await prevNums()).length === 0, JSON.stringify(await prevNums()));
   await p.key('z', 'KeyZ', 90, 2);
   await p.evaluate(settle);
-  check('Ctrl+Z restores it', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","toggle:state"]');
-  check('…and the preview redraws on undo', (await p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="root.children.0"]')].length`)) === 3);
+  check('Ctrl+Z restores it', JSON.stringify(lineKinds(await design(p))) === '["value:power","text:name","toggle:state"]');
+  check('…and the preview redraws on undo', (await p.evaluate(`[...${PCARD}.shadowRoot.querySelectorAll('[data-p="${L}.children.0"]')].length`)) === 3);
   await p.key('z', 'KeyZ', 90, 2 | 8);
   await p.evaluate(settle);
-  check('Ctrl+Shift+Z redoes the delete', JSON.stringify(kinds(await design(p))) === '["text:name","toggle:state"]');
+  check('Ctrl+Shift+Z redoes the delete', JSON.stringify(lineKinds(await design(p))) === '["text:name","toggle:state"]');
   await p.key('z', 'KeyZ', 90, 2);
   await p.evaluate(settle);
 
   section('keyboard: the outline, Enter on a part, Alt+Arrow');
-  await click(p, WR, '.outline [data-path="root"]');
+  await click(p, WR, `.outline [data-path="${L}"]`);
   await p.evaluate(`${WR}.querySelector('[data-part="row"]').focus()`);
   await p.key('Enter', 'Enter', 13);
   await p.evaluate(settle);
   const d5 = await design(p);
-  check('Enter on "Row" appends it to the selected tile', JSON.stringify(kinds(d5)) === '["value:power","text:name","toggle:state","row"]', JSON.stringify(kinds(d5)));
+  check('Enter on "Row" appends it to the selected line', JSON.stringify(lineKinds(d5)) === '["value:power","text:name","toggle:state","row"]', JSON.stringify(lineKinds(d5)));
   await p.key('ArrowLeft', 'ArrowLeft', 37, 1);
   await p.evaluate(settle);
-  check('Alt+ArrowLeft moves it one place earlier', JSON.stringify(kinds(await design(p))) === '["value:power","text:name","row","toggle:state"]');
+  check('Alt+ArrowLeft moves it one place earlier', JSON.stringify(lineKinds(await design(p))) === '["value:power","text:name","row","toggle:state"]');
 
   section('settings follow the selection between two parts of one type');
-  await click(p, WR, '.outline [data-path="root"]');
+  await click(p, WR, `.outline [data-path="${L}"]`);
   await p.evaluate(`${WR}.querySelector('[data-part="value-power"]').focus()`);
   await p.key('Enter', 'Enter', 13);
   await p.evaluate(settle);
-  const A = 'root.children.0', B = 'root.children.4';
+  const A = `${L}.children.0`, B = `${L}.children.4`;
   const shownSettings = () => p.evaluate(`(() => { const s = ${SET}; const sel = s.querySelector('#dz-set-size');
     return { size: sel.value, sizeText: sel.selectedOptions[0]?.textContent.trim(), unit: s.querySelector('#dz-set-unit').value }; })()`);
   const pick = (path) => click(p, WR, `.outline [data-path="${path}"]`);
   await pick(A);
   await p.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-size'); s.value = 'l'; s.dispatchEvent(new Event('change')); return 1; })()`);
   await p.evaluate(settle);
-  check('A: size Large is written', (await design(p)).root.children[0].style?.size === 'l');
+  check('A: size Large is written', (await design(p)).root.children[0].children[0].style?.size === 'l');
   await pick(B);
   await p.evaluate(`${SET}.querySelector('#dz-set-size').focus()`);
   await p.key('ArrowDown', 'ArrowDown', 40);
   await p.evaluate(settle);
-  check('B: a size picked with the keyboard is written (Extra small)', (await design(p)).root.children[4].style?.size === 'xs');
+  check('B: a size picked with the keyboard is written (Extra small)', (await design(p)).root.children[0].children[4].style?.size === 'xs');
   await pick(A);
   const a1 = await shownSettings();
   check('A shows Large', a1.size === 'l' && a1.sizeText === 'Large', JSON.stringify(a1));
@@ -525,17 +567,17 @@ try {
   await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // B's size
   await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // A's size
   await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);   // B
-  check('(B and both sizes undone)', (await design(p)).root.children.length === 4 && !(await design(p)).root.children[0].style?.size,
+  check('(B and both sizes undone)', (await design(p)).root.children[0].children.length === 4 && !(await design(p)).root.children[0].children[0].style?.size,
     JSON.stringify((await design(p)).root));
 
   section('a drop the model refuses');
-  const rowEl = (await rectsOf(p, 'root.children.2'))[0];
-  const nm2 = (await rectsOf(p, 'root.children.1'))[0];
+  const rowEl = (await rectsOf(p, `${L}.children.2`))[0];
+  const nm2 = (await rectsOf(p, `${L}.children.1`))[0];
   await p.drag({ x: nm2.x + nm2.w / 2, y: nm2.y + nm2.h / 2 }, { x: rowEl.x + rowEl.w / 2, y: rowEl.y + rowEl.h / 2 });
   await p.evaluate(settle);
-  check('the name moved into the row replaces its spacer', JSON.stringify((await design(p)).root.children[1].children.map(c => c.type)) === '["text"]', JSON.stringify((await design(p)).root));
-  await click(p, WR, '.outline [data-path="root.children.1"]');
-  const inner = (await rectsOf(p, 'root.children.1.children.0'))[0];
+  check('the name moved into the row replaces its spacer', JSON.stringify((await design(p)).root.children[0].children[1].children.map(c => c.type)) === '["text"]', JSON.stringify((await design(p)).root));
+  await click(p, WR, `.outline [data-path="${L}.children.1"]`);
+  const inner = (await rectsOf(p, `${L}.children.1.children.0`))[0];
   const beforeSelf = JSON.stringify(await design(p));
   await p.drag({ x: inner.x + 4, y: inner.y + inner.h / 2 }, { x: inner.x + inner.w - 4, y: inner.y + inner.h / 2 });
   await p.evaluate(settle);
@@ -709,11 +751,11 @@ try {
   await click(q, R, '.pill[data-kind="sensor"]');
   await click(q, R, '.create');
   await sleep(300); await q.evaluate(settle);
-  await click(q, WR, '.outline [data-path="root.children.0"]');
-  await q.evaluate(`${WR}.querySelector('.outline [data-path="root.children.0"]').focus()`);
+  await click(q, WR, `.outline [data-path="${L}.children.0"]`);
+  await q.evaluate(`${WR}.querySelector('.outline [data-path="${L}.children.0"]').focus()`);
   await q.key('Delete', 'Delete', 46);
   await q.evaluate(settle); await sleep(300); await q.evaluate(settle);
-  check('(the design is a switch only)', JSON.stringify(kinds(await design(q))) === '["toggle:state"]', JSON.stringify(kinds(await design(q))));
+  check('(the design is a switch only)', JSON.stringify(lineKinds(await design(q))) === '["toggle:state"]', JSON.stringify(lineKinds(await design(q))));
   const fit = await text(q, PR, '.prev-fit');
   check('the preview names the device it does not fit, which shows its normal tile',
     /does not fit a device, that device shows its normal tile: Baðherbergi H&T\.$/.test(fit ?? '')
@@ -779,6 +821,103 @@ try {
   check('nothing on this page made a service call', (await actuations(f)).length === 0, JSON.stringify(await actuations(f)));
   check('no uncaught exception on the page', f.errors.length === 0, JSON.stringify(f.errors));
   await f.close();
+
+  section('phone (412 × 915), touch: a Simple relay design, then Row, Power value, Energy value');
+  const t = await newPage('dist', CONFIG, [412, 915]);
+  await t.phone();
+  await openDesigner(t);
+  await click(t, R, '.new-design');
+  await setInput(t, R, '#dz-new-name', 'Rofi');
+  await click(t, R, '.pill[data-kind="relay"]');
+  await click(t, R, '.create');
+  await sleep(300); await t.evaluate(settle);
+  const tapPart = async (id) => { await t.touch.tap(await centre(t, `${WR}.querySelector('[data-part="${id}"]')`)); await t.evaluate(settle); };
+  check('(the palette offers Row, Power value and Energy value)',
+    await t.evaluate(`['row', 'value-power', 'value-energy'].every(id => !!${WR}.querySelector('[data-part="' + id + '"]'))`));
+  await tapPart('row');
+  await tapPart('value-power');
+  await tapPart('value-energy');
+  await sleep(200); await t.evaluate(settle);
+  const td = await design(t);
+  const line2 = td.root.children[1];
+  check('the Row is a second child of the tile (a column), under the first line, not inside it',
+    td.root.type === 'column' && td.root.children.length === 2 && td.root.children[0].type === 'row' && line2?.type === 'row'
+    && JSON.stringify(lineKinds(td)) === '["text:name","toggle:state"]', JSON.stringify(td.root));
+  check('…it holds the two values and no placeholder spacer',
+    JSON.stringify(kinds({ root: line2 ?? { children: [] } })) === '["value:power","value:energy"]', JSON.stringify(line2));
+  const tr0 = (await rectsOf(t, 'root.children.0'))[0];
+  const tr1 = (await rectsOf(t, 'root.children.1'))[0];
+  check('…and is drawn under the first line: its top is at or below that line\'s bottom',
+    !!tr0 && !!tr1 && tr1.y >= tr0.y + tr0.h - 0.5, JSON.stringify({ tr0, tr1 }));
+  const tv0 = (await rectsOf(t, 'root.children.1.children.0'))[0];
+  const tv1 = (await rectsOf(t, 'root.children.1.children.1'))[0];
+  check('the two values do not touch (at least 4 px between them)', !!tv0 && !!tv1 && tv1.x - (tv0.x + tv0.w) >= 4, JSON.stringify({ tv0, tv1 }));
+  if (PHONE_SHOT) {
+    await t.evaluate(settle);
+    await t.shot(PHONE_SHOT);
+    console.log(`(phone screenshot saved to ${PHONE_SHOT})`);
+  }
+  const reach = await t.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const dlg = ${R}.querySelector('dialog');
+    const sc = [dlg, ...dlg.querySelectorAll('*')].find(e => e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY));
+    const set = ${WB}.shadowRoot.querySelector('hdd-dz-settings'); const prev = ${PV};
+    return { vw: innerWidth, vh: innerHeight, scroller: !!sc, wide: Math.max(r(${WB}).right, r(prev).right) - innerWidth,
+      settingsBottom: r(set).bottom, previewBottom: r(prev).bottom, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : 0 }; })()`);
+  check('on the phone nothing is wider than the screen, and what is below the fold can be scrolled to',
+    reach.wide <= 0.5 && (reach.previewBottom <= reach.vh || (reach.scroller && reach.scrollMax > 0)), JSON.stringify(reach));
+
+  section('phone, touch: a part dragged just under the first line lands in a fresh Row');
+  await t.touch.tap(await centre(t, `${WR}.querySelector('.outline [data-path="root"]')`));
+  await t.evaluate(settle);
+  await tapPart('row');
+  await sleep(200); await t.evaluate(settle);
+  check('(a second, empty Row under the others)', JSON.stringify(kinds(await design(t))) === '["row","row","row"]'
+    && JSON.stringify((await design(t)).root.children[2].children) === '[{"type":"spacer"}]', JSON.stringify((await design(t)).root));
+  const fresh = (await rectsOf(t, 'root.children.2'))[0];
+  check('(the card draws that Row with no height — nothing to aim at without the workbench\'s help)', !!fresh && fresh.h < 1, JSON.stringify(fresh));
+  await t.touch.drag(await centre(t, `${WR}.querySelector('[data-part="room"]')`), { x: fresh.x + fresh.w / 2, y: fresh.y + 4 });
+  await t.evaluate(settle);
+  const td2 = await design(t);
+  check('a touch drag onto it puts the part in it, replacing its placeholder',
+    JSON.stringify(td2.root.children[2]?.children) === '[{"type":"text","source":"area"}]', JSON.stringify(td2.root));
+  const prd = (await rectsOf(t, 'root.children.1'))[0];
+  const fr2 = (await rectsOf(t, 'root.children.2'))[0];
+  check('…drawn under the Row before it', !!prd && !!fr2 && fr2.y >= prd.y + prd.h - 0.5, JSON.stringify({ prd, fr2 }));
+  check('no service call on the phone', (await actuations(t)).length === 0, JSON.stringify(await actuations(t)));
+  check('no uncaught exception on the phone', t.errors.length === 0, JSON.stringify(t.errors));
+  await t.close();
+
+  section('Direction: a design made as one line is turned to stack');
+  const lineCfg = { ...CONFIG, designs: { lina: { name: 'Lína', applies_to: ['relay'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
+    { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' },
+    { type: 'row', children: [{ type: 'value', role: 'power' }, { type: 'grid', columns: 2, children: [{ type: 'text', source: 'area' }] }] }] } } } };
+  const v = await newPage('dist', lineCfg);
+  await openDesigner(v);
+  await click(v, R, '.dash .row[data-id="lina"] .open');
+  await sleep(300); await v.evaluate(settle);
+  await click(v, WR, '.outline [data-path="root"]');
+  const dir0 = await v.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); return s ? [s.value, [...s.options].map(o => o.textContent.trim())] : null; })()`);
+  check('the tile (a row) has a Direction setting: Side by side, Stacked', JSON.stringify(dir0) === '["row",["Side by side","Stacked"]]', JSON.stringify(dir0));
+  const undo0 = await v.evaluate(`${D}._history.canUndo()`);
+  await v.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); s.value = 'column'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await v.evaluate(settle); await sleep(200); await v.evaluate(settle);
+  const vd = await design(v);
+  check('Stacked turns the root into a column, keeping its children and style',
+    vd.root.type === 'column' && JSON.stringify(vd.root.style) === '{"align":"center","gap":8}'
+    && JSON.stringify(kinds(vd)) === '["text:name","toggle:state","row"]', JSON.stringify(vd.root));
+  const vr = await Promise.all(['root.children.0', 'root.children.1', 'root.children.2'].map(async (q) => (await rectsOf(v, q))[0]));
+  check('…and the tile draws them stacked, each under the one before',
+    vr.every(Boolean) && vr[1].y >= vr[0].y + vr[0].h - 0.5 && vr[2].y >= vr[1].y + vr[1].h - 0.5, JSON.stringify(vr));
+  check('…the setting now says Stacked', (await v.evaluate(`${SET}.querySelector('#dz-set-dir').value`)) === 'column');
+  await click(v, R, '.undo');
+  check('one Undo puts the line back: it was one undo step', !undo0 && (await design(v)).root.type === 'row'
+    && !(await v.evaluate(`${D}._history.canUndo()`)), JSON.stringify((await design(v)).root.type));
+  await click(v, WR, '.outline [data-path="root.children.2.children.1"]');
+  check('a grid (YAML only) gets no Direction setting', (await text(v, SET, 'h4')) === 'Grid' && !(await v.evaluate(`!!${SET}.querySelector('#dz-set-dir')`)));
+  await click(v, WR, '.outline [data-path="root.children.2"]');
+  check('an inner row does', (await v.evaluate(`${SET}.querySelector('#dz-set-dir')?.value`)) === 'row');
+  check('nothing on this page made a service call', (await actuations(v)).length === 0, JSON.stringify(await actuations(v)));
+  check('no uncaught exception on the page', v.errors.length === 0, JSON.stringify(v.errors));
+  await v.close();
 
   section('layout at 900 px: stacked');
   const n = await newPage('dist', CONFIG, [900, 800]);

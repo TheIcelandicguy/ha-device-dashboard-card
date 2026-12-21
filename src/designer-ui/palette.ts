@@ -10,7 +10,9 @@
  * room text alone, and `paletteNote` says why.
  *
  * Every node here passes `validateDesign` on its own and inside a row: a
- * container must have a child, so the Row and Column parts carry a spacer.
+ * container must have a child, so the Row and Column parts carry a spacer. They
+ * also carry the gap (and the Row the centring) of the Simple start's row, so
+ * parts put into them do not touch.
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -73,12 +75,17 @@ function has(roles: AvailableRoles, role: DesignRole): boolean {
   return (roles.device as string[]).includes(role) || (roles.channel as string[]).includes(role);
 }
 
+/** The space between parts the starters and the palette's containers keep. */
+const GAP = 8;
+/** One line of parts, centred across: the Simple start's row and the Row part. */
+const ROW_STYLE = { align: 'center', gap: GAP } as const;
+
 /** The parts slice 1 offers for these roles. A fresh array of fresh nodes each call. */
 export function paletteFor(roles: AvailableRoles, slice: 1): PaletteItem[] {
   void slice; // only slice 1 exists; the parameter keeps later slices' parts out of reach
   const items: PaletteItem[] = [
-    { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', children: [{ type: 'spacer' }] } },
-    { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', children: [{ type: 'spacer' }] } },
+    { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { ...ROW_STYLE }, children: [{ type: 'spacer' }] } },
+    { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
     { id: 'name', label: 'Name', group: 'show', node: { type: 'text', source: 'name' } },
     { id: 'room', label: 'Room', group: 'show', node: { type: 'text', source: 'area' } },
   ];
@@ -102,15 +109,17 @@ export function paletteNote(roles: AvailableRoles): string | undefined {
     : 'None of the chosen devices has a reading or a switch, so only layout parts and the name and room are offered.';
 }
 
-/** The design a new one starts from: a row with the device's name and, when the
- *  devices have an on/off, its switch. */
+/** The design a new one starts from: the tile stacks its parts top to bottom (a
+ *  column), and its first line is a row with the device's name and, when the
+ *  devices have an on/off, its switch. A part added to the tile goes under that
+ *  line; a Row is one more line. */
 export function simpleDesign(name: string, profiles: DeviceProfile[], roles: AvailableRoles): TileDesign {
   const children: DesignNode[] = [{ type: 'text', source: 'name', style: { grow: 1 } }];
   if (has(roles, 'state')) children.push({ type: 'toggle', role: 'state' });
   return {
     name,
     applies_to: [...(profiles ?? [])],
-    root: { type: 'row', style: { align: 'center', gap: 8 }, children },
+    root: { type: 'column', style: { gap: GAP }, children: [{ type: 'row', style: { ...ROW_STYLE }, children }] },
   };
 }
 

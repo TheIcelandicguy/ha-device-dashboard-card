@@ -52,7 +52,7 @@ import { cardDefined, mountCard, type DesignerCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, insertPart, isContainer, movePart, outlineOf, parentOf, indexOf,
-  sameDesign, shiftPart,
+  sameDesign, setDirection, shiftPart, targetRect,
 } from './bench-model';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -298,19 +298,33 @@ export class HddDzWorkbench extends LitElement {
     const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode> }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
     e.stopPropagation();
+    // Direction: a row turned into a column or back, children and style kept.
+    const keys = Object.keys(d.patch);
+    if (keys.length === 1 && keys[0] === 'type') {
+      this._commit(setDirection(this.design, d.path, d.patch.type as 'row' | 'column'), d.path);
+      return;
+    }
     this._commit(updateNode(this.design, d.path, d.patch), d.path);
   };
 
   // ── pointer ─────────────────────────────────────────────────────────────
 
   private _boxes(): DropBox[] {
-    return this.design ? boxesFor(this.design, this._viewportRects()) : [];
+    const o = this._overlay?.getBoundingClientRect();
+    const tile = o ? { x: o.x, y: o.y, width: o.width, height: o.height } : undefined;
+    return this.design ? boxesFor(this.design, this._viewportRects(), tile) : [];
+  }
+
+  /** The rect a drawn node is hit and outlined by (`targetRect`). */
+  private _target(path: string, rect: Rect): Rect {
+    return this.design ? targetRect(nodeAt(this.design, path), rect) : rect;
   }
 
   /** The smallest drawn node under a viewport point. */
   private _hit(x: number, y: number): string | undefined {
     let best: { path: string; a: number } | undefined;
-    for (const r of this._viewportRects()) {
+    for (const r0 of this._viewportRects()) {
+      const r = { path: r0.path, rect: this._target(r0.path, r0.rect) };
       if (!contains(r.rect, x, y)) continue;
       const a = r.rect.width * r.rect.height;
       if (!best || a < best.a || (a === best.a && r.path.length > best.path.length)) best = { path: r.path, a };
@@ -506,7 +520,7 @@ export class HddDzWorkbench extends LitElement {
   private _renderStage(): TemplateResult {
     const sel = this._sel;
     const crumbs = sel ? crumbsOf(this.design, sel) : [];
-    const outlines = sel ? this._rects.filter(r => r.path === sel) : [];
+    const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
     return html`

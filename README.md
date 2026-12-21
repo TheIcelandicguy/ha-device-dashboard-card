@@ -905,11 +905,15 @@ something is not saved.
 
 - **New design** asks for a name and the kinds of device it is for (only kinds you
   have can be picked), and starts from *Simple* (the name and, where there is one,
-  a switch) or *Blank*.
+  a switch) or *Blank*. The tile stacks its parts top to bottom: a part added to
+  it goes under what is there, and a **Row** is one more line of parts side by
+  side.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
   change it on the right, Delete to remove it, Ctrl+Z / Ctrl+Shift+Z to undo and
-  redo. The outline on the right reaches every part from the keyboard: Enter on a
+  redo. A row or column, and the tile itself, has a **Direction**: *Side by side*
+  or *Stacked* — a design made as one long line is fixed by setting its tile to
+  Stacked. The outline on the right reaches every part from the keyboard: Enter on a
   part in the list adds it, Alt with an arrow key moves the selected one.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and

@@ -278,9 +278,11 @@ src/
                         closeDetailSheet. DOM code.
   designer-ui/settings-panel.ts  <hdd-dz-settings>, the selected part's
                         settings: text source / own text / size, value role /
-                        unit / size, toggle role, a container's gap / align /
-                        justify, and grow. Each change is one hdd-dz-patch,
-                        which the workbench makes one updateNode.
+                        unit / size, toggle role, a row's or column's
+                        direction (side by side / stacked, setDirection), a
+                        container's gap / align / justify, and grow. Each
+                        change is one hdd-dz-patch, which the workbench makes
+                        one updateNode (setDirection for a direction).
   designer-ui/drop.ts   dropTarget: the innermost container under a point and
                         the gap nearest the pointer along its axis, judged by
                         the children drawn in that box (every repeat of an each
@@ -292,7 +294,11 @@ src/
                         containers that leaves empty, in one edit — the root
                         keeps a spacer; the first real part in a fresh Row or
                         Column replaces its spacer), boxesFor (drop boxes from
-                        rects plus the design tree), outline and breadcrumb
+                        rects plus the design tree; a container holding only
+                        the placeholder is drawn 0 x 0, so targetRect makes it
+                        24 px each way, and the root's box covers the whole
+                        tile), setDirection (a row turned into a column and
+                        back, children and style kept), outline and breadcrumb
                         labels, the settings' role choices, benchConfig (the
                         workbench card's config) and previewConfig (the
                         preview's: several devices, the draft at the card rung,

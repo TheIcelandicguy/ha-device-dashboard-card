@@ -124,9 +124,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   its button, and walks the flows: missing / stale designer, lists, New design,
   drag and drop, undo / redo, keyboard, settings, pins, Save / Publish / Use on
   (No room included), the preview and Live controls (zero service calls while
-  off), both notices hushed, and the 1280×800 and narrow layouts. Prints PASS /
-  FAIL per check and exits non-zero on a failure. `--shot <png> [--dpr 2]` saves
-  a screenshot. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
+  off), both notices hushed, a phone (412×915, touch input: Row and two values
+  on a Simple design, a touch drag into a fresh Row), Direction, and the
+  1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
+  a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
+  the phone's. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -587,6 +589,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),
   and the first real part dropped into a fresh Row / Column replaces its spacer.
+  **Both starters have a `column` root** — the tile stacks; Simple's first child
+  is the row of name and switch, Blank is a column holding one spacer — so a part
+  added with nothing selected goes *under* the first line and a Row is one more
+  line. They used to have a row root, which made everything, a new Row included,
+  continue along one line. The palette's Row / Column carry `gap: 8` (the Row also
+  `align: center`). The card draws a container holding only the placeholder 0 × 0,
+  so `targetRect` grows its drop box, hit area and selection outline to 24 px each
+  way, and `boxesFor(…, tile)` stretches the root's drop box over the whole
+  tile area (a column root with one line is only as tall as that line, so nothing
+  could otherwise be dropped under it). A row or column — the root included — has a
+  **Direction** setting (Side by side / Stacked): a `type` patch the workbench sends
+  through `setDirection`, one undo step, children and style kept; a grid or an
+  `each` has none. That is how a design made with a row root is fixed.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag

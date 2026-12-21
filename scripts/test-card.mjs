@@ -3526,11 +3526,36 @@ try {
       }
     }
     ok('simpleDesign passes validateDesign for every profile', bad.length === 0, bad.join('; '));
-    eq('simpleDesign: a row with the name and, with state, a toggle',
+    eq('simpleDesign: a column (the tile stacks) whose first line is a row with the name and, with state, a toggle',
       upl.simpleDesign('Ljós', ['relay', 'plug'], roles),
-      { name: 'Ljós', applies_to: ['relay', 'plug'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
-        { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] } });
-    eq('without state, just the name', upl.simpleDesign('Hiti', ['sensor'], empty).root.children, [{ type: 'text', source: 'name', style: { grow: 1 } }]);
+      { name: 'Ljós', applies_to: ['relay', 'plug'], root: { type: 'column', style: { gap: 8 }, children: [
+        { type: 'row', style: { align: 'center', gap: 8 }, children: [
+          { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] }] } });
+    eq('without state, just the name', upl.simpleDesign('Hiti', ['sensor'], empty).root.children[0].children, [{ type: 'text', source: 'name', style: { grow: 1 } }]);
+    eq('the palette Row carries the Simple row\'s look, the Column a gap', [rowItem.node, pal.find(p => p.id === 'column').node], [
+      { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'spacer' }] },
+      { type: 'column', style: { gap: 8 }, children: [{ type: 'spacer' }] }]);
+    ok('…and both still count as holding only the placeholder (the rule reads the child, not the style)',
+      bm.holdsOnlyPlaceholder(rowItem.node) && bm.holdsOnlyPlaceholder(pal.find(p => p.id === 'column').node));
+    {
+      // The user's flow: a Simple relay design, then Row, Power value, Energy value,
+      // each added where the workbench adds a part (nothing selected: the end of
+      // the tile; then into the selected Row).
+      const sd = upl.simpleDesign('Rofi', ['relay'], roles);
+      const sdJson = JSON.stringify(sd);
+      const a1 = bm.insertPart(sd, 'root', sd.root.children.length, rowItem.node);
+      eq('a Row added to the tile goes under the first line, not beside it', [a1.ok && a1.design.root.type, a1.path,
+        a1.ok && a1.design.root.children.map(c => c.type)], ['column', 'root.children.1', ['row', 'row']]);
+      const a2 = bm.insertPart(a1.design, a1.path, 1, pal.find(p => p.id === 'value-power').node);
+      const a3 = bm.insertPart(a2.design, 'root.children.1', 1, pal.find(p => p.id === 'value-energy').node);
+      eq('…the first value replaces its placeholder and the second follows it, with the Row\'s gap',
+        a3.ok && a3.design.root.children[1], { type: 'row', style: { align: 'center', gap: 8 },
+          children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] });
+      eq('…the starter is never written', JSON.stringify(sd), sdJson);
+      const dl = bm.deletePart(sd, 'root.children.0');
+      eq('deleting the Simple start\'s only line leaves the tile a spacer', dl.ok && dl.design.root, { type: 'column', style: { gap: 8 }, children: [{ type: 'spacer' }] });
+      eq('the outline still calls the column root "Tile"', bm.outlineOf(sd).map(o => o.label), ['Tile', 'Row', 'Name', 'Switch']);
+    }
 
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
     eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
@@ -3955,8 +3980,11 @@ try {
       ['Other, RGB', 'Any kind', 'Any kind']);
     eq('designName: name, else id', [ush.designName({ name: '  Ljós ' }, 'a'), ush.designName({ name: ' ' }, 'a'), ush.designName(null, 'b')], ['Ljós', 'a', 'b']);
     const blank = ush.blankDesign('Autt', ['relay']);
-    eq('blankDesign: one row holding only a spacer', blank, { name: 'Autt', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'spacer' }] } });
+    eq('blankDesign: one column holding only a spacer', blank, { name: 'Autt', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'spacer' }] } });
     ok('…which passes validateDesign', 'design' in dv.validateDesign(blank));
+    ok('…for every profile', h.ALL_PROFILES.every(p => 'design' in dv.validateDesign(ush.blankDesign('Autt', [p]))));
+    const b1 = bm.insertPart(blank, 'root', 1, { type: 'text', source: 'name' });
+    eq('…and the first part replaces its spacer', b1.ok && b1.design.root.children, [{ type: 'text', source: 'name' }]);
 
     // The fleet, with the editor's per-device kind override.
     const devs = h.getAllDevices(hass, { universal: true, scope: 'all' });
@@ -4262,6 +4290,59 @@ try {
       ['root.children.0', 'row', ['root.children.0.children.0']],
       ['root.children.0.children.0', null, []],
     ]);
+    const freshRow = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }, { type: 'row', style: { gap: 8 }, children: [{ type: 'spacer' }] }] });
+    const fb = bm.boxesFor(freshRow, [
+      { path: 'root', rect: { x: 0, y: 0, width: 300, height: 48 } },
+      { path: 'root.children.0', rect: { x: 0, y: 0, width: 300, height: 40 } },
+      { path: 'root.children.1', rect: { x: 0, y: 48, width: 300, height: 0 } },
+      { path: 'root.children.1.children.0', rect: { x: 0, y: 48, width: 0, height: 0 } },
+    ]);
+    eq('a container holding only the placeholder (drawn 0 tall) gets a 24 px drop box around its centre; others keep their rects',
+      fb.map(b => [b.path, b.rect]), [
+        ['root', { x: 0, y: 0, width: 300, height: 48 }], ['root.children.0', { x: 0, y: 0, width: 300, height: 40 }],
+        ['root.children.1', { x: 0, y: 36, width: 300, height: 24 }], ['root.children.1.children.0', { x: 0, y: 48, width: 0, height: 0 }]]);
+    const fdrop = dr.dropTarget({ x: 150, y: 55 }, fb);
+    eq('…so a drop just under the first line lands in the fresh Row', fdrop && fdrop.parentPath, 'root.children.1');
+    const fins = bm.insertPart(freshRow, fdrop.parentPath, fdrop.index, { type: 'value', role: 'power' });
+    eq('…and replaces its placeholder', fins.ok && fins.design.root.children[1].children, [{ type: 'value', role: 'power' }]);
+    const oneLine = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }] });
+    const ob = bm.boxesFor(oneLine, [
+      { path: 'root', rect: { x: 10, y: 10, width: 300, height: 40 } },
+      { path: 'root.children.0', rect: { x: 10, y: 10, width: 300, height: 40 } },
+      { path: 'root.children.0.children.0', rect: { x: 10, y: 20, width: 100, height: 20 } },
+    ], { x: 0, y: 0, width: 320, height: 90 });
+    eq('with the tile\'s area, the root\'s box takes in all of it; nothing else changes', ob.map(b => b.rect), [
+      { x: 0, y: 0, width: 320, height: 90 }, { x: 10, y: 10, width: 300, height: 40 }, { x: 10, y: 20, width: 100, height: 20 }]);
+    const under = dr.dropTarget({ x: 150, y: 70 }, ob);
+    eq('…so a drop under a column root\'s only line lands in the tile, after the line', under && [under.parentPath, under.index], ['root', 1]);
+    const over = dr.dropTarget({ x: 150, y: 30 }, ob);
+    eq('…and a drop on the line still lands in the line', over && over.parentPath, 'root.children.0');
+    eq('targetRect: a 0 × 0 empty Row is 24 × 24 around its point; a leaf or a filled container keeps its rect', [
+      bm.targetRect({ type: 'row', children: [{ type: 'spacer' }] }, { x: 100, y: 20, width: 0, height: 0 }),
+      bm.targetRect({ type: 'spacer' }, { x: 1, y: 2, width: 0, height: 0 }),
+      bm.targetRect({ type: 'row', children: [text('name')] }, { x: 1, y: 2, width: 3, height: 4 }),
+      bm.targetRect({ type: 'row', children: [{ type: 'spacer' }] }, { x: 0, y: 0, width: 50, height: 30 })],
+      [{ x: 88, y: 8, width: 24, height: 24 }, { x: 1, y: 2, width: 0, height: 0 }, { x: 1, y: 2, width: 3, height: 4 }, { x: 0, y: 0, width: 50, height: 30 }]);
+
+    // Direction: a row turned into a column and back.
+    const lineD = D({ type: 'row', style: { align: 'center', gap: 8 }, children: [text('name'), { type: 'toggle', role: 'state' }, { type: 'row', children: [{ type: 'value', role: 'power' }] }] });
+    const lineJson = JSON.stringify(lineD);
+    const sd1 = bm.setDirection(lineD, 'root', 'column');
+    eq('setDirection: the row root becomes a column, children and style kept', sd1.ok && [sd1.design.root.type, sd1.design.root.style, sd1.path],
+      ['column', { align: 'center', gap: 8 }, 'root']);
+    ok('…the children are the same objects (only the turned node is copied)', sd1.ok && sd1.design.root.children === lineD.root.children);
+    eq('…and back', bm.setDirection(sd1.design, 'root', 'row').design.root, lineD.root);
+    eq('…an inner row too', bm.setDirection(lineD, 'root.children.2', 'column').design.root.children[2].type, 'column');
+    ok('…the same direction gives the same design', bm.sameDesign(bm.setDirection(lineD, 'root', 'row').design, lineD));
+    ok('a grid, an each or a leaf cannot change direction', [
+      bm.setDirection(D({ type: 'grid', columns: 2, children: [text('name')] }), 'root', 'column'),
+      bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'row'),
+      bm.setDirection(lineD, 'root.children.0', 'column')].every(r => !r.ok && r.reason.length > 0));
+    ok('…nor a part that is gone', !bm.setDirection(lineD, 'root.children.9', 'column').ok);
+    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }), bm.directionOf(undefined)],
+      ['row', 'column', undefined, undefined]);
+    eq('setDirection never writes its input', JSON.stringify(lineD), lineJson);
+
     eq('an each lays out as a column, a grid flows as a row, a leaf holds nothing',
       [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'row', null]);
 

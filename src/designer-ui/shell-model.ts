@@ -91,12 +91,13 @@ export function roomLabel(area: string): string {
 }
 
 /**
- * The "Blank" start: one row and nothing in it that shows. The validator
- * refuses a container with no children, so the row holds a spacer — the same
- * child the palette's Row part carries.
+ * The "Blank" start: a column — the tile stacks its parts top to bottom — with
+ * nothing in it that shows. The validator refuses a container with no children,
+ * so the column holds a spacer, the same child the palette's Row part carries;
+ * the first part added replaces it.
  */
 export function blankDesign(name: string, profiles: readonly DeviceProfile[]): TileDesign {
-  return { name, applies_to: [...(profiles ?? [])], root: { type: 'row', children: [{ type: 'spacer' }] } };
+  return { name, applies_to: [...(profiles ?? [])], root: { type: 'column', children: [{ type: 'spacer' }] } };
 }
 
 /** What a design is called in a list: its `name`, else its id. */

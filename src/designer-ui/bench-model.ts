@@ -14,13 +14,16 @@
  * - The palette's Row and Column come holding one spacer (an empty container is
  *   invalid). The first real part put into a container whose only child is that
  *   spacer replaces it, in the same edit.
+ * - The card draws a container that holds only that spacer 0 × 0, so nothing
+ *   could be dropped into it or tapped. Its drop box, hit area and selection
+ *   outline are made at least `EMPTY_TARGET` px each way (`targetRect`).
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type {
   DesignNode, DesignRole, DesignStyle, HADeviceDashboardConfig, TileDesign,
 } from '../types';
-import { insertNode, moveNode, nodeAt, removeNode, type EditResult } from './model';
+import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import type { AvailableRoles } from './palette';
 import { withinPath, type DropBox, type Rect } from './drop';
 
@@ -200,16 +203,46 @@ export function axisOf(node: DesignNode | undefined): 'row' | 'column' | null {
   }
 }
 
-/** Drop boxes for the drawn nodes: rects from the card, axis and children from
- *  the design. A rect whose path the design does not have is dropped. */
-export function boxesFor(design: TileDesign, rects: ReadonlyArray<{ path: string; rect: Rect }>): DropBox[] {
+/** The least width and height, in px, of a container holding only the
+ *  placeholder, as a drop box, a hit area and a selection outline. */
+export const EMPTY_TARGET = 24;
+
+/**
+ * The rect the workbench treats a drawn node as: its own, except that a
+ * container holding only the placeholder spacer — drawn 0 × 0 by the card — is
+ * grown to at least `EMPTY_TARGET` px each way, around its centre. Without it a
+ * fresh Row could not be dropped into or tapped, and a drag meant for it landed
+ * in the line around it.
+ */
+export function targetRect(node: DesignNode | undefined, rect: Rect): Rect {
+  if (!holdsOnlyPlaceholder(node)) return rect;
+  const width = Math.max(rect.width, EMPTY_TARGET);
+  const height = Math.max(rect.height, EMPTY_TARGET);
+  return { x: rect.x - (width - rect.width) / 2, y: rect.y - (height - rect.height) / 2, width, height };
+}
+
+/** The smallest rect holding both. */
+function union(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
+/**
+ * Drop boxes for the drawn nodes: rects from the card (`targetRect`), axis and
+ * children from the design. A rect whose path the design does not have is
+ * dropped. With `tile` (the area the tile is drawn in), the root's box takes in
+ * all of it: a column root holding one line is drawn exactly as tall as that
+ * line, so without it nothing could be dropped under the line.
+ */
+export function boxesFor(design: TileDesign, rects: ReadonlyArray<{ path: string; rect: Rect }>, tile?: Rect): DropBox[] {
   const out: DropBox[] = [];
   for (const r of rects ?? []) {
     const node = nodeAt(design, r.path);
     if (!node) continue;
     const container = axisOf(node);
+    const rect = targetRect(node, r.rect);
     out.push({
-      path: r.path, rect: r.rect, container,
+      path: r.path, rect: r.path === 'root' && tile ? union(rect, tile) : rect, container,
       childPaths: container ? (node.children ?? []).map((_, i) => child(r.path, i)) : [],
     });
   }
@@ -313,6 +346,28 @@ export function textBindingNote(n: DesignNode): string | undefined {
   if (n.role !== undefined) return `Reads ${roleLabel(n.role)}. Edit in YAML.`;
   if (n.entity !== undefined) return `Reads a fixed entity, ${n.entity}. Edit it in YAML.`;
   return undefined;
+}
+
+/** What the Direction setting offers a row or a column: side by side (a row)
+ *  or stacked (a column). Undefined for every other node — a grid or an `each`
+ *  is not turned into a line here. */
+export function directionOf(node: DesignNode | undefined): 'row' | 'column' | undefined {
+  return node?.type === 'row' || node?.type === 'column' ? node.type : undefined;
+}
+
+/**
+ * The design with the row or column at `path` turned the other way (`to`),
+ * keeping its children and style: one edit, through `updateNode`, so it ends in
+ * `validateDesign`. Refused for any other node; the same direction gives the
+ * same design back.
+ */
+export function setDirection(design: TileDesign, path: string, to: 'row' | 'column'): EditResult {
+  const node = nodeAt(design, path);
+  if (!node) return updateNode(design, path, {});   // the model's "gone"
+  if (!directionOf(node)) return { ok: false, reason: 'Only a row or a column can change direction.' };
+  if (to !== 'row' && to !== 'column') return { ok: false, reason: 'A direction is side by side or stacked.' };
+  if (node.type === to) return { ok: true, design, path };
+  return updateNode(design, path, { type: to });
 }
 
 /** The patch that sets (or, with undefined, clears) one style key of a node. */

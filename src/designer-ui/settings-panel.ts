@@ -5,12 +5,15 @@
  * - text: what it shows (name, room, model or its own text) and its size
  * - value: the role it reads (among those the devices have), its unit, its size
  * - toggle: the role it drives
+ * - row, column: direction (side by side or stacked — the tile's own one too,
+ *   so a design started as one line can be made to stack), then as below
  * - row, column, grid, each: gap, align, justify
  * - every part: grow
  *
  * Colour and the rest of the look come later; this panel offers none. It edits
  * nothing itself: each change is one `hdd-dz-patch` event, which the workbench
- * turns into one `updateNode` and so one undo step. A text field reports on
+ * turns into one `updateNode` and so one undo step (a Direction change is a
+ * `type` patch, which the workbench sends through `setDirection`). A text field reports on
  * `change` (Enter or leaving it), not on every key.
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
@@ -26,7 +29,7 @@ import { property } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
-import { isContainer, nodeLabel, roleLabel, stylePatch, textBindingNote, toggleRoles, valueRoles } from './bench-model';
+import { directionOf, isContainer, nodeLabel, roleLabel, stylePatch, textBindingNote, toggleRoles, valueRoles } from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
 const SIZES: ReadonlyArray<NonNullable<DesignStyle['size']>> = ['xs', 's', 'm', 'l', 'xl'];
@@ -34,6 +37,7 @@ const SIZE_LABELS: Record<string, string> = { xs: 'Extra small', s: 'Small', m: 
 const ALIGNS: ReadonlyArray<NonNullable<DesignStyle['align']>> = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES: ReadonlyArray<NonNullable<DesignStyle['justify']>> = ['start', 'center', 'end', 'between'];
 const GROWS = [0, 1, 2, 3, 4];
+const DIRECTIONS = [{ value: 'row', label: 'Side by side' }, { value: 'column', label: 'Stacked' }];
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -131,7 +135,10 @@ export class HddDzSettings extends LitElement {
 
   private _containerBody(n: DesignNode): TemplateResult {
     const gap = n.style?.gap;
+    const dir = directionOf(n);
     return html`
+      ${dir ? this._select('dz-set-dir', 'Direction', dir, DIRECTIONS,
+        v => { if (v && v !== dir) this._patch({ type: v as 'row' | 'column' }); }, false) : nothing}
       <div class="field">
         <label for="dz-set-gap">Gap <span class="hint">px, 0–32</span></label>
         <input id="dz-set-gap" type="number" min="0" max="32" step="1" placeholder="Default" .value=${live(gap === undefined ? '' : String(gap))}
