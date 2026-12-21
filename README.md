@@ -915,7 +915,13 @@ something is not saved.
   redo. A row, column or grid, and the tile itself, has a **Direction**: *Side by
   side*, *Stacked* or *Grid* — a design made as one long line is fixed by setting its tile to
   Stacked. The outline on the right reaches every part from the keyboard: Enter on a
-  part in the list adds it, Alt with an arrow key moves the selected one.
+  part in the list adds it; with a part selected, **Alt+↑ / Alt+↓** move it among
+  its neighbours, **Alt+←** moves it out of its row, column or grid to just after
+  it, and **Alt+→** into the row, column, grid or Per channel block beside it (the
+  one before it, at its end; else the one after it, at its start). On a phone the
+  selected outline row shows the same four moves as buttons, greyed out when the
+  move cannot be made — the way to move a Space, which draws nothing in a column.
+  A row or column a move leaves empty goes with it, and every move is one undo.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A

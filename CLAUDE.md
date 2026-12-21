@@ -122,10 +122,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
   names, nothing reaches HA or `Z:`). Mounts the editor, opens the designer by
   its button, and walks the flows: missing / stale designer, lists, New design,
-  drag and drop, undo / redo, keyboard, settings, pins, Save / Publish / Use on
+  drag and drop, undo / redo, keyboard (Alt+Right into the line before, Alt+Left
+  out again, one undo each), settings, pins, Save / Publish / Use on
   (No room included), the preview and Live controls (zero service calls while
   off), both notices hushed, a phone (412×915, touch input: Row and two values
-  on a Simple design, a touch drag into a fresh Row), a dimmer design's
+  on a Simple design, a touch drag into a fresh Row, the outline's four move
+  buttons — 40 px each, out of a Row that then goes, up, down, in), a dimmer design's
   Brightness slider (starter line, tap and drag, widths in a row and a column,
   settings, zero calls from drags on the inert tiles, a brightness call with Live
   controls on), a bar, an icon, a Label and a Space by tap and by drag (real
@@ -656,6 +658,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the channel ("…has no channel 2 and no Battery reading, so…"); the workbench shows that line under the tile, in
   the same place as its other tile notes. A vertical bar is `max-width:.5em` in
   `designer.ts`, or `grow` stretched it into a block.
+  Without a pointer, `partMove` is the one decision: Alt+Up / Down are `shiftPart`,
+  Alt+Left `outdentPart` (to just after its container; "Already at the top
+  level." at the root's children) and Alt+Right `indentPart` (into the container
+  before it, at its end, else the one after, at its start; "No row, column or
+  grid beside it to move into."). Both go through `movePart` and return the
+  part's real new path, which matters when the move empties a container. The
+  bare placeholder is never moved in or out. The selected outline row shows the
+  four as 40 px buttons (`moveButtons`, disabled where `partMove` refuses) — on a
+  phone, and for a Space in a column, which draws nothing, the only way.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag

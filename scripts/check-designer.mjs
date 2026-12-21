@@ -550,9 +550,50 @@ try {
   await p.evaluate(settle);
   const d5 = await design(p);
   check('Enter on "Row" appends it to the selected line', JSON.stringify(lineKinds(d5)) === '["value:power","text:name","toggle:state","row"]', JSON.stringify(lineKinds(d5)));
+  await p.key('ArrowUp', 'ArrowUp', 38, 1);
+  await p.evaluate(settle);
+  check('Alt+ArrowUp moves it one place earlier', JSON.stringify(lineKinds(await design(p))) === '["value:power","text:name","row","toggle:state"]');
+
+  section('keyboard: Alt+ArrowRight into the line before it, Alt+ArrowLeft out again, one undo per step');
+  const kb0 = JSON.stringify(await design(p));
+  await click(p, WR, '.outline [data-path="root"]');
+  await p.evaluate(`${WR}.querySelector('[data-part="value-power"]').focus()`);
+  await p.key('Enter', 'Enter', 13);
+  await p.evaluate(settle);
+  const kb1 = JSON.stringify(await design(p));
+  check('(a Power value at the tile\'s top level, after the line)', JSON.stringify(kinds(await design(p))) === '["row","value:power"]', JSON.stringify(kinds(await design(p))));
+  await p.evaluate(`${WR}.querySelector('.outline [data-path="root.children.1"]').focus()`);
+  const where = () => p.evaluate(`(() => { const set = ${WR}.querySelector('hdd-dz-settings');
+    return { focus: ${WR}.activeElement?.dataset.path ?? null, current: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null,
+      crumb: [...${WR}.querySelectorAll('.crumb')].at(-1)?.textContent.trim() ?? null, setPath: set.path,
+      role: set.shadowRoot.querySelector('#dz-set-role')?.value ?? null, source: set.shadowRoot.querySelector('#dz-set-source')?.value ?? null }; })()`);
+  await p.key('ArrowRight', 'ArrowRight', 39, 1);
+  await p.evaluate(settle);
+  const kb2 = JSON.stringify(await design(p));
+  const dIn = await design(p);
+  const wIn = await where();
+  check('Alt+ArrowRight puts it at the end of the line before it', JSON.stringify(kinds(dIn)) === '["row"]'
+    && JSON.stringify(lineKinds(dIn)) === '["value:power","text:name","row","toggle:state","value:power"]', JSON.stringify(dIn.root));
+  check('…selection, focus, breadcrumb and settings follow it to its new place',
+    wIn.focus === `${L}.children.4` && wIn.current === `${L}.children.4` && wIn.crumb === 'Power value' && wIn.setPath === `${L}.children.4` && wIn.role === 'power', JSON.stringify(wIn));
   await p.key('ArrowLeft', 'ArrowLeft', 37, 1);
   await p.evaluate(settle);
-  check('Alt+ArrowLeft moves it one place earlier', JSON.stringify(lineKinds(await design(p))) === '["value:power","text:name","row","toggle:state"]');
+  const wOut = await where();
+  check('Alt+ArrowLeft moves it out again, to just after the line', JSON.stringify(await design(p)) === kb1, JSON.stringify(kinds(await design(p))));
+  check('…and the selection and focus follow', wOut.focus === 'root.children.1' && wOut.current === 'root.children.1' && wOut.setPath === 'root.children.1', JSON.stringify(wOut));
+  await p.key('ArrowLeft', 'ArrowLeft', 37, 1);
+  await p.evaluate(settle);
+  check('Alt+ArrowLeft at the top level changes nothing and says why',
+    JSON.stringify(await design(p)) === kb1 && (await text(p, WR, '.refusal')) === 'Already at the top level.', await text(p, WR, '.refusal'));
+  await p.key('z', 'KeyZ', 90, 2);
+  await p.evaluate(settle);
+  check('Ctrl+Z undoes the move out, and only that', JSON.stringify(await design(p)) === kb2);
+  await p.key('z', 'KeyZ', 90, 2);
+  await p.evaluate(settle);
+  check('…Ctrl+Z again undoes the move in', JSON.stringify(await design(p)) === kb1);
+  await p.key('z', 'KeyZ', 90, 2);
+  await p.evaluate(settle);
+  check('…and once more the add', JSON.stringify(await design(p)) === kb0);
 
   section('settings follow the selection between two parts of one type');
   await click(p, WR, `.outline [data-path="${L}"]`);
@@ -896,6 +937,51 @@ try {
   const prd = (await rectsOf(t, 'root.children.1'))[0];
   const fr2 = (await rectsOf(t, 'root.children.2'))[0];
   check('…drawn under the Row before it', !!prd && !!fr2 && fr2.y >= prd.y + prd.h - 0.5, JSON.stringify({ prd, fr2 }));
+
+  section('phone, touch: the selected outline row\'s four move buttons');
+  const rowHeights = () => t.evaluate(`[...${WR}.querySelectorAll('.outline > li')].filter(li => !li.querySelector('[aria-current="true"]')).map(li => li.getBoundingClientRect().height)`);
+  const h0 = await rowHeights();
+  const tapRow = async (path) => { await t.touch.tap(await centre(t, `${WR}.querySelector('.outline [data-path="${path}"]')`)); await t.evaluate(settle); };
+  const moves = () => t.evaluate(`[...${WR}.querySelectorAll('.outline .moves .move')].map(b => { const r = b.getBoundingClientRect();
+    return { dir: b.dataset.dir, name: b.getAttribute('aria-label'), disabled: b.disabled, type: b.type, w: r.width, h: r.height }; })`);
+  const tapMove = async (dir) => { await t.touch.tap(await centre(t, `${WR}.querySelector('.outline .moves [data-dir="${dir}"]')`)); await t.evaluate(settle); };
+  const tw = () => t.evaluate(`(() => { const set = ${WR}.querySelector('hdd-dz-settings');
+    return { current: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null,
+      label: ${WR}.querySelector('.outline [aria-current="true"]')?.textContent.trim() ?? null,
+      crumb: [...${WR}.querySelectorAll('.crumb')].at(-1)?.textContent.trim() ?? null, setPath: set.path,
+      role: set.shadowRoot.querySelector('#dz-set-role')?.value ?? null, source: set.shadowRoot.querySelector('#dz-set-source')?.value ?? null }; })()`);
+  const undoSteps = () => t.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } while (h.canRedo()) h.redo(); return n; })()`);
+  await tapRow('root.children.2.children.0');
+  const m0 = await moves();
+  check('a tapped outline row shows four buttons, named for the part, each at least 40 × 40 px',
+    m0.length === 4 && JSON.stringify(m0.map(b => b.name)) === '["Move Room up","Move Room down","Move Room out","Move Room in"]'
+    && m0.every(b => b.w >= 40 && b.h >= 40 && b.type === 'button'), JSON.stringify(m0));
+  check('…disabled where the move is refused: alone in its Row, only Out can go', JSON.stringify(m0.map(b => b.disabled)) === '[true,true,false,true]', JSON.stringify(m0));
+  check('…and the other rows are no taller than before', JSON.stringify(await rowHeights()) === JSON.stringify(h0) && h0.every(h => h < 40), JSON.stringify({ h0, now: await rowHeights() }));
+  const u0 = await undoSteps();
+  await tapMove('out');
+  const dOut = await design(t);
+  const wOut2 = await tw();
+  check('Out: the Room leaves its Row, and the emptied Row goes in the same edit',
+    JSON.stringify(kinds(dOut)) === '["row","row","text:area"]', JSON.stringify(dOut.root));
+  check('…the outline, breadcrumb and settings show the Room at its new place, not what now sits at the old one',
+    wOut2.current === 'root.children.2' && wOut2.label === 'Room' && wOut2.crumb === 'Room' && wOut2.setPath === 'root.children.2' && wOut2.source === 'area', JSON.stringify(wOut2));
+  check('…one undo step', (await undoSteps()) === u0 + 1);
+  await tapRow('root.children.0.children.0');
+  await tapMove('down');
+  check('Down: the name moves one place later in its line', JSON.stringify(lineKinds(await design(t))) === '["toggle:state","text:name"]', JSON.stringify(lineKinds(await design(t))));
+  await tapMove('up');
+  check('Up: and back', JSON.stringify(lineKinds(await design(t))) === '["text:name","toggle:state"]', JSON.stringify(lineKinds(await design(t))));
+  await tapRow('root.children.2');
+  await tapMove('in');
+  const dIn2 = await design(t);
+  check('In: the Room goes into the Row before it, at its end', JSON.stringify(kinds({ root: dIn2.root.children[1] })) === '["value:power","value:energy","text:area"]'
+    && dIn2.root.children.length === 2, JSON.stringify(dIn2.root));
+  check('…and stays selected there', (await tw()).current === 'root.children.1.children.2', JSON.stringify(await tw()));
+  await tapMove('out');
+  check('Out again: back to the top level, after that Row', JSON.stringify(kinds(await design(t))) === '["row","row","text:area"]'
+    && (await tw()).current === 'root.children.2', JSON.stringify((await design(t)).root));
+  check('…five taps, five undo steps', (await undoSteps()) === u0 + 5);
   check('no service call on the phone', (await actuations(t)).length === 0, JSON.stringify(await actuations(t)));
   check('no uncaught exception on the phone', t.errors.length === 0, JSON.stringify(t.errors));
   await t.close();
@@ -1194,6 +1280,24 @@ try {
   await b.key('Delete', 'Delete', 46);
   await b.evaluate(settle);
   check('a Space selected in the outline can be deleted', (await design(b)).root.children[0].children.filter(c => c.type === 'spacer').length === 1);
+  // A Space in a column draws nothing, so the outline's buttons are the only way to move it there.
+  const inLine = JSON.stringify(await design(b));
+  const spI = (await design(b)).root.children[0].children.findIndex(c => c.type === 'spacer');
+  await click(b, WR, `.outline [data-path="${L}.children.${spI}"]`);
+  await click(b, WR, '.outline .moves [data-dir="out"]');
+  const spOut = await design(b);
+  check('the outline\'s Out button moves the Space out of the line into the tile\'s column, still selected',
+    JSON.stringify(spOut.root.children[1]) === '{"type":"spacer","style":{"grow":1}}'
+    && (await b.evaluate(`${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path`)) === 'root.children.1', JSON.stringify(spOut.root.children.map(c => c.type)));
+  check('…where it draws no height', ((await rectsOf(b, 'root.children.1'))[0]?.h ?? 0) < 1, JSON.stringify(await rectsOf(b, 'root.children.1')));
+  check('…its In button is enabled there (the line is before it), Out is not (top level)',
+    await b.evaluate(`!${WR}.querySelector('.outline .moves [data-dir="in"]').disabled && ${WR}.querySelector('.outline .moves [data-dir="out"]').disabled`));
+  await click(b, WR, '.outline .moves [data-dir="in"]');
+  check('…In puts it back at the end of the line', JSON.stringify((await design(b)).root.children[0].children.at(-1)) === '{"type":"spacer","style":{"grow":1}}'
+    && (await design(b)).root.children.length === JSON.parse(inLine).root.children.length, JSON.stringify((await design(b)).root.children[0]));
+  await click(b, R, '.undo');
+  await click(b, R, '.undo');
+  check('…and two undos give the line back as it was', JSON.stringify(await design(b)) === inLine);
 
   // The device without the bar's reading.
   check('on the H&T the line names only what it lacks: the on/off, so the switch',

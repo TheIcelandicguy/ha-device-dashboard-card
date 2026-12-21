@@ -34,6 +34,12 @@ or comes from another release, the editor says so under the button and carries o
   remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
+- **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
+  neighbours, Alt+← moves it out of its row, column or grid to just after it, and
+  Alt+→ into the container beside it (the one before it, at its end, else the one
+  after it, at its start). On a phone the selected outline row has the same four
+  moves as buttons, each greyed out when the move cannot be made. A container a
+  move leaves empty goes in the same step, and each move is one undo.
 - **The preview.** The design on a few of your own devices of those kinds — one per
   channel count, plus an unavailable one — redrawn with every change. Pin a device
   to add it. A device the design does not fit shows its normal tile, and the

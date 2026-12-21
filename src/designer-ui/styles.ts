@@ -217,6 +217,9 @@ export const workbenchStyles = css`
   .outline .node { width: 100%; text-align: left; border-radius: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; color: var(--text); }
   .outline .node.box { color: var(--t2); }
   .outline .node[aria-current='true'] { background: var(--tealbg); color: var(--teal); }
+  /* Only the selected row has them, so the other rows keep their height. */
+  .outline .moves { display: flex; gap: 4px; padding: 4px 0 6px; }
+  .outline .move { min-width: 40px; min-height: 40px; padding: 0; font-size: 16px; line-height: 1; }
 
   @media (max-width: 760px) {
     .bench { grid-template-columns: minmax(0, 1fr); }

@@ -34,7 +34,12 @@
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
  * Space on a palette part adds it to the selected container (after a selected
  * leaf; to the tile when nothing is selected); Delete / Backspace removes the
- * selection; Alt+Arrow moves it among its siblings; Escape cancels a drag.
+ * selection; Alt+ArrowUp / Down moves it among its siblings, Alt+ArrowLeft out
+ * of its container (`outdentPart`) and Alt+ArrowRight into the one beside it
+ * (`indentPart`); Escape cancels a drag. The selected outline row also shows
+ * the four moves as buttons (`moveButtons`), for touch: the keys and the buttons
+ * are both `partMove`, so they cannot disagree, and the selection — and focus,
+ * when it was in the outline — follows the part to its new path.
  * Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the history.
  *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
@@ -59,8 +64,8 @@ import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
 import { cardDefined, mountCard, type DesignerCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, movePart, outlineOf,
-  parentOf, indexOf, sameDesign, setDirection, shiftPart, targetRect, type Direction,
+  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
+  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -88,6 +93,10 @@ const SENSOR_SETTLE_MS = 2200;
 const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
   { id: 'layout', label: 'Layout' }, { id: 'show', label: 'Show' }, { id: 'control', label: 'Control' },
 ];
+
+/** Alt + an arrow key: up and down among the siblings, left out of the
+ *  container, right into the one beside it. */
+const ARROW_MOVES = new Map<string, MoveDir>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'out'], ['ArrowRight', 'in']]);
 
 const contains = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
@@ -124,6 +133,11 @@ export class HddDzWorkbench extends LitElement {
   private _lastSent?: TileDesign;
   /** When this design comes back, focus the selection's outline row. */
   private _focusSelection?: TileDesign;
+  /** …or, after one of its move buttons was pressed, that button again (the row
+   *  when the button is now disabled), so the next press moves the part on. */
+  private _focusDir?: MoveDir;
+  /** The selected row's move buttons, for the design and path they were made for. */
+  private _moves?: { design: TileDesign; path: string; buttons: MoveButton[] };
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
@@ -179,7 +193,11 @@ export class HddDzWorkbench extends LitElement {
     if (this._focusSelection && this._focusSelection === this.design) {
       this._focusSelection = undefined;
       const sel = this._sel ?? 'root';
-      [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+      const dir = this._focusDir;
+      this._focusDir = undefined;
+      const btn = dir ? this.renderRoot.querySelector<HTMLButtonElement>(`.outline .moves [data-dir="${dir}"]`) : null;
+      if (btn && !btn.disabled) btn.focus();
+      else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
     }
     const wrap = this.renderRoot.querySelector('.tile-wrap') ?? undefined;
     if (wrap !== this._observed) {
@@ -298,10 +316,27 @@ export class HddDzWorkbench extends LitElement {
     return this._commit(deletePart(this.design, sel));
   }
 
-  private _shiftSelected(delta: -1 | 1): boolean {
+  /** Up / down among its siblings, out of its container or into the one beside
+   *  it (`partMove`); the selection follows the part to its new path. */
+  private _moveSelected(dir: MoveDir): boolean {
     const sel = this._sel;
     if (!this.design || !sel) return false;
-    return this._commit(shiftPart(this.design, sel, delta));
+    return this._commit(partMove(this.design, sel, dir));
+  }
+
+  /** The selected row's move buttons, made once per design and selection. */
+  private _moveButtons(path: string): MoveButton[] {
+    const d = this.design;
+    if (!d) return [];
+    if (this._moves?.design !== d || this._moves.path !== path) this._moves = { design: d, path, buttons: moveButtons(d, path) };
+    return this._moves.buttons;
+  }
+
+  private _onMoveButton(dir: MoveDir): void {
+    if (this._moveSelected(dir)) {
+      this._focusSelection = this._lastSent;
+      this._focusDir = dir;
+    }
   }
 
   private _onPatch = (e: Event): void => {
@@ -463,10 +498,11 @@ export class HddDzWorkbench extends LitElement {
       if (!this._sel) return;
       e.preventDefault();
       done = this._deleteSelected();
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && ARROW_MOVES.has(e.key)) {
       if (!this._sel) return;
+      // Alt+Left / Right is Back / Forward in some browsers.
       e.preventDefault();
-      done = this._shiftSelected(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+      done = this._moveSelected(ARROW_MOVES.get(e.key)!);
     }
     if (done && follow) this._focusSelection = this._lastSent;
   };
@@ -558,10 +594,23 @@ export class HddDzWorkbench extends LitElement {
             </div>
           </div>` : nothing}
         <p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
-          Delete removes the selected part, Alt with an arrow key moves it, and Enter on a part in the list adds it.</p>
+          Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
+          its row or column and Alt with Right into the one beside it; and Enter on a part in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
+  }
+
+  /** Up, down, out, in under the selected outline row — the touch way to move a
+   *  part, and the keys' twin (both are `partMove`). */
+  private _renderMoves(path: string, depth: number): TemplateResult | typeof nothing {
+    const buttons = this._moveButtons(path);
+    if (!buttons.length) return nothing;
+    return html`
+      <div class="moves" role="group" aria-label="Move" style="padding-left:${8 + Math.min(depth, 3) * 12}px">
+        ${buttons.map(b => html`<button type="button" class="move" data-dir=${b.dir} aria-label=${b.name}
+          title=${b.reason ?? b.name} ?disabled=${b.disabled} @click=${() => this._onMoveButton(b.dir)}>${b.glyph}</button>`)}
+      </div>`;
   }
 
   private _renderSide(): TemplateResult {
@@ -574,7 +623,7 @@ export class HddDzWorkbench extends LitElement {
           ${rows.map(r => html`
             <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
               style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
-              @click=${() => { this._selected = r.path; }}>${r.label}</button></li>`)}
+              @click=${() => { this._selected = r.path; }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
         </ul>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}

@@ -255,8 +255,13 @@ src/
                         and the amber drop marker, a device picker, the outline
                         and breadcrumb, and the settings panel. Pointer drags
                         (4 px to start) insert from the palette or move a part;
-                        Enter on a part adds it from the keyboard; Delete,
-                        Alt+Arrow. A refused edit shows its reason for 4 s.
+                        Enter on a part adds it from the keyboard; Delete;
+                        Alt+Up / Down among siblings, Alt+Left out of the
+                        container (outdentPart), Alt+Right into the one beside
+                        it (indentPart); the selected outline row shows the
+                        same four as 40 px buttons (moveButtons). Keys and
+                        buttons are both partMove; the selection follows the
+                        part's new path. A refused edit shows its reason for 4 s.
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device
@@ -299,7 +304,13 @@ src/
                         within the line, its marker a bar beside the cell; the
                         dragged part and its insides are never a target. Pure.
   designer-ui/bench-model.ts  The workbench's decisions, pure: insertPart,
-                        movePart, deletePart, shiftPart over model.ts (moving
+                        movePart, deletePart, shiftPart, outdentPart /
+                        indentPart (out of a container to just after it; into
+                        the container before it, else the one after; both
+                        through movePart, so they return the part's real new
+                        path; the placeholder is not moved), partMove /
+                        moveButtons (one decision for Alt+Arrow and the
+                        outline's buttons) over model.ts (moving
                         or deleting a container's last child also removes the
                         containers that leaves empty, in one edit — the root
                         keeps a spacer; the first real part in a fresh Row or

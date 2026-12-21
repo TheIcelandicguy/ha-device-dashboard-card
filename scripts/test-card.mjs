@@ -4573,6 +4573,93 @@ try {
     ok('…not past either end', !bm.shiftPart(base, 'root.children.0', -1).ok && !bm.shiftPart(base, 'root.children.1', 1).ok);
     eq('the input design is never written', JSON.stringify(base), baseJson);
 
+    {
+      // Out of a container and into one, without a pointer (Alt+Left / Alt+Right, the outline's buttons).
+      const row = (...children) => ({ type: 'row', children });
+      const each = (...children) => ({ type: 'each', of: 'channels', children });
+      const pw = { type: 'value', role: 'power' };
+      const inRow = D({ type: 'column', children: [row(text('name'), pw), text('model')] });
+      const inRowJson = JSON.stringify(inRow);
+      const o1 = bm.outdentPart(inRow, 'root.children.0.children.1');
+      eq('outdent: a part in a row inside the root moves out, to just after the row', o1.ok && o1.design.root.children,
+        [row(text('name')), pw, text('model')]);
+      eq('…and says where it landed', o1.path, 'root.children.1');
+      const o2 = bm.outdentPart(nest, 'root.children.0.children.0');
+      eq('outdent that empties its row removes the row, in the same edit', o2.ok && o2.design.root.children, [text('name'), text('area')]);
+      eq('…and the path is where the part is now, not after the row that went', o2.path, 'root.children.0');
+      const deepOut = D({ type: 'column', children: [text('model'), row({ type: 'column', children: [pw] }, text('name'))] });
+      const o3 = bm.outdentPart(deepOut, 'root.children.1.children.0.children.0');
+      eq('…also one level down: the emptied column goes and the part takes its place', o3.ok && o3.design.root.children,
+        [text('model'), row(pw, text('name'))]);
+      eq('…path', o3.path, 'root.children.1.children.0');
+      const top = bm.outdentPart(inRow, 'root.children.1');
+      ok('outdent at the root\'s own children is refused: "Already at the top level."', !top.ok && top.reason === 'Already at the top level.', top.reason);
+      ok('…and the tile itself cannot be moved out', !bm.outdentPart(inRow, 'root').ok);
+
+      const ind = D({ type: 'column', children: [row(text('name')), pw, text('model')] });
+      const i1 = bm.indentPart(ind, 'root.children.1');
+      eq('indent: a part moves into the container directly before it, at its end', i1.ok && i1.design.root.children,
+        [row(text('name'), pw), text('model')]);
+      eq('…path', i1.path, 'root.children.0.children.1');
+      const after = D({ type: 'column', children: [pw, row(text('name'))] });
+      const i2 = bm.indentPart(after, 'root.children.0');
+      eq('…with no container before it, into the one directly after it, at its start', i2.ok && i2.design.root.children, [row(pw, text('name'))]);
+      eq('…path (the container moved up one place)', i2.path, 'root.children.0.children.0');
+      const both = D({ type: 'column', children: [row(text('name')), pw, row(text('model'))] });
+      eq('…the one before wins over the one after', bm.indentPart(both, 'root.children.1').path, 'root.children.0.children.1');
+      const fresh2 = D({ type: 'column', children: [row(text('name')), pw, row({ type: 'spacer' })] });
+      const i3 = bm.indentPart(D({ type: 'column', children: [pw, row({ type: 'spacer' })] }), 'root.children.0');
+      eq('…into a fresh Row it replaces the placeholder', i3.ok && i3.design.root.children, [row(pw)]);
+      eq('…path', i3.path, 'root.children.0.children.0');
+      eq('…a leaf before it is not a container: the one after is used', bm.indentPart(D({ type: 'column', children: [text('name'), pw, row(text('model'))] }), 'root.children.1').path,
+        'root.children.1.children.0');
+      ok('(fixture) a fresh Row before it', bm.indentPart(fresh2, 'root.children.1').ok);
+      const none = bm.indentPart(base, 'root.children.0');
+      ok('indent with no container beside it is refused: "No row, column or grid beside it to move into."',
+        !none.ok && none.reason === 'No row, column or grid beside it to move into.', none.reason);
+      ok('…and the tile itself cannot be moved in', !bm.indentPart(base, 'root').ok);
+
+      const blocks = D({ type: 'column', children: [each(text('name')), each(text('area'))] });
+      const blocksJson = JSON.stringify(blocks);
+      const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
+      const ib = bm.indentPart(blocks, 'root.children.1');
+      ok('indenting a Per channel block into the one before it is refused with the validator\'s reason',
+        !ib.ok && !vReason.ok && ib.reason === vReason.errors[0].message, ib.reason);
+      eq('…and leaves the design identical', JSON.stringify(blocks), blocksJson);
+      const ic = bm.indentPart(D({ type: 'column', children: [each(text('name')), { type: 'value', role: 'power', channel: 2 }] }), 'root.children.1');
+      eq('a part with a channel indented into a block loses the channel', ic.ok && ic.design.root.children, [each(text('name'), pw)]);
+      const oc = bm.outdentPart(D({ type: 'column', children: [each(text('name'), pw)] }), 'root.children.0.children.1');
+      eq('…and outdented out of one has none to get back', oc.ok && oc.design.root.children, [each(text('name')), pw]);
+
+      const ph = D({ type: 'column', children: [row({ type: 'spacer' }), text('name')] });
+      const phJson = JSON.stringify(ph);
+      const po = bm.outdentPart(ph, 'root.children.0.children.0');
+      ok('a placeholder spacer is not a part: it cannot be moved out', !po.ok && po.reason.length > 0, JSON.stringify(po));
+      const pi = bm.indentPart(D({ type: 'column', children: [{ type: 'spacer' }, row(text('name'))] }), 'root.children.0');
+      ok('…or in', !pi.ok && pi.reason === po.reason, JSON.stringify(pi));
+      const userSpace = { type: 'spacer', style: { grow: 1 } };
+      const us = bm.indentPart(D({ type: 'column', children: [row(text('name')), userSpace] }), 'root.children.1');
+      eq('…a Space the user added is a part and moves', us.ok && us.design.root.children, [row(text('name'), userSpace)]);
+      eq('refused moves leave their input identical', [JSON.stringify(ph), JSON.stringify(inRow)], [phJson, inRowJson]);
+      ok('a refused move returns no design', !('design' in top) && !('design' in none) && !('design' in ib));
+
+      // partMove: the one decision the keys and the outline's buttons share.
+      eq('partMove up / down are the sibling moves', [bm.partMove(base, 'root.children.0', 'down').path, bm.partMove(base, 'root.children.1', 'up').path],
+        ['root.children.1', 'root.children.0']);
+      eq('partMove out / in are outdent / indent', [bm.partMove(inRow, 'root.children.0.children.1', 'out').path, bm.partMove(ind, 'root.children.1', 'in').path],
+        ['root.children.1', 'root.children.0.children.1']);
+      const mb = bm.moveButtons(inRow, 'root.children.0.children.1');
+      eq('moveButtons: four, up, down, out, in, each named for the part', mb.map(b => [b.dir, b.name]), [
+        ['up', 'Move Power value up'], ['down', 'Move Power value down'], ['out', 'Move Power value out'], ['in', 'Move Power value in']]);
+      eq('…disabled where the move is refused (the last in its row; nothing beside it to go into)', mb.map(b => b.disabled), [false, true, false, true]);
+      ok('…a disabled one carries the reason', mb[3].reason === 'No row, column or grid beside it to move into.' && mb[0].reason === undefined, JSON.stringify(mb));
+      eq('…at the root\'s own children Out is disabled', bm.moveButtons(ind, 'root.children.1').map(b => b.disabled), [false, false, true, false]);
+      eq('…none for the tile itself or a path the design does not have', [bm.moveButtons(ind, 'root'), bm.moveButtons(ind, 'root.children.9')], [[], []]);
+      const mph = bm.moveButtons(ph, 'root.children.0.children.0');
+      eq('…a placeholder\'s Out and In are disabled', mph.map(b => b.disabled).slice(2), [true, true]);
+      eq('no move writes its input', [JSON.stringify(inRow), JSON.stringify(ph)], [inRowJson, phJson]);
+    }
+
     const boxes = bm.boxesFor(nest, [
       { path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } },
       { path: 'root.children.0', rect: { x: 0, y: 0, width: 10, height: 5 } },
