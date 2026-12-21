@@ -12,6 +12,8 @@
  *                        (default: `git show master:dist/ha-device-dashboard.js`,
  *                        read into memory, never written anywhere)
  *   --bundle <file>      the bundle under test (default: dist/ha-device-dashboard.js)
+ *   --write-baseline     record the on-state baseline (below) instead of comparing
+ *                        against it; run it on a bundle whose designs draw right
  *   --snapshot <file>    also compare on a hass snapshot JSON you saved yourself
  *                        ({ states, entities, devices, areas }); local only —
  *                        never commit one, it is your household
@@ -30,6 +32,13 @@
  * a card-wide list plus a room design, where each tile draws the first design
  * that fits it and a design that does not fit hands the tile on.
  *
+ * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
+ * tile's `innerHTML` and the size of each `[data-p]` element are kept in
+ * `scripts/fixtures/designs-on-baseline.json`. The on half compares against it,
+ * so a format change that should leave old designs alone is shown to; none of
+ * those designs uses a field added after the baseline was recorded.
+ * `--write-baseline` re-records it.
+ *
  * Safety: the page gets a fake `hass` whose callService / callWS / callApi push
  * to a spy array and resolve. Nothing talks to Home Assistant, nothing writes to
  * Z: or to any dashboard, and no file is written except Chrome's throwaway
@@ -37,7 +46,7 @@
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFileSync, rmSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +65,8 @@ const bundles = {
     : Buffer.from(''),
 };
 const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
+const BASELINE_FILE = join('scripts', 'fixtures', 'designs-on-baseline.json');
+const WRITE_BASELINE = args.includes('--write-baseline');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -401,6 +412,34 @@ async function runOn(b, port) {
     return p;
   };
   const J = (p, expr) => p.evaluate(`(async () => JSON.stringify(await (${expr})))()`).then((s) => JSON.parse(s));
+  // Every designed tile: its innerHTML and each [data-p] element's size, keyed by
+  // the device id on its dz-root (an error tile has none: its place among them).
+  const baseline = WRITE_BASELINE || !existsSync(BASELINE_FILE) ? {} : JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+  const recorded = {};
+  const snapshotTiles = (p) => J(p, `(() => { const out = {};
+    [...window.__card.shadowRoot.querySelectorAll('.tile--designed')].forEach((t, i) => {
+      const key = t.querySelector('[data-d]')?.dataset.d || 'error#' + i;
+      out[key] = { html: t.innerHTML, rects: [...t.querySelectorAll('[data-p]')].map(el => {
+        const r = el.getBoundingClientRect(); return [el.dataset.p, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]; }) };
+    }); return out; })()`);
+  const againstBaseline = async (p, name) => {
+    const now = await snapshotTiles(p);
+    recorded[name] = now;
+    if (WRITE_BASELINE) return;
+    const was = baseline[name];
+    if (!was) { check(`baseline: ${name} has a recorded baseline`, false, 'run with --write-baseline'); return; }
+    const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
+    const diff = keys.filter(k => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+    const first = diff[0];
+    let detail = '';
+    if (first) {
+      const a = was[first]?.html ?? ''; const b = now[first]?.html ?? '';
+      let i = 0; while (i < a.length && a[i] === b[i]) i++;
+      detail = `${diff.length} tile(s) differ: ${diff.join(', ')}; ${first} at ${i}: baseline «${a.slice(Math.max(0, i - 60), i + 60)}» now «${b.slice(Math.max(0, i - 60), i + 60)}»`
+        + (a === b ? ` rects ${JSON.stringify(was[first]?.rects)} vs ${JSON.stringify(now[first]?.rects)}` : '');
+    }
+    check(`baseline: ${name} — ${keys.length} designed tiles draw as recorded (markup and every part's size)`, keys.length > 0 && diff.length === 0, detail);
+  };
   const click = async (p, xy) => {
     for (const type of ['mousePressed', 'mouseReleased']) {
       await p.S('Input.dispatchMouseEvent', { type, x: xy.x, y: xy.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
@@ -412,6 +451,7 @@ async function runOn(b, port) {
   const reset = (p) => p.evaluate(`(window.__calls.length = 0, window.__moreInfo.length = 0, window.__card._detailDevice = null, window.__card._confirmOff = null, window.__card.updateComplete.then(() => 1))`);
 
   const p = await mount(ON_CONFIG);
+  await againstBaseline(p, 'on-config');
   const shape = await J(p, `(() => {
     const info = (n) => { const el = window.__tile(n); return el && {
       cls: el.className.replace(/\\s+/g, ' ').trim(),
@@ -637,6 +677,7 @@ async function runOn(b, port) {
     return el.classList.contains('tile--designed') ? (el.textContent.match(/MARK-(ROOM|POWER|LIGHT|ANY)/) ?? ['designed'])[0] : 'normal'; };
     return { dim: m('Herbergi dimmer'), ren: m('Herbergi 2PM'), pm1: m('Eldhús relay'), ht: m('H&T'), trv: m('Stofa ofn') }; })()`);
   const p4 = await mount(LISTS);
+  await againstBaseline(p4, 'lists');
   const l4 = await marks(p4);
   check('lists: the dimmer in the room draws the room\'s lights-only design', l4.dim === 'MARK-ROOM', JSON.stringify(l4));
   check('lists: the 2PM in that room skips the room design and the card\'s light design for power_rows', l4.ren === 'MARK-POWER', JSON.stringify(l4));
@@ -648,6 +689,7 @@ async function runOn(b, port) {
   const BROKEN_DIM = { applies_to: ['dimmer'], root: { type: 'row', children: [{ type: 'bogus' }] } };
   const p5 = await mount({ ...LISTS, area_styles: undefined, design: ['broken_dim', 'power_rows', 'none', 'any'],
     designs: { ...LISTS.designs, broken_dim: BROKEN_DIM, any: marked('MARK-ANY', { root: { type: 'text', text: 'any' } }) }, views: [{ id: 'v', name: 'V', design: 'nope' }] });
+  await againstBaseline(p5, 'lists-invalid');
   const l5 = await marks(p5);
   check('lists: an invalid dimmer design draws the error tile on the dimmer', l5.dim === 'error', JSON.stringify(l5));
   check('lists: and is skipped on a relay, which takes the next design', l5.ren === 'MARK-POWER' && l5.pm1 === 'MARK-POWER', JSON.stringify(l5));
@@ -661,6 +703,10 @@ async function runOn(b, port) {
   check('in Icelandic, online reads Tengt', /Tengt/.test(is.pm1) && !/Online/.test(is.pm1), is.pm1);
   await p3.close();
 
+  if (WRITE_BASELINE) {
+    writeFileSync(BASELINE_FILE, JSON.stringify(recorded, null, 1) + '\n');
+    console.log(`\nwrote ${BASELINE_FILE}: ${Object.entries(recorded).map(([k, v]) => `${k} ${Object.keys(v).length} tiles`).join(', ')}`);
+  }
   console.log(fails ? `\nON STATE: ${fails} FAILED` : '\nON STATE OK');
   return fails;
 }
