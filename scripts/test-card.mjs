@@ -3599,6 +3599,205 @@ try {
         ['Tile', 'Row', 'Name', 'Switch', 'Row', 'Brightness slider']);
     }
 
+    {
+      // Slice 2: Space, bars, icons and a Label.
+      const s1Before = JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
+        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]);
+      eq('paletteFor(roles, 1) is what slice 1 offered: no Space, bar, icon or Label',
+        upl.paletteFor(roles, 1).map(p => p.id), ['row', 'column', 'name', 'room', 'value-power', 'value-energy', 'value-temperature', 'value-battery', 'switch', 'input']);
+      const rich = { device: ['battery', 'signal', 'online', 'update', 'humidity'], channel: ['state', 'power', 'brightness', 'cover'], maxChannels: 1 };
+      const p2 = upl.paletteFor(rich, 2);
+      eq('slice 2: Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
+        'row', 'column', 'grid', 'space', 'each', 'name', 'room',
+        'value-power', 'bar-power', 'value-brightness', 'bar-brightness', 'value-humidity', 'bar-humidity',
+        'value-battery', 'bar-battery', 'value-signal', 'bar-signal', 'bar-cover',
+        'icon-state', 'icon-battery', 'icon-signal', 'icon-online', 'icon-update', 'badge',
+        'switch', 'slider-brightness', 'slider-cover']);
+      eq('…labelled as the brief names them', p2.filter(p => /^(space|bar-|icon-|badge)/.test(p.id)).map(p => p.label), [
+        'Space', 'Power bar', 'Brightness bar', 'Humidity bar', 'Battery bar', 'Signal bar', 'Position bar',
+        'State icon', 'Battery icon', 'Signal icon', 'Online icon', 'Update icon', 'Label']);
+      eq('…the nodes', [p2.find(p => p.id === 'space').node, p2.find(p => p.id === 'bar-battery').node,
+        p2.find(p => p.id === 'icon-state').node, p2.find(p => p.id === 'badge').node, p2.find(p => p.id === 'space').group],
+        [{ type: 'spacer', style: { grow: 1 } }, { type: 'bar', role: 'battery', style: { grow: 1 } }, { type: 'icon', role: 'state' },
+          { type: 'badge', text: 'Label' }, 'layout']);
+      eq('…a signal bar fills over -100 to 0 dBm, or it would always draw empty',
+        p2.find(p => p.id === 'bar-signal').node, { type: 'bar', role: 'signal', min: -100, max: 0, style: { grow: 1 } });
+      ok('…no energy or temperature bar (no natural range)', !p2.some(p => p.id === 'bar-energy' || p.id === 'bar-temperature'));
+      eq('slice 2 with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty, 2).map(p => p.id),
+        ['row', 'column', 'grid', 'space', 'name', 'room', 'badge']);
+      eq('the Grid part: two columns, the containers\' gap, one placeholder', p2.find(p => p.id === 'grid'),
+        { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: 8 }, children: [{ type: 'spacer' }] } });
+      ok('…it passes validateDesign as the root, in a row and in a column', [
+        p2.find(p => p.id === 'grid').node,
+        { type: 'row', children: [p2.find(p => p.id === 'grid').node] },
+        { type: 'column', children: [{ type: 'text', source: 'name' }, p2.find(p => p.id === 'grid').node] },
+      ].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
+      ok('…and a fresh Grid holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(p2.find(p => p.id === 'grid').node));
+      eq('a relay-only fleet gets no battery bar or icon', upl.paletteFor(roles.device.includes('battery')
+        ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles, 2).filter(p => /battery/.test(p.id)).map(p => p.id), []);
+      {
+        const relayR = upl.rolesAvailable([dev('Eldhús', pm)], states, {});
+        const ids = upl.paletteFor(relayR, 2).map(p => p.id);
+        ok('…a real relay fleet: a Power bar, the State and Online icons, and no battery part',
+          ids.includes('bar-power') && ids.includes('icon-state') && ids.includes('icon-online') && !ids.some(i => /battery|signal|humidity/.test(i)), ids.join());
+      }
+      ok('the slice 2 note still says why for no device, and is quiet with readings',
+        /No device of the chosen types/.test(upl.paletteNote(empty, 2) ?? '') && upl.paletteNote(rich, 2) === undefined
+        && /online icon/.test(upl.paletteNote(bareR, 2) ?? '') && upl.paletteNote(empty) === upl.paletteNote(empty, 1));
+      // Every slice 2 part validates in a design for a kind that has its role, in a row and in a column.
+      const kindFor = { power: 'relay', brightness: 'dimmer', humidity: 'sensor', battery: 'sensor', signal: 'relay', cover: 'cover',
+        state: 'relay', online: 'relay', update: 'relay' };
+      const bad2 = [];
+      for (const p of p2.filter(x => /^(space|bar-|icon-|badge)/.test(x.id))) {
+        const kind = p.node.role ? kindFor[p.node.role] : 'relay';
+        if (!h.ALL_PROFILES.includes(kind)) bad2.push(`${kind} is not a profile`);
+        for (const root of [{ type: 'row', children: [{ type: 'text', source: 'name' }, p.node] },
+          { type: 'column', children: [{ type: 'row', children: [p.node] }, p.node] }]) {
+          const v = dv.validateDesign({ name: 'x', applies_to: [kind], root });
+          if (!v.ok) bad2.push(`${p.id}: ${v.errors[0].message}`);
+        }
+      }
+      ok('every slice 2 part passes validateDesign in a row and in a column', bad2.length === 0, bad2.join('; '));
+      ok('…and every bar / icon role is one the expander binds (a resolved role)', p2.filter(p => p.node.role).every(p =>
+        dv.DEVICE_ROLES.includes(p.node.role) || dv.CHANNEL_ROLES.includes(p.node.role)));
+      eq('paletteFor never writes its nodes back: a second call is equal and fresh',
+        [JSON.stringify(upl.paletteFor(rich, 2)) === JSON.stringify(p2), upl.paletteFor(rich, 2)[2].node !== p2[2].node], [true, true]);
+
+      // The placeholder rules: a user Space is a part, the bare spacer a placeholder.
+      const space = p2.find(p => p.id === 'space').node;
+      const rowItem2 = p2.find(p => p.id === 'row').node;
+      ok('a Space is not a placeholder; the bare spacer is', !bm.isPlaceholder(space) && bm.isPlaceholder({ type: 'spacer' }));
+      const withSpace = { name: 'x', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'row', style: { gap: 8 }, children: [space] }] } };
+      const wsJson = JSON.stringify(withSpace);
+      const dropped = bm.insertPart(withSpace, 'root.children.0', 1, { type: 'value', role: 'power' });
+      eq('a part dropped beside a user Space keeps the Space', dropped.ok && dropped.design.root.children[0].children,
+        [{ type: 'spacer', style: { grow: 1 } }, { type: 'value', role: 'power' }]);
+      ok('…a row holding only a Space does not count as an empty one', !bm.holdsOnlyPlaceholder(withSpace.root.children[0]));
+      const fresh = bm.insertPart(withSpace, 'root', 1, rowItem2);
+      const filled = bm.insertPart(fresh.design, 'root.children.1', 0, { type: 'value', role: 'power' });
+      eq('…while a fresh Row\'s placeholder is still replaced', filled.ok && filled.design.root.children[1].children, [{ type: 'value', role: 'power' }]);
+      const spaced = bm.insertPart(fresh.design, 'root.children.1', 0, space);
+      eq('…and a Space dropped into a fresh Row replaces its placeholder too', spaced.ok && spaced.design.root.children[1].children, [{ type: 'spacer', style: { grow: 1 } }]);
+      const moved = bm.movePart({ ...withSpace, root: { ...withSpace.root, children: [...withSpace.root.children, rowItem2,
+        { type: 'text', source: 'name' }] } }, 'root.children.0.children.0', 'root.children.1', 0);
+      eq('…a Space moved into a fresh Row replaces its placeholder, and the row it left goes', moved.ok && moved.design.root.children,
+        [{ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'spacer', style: { grow: 1 } }] }, { type: 'text', source: 'name' }]);
+      const delSpace = bm.deletePart({ name: 'x', root: { type: 'column', children: [space] } }, 'root.children.0');
+      eq('…deleting a Space that is the tile\'s only part leaves the placeholder', delSpace.ok && delSpace.design.root.children, [{ type: 'spacer' }]);
+      eq('…the inputs are never written', JSON.stringify(withSpace), wsJson);
+
+      // Labels.
+      eq('labels: bar, icon, Label (its text, cut at 20), Space',
+        [bm.nodeLabel({ type: 'bar', role: 'battery' }), bm.nodeLabel({ type: 'bar', role: 'cover', channel: 2 }), bm.nodeLabel({ type: 'bar', role: 'energy' }),
+          bm.nodeLabel({ type: 'bar' }), bm.nodeLabel({ type: 'icon', role: 'state' }), bm.nodeLabel({ type: 'icon', role: 'online' }),
+          bm.nodeLabel({ type: 'icon', role: 'power' }), bm.nodeLabel({ type: 'icon', entity: 'sensor.x' }),
+          bm.nodeLabel({ type: 'badge', text: 'Label' }), bm.nodeLabel({ type: 'badge', text: 'Þvottavélin er búin núna' }),
+          bm.nodeLabel({ type: 'badge', text: '12345678901234567890' }), bm.nodeLabel({ type: 'badge', role: 'battery' }), bm.nodeLabel({ type: 'badge' }),
+          bm.nodeLabel(space), bm.nodeLabel({ type: 'spacer' })],
+        ['Battery bar', 'Position bar 2', 'Energy bar', 'Bar', 'State icon', 'Online icon', 'Power icon', 'Icon',
+          'Label', 'Þvottavélin er búin…', '12345678901234567890', 'Battery label', 'Label', 'Space', 'Space']);
+      eq('bar roles: readings with a range the devices have, the node\'s own kept',
+        [bm.barRoles(rich), bm.barRoles(roles), bm.barRoles(roles, 'humidity')],
+        [['power', 'brightness', 'humidity', 'battery', 'signal', 'cover'], ['power', 'battery'], ['power', 'battery', 'humidity']]);
+      eq('icon roles: state, battery, signal, online, update where the devices have them',
+        [bm.iconRoles(rich), bm.iconRoles(roles), bm.iconRoles({ device: [], channel: [], maxChannels: 0 }, 'power')],
+        [['state', 'battery', 'signal', 'online', 'update'], ['state', 'battery', 'online'], ['power']]);
+      ok('barBoundPatch is the slider\'s rule', bm.barBoundPatch === bm.sliderBoundPatch);
+      {
+        const yb = { name: 'x', applies_to: ['sensor'], root: { type: 'row', children: [{ type: 'text', source: 'name' },
+          { type: 'bar', role: 'battery', orientation: 'vertical', min: 10, style: { grow: 1 } }] } };
+        const ybJson = JSON.stringify(yb);
+        const r1 = um.updateNode(yb, 'root.children.1', bm.barBoundPatch('max', '5'));
+        ok('a bar\'s Max below its Min is refused, with a reason', !r1.ok && /greater than min/.test(r1.reason), JSON.stringify(r1));
+        eq('…and the design is unchanged', JSON.stringify(yb), ybJson);
+        const r2 = um.updateNode(yb, 'root.children.1', bm.barBoundPatch('max', '90'));
+        eq('a Max above it keeps the orientation, Min and grow', r2.ok && r2.design.root.children[1],
+          { type: 'bar', role: 'battery', orientation: 'vertical', min: 10, style: { grow: 1 }, max: 90 });
+        const r3 = um.updateNode(yb, 'root.children.1', { orientation: undefined });
+        eq('Direction Horizontal removes the orientation (the default)', r3.ok && 'orientation' in r3.design.root.children[1], false);
+      }
+      {
+        // What the chosen device lacks.
+        const sensorDev = dev('Baðherbergi', ht);
+        const relayDev = dev('Eldhús', pm);
+        const rs = rl.resolveRoles(sensorDev, states, {});
+        const rr = rl.resolveRoles(relayDev, states, {});
+        const md = { name: 'x', applies_to: ['relay', 'sensor'], root: { type: 'column', children: [
+          { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+          { type: 'bar', role: 'battery', style: { grow: 1 } }, { type: 'icon', role: 'online' }, { type: 'badge', text: 'Label' },
+          { type: 'value', entity: 'sensor.gone' }] } };
+        eq('missingFor: the battery bar on a relay; the online icon, the label and a fixed entity never',
+          bm.missingFor(md, rr), [{ path: 'root.children.1', role: 'battery', label: 'Battery bar' }]);
+        eq('…on the sensor, the switch', bm.missingFor(md, rs).map(m => m.label), ['Switch']);
+        eq('missingLine names the reading and the part', bm.missingLine(md, rr, 'Eldhús'),
+          'Eldhús has no Battery reading, so the card leaves out: Battery bar.');
+        eq('…nothing missing, no line', bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'bar', role: 'power' }] } }, rr, 'Eldhús'), undefined);
+        eq('…two readings', bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'bar', role: 'battery' }, { type: 'icon', role: 'signal' },
+          { type: 'bar', role: 'battery' }] } }, rr, 'Eldhús'), 'Eldhús has no Battery or Signal reading, so the card leaves out: Battery bar, Signal icon.');
+        eq('…a channel role on a channel the device lacks', bm.missingFor({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] } }, rr).length, 1);
+        eq('…inside an each, a role any channel has is there', bm.missingFor({ name: 'x', root: { type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }] } }, rr), []);
+        {
+          // A fixed channel the device does not have.
+          const ch2 = { name: 'x', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' },
+            { type: 'value', role: 'power', channel: 2 }, { type: 'toggle', role: 'state', channel: 2 }, { type: 'bar', role: 'battery' }] } };
+          eq('missingFor names a fixed channel the device lacks, with the channel', bm.missingFor(ch2, rr), [
+            { path: 'root.children.1', role: 'power', label: 'Power value 2', channel: 2 },
+            { path: 'root.children.2', role: 'state', label: 'Switch 2', channel: 2 },
+            { path: 'root.children.3', role: 'battery', label: 'Battery bar' }]);
+          eq('missingLine: "This device has no channel 2", in the one line',
+            bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] } }, rr, ''),
+            'This device has no channel 2, so the card leaves out: Power value 2.');
+          eq('…with a missing reading too, both in one line', bm.missingLine(ch2, rr, 'Eldhús'),
+            'Eldhús has no channel 2 and no Battery reading, so the card leaves out: Power value 2, Switch 2, Battery bar.');
+          eq('…two channels', bm.missingLine({ name: 'x', root: { type: 'row', children: [{ type: 'value', role: 'power', channel: 3 },
+            { type: 'value', role: 'power', channel: 2 }] } }, rr, 'Eldhús'), 'Eldhús has no channel 2 or 3, so the card leaves out: Power value 3, Power value 2.');
+          const two = dev('Herbergi', [E('switch.herb_switch_0'), E('switch.herb_switch_1'), E('sensor.herb_switch_0_power'), E('sensor.herb_switch_1_power')]);
+          const twoS = { ...states, 'switch.herb_switch_0': { state: 'on', attributes: {} }, 'switch.herb_switch_1': { state: 'off', attributes: {} },
+            'sensor.herb_switch_0_power': { state: '60', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+            'sensor.herb_switch_1_power': { state: '0', attributes: { device_class: 'power', unit_of_measurement: 'W' } } };
+          const r2 = rl.resolveRoles(two, twoS, {});
+          eq('(the 2-channel fixture has two channels with power)', r2.channels.map(c => [!!c.state, !!c.power]), [[true, true], [true, true]]);
+          eq('…on a device with channel 2, nothing but the battery is missing', bm.missingFor(ch2, r2).map(m => m.label), ['Battery bar']);
+          // missingFor lists exactly what the card leaves out, for fixed channels too.
+          const leaves = ch2.root.children.map((c, i) => [`root.children.${i}`, c]).filter(([, n]) => n.role !== undefined).map(([p]) => p);
+          for (const [device, r, s] of [[relayDev, rr, states], [two, r2, twoS]]) {
+            const out = new Set(); const walk = (n) => { if (!n) return; out.add(n.path); (n.children ?? []).forEach(walk); };
+            walk(xp.expandDesign(dc.compiledFor(ch2), device, r, s).root);
+            eq(`…a fixed channel: missingFor is exactly what the card leaves out (${device.name})`, bm.missingFor(ch2, r).map(m => m.path), leaves.filter(p => !out.has(p)));
+          }
+        }
+        // The rule matches the card: what missingFor lists is exactly what expandDesign leaves out.
+        const drawnPaths = (dsg, device, r) => { const out = new Set(); const walk = (n) => { if (!n) return; out.add(n.path); (n.children ?? []).forEach(walk); };
+          walk(xp.expandDesign(dc.compiledFor(dsg), device, r, states).root); return out; };
+        for (const [device, r] of [[relayDev, rr], [sensorDev, rs]]) {
+          const drawn = drawnPaths(md, device, r);
+          const roleLeaves = md.root.children.flatMap((c, i) => c.children ? c.children.map((g, j) => [`root.children.${i}.children.${j}`, g]) : [[`root.children.${i}`, c]])
+            .filter(([, n]) => n.role !== undefined).map(([path]) => path);
+          eq(`…what missingFor lists is exactly what the card leaves out (${device.name})`,
+            bm.missingFor(md, r).map(m => m.path), roleLeaves.filter(path => !drawn.has(path)));
+        }
+      }
+      {
+        // Per channel: the part, where it is offered, and that it validates.
+        const each = p2.find(p => p.id === 'each');
+        eq('the Per channel part, verbatim', each, { id: 'each', label: 'Per channel', group: 'layout',
+          node: { type: 'each', of: 'channels', children: [{ type: 'spacer' }] } });
+        ok('…it passes validateDesign as the root, in a row and in a column', [each.node, { type: 'row', children: [each.node] },
+          { type: 'column', children: [{ type: 'text', source: 'name' }, each.node] }].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
+        ok('…and a fresh one holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(each.node));
+        eq('…the outline calls it "Per channel"', bm.nodeLabel(each.node), 'Per channel');
+        eq('…not offered to a fleet with only single-output, no-channel-role devices',
+          [upl.paletteFor(bareR, 2).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }, 2).some(p => p.id === 'each'),
+            upl.paletteFor(empty, 2).some(p => p.id === 'each')], [false, false, false]);
+        eq('…offered when a device has more than one channel, or any channel role',
+          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }, 2).some(p => p.id === 'each'),
+            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {}), 2).some(p => p.id === 'each')], [true, true]);
+        ok('…never in slice 1', !upl.paletteFor(rich, 1).some(p => p.id === 'each') && !upl.paletteFor({ ...rich, maxChannels: 4 }, 1).some(p => p.id === 'each'));
+      }
+      eq('slice 1 is unchanged by slice 2', JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
+        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]), s1Before);
+    }
+
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
     eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
     ok('newDesignId(\'None\', []) is never none', upl.newDesignId('None', []) !== 'none');
@@ -3637,6 +3836,16 @@ try {
     eq('no device of the chosen kind gives an empty list', upp.pickPreviewDevices(all, states, ['cover'], []), []);
     eq('the order of the input does not matter',
       names(upp.pickPreviewDevices([pm1, pm2a, pm2b, plug, ht], states, profs, [])), ['Eldhúsljós', 'Stofa A', 'Útiinnstunga']);
+    // The workbench's one device: a design with a per-channel block is shown on
+    // the online device with the most channels, so its repeats are seen.
+    eq('pickBenchDevice: with a per-channel block, the online device with the most channels (name order on a tie)',
+      [upp.pickBenchDevice([pm1, pm2b, plug, pm2a], states, true)?.name, upp.pickBenchDevice([pm1, plug], states, true)?.name],
+      ['Stofa A', 'Eldhúsljós']);
+    eq('…without one, the preview\'s first pick', upp.pickBenchDevice([pm2b, pm1, pm2a, plug], states, false)?.name,
+      upp.pickPreviewDevices([pm2b, pm1, pm2a, plug], states, [], [], 1)[0]?.name);
+    eq('…none at all, none', upp.pickBenchDevice([], states, true), undefined);
+    eq('the preview shows a 2-channel device for a design with a per-channel block (one per channel count)',
+      upp.pickPreviewDevices(all, states, profs, []).some(d => d.name === 'Stofa A'), true);
   }
 
   console.log('\ndesigner config — publish, unpublish, use on');
@@ -4238,6 +4447,49 @@ try {
     const h1 = dr.dropTarget({ x: 150, y: 50 }, each);
     eq('in the second repeat of an each → the source container, index from that repeat', h1 && [h1.parentPath, h1.index], ['root.children.0', 2]);
     ok('…and the marker is drawn in that repeat', h1 && h1.marker.x >= 100 && h1.marker.y >= 55, JSON.stringify(h1));
+
+    // A 2 × 2 grid (0,0)–(200,120): cells 100 × 40, lines at y 0–40 and 50–90, room under them.
+    const gk = [0, 1, 2, 3].map(i => `root.children.${i}`);
+    const cell = (i, dx = 0, p = gk) => leaf(p[i], R(dx + (i % 2) * 100, Math.floor(i / 2) * 50, 100, 40));
+    const grid = [{ path: 'root', rect: R(0, 0, 200, 120), container: 'grid', childPaths: gk }, ...[0, 1, 2, 3].map(i => cell(i))];
+    const vbar = (m, x, y, h) => m && Math.abs(m.x + m.width / 2 - x) <= 2 && m.width === dr.MARKER_THICKNESS && m.y === y && m.height === h;
+    const g1 = dr.dropTarget({ x: 120, y: 20 }, grid);
+    eq('grid: between the two cells of line 1 → 1', g1 && [g1.parentPath, g1.index], ['root', 1]);
+    ok('…a vertical bar between them, as tall as the line', vbar(g1?.marker, 100, 0, 40), JSON.stringify(g1));
+    const g2 = dr.dropTarget({ x: 180, y: 20 }, grid);
+    eq('grid: right of line 1\'s last cell → 2 (the next line\'s first)', g2 && g2.index, 2);
+    ok('…the bar sits beside that last cell, on line 1', vbar(g2?.marker, 198.5, 0, 40), JSON.stringify(g2));
+    const g3d = dr.dropTarget({ x: 20, y: 70 }, grid);
+    eq('grid: left half of line 2\'s first cell → 2', g3d && g3d.index, 2);
+    ok('…the bar sits at that cell\'s start, on line 2', vbar(g3d?.marker, 1.5, 50, 40), JSON.stringify(g3d));
+    const g4 = dr.dropTarget({ x: 60, y: 110 }, grid);
+    eq('grid: below everything → 4', g4 && g4.index, 4);
+    ok('…the bar sits beside the last cell', vbar(g4?.marker, 198.5, 50, 40), JSON.stringify(g4));
+    eq('grid: a point in the gap between lines picks the nearer line', [dr.dropTarget({ x: 20, y: 42 }, grid)?.index,
+      dr.dropTarget({ x: 20, y: 48 }, grid)?.index], [0, 2]);
+    // Three cells in two columns: line 2 has an empty trailing cell.
+    const three = [{ path: 'root', rect: R(0, 0, 200, 90), container: 'grid', childPaths: gk.slice(0, 3) }, cell(0), cell(1), cell(2)];
+    const g5 = dr.dropTarget({ x: 150, y: 70 }, three);
+    eq('grid: in the empty cell after the last → n', g5 && g5.index, 3);
+    ok('…the bar sits right of the last cell, on its line', vbar(g5?.marker, 100, 50, 40), JSON.stringify(g5));
+    const g6 = dr.dropTarget({ x: 50, y: 20 }, [{ path: 'root', rect: R(0, 0, 200, 24), container: 'grid', childPaths: [] }]);
+    eq('an empty grid → 0', g6 && [g6.parentPath, g6.index], ['root', 0]);
+    ok('…a vertical bar at its start', vbar(g6?.marker, 1.5, 0, 24), JSON.stringify(g6));
+    // A grid inside each repeat of an each, side by side: judged within the repeat under the pointer.
+    const eg = gk.map(p => `root.children.0.children.0.${p.slice(5)}`);
+    const gridInEach = [
+      { path: 'root', rect: R(0, 0, 400, 90), container: 'row', childPaths: ['root.children.0'] },
+      ...[0, 200].flatMap(dx => [
+        { path: 'root.children.0', rect: R(dx, 0, 200, 90), container: 'column', childPaths: ['root.children.0.children.0'] },
+        { path: 'root.children.0.children.0', rect: R(dx, 0, 200, 90), container: 'grid', childPaths: eg },
+        ...[0, 1, 2, 3].map(i => cell(i, dx, eg))]),
+    ];
+    const g7 = dr.dropTarget({ x: 380, y: 20 }, gridInEach);
+    eq('a grid in the second repeat of an each: that repeat\'s cells decide', g7 && [g7.parentPath, g7.index], ['root.children.0.children.0', 2]);
+    ok('…and the bar is drawn in that repeat', vbar(g7?.marker, 398.5, 0, 40), JSON.stringify(g7));
+    const g8 = dr.dropTarget({ x: 220, y: 70 }, gridInEach);
+    eq('…its line 2 first cell, not the first repeat\'s', g8 && g8.index, 2);
+    ok('…drawn at x 200', vbar(g8?.marker, 201.5, 50, 40), JSON.stringify(g8));
     ok('withinPath: a path is within itself and its ancestors only',
       dr.withinPath('root.children.1.children.0', 'root.children.1') && dr.withinPath('root.children.1', 'root.children.1')
       && !dr.withinPath('root.children.10', 'root.children.1'));
@@ -4376,17 +4628,43 @@ try {
     eq('…and back', bm.setDirection(sd1.design, 'root', 'row').design.root, lineD.root);
     eq('…an inner row too', bm.setDirection(lineD, 'root.children.2', 'column').design.root.children[2].type, 'column');
     ok('…the same direction gives the same design', bm.sameDesign(bm.setDirection(lineD, 'root', 'row').design, lineD));
-    ok('a grid, an each or a leaf cannot change direction', [
-      bm.setDirection(D({ type: 'grid', columns: 2, children: [text('name')] }), 'root', 'column'),
+    ok('an each or a leaf cannot change direction', [
       bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'row'),
-      bm.setDirection(lineD, 'root.children.0', 'column')].every(r => !r.ok && r.reason.length > 0));
+      bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'grid'),
+      bm.setDirection(lineD, 'root.children.0', 'column'),
+      bm.setDirection(lineD, 'root.children.0', 'grid')].every(r => !r.ok && r.reason.length > 0));
     ok('…nor a part that is gone', !bm.setDirection(lineD, 'root.children.9', 'column').ok);
-    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }), bm.directionOf(undefined)],
-      ['row', 'column', undefined, undefined]);
+    ok('…nor to something that is not a direction', !bm.setDirection(lineD, 'root', 'each').ok && !bm.setDirection(lineD, 'root', 'text').ok);
+    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }),
+      bm.directionOf({ type: 'each' }), bm.directionOf(undefined)], ['row', 'column', 'grid', undefined, undefined]);
+    // Row → grid → column: children and style kept, columns added and dropped.
+    const toGrid = bm.setDirection(lineD, 'root', 'grid');
+    eq('setDirection: a row becomes a grid of 2 columns, children and style kept', toGrid.ok && [toGrid.design.root.type,
+      toGrid.design.root.columns, toGrid.design.root.style, toGrid.path], ['grid', 2, { align: 'center', gap: 8 }, 'root']);
+    ok('…the same children', toGrid.ok && toGrid.design.root.children === lineD.root.children);
+    const toCol = toGrid.ok && bm.setDirection(toGrid.design, 'root', 'column');
+    eq('…and the grid a column, without columns', toCol && toCol.ok && toCol.design.root,
+      { type: 'column', style: { align: 'center', gap: 8 }, children: lineD.root.children });
+    ok('…the column is a valid design', toCol && dv.validateDesign(toCol.design).ok);
+    const g3 = D({ type: 'grid', columns: 3, children: [text('name'), text('area')] });
+    eq('a grid\'s own columns stay when it is already a grid', bm.setDirection(g3, 'root', 'grid').design.root.columns, 3);
+    eq('…and a grid turned into a row loses them', 'columns' in bm.setDirection(g3, 'root', 'row').design.root, false);
+    eq('a row that already says columns (YAML) keeps that number as a grid',
+      bm.setDirection(D({ type: 'row', columns: 4, children: [text('name')] }), 'root', 'grid').design.root.columns, 4);
     eq('setDirection never writes its input', JSON.stringify(lineD), lineJson);
 
-    eq('an each lays out as a column, a grid flows as a row, a leaf holds nothing',
-      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'row', null]);
+    eq('gridColumnsPatch: a whole number 1–6; out of range is clamped, empty or unreadable clears', [
+      bm.gridColumnsPatch('3'), bm.gridColumnsPatch(' 9 '), bm.gridColumnsPatch('0'), bm.gridColumnsPatch('2.6'),
+      bm.gridColumnsPatch(''), bm.gridColumnsPatch('x')],
+      [{ columns: 3 }, { columns: 6 }, { columns: 1 }, { columns: 3 }, { columns: undefined }, { columns: undefined }]);
+    eq('…the field\'s default is the card\'s: one column', bm.GRID_COLUMNS_DEFAULT, 1);
+    eq('missingFor walks a grid\'s cells', bm.missingFor(D({ type: 'grid', columns: 2, children: [
+      text('name'), { type: 'value', role: 'power' }, { type: 'value', role: 'battery' }] }),
+    { device: { online: {} }, channels: [{ state: {} }] }).map(m => m.path), ['root.children.1', 'root.children.2']);
+
+    eq('an each lays out as a column, a grid as a grid, a leaf holds nothing',
+      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'grid', null]);
+    eq('boxesFor marks a grid as a grid', bm.boxesFor(g3, [{ path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } }])[0].container, 'grid');
 
     const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
     eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);
@@ -4395,7 +4673,7 @@ try {
       [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
     eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
       bm.nodeLabel({ type: 'toggle', role: 'input' }), bm.nodeLabel({ type: 'each', of: 'channels', children: [] }), bm.nodeLabel({ type: 'spacer' })],
-      ['Text “Halló”', 'Room', 'Input button', 'Each channel', 'Space']);
+      ['Text “Halló”', 'Room', 'Input button', 'Per channel', 'Space']);
 
     const user = {
       type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', views: [{ id: 'v' }], header_cards: [{ type: 'x' }],
@@ -4475,6 +4753,86 @@ try {
       const sized = um.updateNode({ name: 'x', applies_to: ['relay'], root: { type: 'row', children: [bound] } }, 'root.children.0',
         bm.stylePatch(bound, 'size', 'l'));
       eq('the field still offered on it (Size) keeps the role', sized.ok && sized.design.root.children[0], { ...bound, style: { size: 'l' } });
+    }
+
+    {
+      // Per channel, and a fixed channel on a part.
+      const each = (...children) => ({ type: 'each', of: 'channels', children });
+      const pd = D({ type: 'column', children: [
+        { type: 'row', children: [text('name'), { type: 'value', role: 'power', channel: 2 }] },
+        each({ type: 'toggle', role: 'state' }, { type: 'row', children: [{ type: 'value', role: 'energy' }] }),
+        { type: 'row', children: [{ type: 'bar', role: 'power', channel: 2 }, { type: 'value', role: 'power', channel: 3 }] }] });
+      const pdJson = JSON.stringify(pd);
+      eq('insideEach: a part in a per-channel block (at any depth) is; the block itself, and parts outside, are not',
+        [bm.insideEach(pd, 'root.children.1.children.0'), bm.insideEach(pd, 'root.children.1.children.1.children.0'),
+          bm.insideEach(pd, 'root.children.1'), bm.insideEach(pd, 'root.children.0.children.1'), bm.insideEach(pd, 'root')],
+        [true, true, false, false, false]);
+      eq('…a gap inside a block counts as inside it, even before a part is there', bm.insideEach(pd, 'root.children.1.children.5'), true);
+      eq('hasEach', [bm.hasEach(pd), bm.hasEach(base), bm.hasEach(undefined)], [true, false, false]);
+
+      const mv = bm.movePart(pd, 'root.children.0.children.1', 'root.children.1', 1);
+      eq('moving a part with channel: 2 into a block clears its channel, in the same edit', mv.ok && mv.design.root.children[1].children,
+        [{ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }, { type: 'row', children: [{ type: 'value', role: 'energy' }] }]);
+      eq('…and says where it landed', mv.path, 'root.children.1.children.1');
+      ok('…the result is valid', mv.ok && dv.validateDesign(mv.design).ok);
+      const back = bm.movePart(mv.design, 'root.children.1.children.1', 'root.children.0', 2);
+      eq('…moving it back out leaves it unset (the first channel)', back.ok && back.design.root.children[0].children,
+        [text('name'), { type: 'value', role: 'power' }]);
+      const mvRow = bm.movePart(pd, 'root.children.2', 'root.children.1', 2);
+      eq('a Row holding parts with a channel moved into a block: every channel in it goes', mvRow.ok && mvRow.design.root.children[1].children[2],
+        { type: 'row', children: [{ type: 'bar', role: 'power' }, { type: 'value', role: 'power' }] });
+      ok('…valid', mvRow.ok && dv.validateDesign(mvRow.design).ok, mvRow.reason);
+      const mvDeep = bm.movePart(pd, 'root.children.2', 'root.children.1.children.1', 0);
+      eq('…also into a row that is itself inside a block', mvDeep.ok && mvDeep.design.root.children[1].children[1].children[0],
+        { type: 'row', children: [{ type: 'bar', role: 'power' }, { type: 'value', role: 'power' }] });
+      const ins = bm.insertPart(pd, 'root.children.1', 0, { type: 'row', children: [{ type: 'value', role: 'power', channel: 2 }] });
+      eq('insertPart: a part carrying a channel dropped into a block loses it', ins.ok && ins.design.root.children[1].children[0],
+        { type: 'row', children: [{ type: 'value', role: 'power' }] });
+      const insOut = bm.insertPart(pd, 'root', 0, { type: 'value', role: 'power', channel: 2 });
+      eq('…outside a block it keeps it', insOut.ok && insOut.design.root.children[0], { type: 'value', role: 'power', channel: 2 });
+      const freshEach = D({ type: 'column', children: [text('name'), each({ type: 'spacer' })] });
+      const fill = bm.insertPart(freshEach, 'root.children.1', 0, { type: 'toggle', role: 'state' });
+      eq('the first part in a fresh Per channel block replaces its placeholder', fill.ok && fill.design.root.children[1].children, [{ type: 'toggle', role: 'state' }]);
+      const fillMove = bm.movePart(D({ type: 'column', children: [{ type: 'value', role: 'power', channel: 2 }, each({ type: 'spacer' })] }), 'root.children.0', 'root.children.1', 0);
+      eq('…a part with a channel moved into a fresh block replaces the placeholder and loses its channel', fillMove.ok && fillMove.design.root.children,
+        [each({ type: 'value', role: 'power' })]);
+
+      // A block into a block: the validator's reason, the design unchanged.
+      const nested = bm.insertPart(pd, 'root.children.1', 0, each({ type: 'spacer' }));
+      const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
+      ok('a Per channel block dropped into another is refused with the validator\'s reason',
+        !nested.ok && !vReason.ok && nested.reason === vReason.errors[0].message && /nested/.test(nested.reason), nested.reason);
+      const inRow = D({ type: 'column', children: [each(text('name')), { type: 'row', children: [each(text('area'))] }] });
+      const nestedMove = bm.movePart(inRow, 'root.children.1', 'root.children.0', 0);
+      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === vReason.errors[0].message, nestedMove.reason);
+      const nestedDeep = bm.insertPart(pd, 'root.children.1.children.1', 0, { type: 'column', children: [each({ type: 'spacer' })] });
+      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === vReason.errors[0].message, nestedDeep.reason);
+      eq('no edit writes its input', JSON.stringify(pd), pdJson);
+
+      // The Channel setting.
+      eq('channelChoices(2) → [1, 2]; (4) → 1–4; none for no channel', [bm.channelChoices(2), bm.channelChoices(4), bm.channelChoices(0)],
+        [[1, 2], [1, 2, 3, 4], []]);
+      eq('…the node\'s own channel is kept when no device has it', bm.channelChoices(2, 3), [1, 2, 3]);
+      eq('channelPatch: empty is First (unset); a channel number sets it; junk clears',
+        [bm.channelPatch(''), bm.channelPatch('2'), bm.channelPatch(' 3 '), bm.channelPatch('0'), bm.channelPatch('1.5'), bm.channelPatch('x')],
+        [{ channel: undefined }, { channel: 2 }, { channel: 3 }, { channel: undefined }, { channel: undefined }, { channel: undefined }]);
+      const r2 = { device: ['online', 'battery'], channel: ['state', 'power'], maxChannels: 2 };
+      eq('channelSetting: a channel-role part outside a block picks First or 1…n; inside one it reads "each"; a device role has none',
+        [bm.channelSetting({ type: 'value', role: 'power' }, false, r2), bm.channelSetting({ type: 'value', role: 'power', channel: 2 }, false, r2),
+          bm.channelSetting({ type: 'toggle', role: 'state' }, true, r2), bm.channelSetting({ type: 'value', role: 'battery' }, false, r2),
+          bm.channelSetting({ type: 'text', source: 'name' }, false, r2), bm.channelSetting({ type: 'badge', text: 'Label' }, false, r2)],
+        [{ kind: 'pick', choices: [1, 2] }, { kind: 'pick', choices: [1, 2], value: 2 }, { kind: 'each' }, undefined, undefined, undefined]);
+      eq('…with one channel in the fleet and none set, nothing to pick', bm.channelSetting({ type: 'value', role: 'power' }, false, { ...r2, maxChannels: 1 }), undefined);
+      eq('…but a channel YAML set is still shown', bm.channelSetting({ type: 'value', role: 'power', channel: 3 }, false, { ...r2, maxChannels: 1 }),
+        { kind: 'pick', choices: [1, 3], value: 3 });
+      const set2 = um.updateNode(pd, 'root.children.0.children.1', bm.channelPatch(''));
+      eq('Channel First removes the key', set2.ok && set2.design.root.children[0].children[1], { type: 'value', role: 'power' });
+      eq('rolePatch: a device role takes the channel away (only a channel role may carry one); a channel role keeps it',
+        [bm.rolePatch({ type: 'value', role: 'power', channel: 2 }, 'battery'), bm.rolePatch({ type: 'value', role: 'power', channel: 2 }, 'energy'),
+          bm.rolePatch({ type: 'value', role: 'power' }, 'battery')],
+        [{ role: 'battery', channel: undefined }, { role: 'energy' }, { role: 'battery' }]);
+      const toBattery = um.updateNode(pd, 'root.children.0.children.1', bm.rolePatch(pd.root.children[0].children[1], 'battery'));
+      ok('…so a Reads change to Battery on a part set to channel 2 is accepted', toBattery.ok && !('channel' in toBattery.design.root.children[0].children[1]), toBattery.reason);
     }
   }
 

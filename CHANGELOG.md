@@ -29,7 +29,8 @@ or comes from another release, the editor says so under the button and carries o
   onto the tile; an amber line shows where it lands. Move parts by dragging,
   select one to set its reading, unit, size, alignment, gap or grow, a slider's
   role and its Min and Max, or turn a
-  row, a column or the tile itself side by side or stacked (Direction), Delete to
+  row, a column, a grid or the tile itself side by side, stacked or into a grid
+  (Direction), Delete to
   remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
@@ -48,9 +49,28 @@ or comes from another release, the editor says so under the button and carries o
   device, adding the design to that layer's list. Unpublish takes it off the card
   and out of every layer; the private copy stays. The designer changes no other
   setting of the card.
-- **Not in the designer yet:** the other parts (icon, bar, badge, grid,
-  a repeat per channel), colours, `states` rules and starting from a built-in
-  tile. Write those in YAML; the designer keeps them when it opens such a design.
+- **Grid.** A grid of parts in columns — two to start, 1 to 6 in its settings —
+  filling each line before the next. A part dragged over it lands where the
+  amber bar stands, between two cells, at the end of a line or in the empty cell
+  after the last.
+- **Bars, icons, Labels and Space.** A bar for a reading with a natural range
+  (power, brightness, humidity, battery, signal, a cover's position), with Min,
+  Max and a horizontal or vertical Direction; an icon for on/off, battery,
+  signal, online or update; a Label with its own text or a reading; and a Space
+  that takes the room its line has spare. Each is offered only when the devices
+  have what it reads. When the device on the workbench lacks a reading a part
+  needs, a line under the tile names it and the parts the card leaves out. A
+  vertical bar now stays thin in a row even when it is set to grow.
+- **Per channel.** A block the card draws once for every channel of the device,
+  so one design shows a 2PM's two switches and their power and a 1PM's one;
+  offered when the devices have channels. A part outside it reads the first
+  channel, or the one its **Channel** setting picks; on a device without that
+  channel the line under the tile says "…has no channel 2". A part moved into
+  the block drops its own channel, and a block cannot go inside another. A
+  design with a block opens on the device with the most channels.
+- **Not in the designer yet:** colours, `states`
+  rules and starting from a built-in tile. Write those in YAML; the designer keeps
+  them when it opens such a design.
 
 ### Designed tiles
 

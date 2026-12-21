@@ -4,12 +4,15 @@
  * A few devices that differ in the way a design has to cope with, not the first
  * few on the dashboard: the ones the user pinned, then one per distinct number
  * of output channels (a 1PM and a 2PM lay out differently, two 2PMs do not),
- * then one that is unavailable, so the offline look is seen too.
+ * then one that is unavailable, so the offline look is seen too. A 2PM is
+ * therefore always among them when the fleet has one, which is what a design
+ * with a per-channel block needs; the workbench's single device prefers the
+ * most channels for such a design (`pickBenchDevice`).
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
 import type { DeviceProfile, HADevice } from '../types';
-import { outputChannels, type States } from '../channels';
+import { deviceChannels, outputChannels, type States } from '../channels';
 import { getDeviceProfile } from '../helpers';
 import { isOnline } from '../attention';
 
@@ -61,4 +64,25 @@ export function pickPreviewDevices(
     if (offline) take(offline);
   }
   return out;
+}
+
+/**
+ * The one device the workbench first shows a design on. A design with a
+ * per-channel block (`perChannel`) is shown on the online device with the most
+ * channels — the ones the block repeats over (`deviceChannels`) — in name order
+ * on a tie, so its repeats are seen; any other on the preview's first pick.
+ * Undefined with no devices.
+ */
+export function pickBenchDevice(devices: HADevice[], states: States, perChannel: boolean): HADevice | undefined {
+  if (perChannel) {
+    let best: HADevice | undefined;
+    let most = -1;
+    for (const d of [...(devices ?? [])].sort(byName)) {
+      if (!isOnline(d, states)) continue;
+      const n = deviceChannels(d, states).length;
+      if (n > most) { best = d; most = n; }
+    }
+    if (best) return best;
+  }
+  return pickPreviewDevices(devices, states, [], [], 1)[0] ?? devices?.[0];
 }
