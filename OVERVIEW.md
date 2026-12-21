@@ -245,7 +245,14 @@ src/
                         config and sends whole configs (hdd-designer-config).
                         Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
                         are registered, and owns the undo history their edits
-                        (hdd-dz-edit) go into; Ctrl+Z is handled here.
+                        (hdd-dz-edit) go into; Ctrl+Z is handled here. Below
+                        700 px of the dialog's own width (a ResizeObserver on
+                        it, never a device check) the phone layout: a two-line
+                        bar (back, name, Save; the rest scrolling sideways),
+                        the tab (phone-tabs.ts) kept here and passed to the
+                        workbench, and the preview hidden — `shown` false,
+                        which turns Live controls off — unless its tab is
+                        chosen.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
                         parts palette, a real inert <ha-device-dashboard> (the
                         element the card bundle defined; never imported)
@@ -265,8 +272,16 @@ src/
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device
-                        with the most channels (pickBenchDevice).
-                        Sends only hdd-dz-edit { design }.
+                        with the most channels (pickBenchDevice). In the phone
+                        layout (`narrow`) the tile block comes first and is
+                        sticky (at most 40dvh), then the tab strip (role
+                        tablist; Left / Right / Home / End; Alt+Arrow stays
+                        the part moves'), then the chosen panel; Parts is two
+                        columns; --dz-stage-h, the tile block's height, is
+                        every panel control's scroll margin, so focus never
+                        lands under the tile; a visualViewport resize scrolls
+                        the focused settings field between tile and keyboard.
+                        Sends hdd-dz-edit { design } and hdd-dz-tab { event }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
                         (pinned devices always included; up to 4, drawn in
@@ -276,7 +291,8 @@ src/
                         not fit (they draw their normal tile), and Live
                         controls — inert off on this card only, with "Controls
                         now switch real devices." shown while on; off again for
-                        every design opened. Escape closes the card's detail
+                        every design opened, and whenever `shown` goes false
+                        (the phone layout hid it). Escape closes the card's detail
                         sheet here; a more-info request is stopped at the pane.
   designer-ui/card-host.ts  mountCard: the one place a designer card is made —
                         createElement('ha-device-dashboard') (never imported),
@@ -338,7 +354,10 @@ src/
                         controlStyles (shared buttons, fields, chips) and the
                         workbench's, settings panel's and preview's blocks; the
                         workbench and preview sit side by side from 1240 px and
-                        stack below it.
+                        stack below it; below 700 px the phone layout
+                        (dialog.narrow, :host([narrow])), the dialog 100dvh
+                        tall and the scrolling column padded at the bottom by
+                        max(16px, safe area) + 56 px for a navigation bar.
   designer-ui/shell-model.ts  What the shell shows, pure: discoverDevices (the
                         card's discovery with the config's settings), fleetOf
                         (each device's kind, the editor's override first),
@@ -367,6 +386,15 @@ src/
                         or why only layout and text), simpleDesign (the
                         starter; a brightness slider line for dimmable
                         devices) and newDesignId. Pure.
+  designer-ui/phone-tabs.ts  The phone layout's decisions, pure: DZ_TABS (Parts,
+                        Outline, Settings, Preview), isNarrow (< 700 px of the
+                        designer's width), tabAfter (a tap selecting a part on
+                        the tile or a breadcrumb shows Settings; adding a part
+                        keeps the tab; another design starts on Parts;
+                        crossing 700 px keeps it), tabByKey (never with Alt,
+                        Ctrl or Meta), panelShown, liveAllowed and
+                        fieldScrollDelta (a focused field between the sticky
+                        tile and the keyboard).
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one; and
                         pickBenchDevice, the workbench's first device (the most

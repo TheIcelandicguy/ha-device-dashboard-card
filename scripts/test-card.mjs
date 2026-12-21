@@ -177,7 +177,7 @@ try {
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
-    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -211,6 +211,7 @@ try {
   const ush = req(join(process.cwd(), OUT, 'designer-ui', 'shell-model.js'));
   const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
   const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
+  const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -4921,6 +4922,47 @@ try {
       const toBattery = um.updateNode(pd, 'root.children.0.children.1', bm.rolePatch(pd.root.children[0].children[1], 'battery'));
       ok('…so a Reads change to Battery on a part set to channel 2 is accepted', toBattery.ok && !('channel' in toBattery.design.root.children[0].children[1]), toBattery.reason);
     }
+  }
+
+  console.log('\nphone-tabs — the designer below 700 px: which panel shows');
+  {
+    eq('four tabs, in this order, with these names', pt.DZ_TABS.map(t => [t.id, t.label]),
+      [['parts', 'Parts'], ['outline', 'Outline'], ['settings', 'Settings'], ['preview', 'Preview']]);
+    eq('the default tab is Parts', pt.DEFAULT_TAB, 'parts');
+    eq('narrow below 700 px of the designer\'s own width; 700 is wide; 0 (not laid out yet) is not narrow',
+      [412, 699, 699.5, 700, 1280, 0].map(pt.isNarrow), [true, true, true, false, false, false]);
+    const after = (tab, ev) => pt.tabAfter(tab, ev);
+    eq('choosing a tab shows it', pt.DZ_TABS.map(t => after('parts', { kind: 'choose', tab: t.id })), ['parts', 'outline', 'settings', 'preview']);
+    eq('…an unknown tab changes nothing', after('outline', { kind: 'choose', tab: 'nope' }), 'outline');
+    eq('adding a part from Parts keeps the user on Parts (and on any other tab)',
+      [after('parts', { kind: 'add' }), after('outline', { kind: 'add' })], ['parts', 'outline']);
+    eq('a tap that selects a part on the tile switches to Settings, from any tab',
+      pt.DZ_TABS.map(t => after(t.id, { kind: 'tile-tap', hit: true })), ['settings', 'settings', 'settings', 'settings']);
+    eq('…a tap on nothing (it clears the selection) leaves the tab', after('parts', { kind: 'tile-tap', hit: false }), 'parts');
+    eq('a breadcrumb (it selects a part of the tile) switches to Settings', after('outline', { kind: 'crumb' }), 'settings');
+    eq('selecting in the outline stays on Outline (its move buttons are there)', after('outline', { kind: 'outline' }), 'outline');
+    eq('opening another design starts on Parts', after('settings', { kind: 'open' }), 'parts');
+    eq('crossing 700 px either way keeps the chosen tab',
+      [after('settings', { kind: 'width', narrow: false }), after('preview', { kind: 'width', narrow: true })], ['settings', 'preview']);
+    eq('arrow keys move between tabs and wrap; Home and End go to the ends',
+      [pt.tabByKey('parts', 'ArrowRight'), pt.tabByKey('preview', 'ArrowRight'), pt.tabByKey('parts', 'ArrowLeft'),
+        pt.tabByKey('settings', 'ArrowLeft'), pt.tabByKey('settings', 'Home'), pt.tabByKey('outline', 'End')],
+      ['outline', 'parts', 'preview', 'outline', 'parts', 'preview']);
+    eq('…Alt, Ctrl or Meta with an arrow is not the tab strip\'s (Alt+Arrow moves the selected part)',
+      [pt.tabByKey('parts', 'ArrowRight', { alt: true }), pt.tabByKey('parts', 'ArrowLeft', { ctrl: true }),
+        pt.tabByKey('parts', 'End', { meta: true }), pt.tabByKey('parts', 'ArrowDown'), pt.tabByKey('parts', 'Enter')],
+      [undefined, undefined, undefined, undefined, undefined]);
+    eq('wide: every panel shows, whatever the tab', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', false)), [true, true, true, true]);
+    eq('narrow: only the chosen tab\'s panel', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', true)), [false, true, false, false]);
+    eq('fieldScrollDelta: a field already between the sticky tile and the keyboard stays put',
+      pt.fieldScrollDelta({ top: 400, bottom: 430 }, 300, 585), 0);
+    eq('…one under the keyboard is brought up to the middle of what is visible',
+      pt.fieldScrollDelta({ top: 700, bottom: 730 }, 300, 585), 715 - 442.5);
+    eq('…one under the sticky tile is brought down to it', pt.fieldScrollDelta({ top: 250, bottom: 280 }, 300, 585), 265 - 442.5);
+    eq('…a field taller than the gap lines its top up under the tile', pt.fieldScrollDelta({ top: 600, bottom: 900 }, 300, 585), 300);
+    eq('…no gap at all: nothing to do', pt.fieldScrollDelta({ top: 700, bottom: 730 }, 500, 480), 0);
+    eq('Live controls may stay on only while the preview shows',
+      [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
   }
 
 } finally {

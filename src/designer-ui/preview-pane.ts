@@ -20,8 +20,14 @@
  * stopped at the pane: Home Assistant would open that dialog beneath the
  * designer, out of sight.
  *
+ * In the phone layout the preview is a tab. When it is hidden (`shown` goes
+ * false: another tab chosen, or the designer narrowed onto another tab) Live
+ * controls turns off and the card is inert again — a hidden preview must not
+ * keep switching real devices out of sight. Coming back finds it off.
+ *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
- * `profiles` (the kinds the design is for), `designId`. Sends no events: the
+ * `profiles` (the kinds the design is for), `designId`, `shown` (false while
+ * the phone layout hides it; true by default). Sends no events: the
  * preview never edits the design.
  *
  * May import pure modules only; never the card, the editor, tiles or the detail
@@ -53,6 +59,8 @@ export class HddDzPreview extends LitElement {
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
   @property({ attribute: false }) designId?: string;
+  /** False while the phone layout shows another tab. */
+  @property({ attribute: false }) shown = true;
 
   @state() private _pinned: string[] = [];
   @state() private _live = false;
@@ -80,6 +88,7 @@ export class HddDzPreview extends LitElement {
       if (this._seenDesignId !== undefined) { this._live = false; this._pinned = []; }
       this._seenDesignId = this.designId;
     }
+    if (changed.has('shown') && !this.shown && this._live) this._setLive(false);
     const cfg = this.config ?? ({} as Config);
     if (this._fleetKey?.hass !== this.hass || this._fleetKey?.config !== cfg || this._fleetKey?.profiles !== this.profiles) {
       this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };

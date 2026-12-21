@@ -127,15 +127,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (No room included), the preview and Live controls (zero service calls while
   off), both notices hushed, a phone (412×915, touch input: Row and two values
   on a Simple design, a touch drag into a fresh Row, the outline's four move
-  buttons — 40 px each, out of a Row that then goes, up, down, in), a dimmer design's
+  buttons — 40 px each, out of a Row that then goes, up, down, in), the phone
+  layout (a two-line top bar, the sticky tile, each tab showing only its panel,
+  nothing wider than the screen, a touch drag from scrolled Parts onto the
+  sticky tile, a tile tap opening Settings, focus never under the tile, the last
+  setting 56 px clear of the bottom, a keyboard-opening resize scrolling the
+  focused field back, tabs by arrow keys with Alt+Arrow still moving the part,
+  Live controls off on leaving Preview), a dimmer design's
   Brightness slider (starter line, tap and drag, widths in a row and a column,
   settings, zero calls from drags on the inert tiles, a brightness call with Live
   controls on), a bar, an icon, a Label and a Space by tap and by drag (real
   sizes — `ha-icon` gets a stand-in sized by `--mdc-icon-size`, since the page has
   none —, the Label's text, the missing-reading line on a relay), Direction, and the
-  1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
+  1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
+  recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
-  the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
+  the phone's Parts tab (and `<png>-outline/-settings/-preview.png` beside it),
+  `--slider-shot <png>` the phone with the dimmer design. A phone page drops the
+  test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -256,7 +265,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
   preview on; `pickBenchDevice`, the workbench's first device — the most channels
   for a design with a per-channel block), `store.ts` (private designs: the user's HA storage, then
-  localStorage) and `config-ops.ts` (publish, unpublish, Use on).
+  localStorage), `config-ops.ts` (publish, unpublish, Use on) and `phone-tabs.ts`
+  (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
+  `liveAllowed`, `fieldScrollDelta`).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -677,7 +688,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the card-rung `design: '__draft'` and every other rung's `design` removed so
   the draft wins everywhere. Live controls sets `inert = false` on the
   *preview* card only (never the workbench's), shows "Controls now switch real
-  devices." while on, and resets on reopen and on another design. A tap then
+  devices." while on, and resets on reopen, on another design, and when the phone
+  layout hides the preview (`shown` false). A tap then
   reaches the card's own handlers: toggles call `hass`, a tile body opens the
   card's detail sheet inside the preview (Escape closes the sheet, not the
   designer), `hass-more-info` is stopped at the pane, and `hdd-editor-goto` is
@@ -687,6 +699,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
+- **Below 700 px the designer is a phone layout, decided by its own width.** The
+  shell's `ResizeObserver` on the dialog sets `_narrow` (`isNarrow`), never a
+  media query or a device check, because the layout changes DOM, not just CSS:
+  a two-line top bar (back, name, Save; the rest in `.more`, scrolling sideways,
+  Use on's panel opened under the bar since `.more` would clip it), and the
+  workbench (`narrow`, reflected) renders the tile block first, sticky and at
+  most `40dvh`, then a tab strip, then one panel. The shell owns the tab
+  (`tabAfter`); the workbench sends `hdd-dz-tab { event }`. The bench is
+  `display: block` there: a sticky child of a grid cell cannot move. Panels
+  hide with `hidden` (`[hidden] { display: none !important }` in
+  `controlStyles`), so their content stays rendered. `--dz-stage-h` (the tile
+  block's height, measured) is the panels' and settings fields' `scroll-margin-top`,
+  or anything scrolled into view lands under the tile. At 700 px and wider the
+  key rectangles are pinned by `check:designer` (`DESKTOP_RECTS`), so any change
+  to them is a deliberate re-record.
 - **The designer writes the No room rung to `area_styles['No Area']`** — the key
   the cascade reads for unassigned devices — never to `''` (`NO_AREA`, the view
   filter's key). Use on (`setUseOn` in `config-ops.ts`) adds the id to a

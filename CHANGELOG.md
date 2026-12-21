@@ -40,6 +40,13 @@ or comes from another release, the editor says so under the button and carries o
   after it, at its start). On a phone the selected outline row has the same four
   moves as buttons, each greyed out when the move cannot be made. A container a
   move leaves empty goes in the same step, and each move is one undo.
+- **On a phone.** Below 700 px wide the top bar is two lines (back, the name and
+  Save; then the rest, scrolling sideways), the device picker and the tile stay
+  at the top while you scroll, and **Parts · Outline · Settings · Preview** show
+  one at a time under them. Adding a part keeps you on Parts; tapping a part of
+  the tile opens its Settings. Parts are two columns of buttons, the last control
+  clears the phone's navigation bar, and a settings field is scrolled into view
+  when the keyboard opens. Leaving the Preview tab turns Live controls off.
 - **The preview.** The design on a few of your own devices of those kinds — one per
   channel count, plus an unavailable one — redrawn with every change. Pin a device
   to add it. A device the design does not fit shows its normal tile, and the
@@ -47,7 +54,8 @@ or comes from another release, the editor says so under the button and carries o
 - **Nothing switches by accident.** Both of the designer's cards are inert: no tap
   reaches a device. The preview's **Live controls** makes its controls work, says
   "Controls now switch real devices." while it is on, and is off again for every
-  design opened.
+  design opened. With it on, the preview's tiles keep their width (they used to
+  shrink to a sliver).
 - **Private, then published.** Save keeps a design in your Home Assistant user
   data (or this browser when that cannot be written), where no dashboard sees it.
   Publish copies it into the card's `designs:` — stored when the dashboard is

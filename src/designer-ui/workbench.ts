@@ -42,9 +42,21 @@
  * when it was in the outline — follows the part to its new path.
  * Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the history.
  *
+ * Phone layout (`narrow`, set by the shell below 700 px of its width): the tile
+ * block — picker, breadcrumb, tile, the line under it — comes first and is
+ * sticky; under it a tab strip (Parts · Outline · Settings · Preview) shows one
+ * panel at a time. The shell owns the tab; this element reports what happened
+ * (`hdd-dz-tab`) and `tabAfter` decides: a tap that selects a part on the tile,
+ * or a breadcrumb, shows Settings; adding a part keeps Parts. Left / Right, Home
+ * and End move between tabs (`tabByKey`); Alt+Arrow is never the strip's, so it
+ * still moves the selected part. When a settings field takes focus and the
+ * on-screen keyboard opens (a `visualViewport` resize), the field is scrolled
+ * into view, between the sticky tile and the keyboard (`fieldScrollDelta`).
+ *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
- * `profiles` (the kinds the design is for). Event (bubbling, composed):
- * `hdd-dz-edit` — `detail: { design }`, the whole design after one edit.
+ * `profiles` (the kinds the design is for), `narrow`, `tab`. Events (bubbling,
+ * composed): `hdd-dz-edit` — `detail: { design }`, the whole design after one
+ * edit; `hdd-dz-tab` — `detail: { event }`, a `TabEvent`.
  *
  * May import pure modules only; never the card, the editor, tiles or the detail
  * sheet.
@@ -67,6 +79,7 @@ import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
   outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
+import { DZ_TABS, fieldScrollDelta, panelShown, tabByKey, type DzTab, type TabEvent } from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -98,6 +111,20 @@ const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
  *  container, right into the one beside it. */
 const ARROW_MOVES = new Map<string, MoveDir>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'out'], ['ArrowRight', 'in']]);
 
+/** The nearest ancestor that scrolls vertically, through shadow roots. */
+function scrollParent(el: Element): HTMLElement | null {
+  let n: Node | null = el;
+  while (n) {
+    const next: Node | null = (n as Element).assignedSlot ?? n.parentNode ?? null;
+    n = next instanceof ShadowRoot ? next.host : next;
+    if (n instanceof HTMLElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+    }
+  }
+  return null;
+}
+
 const contains = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
 
@@ -106,6 +133,10 @@ export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
+  /** The phone layout: the shell's width is under 700 px. */
+  @property({ type: Boolean, reflect: true }) narrow = false;
+  /** The phone layout's tab (the shell's state). */
+  @property({ attribute: false }) tab: DzTab = 'parts';
 
   @state() private _deviceId = '';
   @state() private _selected?: string;
@@ -128,6 +159,9 @@ export class HddDzWorkbench extends LitElement {
   private _settleTimer?: ReturnType<typeof setTimeout>;
   private _resize?: ResizeObserver;
   private _observed?: Element;
+  /** The phone layout's sticky tile block, measured for `--dz-stage-h`. */
+  private _stageWatch?: ResizeObserver;
+  private _stageObserved?: Element;
   private _suppressClick = false;
   /** The last design sent with `hdd-dz-edit`. */
   private _lastSent?: TileDesign;
@@ -141,17 +175,31 @@ export class HddDzWorkbench extends LitElement {
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
+  /** After an arrow key in the tab strip, focus this tab once it is chosen. */
+  private _focusTab?: DzTab;
+  /** The settings field that has focus, scrolled into view when the keyboard opens. */
+  private _field?: HTMLElement;
+
   private _fleetKey?: { hass: unknown; config: unknown; profiles: unknown };
   private _kindDevices: HADevice[] = [];
   private _roles: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    (window.visualViewport ?? window).addEventListener('resize', this._onViewportResize);
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    (window.visualViewport ?? window).removeEventListener('resize', this._onViewportResize);
     clearTimeout(this._refusalTimer);
     clearTimeout(this._settleTimer);
     this._resize?.disconnect();
     this._resize = undefined;
     this._observed = undefined;
+    this._stageWatch?.disconnect();
+    this._stageWatch = undefined;
+    this._stageObserved = undefined;
   }
 
   // ── data ────────────────────────────────────────────────────────────────
@@ -199,6 +247,10 @@ export class HddDzWorkbench extends LitElement {
       if (btn && !btn.disabled) btn.focus();
       else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
     }
+    if (this._focusTab && this._focusTab === this.tab) {
+      this.renderRoot.querySelector<HTMLElement>(`[role="tab"][data-tab="${this._focusTab}"]`)?.focus();
+      this._focusTab = undefined;
+    }
     const wrap = this.renderRoot.querySelector('.tile-wrap') ?? undefined;
     if (wrap !== this._observed) {
       this._resize ??= new ResizeObserver(() => this._refreshRects());
@@ -206,7 +258,60 @@ export class HddDzWorkbench extends LitElement {
       if (wrap) this._resize.observe(wrap);
       this._observed = wrap;
     }
+    const stage = this.narrow ? this.renderRoot.querySelector('.stage') ?? undefined : undefined;
+    if (stage !== this._stageObserved) {
+      this._stageWatch ??= new ResizeObserver(() => this._measureStage());
+      if (this._stageObserved) this._stageWatch.unobserve(this._stageObserved);
+      if (stage) this._stageWatch.observe(stage);
+      this._stageObserved = stage;
+      this._measureStage();
+    }
   }
+
+  // ── the phone layout ────────────────────────────────────────────────────
+
+  /** `--dz-stage-h`: the sticky tile block's height, the scroll margin of every
+   *  control under it, so one scrolled into view (by focus, say) lands below
+   *  the tile rather than under it. Removed when wide. */
+  private _measureStage(): void {
+    const h = this._stageObserved?.getBoundingClientRect().height;
+    if (this.narrow && h) this.style.setProperty('--dz-stage-h', `${Math.ceil(h) + 8}px`);
+    else this.style.removeProperty('--dz-stage-h');
+  }
+
+  private _tabEvent(event: TabEvent): void {
+    this.dispatchEvent(new CustomEvent('hdd-dz-tab', { detail: { event }, bubbles: true, composed: true }));
+  }
+
+  private _onTabKey = (e: KeyboardEvent): void => {
+    const next = tabByKey(this.tab, e.key, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey });
+    if (!next) return;   // Alt+Arrow and the rest go on to the bench's keys
+    e.preventDefault();
+    this._focusTab = next;
+    this._tabEvent({ kind: 'choose', tab: next });
+  };
+
+  private _onSettingsFocus = (e: FocusEvent): void => {
+    const t = e.composedPath()[0];
+    this._field = t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) ? t : undefined;
+  };
+
+  /** The on-screen keyboard opened (or the screen turned): bring the focused
+   *  settings field into view, below the sticky tile and above the keyboard. */
+  private _onViewportResize = (): void => {
+    const f = this._field;
+    if (!this.narrow || !f?.isConnected || (f.getRootNode() as ShadowRoot).activeElement !== f) return;
+    f.scrollIntoView({ block: 'center' });
+    const sc = scrollParent(f);
+    if (!sc) return;
+    const stage = this.renderRoot.querySelector('.stage')?.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const top = Math.max(stage?.bottom ?? 0, sc.getBoundingClientRect().top);
+    const bottom = Math.min(vv ? vv.offsetTop + vv.height : window.innerHeight, sc.getBoundingClientRect().bottom);
+    const r = f.getBoundingClientRect();
+    const d = fieldScrollDelta({ top: r.top, bottom: r.bottom }, top, bottom);
+    if (d) sc.scrollTop += d;
+  };
 
   // ── the card ────────────────────────────────────────────────────────────
 
@@ -443,7 +548,10 @@ export class HddDzWorkbench extends LitElement {
     if (!d.active) {
       // A press without a drag: on the tile it selects; on the palette the
       // button's own click adds the part.
-      if (d.kind === 'move') this._selected = this._pressHit;
+      if (d.kind === 'move') {
+        this._selected = this._pressHit;
+        this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
+      }
       return;
     }
     if (d.kind === 'new') {
@@ -513,7 +621,8 @@ export class HddDzWorkbench extends LitElement {
     const items = paletteFor(this._roles, 2);
     const note = paletteNote(this._roles, 2);
     return html`
-      <section class="palette" aria-labelledby="dz-parts-h">
+      <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
+        id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
         <h3 id="dz-parts-h">Parts</h3>
         <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
         ${note ? html`<p class="note warn palette-note">${note}</p>` : nothing}
@@ -579,7 +688,7 @@ export class HddDzWorkbench extends LitElement {
           ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = c.path; }}>${c.label}</button></li>`)}</ol>`
+              @click=${() => { this._selected = c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
           : html`<span class="note">Nothing selected</span>`}
         </nav>
         ${hasTile ? html`
@@ -616,8 +725,12 @@ export class HddDzWorkbench extends LitElement {
   private _renderSide(): TemplateResult {
     const sel = this._sel;
     const rows = outlineOf(this.design);
+    const narrow = this.narrow;
     return html`
-      <section class="side" aria-label="Outline and settings">
+      <section class="side" aria-label="Outline and settings"
+        ?hidden=${!panelShown('outline', this.tab, this.narrow) && !panelShown('settings', this.tab, this.narrow)}>
+        <div class="outline-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-outline' : nothing}
+          ?hidden=${!panelShown('outline', this.tab, narrow)}>
         <h3 id="dz-outline-h">Outline</h3>
         <ul class="outline" aria-labelledby="dz-outline-h">
           ${rows.map(r => html`
@@ -625,18 +738,36 @@ export class HddDzWorkbench extends LitElement {
               style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
               @click=${() => { this._selected = r.path; }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
         </ul>
+        </div>
+        <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}
+          ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+        </div>
       </section>`;
+  }
+
+  /** The phone layout's tab strip: one tab stop, arrows between the tabs. The
+   *  Preview panel is the shell's, in another shadow root, so it has no
+   *  aria-controls; the shell labels it. */
+  private _renderTabs(): TemplateResult {
+    return html`
+      <div class="tabs" role="tablist" aria-label="Designer panels" @keydown=${this._onTabKey}>
+        ${DZ_TABS.map(t => html`<button type="button" role="tab" id="dz-tab-${t.id}" data-tab=${t.id}
+          aria-selected=${t.id === this.tab ? 'true' : 'false'} tabindex=${t.id === this.tab ? 0 : -1}
+          aria-controls=${t.id === 'preview' ? nothing : `dz-panel-${t.id}`}
+          @click=${() => this._tabEvent({ kind: 'choose', tab: t.id })}>${t.label}</button>`)}
+      </div>`;
   }
 
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
+    // Narrow: the tile first (sticky), then the tabs and the chosen panel.
     return html`
       <div class="bench" @keydown=${this._onKeydown} @dragstart=${(e: Event) => e.preventDefault()}>
-        ${this._renderPalette()}
-        ${this._renderStage()}
+        ${this.narrow ? html`${this._renderStage()}${this._renderTabs()}` : this._renderPalette()}
+        ${this.narrow ? this._renderPalette() : this._renderStage()}
         ${this._renderSide()}
       </div>
       ${this._drag?.active && this._ghost ? html`

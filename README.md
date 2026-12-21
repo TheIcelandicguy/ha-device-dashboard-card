@@ -930,6 +930,12 @@ something is not saved.
   while **Live controls** is on, and it says "Controls now switch real devices."
   for as long as it is. It is off again whenever the designer or another design
   is opened.
+- **On a phone** (the designer narrower than 700 px) the top bar is two lines —
+  back, the name and Save, then the rest scrolling sideways — and the device
+  picker and the tile stay at the top while the rest scrolls. Under them,
+  **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
+  you on Parts, tapping a part of the tile opens its Settings, and leaving the
+  Preview tab turns Live controls off.
 
 **What it can do so far.** The parts are a row, a column, a **Space**, the name
 or the room as text, a reading as a value (with its unit and size), a **bar** for

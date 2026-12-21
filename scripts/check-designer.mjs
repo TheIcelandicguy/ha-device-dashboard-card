@@ -245,9 +245,12 @@ async function launch() {
         await sleep(300);
       },
     };
-    /** A phone: mobile viewport and touch emulation. */
+    /** A phone: mobile viewport and touch emulation. The page's body is 460 px
+     *  wide (for the editor), which on a mobile viewport would widen the layout
+     *  viewport past the phone's width; a phone's page is its own width. */
     const phone = async () => {
       await S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await S('Runtime.evaluate', { expression: `document.body.style.width = 'auto'` });
       await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: DPR, mobile: true });
       await sleep(200);
     };
@@ -369,6 +372,39 @@ const controlNotices = (p, card) => p.evaluate(`(async () => { const c = documen
   const out = ${NOTICES}; c.remove(); return out; })()`);
 const setInput = (p, root, sel, value, ev = 'input') => p.evaluate(`(() => { const i = ${root}.querySelector(${JSON.stringify(sel)});
   i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event(${JSON.stringify(ev)}, { bubbles: true })); return 1; })()`).then(() => p.evaluate(settle));
+
+/** Tap a tab of the phone layout's tab strip (touch). */
+const chooseTab = async (p, id) => {
+  const at = await centre(p, `${WR}.querySelector('[role="tab"][data-tab="${id}"]')`);
+  if (!at) return;   // no tab strip: the checks on what shows say so
+  await p.touch.tap(at);
+  await p.evaluate(settle);
+};
+/** Which of the four panels can be seen (laid out at all), and which tab is selected. */
+const PANELS = `(() => { const w = ${WR}; const vis = (el) => !!el && el.getClientRects().length > 0;
+  return { parts: vis(w.querySelector('.palette')), outline: vis(w.querySelector('.outline')),
+    settings: vis(w.querySelector('hdd-dz-settings')), preview: vis(${PV}),
+    selected: [...w.querySelectorAll('[role="tab"][aria-selected="true"]')].map(b => b.dataset.tab) }; })()`;
+/** The element that scrolls the designer's body, its numbers, and the viewport. */
+const SCROLLER = `[${R}.querySelector('dialog'), ...${R}.querySelectorAll('dialog *')].find(e => e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY) && !e.closest('header'))`;
+
+/** The designer's key rectangles, rounded: at 700 px and wider, a phone layout
+ *  must leave every one of them where it was (`DESKTOP_RECTS`). */
+const KEY_RECTS = `(() => { const q = (root, sel) => root?.querySelector(sel);
+  const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(v => Math.round(v)); };
+  const w = ${WR};
+  return { header: r(q(${R}, 'header')), name: r(q(${R}, '.name-input')), undo: r(q(${R}, '.undo')), useon: r(q(${R}, '.useon-btn')),
+    save: r(q(${R}, 'header .save')), close: r(q(${R}, 'header .close')), main: r(q(${R}, 'main')), workbench: r(${WB}), preview: r(${PV}),
+    palette: r(q(w, '.palette')), firstPart: r(q(w, '.part')), stage: r(q(w, '.stage')), picker: r(q(w, '#dz-device')), tile: r(q(w, '.tile-wrap')),
+    side: r(q(w, '.side')), outline: r(q(w, '.outline')), settings: r(q(w, 'hdd-dz-settings')), live: r(q(${PR}, '#dz-live')),
+    tabs: r(q(w, '[role="tablist"]')) }; })()`;
+/** Recorded from the bundle before the phone layout (commit 4c8614c), after a
+ *  new relay design "Eldhús rofi" / "Mjór" / "Breidd" was created. */
+const DESKTOP_RECTS = {
+  1280: {"header":[0,0,1280,48],"name":[95,9,170,29],"undo":[355,9,64,29],"useon":[944,9,72,29],"save":[1165,10,47,28],"close":[1217,10,51,28],"main":[0,48,1280,752],"workbench":[0,48,860,752],"preview":[860,48,420,752],"palette":[0,48,168,752],"firstPart":[12,103,143,28],"stage":[168,48,452,752],"picker":[230,60,164,28],"tile":[180,134,380,90],"side":[620,48,240,752],"outline":[633,81,215,96],"settings":[633,212,215,32],"live":[1183,62,13,13],"tabs":null},
+  900: {"header":[0,0,900,48],"name":[95,9,170,29],"undo":[312,9,64,29],"useon":[564,9,72,29],"save":[785,10,47,28],"close":[837,10,51,28],"main":[0,48,900,752],"workbench":[0,48,900,559],"preview":[0,607,900,327],"palette":[0,48,168,559],"firstPart":[12,103,143,28],"stage":[168,48,492,559],"picker":[230,60,164,28],"tile":[180,134,380,90],"side":[660,48,240,559],"outline":[673,81,215,96],"settings":[673,212,215,32],"live":[803,622,13,13],"tabs":null},
+  720: {"header":[0,0,720,80],"name":[95,8,170,29],"undo":[325,8,64,29],"useon":[559,8,72,29],"save":[78,43,47,28],"close":[131,43,51,28],"main":[0,80,720,720],"workbench":[0,80,720,982],"preview":[0,1062,720,327],"palette":[0,80,720,560],"firstPart":[12,135,696,28],"stage":[0,640,720,215],"picker":[62,652,164,28],"tile":[12,726,380,90],"side":[0,855,720,207],"outline":[12,889,696,96],"settings":[12,1020,696,16],"live":[623,1076,13,13],"tabs":null},
+};
 
 /** Real click on the editor's "Design tiles"; waits for the overlay or a message. */
 async function openDesigner(p) {
@@ -492,6 +528,9 @@ try {
       stageOverflow: st.scrollWidth - st.clientWidth, tileW: r(${WR}.querySelector('.tile-wrap')).width, side: r(side).width }; })()`);
   check('workbench and preview side by side, not overlapping, nothing scrolls sideways',
     lay.wbR <= lay.pvL + 0.5 && lay.pvR <= lay.vw + 0.5 && lay.overflow <= 0 && lay.stageOverflow <= 0 && lay.tileW >= 379 && lay.side >= 239, JSON.stringify(lay));
+  const kr1280 = await p.evaluate(KEY_RECTS);
+  check('1280 × 800: the key rectangles are where they were before the phone layout, and there is no tab strip',
+    JSON.stringify(kr1280) === JSON.stringify(DESKTOP_RECTS[1280]), JSON.stringify(kr1280));
 
   // ── edits on the workbench, watched in the preview ──
   section('drag "Power value" from the palette onto the tile');
@@ -687,6 +726,8 @@ try {
   check('on: the warning shows and the preview card is no longer inert',
     (await text(p, PR, '.live-warn')) === 'Controls now switch real devices.' && await p.evaluate(`${PCARD}.inert === false`));
   check('…the workbench tile stays inert', await p.evaluate(`${BCARD}.inert === true`));
+  const liveW = await p.evaluate(`({ host: ${PR}.querySelector('.prev-host').getBoundingClientRect().width, card: ${PCARD}.getBoundingClientRect().width })`);
+  check('…and the preview card keeps its width (the host\'s "live" class is not the Live controls label\'s)', liveW.card >= liveW.host - 0.5 && liveW.card >= 300, JSON.stringify(liveW));
   const tog2 = await centre(p, `${PCARD}.shadowRoot.querySelector('[data-d="pm1"] .dz-toggle')`);
   await p.clickAt(tog2);
   await p.evaluate(settle);
@@ -921,8 +962,10 @@ try {
     reach.wide <= 0.5 && (reach.previewBottom <= reach.vh || (reach.scroller && reach.scrollMax > 0)), JSON.stringify(reach));
 
   section('phone, touch: a part dragged just under the first line lands in a fresh Row');
+  await chooseTab(t, 'outline');
   await t.touch.tap(await centre(t, `${WR}.querySelector('.outline [data-path="root"]')`));
   await t.evaluate(settle);
+  await chooseTab(t, 'parts');
   await tapPart('row');
   await sleep(200); await t.evaluate(settle);
   check('(a second, empty Row under the others)', JSON.stringify(kinds(await design(t))) === '["row","row","row"]'
@@ -940,6 +983,7 @@ try {
 
   section('phone, touch: the selected outline row\'s four move buttons');
   const rowHeights = () => t.evaluate(`[...${WR}.querySelectorAll('.outline > li')].filter(li => !li.querySelector('[aria-current="true"]')).map(li => li.getBoundingClientRect().height)`);
+  await chooseTab(t, 'outline');
   const h0 = await rowHeights();
   const tapRow = async (path) => { await t.touch.tap(await centre(t, `${WR}.querySelector('.outline [data-path="${path}"]')`)); await t.evaluate(settle); };
   const moves = () => t.evaluate(`[...${WR}.querySelectorAll('.outline .moves .move')].map(b => { const r = b.getBoundingClientRect();
@@ -985,6 +1029,185 @@ try {
   check('no service call on the phone', (await actuations(t)).length === 0, JSON.stringify(await actuations(t)));
   check('no uncaught exception on the phone', t.errors.length === 0, JSON.stringify(t.errors));
   await t.close();
+
+  {
+  section('phone layout (412 × 915, touch): one top bar of two lines, the tile on top, tabs under it');
+  const ph = await newPage('dist', CONFIG, [412, 915]);
+  await ph.phone();
+  await openDesigner(ph);
+  await click(ph, R, '.new-design');
+  await setInput(ph, R, '#dz-new-name', 'Ganglýsing í forstofu');
+  await click(ph, R, '.pill[data-kind="relay"]');
+  await click(ph, R, '.create');
+  await sleep(300); await ph.evaluate(settle);
+  const bar = await ph.evaluate(`(() => { const h = ${R}.querySelector('header'); const r = (el) => el.getBoundingClientRect();
+    const items = [...h.querySelectorAll('button, input, .chip, .id')].filter(e => e.getClientRects().length && !e.closest('.useon'));
+    const tops = items.map(e => r(e).top).sort((a, b) => a - b);
+    const lines = tops.filter((y, i) => i === 0 || y - tops[i - 1] > 12);
+    const line = (sel) => { const e = h.querySelector(sel); return e ? Math.round(r(e).top) : null; };
+    const more = h.querySelector('.more');
+    return { lines: lines.length, height: r(h).height, back: line('.back'), name: line('.name-input'), save: line('.save'), close: line('.close'),
+      undo: line('.undo'), publish: line('.publish'), moreScrolls: more ? getComputedStyle(more).overflowX : null,
+      moreRight: more ? r(more).right : null, nameRight: r(h.querySelector('.name-input')).right, saveLeft: r(h.querySelector('.save')).left, vw: innerWidth }; })()`);
+  check('the top bar is at most two lines: back, name and Save on the first',
+    bar.lines <= 2 && Math.abs(bar.back - bar.name) <= 4 && bar.save !== null && Math.abs(bar.save - bar.name) <= 4 && bar.nameRight <= bar.saveLeft, JSON.stringify(bar));
+  check('…id, Undo, Publish and Close on the second, which scrolls sideways and is no wider than the screen',
+    bar.close > bar.save + 10 && Math.abs(bar.undo - bar.close) <= 4 && Math.abs(bar.publish - bar.close) <= 4 && bar.moreScrolls === 'auto' && bar.moreRight <= bar.vw + 0.5, JSON.stringify(bar));
+  const tabs = await ph.evaluate(`[...${WR}.querySelectorAll('[role="tablist"] [role="tab"]')].map(b => [b.dataset.tab, b.textContent.trim(), b.getAttribute('aria-selected'), b.tabIndex])`);
+  check('a tab strip: Parts · Outline · Settings · Preview, Parts selected, one tab stop',
+    JSON.stringify(tabs) === '[["parts","Parts","true",0],["outline","Outline","false",-1],["settings","Settings","false",-1],["preview","Preview","false",-1]]', JSON.stringify(tabs));
+  const order = await ph.evaluate(`(() => { const r = (el) => el.getBoundingClientRect(); const w = ${WR};
+    return { picker: r(w.querySelector('#dz-device')).top, tile: r(w.querySelector('.tile-wrap')).top, tabs: r(w.querySelector('[role="tablist"]')).top,
+      parts: r(w.querySelector('.palette')).top, stageSticky: getComputedStyle(w.querySelector('.stage')).position }; })()`);
+  check('order: the device picker and the tile first (sticky), then the tabs, then the panel',
+    order.picker < order.tile && order.tile < order.tabs && order.tabs < order.parts && order.stageSticky === 'sticky', JSON.stringify(order));
+  const cols = await ph.evaluate(`[...${WR}.querySelectorAll('.part')].slice(0, 2).map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; })`);
+  check('Parts: two columns of buttons (the first two side by side)', cols.length === 2 && cols[0][1] === cols[1][1] && cols[1][0] > cols[0][0] + cols[0][2] - 1, JSON.stringify(cols));
+  check('(the page is a phone\'s own width: 412 × 915)', await ph.evaluate(`innerWidth === 412 && innerHeight === 915`), await ph.evaluate(`[innerWidth, innerHeight].join()`));
+  check('the dialog is 100dvh tall', await ph.evaluate(`Math.round(${R}.querySelector('dialog').getBoundingClientRect().height) === innerHeight`));
+
+  for (const id of ['outline', 'settings', 'preview', 'parts']) {
+    await chooseTab(ph, id);
+    const pn = await ph.evaluate(PANELS);
+    const want = { parts: id === 'parts', outline: id === 'outline', settings: id === 'settings', preview: id === 'preview', selected: [id] };
+    check(`the ${id} tab shows its panel and hides the others`, JSON.stringify(pn) === JSON.stringify(want), JSON.stringify(pn));
+    const wide = await ph.evaluate(`(() => { const sc = ${SCROLLER} ?? ${R}.querySelector('.workbench'); const all = [${WB}, ${PV}, ...${WR}.querySelectorAll('*')].filter(e => e.getClientRects().length);
+      return { right: Math.max(...all.map(e => e.getBoundingClientRect().right)), vw: innerWidth, sideways: sc.scrollWidth - sc.clientWidth }; })()`);
+    check(`…and on ${id} nothing is wider than the screen`, wide.right <= wide.vw + 0.5 && wide.sideways <= 0, JSON.stringify(wide));
+  }
+
+  section('phone layout (412 × 640, so Parts scroll): the sticky tile, a touch drag from Parts with the page scrolled, a tap that selects');
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 640, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await ph.evaluate(settle);
+  const before = await design(ph);
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = sc.scrollHeight; return 1; })()`);
+  await ph.evaluate(settle);
+  const stuck = await ph.evaluate(`(() => { const sc = ${SCROLLER}; const t = ${WR}.querySelector('.tile-wrap').getBoundingClientRect();
+    return { scrolled: sc.scrollTop, top: t.top, bottom: t.bottom, vh: innerHeight, scTop: sc.getBoundingClientRect().top }; })()`);
+  check('with Parts scrolled to the end, the tile is still in view at the top', stuck.scrolled > 0 && stuck.top >= stuck.scTop - 0.5 && stuck.top < stuck.vh, JSON.stringify(stuck));
+  const reach = await ph.evaluate(`(async () => { const b = ${WR}.querySelector('.part'); b.focus(); await new Promise(r => setTimeout(r, 200));
+    const st = ${WR}.querySelector('.stage').getBoundingClientRect(); const r = b.getBoundingClientRect(); b.blur();
+    return { top: r.top, stageBottom: st.bottom, scrolled: ${SCROLLER}?.scrollTop ?? null }; })()`);
+  check('focusing the first part from there scrolls it into view below the sticky tile, not under it',
+    reach.top >= reach.stageBottom - 0.5, JSON.stringify(reach));
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = sc.scrollHeight; return 1; })()`);
+  await ph.evaluate(settle);
+  const last = await ph.evaluate(`[...${WR}.querySelectorAll('.part')].at(-1).dataset.part`);
+  const from = await ph.evaluate(`(() => { const r = [...${WR}.querySelectorAll('.part')].at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const tileBox = await ph.evaluate(`(() => { const r = ${WR}.querySelector('.tile-wrap').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+  await ph.touch.drag(from, tileBox);
+  await ph.evaluate(settle);
+  const after = await design(ph);
+  check(`a touch drag of "${last}" from the end of Parts onto the sticky tile adds it`,
+    JSON.stringify(after.root).length > JSON.stringify(before.root).length, JSON.stringify({ before: before.root, after: after.root }));
+  check('…and the user stays on Parts', JSON.stringify((await ph.evaluate(PANELS)).selected) === '["parts"]');
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = 0; return 1; })()`);
+  await ph.evaluate(settle);
+  const n0 = JSON.stringify(await design(ph)).length;
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('[data-part="room"]')`));
+  await ph.evaluate(settle);
+  check('a tap on a part in Parts adds it and keeps the user on Parts',
+    JSON.stringify(await design(ph)).length > n0 && JSON.stringify((await ph.evaluate(PANELS)).selected) === '["parts"]');
+  const nm = (await rectsOf(ph, 'root.children.0.children.0'))[0];
+  await ph.touch.tap({ x: nm.x + nm.w / 2, y: nm.y + nm.h / 2 });
+  await ph.evaluate(settle);
+  const afterTap = await ph.evaluate(PANELS);
+  check('a tap on a part of the tile selects it and switches to Settings',
+    JSON.stringify(afterTap.selected) === '["settings"]' && afterTap.settings && !afterTap.parts
+    && (await ph.evaluate(`${WR}.querySelector('hdd-dz-settings').path`)) === 'root.children.0.children.0', JSON.stringify(afterTap));
+
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await ph.evaluate(settle);
+
+  section('phone layout: Settings clear the navigation bar; a focused field is scrolled into view');
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; if (sc) sc.scrollTop = sc.scrollHeight; return 1; })()`);
+  await ph.evaluate(settle);
+  const lastCtl = await ph.evaluate(`(() => { const ctl = [...${SET}.querySelectorAll('select, input, button')].filter(e => e.getClientRects().length).at(-1);
+    const sc = ${SCROLLER}; return { bottom: ctl.getBoundingClientRect().bottom, vh: innerHeight, pad: sc ? getComputedStyle(sc).paddingBottom : null }; })()`);
+  check('scrolled to the end, the last settings control is at least 56 px above the bottom of the screen',
+    lastCtl.bottom <= lastCtl.vh - 56, JSON.stringify(lastCtl));
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; if (sc) sc.scrollTop = 0; return 1; })()`);
+  await ph.evaluate(settle);
+  await ph.evaluate(`(() => { [...${SET}.querySelectorAll('select, input')].filter(e => e.getClientRects().length).at(-1).focus(); return 1; })()`);
+  const kb0 = await ph.evaluate(`[...${SET}.querySelectorAll('select, input')].filter(e => e.getClientRects().length).at(-1).getBoundingClientRect().bottom`);
+  check('(before: the focused field\'s bottom is below 520 px, so a 520 px viewport would hide it unless it is scrolled)', kb0 > 520, String(kb0));
+  // No on-screen keyboard in headless Chrome: shrink the viewport as one would.
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 520, deviceScaleFactor: DPR, mobile: true });
+  await sleep(500); await ph.evaluate(settle);
+  const kb = await ph.evaluate(`(() => { const f = [...${SET}.querySelectorAll('select, input')].filter(e => e.getClientRects().length).at(-1).getBoundingClientRect();
+    const st = ${WR}.querySelector('.stage').getBoundingClientRect(); const vv = window.visualViewport;
+    return { top: f.top, bottom: f.bottom, stageBottom: st.bottom, vh: vv ? vv.height : innerHeight, focused: ${SET}.activeElement?.id ?? null }; })()`);
+  check('with the viewport shrunk to 520 px (as by a keyboard), the focused field is below the sticky tile and on screen',
+    kb.focused && kb.top >= kb.stageBottom - 0.5 && kb.bottom <= kb.vh + 0.5, JSON.stringify(kb));
+  // The shrink alone proves little: the smaller 40dvh tile block moves the field
+  // up by itself. So put the focused field under the sticky tile, then send the
+  // resize the keyboard would: only the workbench's handler can bring it back.
+  const FIELD = `[...${SET}.querySelectorAll('select, input')].filter(e => e.getClientRects().length).at(-1)`;
+  const hid = await ph.evaluate(`(() => { const f = ${FIELD}; f.focus({ preventScroll: true }); const sc = ${SCROLLER};
+    const st = ${WR}.querySelector('.stage').getBoundingClientRect(); if (!sc) return { sc: false };
+    sc.dataset.pad = sc.style.paddingBottom; sc.style.paddingBottom = '900px';   // room to scroll (test only)
+    sc.scrollTop += f.getBoundingClientRect().top - st.bottom + 20; const r = f.getBoundingClientRect();
+    return { sc: true, top: r.top, bottom: r.bottom, stageBottom: st.bottom }; })()`);
+  check('(the focused field is now under the sticky tile)', hid.sc && hid.bottom <= hid.stageBottom + 21 && hid.top < hid.stageBottom, JSON.stringify(hid));
+  await ph.evaluate(`(() => { (window.visualViewport ?? window).dispatchEvent(new Event('resize')); return 1; })()`);
+  await ph.evaluate(settle);
+  const back = await ph.evaluate(`(() => { const f = ${FIELD}.getBoundingClientRect(); const st = ${WR}.querySelector('.stage').getBoundingClientRect();
+    return { top: f.top, bottom: f.bottom, stageBottom: st.bottom, vh: window.visualViewport?.height ?? innerHeight }; })()`);
+  check('a viewport resize (the keyboard opening) scrolls the focused settings field back into view, under the tile',
+    back.top >= back.stageBottom - 0.5 && back.bottom <= back.vh + 0.5, JSON.stringify(back));
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; if (sc) sc.style.paddingBottom = sc.dataset.pad ?? ''; return 1; })()`);
+  await ph.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await ph.evaluate(settle);
+
+  section('phone layout: tabs by keyboard; Alt+Arrow still moves the part');
+  await ph.evaluate(`(() => { ${WR}.querySelector('[role="tab"][data-tab="settings"]').focus(); return 1; })()`);
+  await ph.key('ArrowRight', 'ArrowRight', 39);
+  await ph.evaluate(settle);
+  const k1 = await ph.evaluate(`({ sel: [...${WR}.querySelectorAll('[role="tab"][aria-selected="true"]')].map(b => b.dataset.tab), focus: ${WR}.activeElement?.dataset?.tab ?? null })`);
+  check('ArrowRight on Settings selects and focuses Preview', JSON.stringify(k1) === '{"sel":["preview"],"focus":"preview"}', JSON.stringify(k1));
+  await ph.key('ArrowRight', 'ArrowRight', 39);
+  await ph.evaluate(settle);
+  check('…and once more wraps to Parts', (await ph.evaluate(`${WR}.activeElement?.dataset?.tab ?? null`)) === 'parts');
+  await ph.key('End', 'End', 35);
+  await ph.evaluate(settle);
+  check('End goes to Preview', (await ph.evaluate(`${WR}.activeElement?.dataset?.tab ?? null`)) === 'preview');
+  await ph.key('Home', 'Home', 36);
+  await ph.evaluate(settle);
+  const lk0 = lineKinds(await design(ph));
+  await ph.key('ArrowDown', 'ArrowDown', 40, 1);   // Alt
+  await ph.evaluate(settle);
+  const lk1 = lineKinds(await design(ph));
+  check('Alt+ArrowDown with a tab focused moves the selected part (the name) and leaves the tab alone',
+    JSON.stringify(lk0) === '["text:name","toggle:state"]' && JSON.stringify(lk1) === '["toggle:state","text:name"]'
+    && JSON.stringify((await ph.evaluate(PANELS)).selected) === '["parts"]', JSON.stringify({ lk0, lk1 }));
+  await click(ph, R, '.undo');
+
+  section('phone layout: Live controls goes off when the preview is hidden');
+  await chooseTab(ph, 'preview');
+  await ph.touch.tap(await centre(ph, `${PR}.querySelector('#dz-live')`));
+  await ph.evaluate(settle);
+  check('(Live controls on: the preview card is not inert)', await ph.evaluate(`${PR}.querySelector('#dz-live').checked && ${PCARD}.inert === false`));
+  const liveW2 = await ph.evaluate(`({ host: ${PR}.querySelector('.prev-host').getBoundingClientRect().width, card: ${PCARD}.getBoundingClientRect().width })`);
+  check('…and on the phone the preview card keeps its width', liveW2.card >= liveW2.host - 0.5 && liveW2.card >= 300, JSON.stringify(liveW2));
+  if (PHONE_SHOT) { await ph.shot(PHONE_SHOT.replace(/\.png$/i, '') + '-preview.png'); }
+  await chooseTab(ph, 'parts');
+  check('leaving the Preview tab turns Live controls off and makes the preview card inert again',
+    await ph.evaluate(`!${PR}.querySelector('#dz-live').checked && ${PCARD}.inert === true && !${PR}.querySelector('.live-warn')`));
+  await chooseTab(ph, 'preview');
+  check('…and coming back finds it off', await ph.evaluate(`!${PR}.querySelector('#dz-live').checked && ${PCARD}.inert === true`));
+  if (PHONE_SHOT) {
+    for (const id of ['outline', 'settings']) {
+      await chooseTab(ph, id);
+      if (id === 'outline') await ph.touch.tap(await centre(ph, `${WR}.querySelector('.outline [data-path="root.children.0.children.0"]')`));
+      await ph.evaluate(settle);
+      await ph.shot(PHONE_SHOT.replace(/\.png$/i, '') + `-${id}.png`);
+    }
+    console.log(`(phone tab screenshots saved beside ${PHONE_SHOT})`);
+  }
+  check('no service call in the phone layout', (await actuations(ph)).length === 0, JSON.stringify(await actuations(ph)));
+  check('no uncaught exception in the phone layout', ph.errors.length === 0, JSON.stringify(ph.errors));
+  await ph.close();
+  }
 
   {
   section('a dimmer (412 × 915, touch): the Simple start has a Brightness slider line, and a tap adds one');
@@ -1559,8 +1782,24 @@ try {
     return { wbB: wb.bottom, pvT: pv.top, wbR: wb.right, pvR: pv.right, vw: innerWidth, overflow: w.scrollWidth - w.clientWidth }; })()`);
   check('the preview sits below the workbench, and nothing is wider than the screen',
     nl.pvT >= nl.wbB - 0.5 && nl.wbR <= nl.vw + 0.5 && nl.pvR <= nl.vw + 0.5 && nl.overflow <= 0, JSON.stringify(nl));
+  const kr900 = await n.evaluate(KEY_RECTS);
+  check('900 × 800: the key rectangles are where they were before the phone layout, and there is no tab strip',
+    JSON.stringify(kr900) === JSON.stringify(DESKTOP_RECTS[900]), JSON.stringify(kr900));
   check('no service call with Live controls off', (await actuations(n)).length === 0);
   await n.close();
+
+  section('layout at 720 px: just above the phone layout');
+  const b7 = await newPage('dist', CONFIG, [720, 800]);
+  await openDesigner(b7);
+  await click(b7, R, '.new-design');
+  await setInput(b7, R, '#dz-new-name', 'Breidd');
+  await click(b7, R, '.pill[data-kind="relay"]');
+  await click(b7, R, '.create');
+  await sleep(300); await b7.evaluate(settle);
+  const kr720 = await b7.evaluate(KEY_RECTS);
+  check('720 × 800: the key rectangles are where they were before the phone layout, and there is no tab strip',
+    JSON.stringify(kr720) === JSON.stringify(DESKTOP_RECTS[720]), JSON.stringify(kr720));
+  await b7.close();
 } finally {
   browser.close();
   srv.close();

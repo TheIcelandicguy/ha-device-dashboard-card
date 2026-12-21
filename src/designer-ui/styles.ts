@@ -48,6 +48,8 @@ export const controlStyles = css`
 
   .note { margin: 0; color: var(--t2); font-size: 12px; }
   .note.warn { color: var(--amber); }
+  /* A panel hidden by the phone layout's tabs stays hidden whatever its display. */
+  [hidden] { display: none !important; }
 `;
 
 export const designerStyles = css`
@@ -70,7 +72,7 @@ export const designerStyles = css`
     --focus: var(--hdd-dz-focus, #2dd4bf);
     --mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
     position: fixed; inset: 0;
-    width: 100vw; height: 100vh; max-width: none; max-height: none;
+    width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
     margin: 0; padding: 0; border: 0; box-sizing: border-box;
     background: var(--bg); color: var(--text);
     font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px;
@@ -133,6 +135,30 @@ export const designerStyles = css`
     .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 520px; }
     .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 1px solid var(--border2); }
   }
+
+  /* ── phone layout: below 700 px of the dialog's width (the 'narrow' class,
+     set from a ResizeObserver on the dialog) ── */
+  header.two-line { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 6px; padding: 6px 8px; }
+  .bar1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .bar1 .name-input { flex: 1 1 auto; width: auto; min-width: 0; }
+  .bar1 > button { flex: 0 0 auto; }
+  .more {
+    display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  .more::-webkit-scrollbar { display: none; }
+  .more > * { flex: 0 0 auto; }
+  .useon-under { height: 0; z-index: 6; }
+  .useon-under .useon { top: 4px; left: 8px; right: 8px; width: auto; max-height: 70dvh; }
+  /* One scrolling column: the workbench (its tile sticky at the top), then the
+     preview when its tab is chosen. The bottom padding clears a phone's
+     navigation bar: the safe area, at least 16 px, plus 56. */
+  dialog.narrow .workbench {
+    flex-direction: column; overflow: auto;
+    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 56px);
+  }
+  dialog.narrow .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 0; }
+  dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
 
   /* ── use on ── */
   .useon-wrap { position: relative; }
@@ -226,6 +252,30 @@ export const workbenchStyles = css`
     .palette { border-right: 0; border-bottom: 1px solid var(--border2); }
     .side { border-left: 0; border-top: 1px solid var(--border2); }
   }
+
+  /* ── phone layout (the shell sets 'narrow' below 700 px of its width) ──
+     The tile block is sticky at the top of the shell's scrolling column; it is
+     at most 40% of the screen tall, and scrolls inside itself beyond that, so a
+     settings field still has room under it with the on-screen keyboard up. The
+     bench is a block, not a grid: a sticky child of a grid cell has nowhere to go. */
+  :host([narrow]) .bench { display: block; }
+  :host([narrow]) .stage {
+    position: sticky; top: 0; z-index: 4; max-height: 40dvh; overflow: auto;
+    background: var(--bg); padding: 8px 12px; gap: 6px; border-bottom: 1px solid var(--border2);
+  }
+  :host([narrow]) .palette, :host([narrow]) .side { border: 0; }
+  /* The workbench sets --dz-stage-h to the tile block's height (+ 8 px). */
+  :host([narrow]) :is(.palette, .side, .tabs) :is(button, input, select) { scroll-margin-top: var(--dz-stage-h, 0px); }
+  :host([narrow]) .palette ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  :host([narrow]) .palette li + li { margin-top: 0; }
+  :host([narrow]) .part { min-height: 40px; overflow: hidden; text-overflow: ellipsis; }
+  .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
+  .tabs [role='tab'] {
+    flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px;
+    background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--t2);
+  }
+  .tabs [role='tab']:hover:not(:disabled) { background: var(--s2); color: var(--text); }
+  .tabs [role='tab'][aria-selected='true'] { color: var(--teal); border-bottom-color: var(--teal); }
 `;
 
 /** `hdd-dz-preview`: the design on a few real devices, one tile wide. Live
@@ -235,8 +285,10 @@ export const previewStyles = css`
   .preview { flex: 1; overflow: auto; min-height: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .prev-head { display: flex; align-items: center; gap: 12px; }
   h3 { margin: 0; flex: 1; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
-  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
-  .live input { accent-color: var(--amber); margin: 0; }
+  /* label.live: the card's host also gets a 'live' class while Live controls is
+     on, and inline-flex there shrank the card to its content. */
+  label.live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+  label.live input { accent-color: var(--amber); margin: 0; }
   .live-warn {
     margin: 0; padding: 6px 8px; font-size: 12px; color: var(--amber);
     background: var(--amberbg); border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 4px;
@@ -267,4 +319,6 @@ export const settingsStyles = css`
     background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px; min-width: 0; width: 100%;
   }
   input[type='text'] { width: 100%; font-size: 12px; padding: 4px 6px; }
+  /* In the phone layout, below the workbench's sticky tile (unset elsewhere: 0). */
+  select, input { scroll-margin-top: var(--dz-stage-h, 0px); }
 `;

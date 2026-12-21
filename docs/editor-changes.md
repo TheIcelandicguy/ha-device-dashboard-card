@@ -34,6 +34,24 @@ this is the way in.
 |---|---|
 | ![Design tab before](images/editor/unreleased-design-tiles-button-before.png) | ![Design tab with the Design tiles button](images/editor/unreleased-design-tiles-button-after.png) |
 
+**The designer on a phone** (412 × 915, touch; `npm run check:designer --
+--phone-shot <png> --dpr 2`). Below 700 px of the designer's own width:
+
+- The top bar is two lines, not three: *← Designs*, the name and **Save** on
+  the first; the id, Undo, Redo, *unsaved*, Use on, Private, Publish and Close
+  on a second that scrolls sideways (cut off at the right edge in the shot).
+- The device picker, the breadcrumb and the tile come first and stay at the top
+  while the rest scrolls (at most 40% of the screen tall), with the line for a
+  refused drop under the tile.
+- Under the tile, a tab strip — **Parts · Outline · Settings · Preview** — shows
+  one at a time; Parts is two columns of buttons instead of one full-width list.
+  Before, Parts filled the first screen and the tile was below it.
+- At 700 px and wider nothing changed: the desktop shot is byte-identical.
+
+| Before | After |
+|---|---|
+| ![The designer on a phone, before](images/editor/unreleased-designer-phone-before.png) | ![The designer on a phone: two-line bar, the tile on top, tabs](images/editor/unreleased-designer-phone-after.png) |
+
 ---
 
 ## Unreleased — a Design picker in the Tile family

@@ -28,7 +28,15 @@
  *                           the editor should take.
  *   `hdd-designer-close`  — the overlay closed and removed itself.
  * Listens for, from the workbench: `hdd-dz-edit` — `detail: { design }`, the
- *   design after one edit; it becomes an undo step.
+ *   design after one edit; it becomes an undo step; `hdd-dz-tab` —
+ *   `detail: { event }`, something that may change the phone layout's tab.
+ *
+ * Phone layout: below 700 px of the dialog's own width (a ResizeObserver on the
+ * dialog, not a device or viewport check — `isNarrow`) the top bar is two lines,
+ * the second scrolling sideways, and the workbench's panels and the preview take
+ * turns behind a tab strip the workbench draws. The tab is view state here
+ * (`tabAfter` in `phone-tabs.ts`); the preview gets `shown`, and turns Live
+ * controls off when it is hidden.
  */
 import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
@@ -50,6 +58,7 @@ import {
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
+import { DEFAULT_TAB, isNarrow, liveAllowed, tabAfter, type DzTab, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -92,6 +101,11 @@ export class HddDesigner extends LitElement {
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
   @state() private _busy = false;
+  /** Below 700 px of the dialog's width: the phone layout. */
+  @state() private _narrow = false;
+  /** The phone layout's tab; kept, unseen, while wide. */
+  @state() private _tab: DzTab = DEFAULT_TAB;
+  private _widthWatch?: ResizeObserver;
 
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
@@ -156,6 +170,8 @@ export class HddDesigner extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this._inertGuard?.disconnect();
+    this._widthWatch?.disconnect();
+    this._widthWatch = undefined;
     clearTimeout(this._toastTimer);
   }
 
@@ -172,6 +188,15 @@ export class HddDesigner extends LitElement {
     const dlg = this._dialog;
     if (dlg) {
       try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
+      // The dialog's own width decides the phone layout — never the device.
+      this._setNarrow(isNarrow(dlg.getBoundingClientRect().width));
+      if (typeof ResizeObserver !== 'undefined') {
+        this._widthWatch = new ResizeObserver(entries => {
+          const w = entries[entries.length - 1]?.contentRect.width;
+          if (w !== undefined) this._setNarrow(isNarrow(w));
+        });
+        this._widthWatch.observe(dlg);
+      }
     }
     this.renderRoot.querySelector<HTMLElement>('.new-design')?.focus();
     void this._reload();
@@ -183,6 +208,17 @@ export class HddDesigner extends LitElement {
     this._focusAfterRender = undefined;
     this.renderRoot.querySelector<HTMLElement>(sel)?.focus();
   }
+
+  private _setNarrow(narrow: boolean): void {
+    if (narrow === this._narrow) return;
+    this._tab = tabAfter(this._tab, { kind: 'width', narrow });
+    this._narrow = narrow;
+  }
+
+  private _onTab = (e: Event): void => {
+    const ev = (e as CustomEvent<{ event?: TabEvent } | undefined>).detail?.event;
+    if (ev && typeof ev === 'object') this._tab = tabAfter(this._tab, ev);
+  };
 
   private get _dialog(): HTMLDialogElement | null {
     return this.renderRoot.querySelector('dialog');
@@ -288,6 +324,7 @@ export class HddDesigner extends LitElement {
     this._neverSaved = neverSaved;
     this._useOnOpen = false;
     this._deviceQuery = '';
+    this._tab = tabAfter(this._tab, { kind: 'open' });
     this._mode = 'edit';
     this._rev++;
     this._focusAfterRender = '.name-input';
@@ -544,7 +581,7 @@ export class HddDesigner extends LitElement {
 
   protected render(): TemplateResult {
     return html`
-      <dialog aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
+      <dialog class=${this._narrow ? 'narrow' : ''} aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
         <div class="frame">
           <div class="frame" ?inert=${!!this._prompt}>
             ${this._mode === 'edit' ? this._renderEdit() : this._mode === 'new' ? this._renderNew() : this._renderList()}
@@ -670,6 +707,7 @@ export class HddDesigner extends LitElement {
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
     const stateChip = html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
+    if (this._narrow) return this._renderEditNarrow(design, id, pubId, status, errors, stateChip);
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
       <header>
@@ -685,7 +723,10 @@ export class HddDesigner extends LitElement {
         ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
         ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
         <span class="grow"></span>
-        ${this._renderUseOn(status !== 'unpublished', pubId)}
+        <div class="useon-wrap">
+          ${this._useOnButton(status !== 'unpublished')}
+          ${this._useOnPanel(status !== 'unpublished', pubId)}
+        </div>
         <span class="sep" aria-hidden="true"></span>
         ${stateChip}
         ${status === 'unpublished'
@@ -701,6 +742,46 @@ export class HddDesigner extends LitElement {
       <main class="edit">${this._renderWorkbench(design)}</main>`;
   }
 
+  /** The top bar below 700 px: back, the name (which shrinks) and Save on one
+   *  line; everything else on a second that scrolls sideways, never a third. Use
+   *  on's panel opens under the bar, outside the scrolling line, which would clip it. */
+  private _renderEditNarrow(design: TileDesign, id: string, pubId: string, status: ReturnType<typeof publishedStatus>,
+    errors: number, stateChip: TemplateResult): TemplateResult {
+    const name = designName(design, id);
+    const useOn = status !== 'unpublished';
+    return html`
+      <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
+      <header class="two-line">
+        <div class="bar1">
+          <button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>
+          <input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
+            @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>
+          <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>
+        </div>
+        <div class="more">
+          <span class="id" title="Design id">${id}</span>
+          <button type="button" class="undo" ?disabled=${!this._history!.canUndo()} title="Undo (Ctrl+Z)"
+            @click=${() => this._undo()}>↶ Undo</button>
+          <button type="button" class="redo" ?disabled=${!this._history!.canRedo()} title="Redo (Ctrl+Shift+Z)"
+            @click=${() => this._redo()}>↷ Redo</button>
+          ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
+          ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
+          <div class="useon-wrap">${this._useOnButton(useOn)}</div>
+          ${stateChip}
+          ${status === 'unpublished'
+            ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
+            : html`
+              ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
+                @click=${() => this._publish()}>Update published copy</button>` : nothing}
+              <button type="button" class="publish unpublish" ?disabled=${this._busy}
+                @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}
+          ${this._closeButton()}
+        </div>
+      </header>
+      <div class="useon-wrap useon-under">${this._useOnPanel(useOn, pubId)}</div>
+      <main class="edit">${this._renderWorkbench(design)}</main>`;
+  }
+
   /**
    * The editing surface. `hdd-dz-workbench` (the parts, the tile, the settings)
    * and `hdd-dz-preview` (the design on real devices) are separate elements,
@@ -710,35 +791,46 @@ export class HddDesigner extends LitElement {
    * working config and the kinds the design is for, so the preview redraws on
    * every edit, undo and redo; the preview also gets the design's id, and starts
    * with Live controls off for each design. The workbench reports each edit with
-   * `hdd-dz-edit`.
+   * `hdd-dz-edit`. Below 700 px the workbench draws the tab strip and the
+   * preview is one of its tabs: it is hidden, and gets `shown` false, unless
+   * that tab is chosen.
    */
   private _renderWorkbench(design: TileDesign): TemplateResult {
     const profiles = Array.isArray(design.applies_to) ? design.applies_to : [];
     const ready = !!customElements.get('hdd-dz-workbench');
     const preview = !!customElements.get('hdd-dz-preview');
+    const narrow = this._narrow;
+    const shown = liveAllowed(this._tab, narrow);
     return html`
-      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit}>
+      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}>
         ${ready ? html`
-          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-workbench>
+          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+            .narrow=${narrow} .tab=${this._tab}></hdd-dz-workbench>
           ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .designId=${this._id}></hdd-dz-preview>` : nothing}`
+            .designId=${this._id} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
+            id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
             The design can still be named, saved, published and put to use.</p></div>`}
       </div>`;
   }
 
-  private _renderUseOn(enabled: boolean, id: string): TemplateResult {
+  private _useOnButton(enabled: boolean): TemplateResult {
     const open = enabled && this._useOnOpen;
+    return html`<button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
+          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
+          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>`;
+  }
+
+  private _useOnPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
+    if (!(enabled && this._useOnOpen)) return nothing;
     const box = (c: UseOnChoice) => html`
       <label class="check" data-key=${c.key}>
         <input type="checkbox" .checked=${c.ticked}
           @change=${(e: Event) => this._toggleUse(c, (e.target as HTMLInputElement).checked)}>
         <span>${c.label}</span>
       </label>`;
-    let panel: TemplateResult | typeof nothing = nothing;
-    if (open) {
-      const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
-      panel = html`
+    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
+    return html`
         <div class="useon" role="group" aria-label="Use on">
           <h4>Card</h4>
           ${box(ch.everywhere)}
@@ -754,14 +846,6 @@ export class HddDesigner extends LitElement {
           <p class="note use-on-note">${USE_ON_NOTE}</p>
           <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }}>Done</button>
         </div>`;
-    }
-    return html`
-      <div class="useon-wrap">
-        <button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
-          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
-          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>
-        ${panel}
-      </div>`;
   }
 
   private _renderToast(): TemplateResult | typeof nothing {
