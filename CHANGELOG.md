@@ -24,22 +24,24 @@ or comes from another release, the editor says so under the button and carries o
   and a switch, and for lights that dim a second line with a brightness slider)
   or *Blank*. The tile stacks its parts: a part added to it goes
   under the first line, and a Row is one more line.
-- **The workbench.** Drag a row, a column, the name or room, a reading, a switch
-  or a slider (brightness, position or temperature, where the devices have one)
-  onto the tile; an amber line shows where it lands. Move parts by dragging,
-  select one to set its reading, unit, size, alignment, gap or grow, a slider's
-  role and its Min and Max, or turn a
-  row, a column, a grid or the tile itself side by side, stacked or into a grid
-  (Direction), Delete to
-  remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
+- **The workbench.** The parts are Row, Column, Grid, Space and Per channel;
+  Name and Room; a value, a bar and an icon per reading the devices have; a
+  Label; a Switch, an Input button, and a Brightness, Position or Temperature
+  slider — each offered only when the devices have what it reads. Drag one onto
+  the tile; an amber line shows where it lands. Move parts by dragging, select one
+  to set its reading, unit, size, alignment, gap or grow, a slider's role and its
+  Min and Max, a grid's Columns, or turn a row, a column, a grid or the tile
+  itself side by side, stacked or into a grid (Direction). Delete removes it,
+  Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
 - **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
-  neighbours, Alt+← moves it out of its row, column or grid to just after it, and
-  Alt+→ into the container beside it (the one before it, at its end, else the one
-  after it, at its start). On a phone the selected outline row has the same four
-  moves as buttons, each greyed out when the move cannot be made. A container a
-  move leaves empty goes in the same step, and each move is one undo.
+  neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
+  is in, to just after it, and Alt+→ into the container beside it (the one before
+  it, at its end, else the one after it, at its start). The selected outline row
+  has the same four moves as buttons, on every screen size, each greyed out when
+  the move cannot be made. A container a move leaves empty goes in the same step,
+  and each move is one undo.
 - **On a phone.** Below 700 px wide the top bar is two lines (back, the name and
   Save; then the rest, scrolling sideways), the device picker and the tile stay
   at the top while you scroll, and **Parts · Outline · Settings · Preview** show
@@ -60,9 +62,17 @@ or comes from another release, the editor says so under the button and carries o
   data (or this browser when that cannot be written), where no dashboard sees it.
   Publish copies it into the card's `designs:` — stored when the dashboard is
   saved — and **Use on** picks the card, a view, a room (including No room) or a
-  device, adding the design to that layer's list. Unpublish takes it off the card
-  and out of every layer; the private copy stays. The designer changes no other
-  setting of the card.
+  device, adding the design to that layer's list; a tick behind an earlier design
+  for the same kinds says **after** *its name*, since the card tries that one
+  first. Unpublish takes it off the card and out of every layer; the private copy
+  stays. Delete removes the private copy, and says "Could not delete it from your
+  account. Try again." — keeping it listed — when Home Assistant refuses. Open on
+  a dashboard design whose private copy differs asks which to open: your private
+  copy, or the dashboard's version, which replaces the private copy only at your
+  next Save. The designer changes no other setting of the card.
+- **Less work on a busy house.** The designer finds the devices again only when a
+  registry or the card's settings change, not on every state change Home
+  Assistant sends.
 - **Grid.** A grid of parts in columns — two to start, 1 to 6 in its settings —
   filling each line before the next. A part dragged over it lands where the
   amber bar stands, between two cells, at the end of a line or in the empty cell
@@ -80,8 +90,9 @@ or comes from another release, the editor says so under the button and carries o
   offered when the devices have channels. A part outside it reads the first
   channel, or the one its **Channel** setting picks; on a device without that
   channel the line under the tile says "…has no channel 2". A part moved into
-  the block drops its own channel, and a block cannot go inside another. A
-  design with a block opens on the device with the most channels.
+  the block drops its own channel, and a block cannot go inside another (the
+  designer says so in those words). A design with a block opens on the device
+  with the most channels.
 - **Not in the designer yet:** colours, `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.

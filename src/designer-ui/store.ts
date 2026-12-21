@@ -11,7 +11,11 @@
  *   not recognise are carried over as they were.
  * - `save` says where the design went. It rejects only when neither place took
  *   it — the one case a caller must not be told it is saved. `list` and `remove`
- *   never reject.
+ *   never reject; `remove` resolves false when a place that holds the design
+ *   refused to let it go (Home Assistant first: when it refuses, this browser's
+ *   copy is left too), so a caller never drops a row for a design still kept.
+ *   A design only this browser holds has no account write to refuse. A place
+ *   that cannot be read is not where it was listed from, so it does not count.
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
  *   still listed once Home Assistant answers again.
@@ -50,7 +54,10 @@ export interface PrivateDesign {
 export interface DesignStore {
   list(): Promise<PrivateDesign[]>;
   save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
-  remove(id: string): Promise<void>;
+  /** True when the design is gone from every place it could be listed from;
+   *  false when Home Assistant refused the write (nothing is changed then) or
+   *  this browser's copy could not be written. Never rejects. */
+  remove(id: string): Promise<boolean>;
 }
 
 type Hass = { callWS(msg: object): Promise<unknown> };
@@ -163,11 +170,13 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
     }
   }
 
-  /** Take `id` out of the browser copy; best effort, never throws. */
-  function dropFromBrowser(id: string): void {
+  /** Take `id` out of the browser copy; never throws. False only when this
+   *  browser holds it and could not be written. A browser that cannot be read
+   *  is not where anything was listed from, so it counts as not holding it. */
+  function dropFromBrowser(id: string): boolean {
     const br = readBrowser();
-    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return;
-    writeBrowser(br.raw.filter(r => entryId(r) !== id));
+    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return true;
+    return writeBrowser(br.raw.filter(r => entryId(r) !== id));
   }
 
   return {
@@ -196,13 +205,15 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
       throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
     }),
 
-    remove: (id) => run(async () => {
-      if (typeof id !== 'string') return;
+    remove: (id) => run(async (): Promise<boolean> => {
+      if (typeof id !== 'string') return false;
       const acc = await readAccount();
       if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
-        await writeAccount(acc.raw.filter(r => entryId(r) !== id));
+        // Refused: leave this browser's copy too, so the design and its row stay
+        // together rather than half of it going.
+        if (!(await writeAccount(acc.raw.filter(r => entryId(r) !== id)))) return false;
       }
-      dropFromBrowser(id);
+      return dropFromBrowser(id);
     }),
   };
 }

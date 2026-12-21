@@ -43,18 +43,17 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BUILD_TAG } from '../build-tag';
-import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DeviceProfile, HADeviceDashboardConfig, TileDesign } from '../types';
 import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
-import type { States } from '../channels';
 import { createHistory, type History } from './history';
 import { createUserStore, type DesignStore, type PrivateDesign } from './store';
 import {
   PUBLISH_NOTE, publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
-import { newDesignId, rolesAvailable, simpleDesign } from './palette';
+import { newDesignId, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, forcedCloseCopy, kindsLabel, myDesignRows, privateFor, publishLabel,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, designName, forcedCloseCopy, kindsLabel, myDesignRows, openChoice, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
@@ -67,7 +66,8 @@ type Mode = 'list' | 'new' | 'edit';
 type Prompt =
   | { kind: 'leave'; then: 'close' | 'list' }
   | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config }
-  | { kind: 'delete'; id: string; name: string; published: boolean };
+  | { kind: 'delete'; id: string; name: string; published: boolean }
+  | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
 
 /** The element that has focus, looking through open shadow roots. */
@@ -115,9 +115,9 @@ export class HddDesigner extends LitElement {
   private _neverSaved = false;
   private _configSeen?: Config;
   private _store?: DesignStore;
-  private _fleetKey?: { hass: unknown; cfg: unknown };
-  private _devices: HADevice[] = [];
-  private _fleet: FleetDevice[] = [];
+  /** Discovery and kinds, worked out once per change that can alter them —
+   *  a registry or the config — not on every `hass` push. */
+  private _fc = createFleetCache();
   private _toastTimer?: ReturnType<typeof setTimeout>;
   private _promptReturn: HTMLElement | null = null;
   private _focusAfterRender?: string;
@@ -280,16 +280,9 @@ export class HddDesigner extends LitElement {
     this._loaded = true;
   }
 
-  /** Discovered devices and their kinds, recomputed when hass or the config moves. */
+  /** Discovered devices and their kinds and rooms. */
   private _fleetNow(): FleetDevice[] {
-    const cfg = this._cfg ?? ({} as Config);
-    if (!this.hass) return [];
-    if (this._fleetKey?.hass !== this.hass || this._fleetKey?.cfg !== cfg) {
-      this._devices = discoverDevices(this.hass, cfg);
-      this._fleet = fleetOf(this._devices, cfg);
-      this._fleetKey = { hass: this.hass, cfg };
-    }
-    return this._fleet;
+    return this._fc.fleet(this.hass, this._cfg ?? ({} as Config));
   }
 
   private get _design(): TileDesign | undefined {
@@ -331,12 +324,20 @@ export class HddDesigner extends LitElement {
     this._focusAfterRender = '.name-input';
   }
 
-  /** Open a design from "On this dashboard": its private copy, or a new one
-   *  made from the published design and stored straight away. */
+  /** Open a design from "On this dashboard": its private copy; or, when that
+   *  differs from the dashboard's, the one the user picks (`openChoice`); or a
+   *  new one made from the published design and stored straight away. */
   private async _openPublished(id: string): Promise<void> {
-    const mine = privateFor(this._privates, id);
-    if (mine) { this._openDesign(mine); return; }
-    const copy = privateFromPublished(this._cfg ?? ({} as Config), id, new Date().toISOString());
+    const cfg = this._cfg ?? ({} as Config);
+    const now = new Date().toISOString();
+    const choice = openChoice(this._privates, cfg, id, now);
+    if (choice.kind === 'none') return;
+    if (choice.kind === 'private') { this._openDesign(choice.copy); return; }
+    if (choice.kind === 'ask') {
+      this._openPrompt({ kind: 'open', name: designName((cfg.designs ?? {})[id], id), mine: choice.mine, dashboard: choice.dashboard });
+      return;
+    }
+    const copy = privateFromPublished(cfg, id, now);
     if (!copy) return;
     this._busy = true;
     try {
@@ -375,10 +376,7 @@ export class HddDesigner extends LitElement {
     const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
     let design: TileDesign;
     if (this._newStart === 'simple') {
-      const fleet = this._fleetNow();
-      const ofKinds = new Set(fleet.filter(d => kinds.includes(d.profile)).map(d => d.id));
-      const devices = this._devices.filter(d => ofKinds.has(d.device_id));
-      design = simpleDesign(name, kinds, rolesAvailable(devices, (this.hass?.states ?? {}) as States, cfg));
+      design = simpleDesign(name, kinds, this._fc.roles(this.hass, cfg, kinds));
     } else {
       design = blankDesign(name, kinds);
     }
@@ -537,12 +535,36 @@ export class HddDesigner extends LitElement {
     else this._leaveEdit();
   }
 
+  /** Delete the private copy. Only a design really gone loses its row: when
+   *  the store says a place refused (`remove` false), the row stays and the
+   *  user is told to try again. */
   private async _confirmDelete(id: string): Promise<void> {
     this._prompt = undefined;
-    await this._getStore().remove(id);
-    await this._reload();
-    this._say('Deleted from your designs.');
-    this._focusAfterRender = '.new-design';
+    this._busy = true;
+    let gone = false;
+    try {
+      gone = await this._getStore().remove(id);
+      await this._reload();
+    } finally {
+      this._busy = false;
+    }
+    if (gone) {
+      this._say('Deleted from your designs.');
+      this._focusAfterRender = '.new-design';
+    } else {
+      this._say('Could not delete it from your account. Try again.', true);
+      this._focusAfterRender = `.mine .row[data-id="${CSS.escape(id)}"] .delete`;
+    }
+  }
+
+  /** The answer to "Open which copy?". The dashboard's version is opened over
+   *  the private copy's id with unsaved changes: nothing is written until the
+   *  user's next Save, and Discard leaves the private copy as it was. */
+  private _openCopy(which: 'mine' | 'dashboard', p: { mine: PrivateDesign; dashboard: PrivateDesign }): void {
+    this._prompt = undefined;
+    this._promptReturn = null;
+    if (which === 'mine') this._openDesign(p.mine);
+    else this._openDesign(p.dashboard, true);
   }
 
   private _confirmUnpublish(next: Config): void {
@@ -849,6 +871,7 @@ export class HddDesigner extends LitElement {
         <input type="checkbox" .checked=${c.ticked}
           @change=${(e: Event) => this._toggleUse(c, (e.target as HTMLInputElement).checked)}>
         <span>${c.label}</span>
+        ${c.after ? html`<span class="after" title="The card tries ${c.after} first here, for the same kinds of device">after ${c.after}</span>` : nothing}
       </label>`;
     const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
     return html`
@@ -898,6 +921,14 @@ export class HddDesigner extends LitElement {
         <p>Those tiles go back to the normal tile. Your private copy is kept.</p>`;
       acts = html`
         <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'open') {
+      title = `Open which “${p.name}”?`;
+      body = html`<p id="dz-prompt-desc">Your private copy is not the same as the version on this dashboard.</p>
+        <p>The dashboard's version replaces your private copy only when you next save.</p>`;
+      acts = html`
+        <button type="button" class="primary open-mine" @click=${() => this._openCopy('mine', p)}>Open your private copy</button>
+        <button type="button" class="open-dashboard" @click=${() => this._openCopy('dashboard', p)}>Open the dashboard's version</button>
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else {
       title = `Delete “${p.name}”?`;

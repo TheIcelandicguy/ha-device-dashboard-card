@@ -70,10 +70,10 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, type EditResult } from './model';
-import { paletteFor, paletteNote, rolesAvailable, type AvailableRoles, type PaletteItem } from './palette';
+import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
 import { pickBenchDevice } from './preview-pick';
-import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
-import { cardDefined, mountCard, type DesignerCard } from './card-host';
+import { createFleetCache, roomLabel } from './shell-model';
+import { cardDefined, newCardSync, syncCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
@@ -150,10 +150,8 @@ export class HddDzWorkbench extends LitElement {
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
 
-  private _card?: DesignerCard;
-  private _cardKey?: unknown[];
-  private _sentHass?: HomeAssistant;
-  private _sync = 0;
+  /** The inert card the tile is drawn on (`syncCard`). */
+  private _cs = newCardSync();
   private _refusalTimer?: ReturnType<typeof setTimeout>;
   private _refusals = 0;
   private _settleTimer?: ReturnType<typeof setTimeout>;
@@ -180,9 +178,12 @@ export class HddDzWorkbench extends LitElement {
   /** The settings field that has focus, scrolled into view when the keyboard opens. */
   private _field?: HTMLElement;
 
-  private _fleetKey?: { hass: unknown; config: unknown; profiles: unknown };
+  /** Discovery and roles, worked out once per change that can alter them, not per `hass` push. */
+  private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _roles: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
+  /** The line under the tile about parts the device cannot draw, for what it was made from. */
+  private _missing?: { key: unknown[]; line: string };
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -204,15 +205,12 @@ export class HddDzWorkbench extends LitElement {
 
   // ── data ────────────────────────────────────────────────────────────────
 
-  /** The devices of the design's kinds and the roles they have, recomputed when
-   *  hass, the config or the kinds change. */
+  /** The devices of the design's kinds and the roles they have. The cache
+   *  discovers again only when a registry, the config or the kinds change; the
+   *  roles read the states, and keep their identity while they are the same. */
   private _fleetNow(): void {
-    const cfg = this.config ?? ({} as Config);
-    if (this._fleetKey?.hass === this.hass && this._fleetKey?.config === cfg && this._fleetKey?.profiles === this.profiles) return;
-    this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };
-    if (!this.hass) { this._kindDevices = []; this._roles = { device: [], channel: [], maxChannels: 0 }; return; }
-    this._kindDevices = devicesOfKinds(discoverDevices(this.hass, cfg), cfg, this.profiles ?? []);
-    this._roles = rolesAvailable(this._kindDevices, (this.hass.states ?? {}) as States, cfg);
+    this._kindDevices = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
+    this._roles = this._fc.roles(this.hass, this.config, this.profiles ?? []);
   }
 
   /** The selection, when it is still a part of the design. */
@@ -319,35 +317,18 @@ export class HddDzWorkbench extends LitElement {
     return this.renderRoot.querySelector<HTMLElement>('.overlay');
   }
 
-  /** Create the card once, hand it the narrowed config when the design, config
-   *  or device changes and `hass` when that does, then read where it drew. */
+  /** Keep the inert card in step (`syncCard`: the narrowed config when the
+   *  design, config or device changes, `hass` when that does), then read where
+   *  it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    if (!host || !this.design || !this._deviceId || !cardDefined()) {
-      if (this._card && !host?.contains(this._card)) this._card = undefined;
-      return;
-    }
-    const key = [this.design, this.config, this._deviceId];
-    const configChanged = !this._cardKey || key.some((v, i) => v !== this._cardKey![i]);
-    const hassChanged = this.hass !== this._sentHass;
-    if (this._card && !host.contains(this._card)) { this._card = undefined; }
-    const created = !this._card;
-    if (!this._card) {
-      this._card = mountCard(host, benchConfig(this.config, this._deviceId, this.design), this.hass);
-    } else {
-      if (configChanged) this._card.setConfig(benchConfig(this.config, this._deviceId, this.design));
-      if (hassChanged) this._card.hass = this.hass;
-    }
-    if (!created && !configChanged && !hassChanged && this._settled) return;
-    this._cardKey = key;
-    this._sentHass = this.hass;
-    const run = ++this._sync;
-    await this._card.updateComplete;
-    await new Promise(r => requestAnimationFrame(() => r(undefined)));
-    if (run !== this._sync) return;
+    const design = this.design, id = this._deviceId;
+    const drawn = await syncCard(design && id ? host : null, this._cs, () => benchConfig(this.config, id, design!),
+      { key: [design, this.config, id], hass: this.hass, again: !this._settled });
+    if (!drawn) return;
     this._refreshRects();
     this._settled = true;
-    if (hassChanged) {
+    if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; read again after it.
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
@@ -356,7 +337,8 @@ export class HddDzWorkbench extends LitElement {
 
   /** The card's drawn nodes in viewport coordinates (for hit-testing). */
   private _viewportRects(): Array<{ path: string; rect: Rect }> {
-    const raw = this._card?.isConnected ? this._card.designRects?.() ?? [] : [];
+    const card = this._cs.card;
+    const raw = card?.isConnected ? card.designRects?.() ?? [] : [];
     return raw.filter(r => !r.deviceId || r.deviceId === this._deviceId)
       .map(r => ({ path: r.path, rect: { x: r.rect.x, y: r.rect.y, width: r.rect.width, height: r.rect.height } }));
   }
@@ -670,9 +652,16 @@ export class HddDzWorkbench extends LitElement {
       return `None of this design's parts apply to ${device?.name ?? 'this device'}, so the card draws its normal tile.`;
     }
     // Parts bound to a reading this device lacks: the card leaves them out.
+    // Worked out again only when the design, the device, the config or the
+    // states change — not on every pointer move of a drag.
     if (!device || !this.hass) return '';
+    const key = [this.design, device, this.hass.states, this.config];
+    const m = this._missing;
+    if (m && m.key.length === key.length && m.key.every((v, i) => v === key[i])) return m.line;
     const roles = resolveRoles(device, (this.hass.states ?? {}) as States, this.config ?? ({} as Config));
-    return missingLine(this.design, roles, device.name) ?? '';
+    const line = missingLine(this.design, roles, device.name) ?? '';
+    this._missing = { key, line };
+    return line;
   }
 
   private _renderStage(): TemplateResult {
@@ -704,7 +693,8 @@ export class HddDzWorkbench extends LitElement {
           </div>` : nothing}
         <p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
           Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
-          its row or column and Alt with Right into the one beside it; and Enter on a part in the list adds it.</p>
+          the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
+          in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;

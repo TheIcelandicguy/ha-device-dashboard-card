@@ -3369,7 +3369,7 @@ try {
     eq('insert into a nested container', texts(iDeep.design.root.children[1]), ['b', 'x', 'c']);
     ok('an untouched sibling keeps its identity', iDeep.design.root.children[0] === d0.root.children[0]);
     const leafIns = um.insertNode(d0, 'root.children.0', 0, T('x'));
-    eq('a leaf cannot take children', [leafIns.ok, leafIns.reason], [false, 'Only a row, column, grid or each can hold parts.']);
+    eq('a leaf cannot take children', [leafIns.ok, leafIns.reason], [false, 'Only a row, column, grid or Per channel block can hold parts.']);
     const goneIns = um.insertNode(d0, 'root.children.7', 0, T('x'));
     ok('inserting under a missing path is refused', goneIns.ok === false && typeof goneIns.reason === 'string');
     const badIns = um.insertNode(d0, 'root', 0, { type: 'value' });
@@ -4088,10 +4088,10 @@ try {
       const s = fakeStorage('x', { failGet: true });
       const store = ust.createUserStore(h, s);
       eq('localStorage throwing on read: list still answers from the account', ids(await store.list()), ['eldra']);
-      let threw = false;
-      try { await store.remove('eldra'); } catch { threw = true; }
+      let threw = false, gone;
+      try { gone = await store.remove('eldra'); } catch { threw = true; }
       ok('…and remove does not throw', !threw);
-      eq('…and removed it from the account', h.value.designs, []);
+      eq('…and removed it from the account, and says it is gone', [h.value.designs, gone], [[], true]);
     }
     {
       for (const garbage of ['{not json', 'null', '[1,2]', '"text"', '{"version":1,"designs":"nope"}', '42']) {
@@ -4141,12 +4141,33 @@ try {
       const h = fakeHass({ version: 1, designs: [P('a', '2026-12-20T10:00:00Z'), P('b', '2026-12-20T10:00:00Z')] });
       const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('a', '2026-12-20T09:00:00Z'), P('c', '2026-12-20T09:00:00Z')] }));
       const store = ust.createUserStore(h, s);
-      await store.remove('a');
-      eq('remove takes the id out of both places', [h.value.designs.map(d => d.id), browserIds(s)], [['b'], ['c']]);
+      eq('remove takes the id out of both places, and resolves true', [await store.remove('a'), h.value.designs.map(d => d.id), browserIds(s)], [true, ['b'], ['c']]);
       h.failSet = true;
-      let threw = false;
-      try { await store.remove('b'); } catch { threw = true; }
+      let threw = false, gone;
+      try { gone = await store.remove('b'); } catch { threw = true; }
       ok('remove never rejects when Home Assistant refuses', !threw);
+      eq('…it resolves false, and the account still holds it', [gone, h.value.designs.map(d => d.id)], [false, ['b']]);
+      eq('a design only this browser holds: no account write to refuse → true', [await store.remove('c'), browserIds(s)], [true, []]);
+    }
+    {
+      // The account refuses while this browser also has a copy: neither is
+      // touched, so the row and the design stay together.
+      const h = fakeHass({ version: 1, designs: [P('bada', '2026-12-20T10:00:00Z')] }, { failSet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('bada', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      eq('account refused, a browser copy too → false, both kept', [await store.remove('bada'), h.value.designs.map(d => d.id), browserIds(s)], [false, ['bada'], ['bada']]);
+      eq('…and it is still listed', ids(await store.list()), ['bada']);
+    }
+    {
+      // Home Assistant cannot be read: the list came from this browser alone.
+      const h = fakeHass(null, { failGet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      eq('account unreadable: what this browser holds is removed → true', [await store.remove('vafri'), browserIds(s)], [true, []]);
+      const s2 = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      const store2 = ust.createUserStore(fakeHass(null), s2);
+      s2.failSet = true;
+      eq('the browser copy cannot be written → false', [await store2.remove('vafri'), browserIds(s2)], [false, ['vafri']]);
     }
     {
       // Review focus 4: publish, then cancel the dashboard's edit dialog.
@@ -4318,6 +4339,102 @@ try {
       && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\ndesigner shell — work per hass push');
+  {
+    // Home Assistant replaces `hass` and `hass.states` on every state change;
+    // the registries keep their identity until a registry changes.
+    const push = (base, edit = {}) => ({ ...base, states: { ...Object.fromEntries(Object.entries(base.states).map(([k, v]) => [k, { ...v }])), ...edit } });
+    let calls = 0;
+    const fc = ush.createFleetCache((hs, c) => { calls++; return ush.discoverDevices(hs, c); });
+    const cfgU = { mode: 'universal', universal_scope: 'all' };
+    let hs = hass;
+    const first = fc.devices(hs, cfgU);
+    eq('(the cache discovers what discoverDevices does)', first.map(d => d.device_id), ush.discoverDevices(hass, cfgU).map(d => d.device_id));
+    for (let i = 0; i < 10; i++) { hs = push(hs); fc.devices(hs, cfgU); }
+    eq('ten state pushes with unchanged registries run discovery once', calls, 1);
+    ok('…and hand back the same list', fc.devices(hs, cfgU) === first);
+    const fl0 = fc.fleet(hs, cfgU);
+    ok('the fleet (kinds and rooms) is the same array across pushes', fc.fleet(push(hs), cfgU) === fl0);
+    const oven = byName(first, 'Oven relay');
+    const ovenKind = ush.fleetOf([oven], cfgU)[0].profile;
+    const kd0 = fc.ofKinds(hs, cfgU, [ovenKind]);
+    ok('the devices of a design\'s kinds are the same array across pushes, for an equal list of kinds',
+      fc.ofKinds(push(hs), cfgU, [ovenKind]) === kd0 && kd0.some(d => d.name === 'Oven relay'));
+    const r0 = fc.roles(hs, cfgU, [ovenKind]);
+    const hasPower = (r) => [...r.device, ...r.channel].includes('power');
+    ok('the roles they have are the same object after a push that changes no role', fc.roles(push(hs), cfgU, [ovenKind]) === r0 && hasPower(r0), JSON.stringify(r0));
+    // A state change that alters a role without touching what discovery reads:
+    // the meter now says it measures something else.
+    const pw = hs.states['sensor.oven_relay_switch_0_power'];
+    hs = push(hs, { 'sensor.oven_relay_switch_0_power': { ...pw, attributes: { ...pw.attributes, device_class: 'voltage' } } });
+    const r1 = fc.roles(hs, cfgU, [ovenKind]);
+    ok('…and are worked out again from the states when the states change a role (roles read states)', r1 !== r0 && !hasPower(r1), JSON.stringify(r1));
+    eq('…with discovery still run once', calls, 1);
+    fc.devices({ ...hs, entities: { ...hs.entities } }, cfgU);
+    eq('a registry change runs discovery again', calls, 2);
+    fc.devices({ ...hs, entities: hs.entities }, { ...cfgU });
+    eq('so does another config', calls, 3);
+    const late = { ...hs, entities: { ...hs.entities, 'sensor.late_power': { device_id: 'pm1', platform: 'shelly' } } };
+    fc.devices(late, cfgU);
+    eq('(a registry entry whose state has not arrived)', calls, 4);
+    fc.devices(push(late, { 'sensor.late_power': st('3', { device_class: 'power' }) }), cfgU);
+    eq('its state arriving runs discovery again, as the card\'s own cache does', calls, 5);
+    eq('no hass: nothing, and no discovery', [fc.devices(undefined, cfgU), calls], [[], 5]);
+  }
+
+  console.log('\ndesigner shell — open the right copy');
+  {
+    const D = (name) => ({ name, applies_to: ['relay'], root: { type: 'text', source: 'name' } });
+    const cfg = { type: 'x', designs: { a: D('A'), b: D('B'), c: D('C') } };
+    const mine = [
+      { id: 'a', design: D('A'), updated: 'T1', publishedAs: 'a' },
+      { id: 'b', design: D('B breytt'), updated: 'T1', publishedAs: 'b' },
+    ];
+    eq('the private copy is the dashboard\'s design: open it', [ush.openChoice(mine, cfg, 'a', 'T2').kind, ush.openChoice(mine, cfg, 'a', 'T2').copy?.design.name], ['private', 'A']);
+    eq('no private copy: make one', ush.openChoice(mine, cfg, 'c', 'T2').kind, 'copy');
+    const ask = ush.openChoice(mine, cfg, 'b', 'T2');
+    eq('a private copy that differs: ask', ask.kind, 'ask');
+    eq('…"Open your private copy" is the private copy', ask.mine, mine[1]);
+    eq('…"Open the dashboard\'s version" is the published design under the private copy\'s id and publish id',
+      [ask.dashboard.id, ask.dashboard.publishedAs, ask.dashboard.design.name, ask.dashboard.updated], ['b', 'b', 'B', 'T2']);
+    ok('…sharing nothing with the config', ask.dashboard.design !== cfg.designs.b && ask.dashboard.design.root !== cfg.designs.b.root);
+    const linked = [{ id: 'mitt', design: D('Annað'), updated: 'T1', publishedAs: 'b' }];
+    const askL = ush.openChoice(linked, cfg, 'b', 'T2');
+    eq('a copy published under another id is compared the same way', [askL.kind, askL.dashboard?.id, askL.dashboard?.publishedAs], ['ask', 'mitt', 'b']);
+    eq('"differs" is the published-status rule', ush.openChoice(mine, cfg, 'b', 'T2').kind === 'ask', co.publishedStatus(cfg, 'b', mine[1].design) === 'differs');
+    eq('a design the dashboard does not have: nothing to open', ush.openChoice(mine, cfg, 'ekki', 'T2').kind, 'none');
+  }
+
+  console.log('\ndesigner shell — Use on says when a tick does nothing ("after <name>")');
+  {
+    const D = (name, applies_to) => ({ ...(name ? { name } : {}), ...(applies_to ? { applies_to } : {}), root: { type: 'text', source: 'name' } });
+    const cfg = {
+      type: 'x',
+      designs: { a: D('Fyrsta', ['relay']), b: D('Önnur', ['relay', 'plug']), l: D('Ljós', ['dimmer']), n: D(undefined, undefined) },
+      design: ['l', 'a', 'b'],
+      views: [{ id: 'v', design: 'a' }, { id: 'w' }],
+      area_styles: { 'No Area': { design: ['a', 'none'] }, Stofa: { design: 'l' } },
+      device_styles: { d1: { design: ['none', 'a'] } },
+    };
+    const after = (id, on, c = cfg) => ush.useOnAfter(c, id, on);
+    eq('a ticked rung with an earlier design for the same kinds: after its name', after('b', { kind: 'everywhere' }), 'Fyrsta');
+    eq('an earlier design for other kinds only: nothing', after('a', { kind: 'everywhere' }), undefined);
+    eq('an unticked rung: where a tick would put it, after a single string', after('b', { kind: 'view', id: 'v' }), 'Fyrsta');
+    eq('…and an empty rung says nothing', after('b', { kind: 'view', id: 'w' }), undefined);
+    eq('the No room rung reads area_styles["No Area"], and a tick lands before its none', after('b', { kind: 'room', area: '' }), 'Fyrsta');
+    eq('an earlier design whose applies_to leaves the kinds out: nothing', after('b', { kind: 'room', area: 'Stofa' }), undefined);
+    eq('ids after a none are never reached, and say nothing', [after('a', { kind: 'device', id: 'd1' }), after('b', { kind: 'device', id: 'd1' })], [undefined, undefined]);
+    eq('a design for any kind sits behind any earlier design', after('n', { kind: 'everywhere' }), 'Ljós');
+    eq('an earlier design for any kind, with no name: its id', after('b', { kind: 'everywhere' }, { ...cfg, design: ['n', 'b'] }), 'n');
+    eq('an earlier id the card has no design for is skipped, as the card skips it', after('b', { kind: 'everywhere' }, { ...cfg, design: ['ghost', 'b'] }), undefined);
+    eq('the design itself first: nothing', after('a', { kind: 'view', id: 'v' }), undefined);
+    const F = [{ id: 'd1', name: 'Tæki', area: 'Stofa', profile: 'relay' }, { id: 'd2', name: 'Laust', area: '', profile: 'relay' }];
+    const ch = ush.useOnChoices(cfg, 'b', F);
+    eq('useOnChoices carries it on each choice',
+      [ch.everywhere.after, ch.views.map(c => c.after), ch.rooms.map(c => [c.key, c.after])],
+      ['Fyrsta', ['Fyrsta', undefined], [['room:Stofa', undefined], ['room:', 'Fyrsta']]]);
   }
 
   console.log('\ntakeDesignKeys — what the editor takes from the designer');
@@ -4624,8 +4741,8 @@ try {
       const blocksJson = JSON.stringify(blocks);
       const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
       const ib = bm.indentPart(blocks, 'root.children.1');
-      ok('indenting a Per channel block into the one before it is refused with the validator\'s reason',
-        !ib.ok && !vReason.ok && ib.reason === vReason.errors[0].message, ib.reason);
+      ok('indenting a Per channel block into the one before it is refused, in the designer\'s words',
+        !ib.ok && !vReason.ok && ib.reason === 'A Per channel block cannot go inside another Per channel block.', ib.reason);
       eq('…and leaves the design identical', JSON.stringify(blocks), blocksJson);
       const ic = bm.indentPart(D({ type: 'column', children: [each(text('name')), { type: 'value', role: 'power', channel: 2 }] }), 'root.children.1');
       eq('a part with a channel indented into a block loses the channel', ic.ok && ic.design.root.children, [each(text('name'), pw)]);
@@ -4885,16 +5002,19 @@ try {
       eq('…a part with a channel moved into a fresh block replaces the placeholder and loses its channel', fillMove.ok && fillMove.design.root.children,
         [each({ type: 'value', role: 'power' })]);
 
-      // A block into a block: the validator's reason, the design unchanged.
+      // A block into a block: refused in the designer's words (the validator's
+      // own message names `each`), the design unchanged.
+      const BLOCK_IN_BLOCK = 'A Per channel block cannot go inside another Per channel block.';
       const nested = bm.insertPart(pd, 'root.children.1', 0, each({ type: 'spacer' }));
       const vReason = dv.validateDesign(D({ type: 'column', children: [each(each({ type: 'spacer' }))] }));
-      ok('a Per channel block dropped into another is refused with the validator\'s reason',
-        !nested.ok && !vReason.ok && nested.reason === vReason.errors[0].message && /nested/.test(nested.reason), nested.reason);
+      ok('(the validator still says each cannot be nested)', !vReason.ok && /nested/.test(vReason.errors[0].message));
+      ok('a Per channel block dropped into another is refused, in the designer\'s words',
+        !nested.ok && nested.reason === BLOCK_IN_BLOCK, nested.reason);
       const inRow = D({ type: 'column', children: [each(text('name')), { type: 'row', children: [each(text('area'))] }] });
       const nestedMove = bm.movePart(inRow, 'root.children.1', 'root.children.0', 0);
-      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === vReason.errors[0].message, nestedMove.reason);
+      ok('…and so is a Row that holds one, moved into a block', !nestedMove.ok && nestedMove.reason === BLOCK_IN_BLOCK, nestedMove.reason);
       const nestedDeep = bm.insertPart(pd, 'root.children.1.children.1', 0, { type: 'column', children: [each({ type: 'spacer' })] });
-      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === vReason.errors[0].message, nestedDeep.reason);
+      ok('…and a Column holding one, dropped into a row inside a block', !nestedDeep.ok && nestedDeep.reason === BLOCK_IN_BLOCK, nestedDeep.reason);
       eq('no edit writes its input', JSON.stringify(pd), pdJson);
 
       // The Channel setting.

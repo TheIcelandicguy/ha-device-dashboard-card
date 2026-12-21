@@ -252,7 +252,12 @@ src/
                         the tab (phone-tabs.ts) kept here and passed to the
                         workbench, and the preview hidden — `shown` false,
                         which turns Live controls off — unless its tab is
-                        chosen.
+                        chosen. Open on a dashboard design asks which copy when
+                        the private one differs (openChoice); Delete keeps the
+                        row and says "Could not delete it from your account.
+                        Try again." when the store's remove is false; Use on
+                        shows "after <name>" (useOnAfter). Its fleet comes from
+                        a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
                         parts palette, a real inert <ha-device-dashboard> (the
                         element the card bundle defined; never imported)
@@ -281,6 +286,10 @@ src/
                         every panel control's scroll margin, so focus never
                         lands under the tile; a visualViewport resize scrolls
                         the focused settings field between tile and keyboard.
+                        Its devices and roles come from createFleetCache, and
+                        the missing-reading line is kept until the design, the
+                        device, the config or the states change; the card is
+                        kept in step by syncCard.
                         Sends hdd-dz-edit { design } and hdd-dz-tab { event }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
@@ -294,13 +303,20 @@ src/
                         every design opened, and whenever `shown` goes false
                         (the phone layout hid it). Escape closes the card's detail
                         sheet here; a more-info request is stopped at the pane.
+                        Its card is kept in step by syncCard; `inert` is set
+                        here, by Live controls, never by syncCard.
   designer-ui/card-host.ts  mountCard: the one place a designer card is made —
                         createElement('ha-device-dashboard') (never imported),
                         inert, config and hass, appended, and its discovery /
                         delegate notices turned off through the card's own
                         _discoveryNoticeDismissed / _delegateNoticeDismissed
-                        fields (check:designer asserts no notice shows). Also
-                        closeDetailSheet. DOM code.
+                        fields (check:designer asserts no notice shows).
+                        syncCard (with a CardSync per card, newCardSync): the
+                        workbench's and the preview's one way to create the
+                        card, hand it a config when its key changes and hass
+                        when that does, and wait for the draw; it never sets
+                        inert after creating the card. Also closeDetailSheet.
+                        DOM code.
   designer-ui/settings-panel.ts  <hdd-dz-settings>, the selected part's
                         settings: text source / own text / size, value role /
                         unit / size, toggle role, a row's, column's or grid's
@@ -339,8 +355,8 @@ src/
                         columns: 2, a former one loses columns),
                         gridColumnsPatch, insideEach / hasEach (a part landing
                         in a per-channel block loses every channel in it, in
-                        the same edit; a block into a block is the validator's
-                        refusal), channelChoices / channelPatch /
+                        the same edit; a block into a block is refused, in the
+                        designer's words — model.ts's UI_REASONS), channelChoices / channelPatch /
                         channelSetting / rolePatch, missingFor / missingLine
                         (what the device lacks — a reading, or a fixed channel:
                         "…has no channel 2"), outline and breadcrumb
@@ -361,9 +377,15 @@ src/
   designer-ui/shell-model.ts  What the shell shows, pure: discoverDevices (the
                         card's discovery with the config's settings), fleetOf
                         (each device's kind, the editor's override first),
-                        devicesOfKinds, the two list rows,
-                        blankDesign, useOnChoices (views, rooms with No room,
-                        device search, ticked from usesOf), scopeLabel, and
+                        devicesOfKinds, createFleetCache (discovery keyed on
+                        hass.entities / devices / areas, the config and which
+                        entities have a state — not on each hass push; roles
+                        worked out per hass.states, the same object back while
+                        equal), the two list rows, openChoice (which copy Open
+                        opens, or ask), blankDesign, useOnChoices (views, rooms
+                        with No room, device search, ticked from usesOf, each
+                        with useOnAfter: the earlier design at that rung for
+                        the same kinds), scopeLabel, and
                         publishLabel ("published" always says it is stored
                         when the dashboard is saved: the designer never sees
                         the saved config).
@@ -371,7 +393,8 @@ src/
                         insertNode, moveNode, removeNode, updateNode, addressed
                         by the expander's paths (root.children.1…). Each ends
                         in validateDesign; a failing edit is refused with a
-                        one-line reason.
+                        one-line reason (UI_REASONS rewords the block-in-block
+                        one).
   designer-ui/history.ts  createHistory: undo / redo over whole designs, and
                         dirty() against the design last marked saved.
   designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
@@ -403,10 +426,12 @@ src/
                         published: the user's Home Assistant storage
                         (frontend/get|set_user_data, key
                         ha_device_dashboard_designs), localStorage when HA
-                        refuses. save says where it went; list merges both,
-                        newest per id; unknown shapes are skipped, never lost.
+                        refuses. save says where it went; remove says whether
+                        it is gone (false, nothing changed, when HA refuses);
+                        list merges both, newest per id; unknown shapes are
+                        skipped, never lost.
                         hass and storage are injected, so it is tested.
-  designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf:
+  designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf, rungIds:
                         immutable edits of designs and the rungs' design key
                         (an id added before a none, never twice; a list of one
                         is a string; an emptied key, block or map is removed).

@@ -11,12 +11,16 @@
  */
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { HomeAssistant } from 'custom-card-helpers';
-import { PROFILE_LABELS, getAllDevices, getDeviceProfile, nameWords } from '../helpers';
+import { ALL_PROFILES, DEVICE_DOMAINS, PROFILE_LABELS, getAllDevices, getDeviceProfile, nameWords } from '../helpers';
 import { areaKeyUniverse } from '../room-filter';
 import { NO_AREA } from '../view-filter';
 import type { DesignScope } from '../design-scope';
 import { isPlainObject } from '../import-guards';
-import { STORED_WHEN, publishedStatus, usesOf, type UseOn } from './config-ops';
+import type { States } from '../channels';
+import { NO_DESIGN } from '../cascade';
+import { compiledFor } from '../designer/compile';
+import { STORED_WHEN, publishedStatus, rungIds, usesOf, type UseOn } from './config-ops';
+import { rolesAvailable, type AvailableRoles } from './palette';
 import type { PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
@@ -57,6 +61,102 @@ export function discoverDevices(hass: HomeAssistant | undefined, config: Config 
     includeDomains: cfg.include_domains,
     excludeDomains: cfg.exclude_domains,
   });
+}
+
+/**
+ * Which registry entities have a state, and how many of those carry a
+ * `device_class`: the one thing discovery reads from `hass.states` that can
+ * change what it finds (universal scope keeps a sensor by its class, and a
+ * device whose states have not arrived yet is detected from nothing). The card
+ * keys its own device cache on the same count.
+ */
+function statesReady(hass: HomeAssistant): number {
+  const reg = (hass as unknown as { entities?: Record<string, unknown> }).entities;
+  const states = (hass.states ?? {}) as Record<string, { attributes?: { device_class?: unknown } } | undefined>;
+  if (!reg) return 0;
+  let n = 0, classed = 0;
+  for (const id in reg) {
+    const st = states[id];
+    if (!st || !DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
+    n++;
+    if (st.attributes?.device_class) classed++;
+  }
+  return n * 1_000_000 + classed;
+}
+
+/**
+ * The designer's view of the fleet, worked out once per change that can alter
+ * it rather than once per `hass` push. Home Assistant hands over a new `hass`
+ * (and `hass.states`) on every state change, while `hass.entities`,
+ * `hass.devices` and `hass.areas` keep their identity until a registry changes.
+ *
+ * - `devices`: discovery. Keyed on those three registries, the config object
+ *   and `statesReady`, the part of the states discovery depends on. A
+ *   discovered device carries a snapshot of its entities' states; nothing in
+ *   the designer reads that snapshot where `hass.states` has the entity, so a
+ *   stale one changes nothing.
+ * - `fleet`, `ofKinds`: what discovery gave, with kinds and rooms; keyed on the
+ *   discovered list, the config and (for `ofKinds`) the kinds' contents.
+ * - `roles`: what the devices of those kinds can show. `resolveRoles` reads the
+ *   states — whether a reading is available, whether a light dims — so this is
+ *   worked out again on every new `hass.states`; when the answer is the same
+ *   the previous object comes back, so nothing downstream sees a change.
+ *
+ * `discover` is injectable so a test can count it. Pure apart from its memo.
+ */
+export interface FleetCache {
+  devices(hass: HomeAssistant | undefined, config: Config | undefined): HADevice[];
+  fleet(hass: HomeAssistant | undefined, config: Config | undefined): FleetDevice[];
+  ofKinds(hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): HADevice[];
+  roles(hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): AvailableRoles;
+}
+
+const NO_ROLES: AvailableRoles = Object.freeze({ device: [], channel: [], maxChannels: 0 }) as AvailableRoles;
+
+const sameRoles = (a: AvailableRoles, b: AvailableRoles): boolean =>
+  a.maxChannels === b.maxChannels && a.device.join() === b.device.join() && a.channel.join() === b.channel.join();
+
+export function createFleetCache(
+  discover: (hass: HomeAssistant | undefined, config: Config | undefined) => HADevice[] = discoverDevices,
+): FleetCache {
+  const EMPTY: HADevice[] = [];
+  let dKey: unknown[] | undefined, dVal: HADevice[] = EMPTY;
+  let fKey: unknown[] | undefined, fVal: FleetDevice[] = [];
+  let kKey: unknown[] | undefined, kVal: HADevice[] = EMPTY;
+  let rKey: unknown[] | undefined, rVal: AvailableRoles = NO_ROLES;
+  const same = (a: unknown[] | undefined, b: unknown[]) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
+  const cfgOf = (c: Config | undefined) => c ?? ({} as Config);
+
+  const devices = (hass: HomeAssistant | undefined, config: Config | undefined): HADevice[] => {
+    if (!hass) return EMPTY;
+    const h = hass as unknown as { entities?: unknown; devices?: unknown; areas?: unknown };
+    const key = [h.entities, h.devices, h.areas, config, statesReady(hass)];
+    if (!same(dKey, key)) { dVal = discover(hass, config); dKey = key; }
+    return dVal;
+  };
+  const fleet = (hass: HomeAssistant | undefined, config: Config | undefined): FleetDevice[] => {
+    const list = devices(hass, config);
+    const key = [list, config];
+    if (!same(fKey, key)) { fVal = fleetOf(list, cfgOf(config)); fKey = key; }
+    return fVal;
+  };
+  const ofKinds = (hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): HADevice[] => {
+    const list = devices(hass, config);
+    const key = [list, config, (profiles ?? []).join('\n')];
+    if (!same(kKey, key)) { kVal = devicesOfKinds(list, cfgOf(config), profiles ?? []); kKey = key; }
+    return kVal;
+  };
+  const roles = (hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): AvailableRoles => {
+    const list = ofKinds(hass, config, profiles);
+    const key = [list, hass?.states, config];
+    if (!same(rKey, key)) {
+      const next = hass ? rolesAvailable(list, (hass.states ?? {}) as States, cfgOf(config)) : NO_ROLES;
+      if (!sameRoles(next, rVal)) rVal = next;
+      rKey = key;
+    }
+    return rVal;
+  };
+  return { devices, fleet, ofKinds, roles };
 }
 
 /** The devices of the kinds a design is for (every device when it names none),
@@ -186,12 +286,78 @@ export function privateFor(privates: readonly PrivateDesign[], id: string): Priv
   return privates.find(p => p.id === id) ?? privates.find(p => p.publishedAs === id);
 }
 
+/**
+ * What "Open" on a row of "On this dashboard" opens:
+ * - `private` — the private copy, which is the dashboard's design;
+ * - `ask` — the private copy differs from the dashboard's (the same comparison
+ *   as "unpublished changes", `publishedStatus`): the user picks `mine` or
+ *   `dashboard`, the published design under the private copy's id and publish
+ *   id, stamped `now`. Opening `dashboard` writes nothing; the next Save puts
+ *   it over the private copy;
+ * - `copy` — no private copy: one is made from the published design;
+ * - `none` — the dashboard has no such design.
+ */
+export type OpenChoice =
+  | { kind: 'private'; copy: PrivateDesign }
+  | { kind: 'ask'; mine: PrivateDesign; dashboard: PrivateDesign }
+  | { kind: 'copy' }
+  | { kind: 'none' };
+
+export function openChoice(privates: readonly PrivateDesign[], config: Config, id: string, now: string): OpenChoice {
+  const published = privateFromPublished(config, id, now);
+  if (!published) return { kind: 'none' };
+  const mine = privateFor(privates, id);
+  if (!mine) return { kind: 'copy' };
+  if (publishedStatus(config, id, mine.design) !== 'differs') return { kind: 'private', copy: mine };
+  return { kind: 'ask', mine, dashboard: { ...published, id: mine.id, publishedAs: id } };
+}
+
+/** The kinds a design's `applies_to` lets it draw on, as the card reads it
+ *  (`compiledFor`; an invalid design's when that field validated); undefined
+ *  is every kind. */
+function appliesToOf(design: unknown): readonly DeviceProfile[] | undefined {
+  const c = compiledFor(design);
+  const list = c.ok ? c.design?.applies_to : c.appliesTo;
+  return list && list.length ? list : undefined;
+}
+
+/**
+ * Why a tick in "Use on" may do nothing: the name of the first design before
+ * `id` in that rung's list that the card would try first for one of `id`'s
+ * kinds, or undefined. The card tries a rung's ids in order and draws the
+ * first that exists, applies to the device and fits it; the designer cannot
+ * know what fits, so this says only "after <name>". An unticked rung is read
+ * as a tick would leave it: `id` after the ids there, before a `none`. Ids
+ * after a `none` are never tried and say nothing; an earlier id the card has no
+ * design for is skipped, as the card skips it. `id`'s kinds are those of the
+ * design published under it.
+ */
+export function useOnAfter(config: Config, id: string, on: UseOn): string | undefined {
+  const designs = designsOf(config);
+  const own = (k: string) => Object.prototype.hasOwnProperty.call(designs, k);
+  const ids = rungIds(config, on);
+  const stop = ids.indexOf(NO_DESIGN);
+  const reached = stop < 0 ? ids : ids.slice(0, stop);
+  const at = reached.indexOf(id);
+  if (at < 0 && ids.includes(id)) return undefined;   // after a none: never reached
+  const before = at < 0 ? reached : reached.slice(0, at);
+  const kinds = appliesToOf(designs[id]) ?? ALL_PROFILES;
+  for (const e of before) {
+    if (e === id || !own(e)) continue;
+    const theirs = appliesToOf(designs[e]);
+    if (!theirs || kinds.some(k => theirs.includes(k))) return designName(designs[e], e);
+  }
+  return undefined;
+}
+
 export interface UseOnChoice {
   /** Stable key for rendering and for the headless checks. */
   key: string;
   label: string;
   on: UseOn;
   ticked: boolean;
+  /** `useOnAfter`: the design this one sits behind at that rung. */
+  after?: string;
 }
 
 export interface UseOnChoices {
@@ -244,7 +410,10 @@ export function matchDevices(fleet: readonly FleetDevice[], query: string, max =
 export function useOnChoices(config: Config, id: string, fleet: readonly FleetDevice[], query = ''): UseOnChoices {
   const uses = usesOf(config, id);
   const ticked = (on: UseOn) => uses.some(u => sameUse(u, on));
-  const choice = (on: UseOn, label: string): UseOnChoice => ({ key: useOnKey(on), label, on, ticked: ticked(on) });
+  const choice = (on: UseOn, label: string): UseOnChoice => {
+    const after = useOnAfter(config, id, on);
+    return { key: useOnKey(on), label, on, ticked: ticked(on), ...(after ? { after } : {}) };
+  };
 
   const everywhere = choice({ kind: 'everywhere' }, 'Everywhere');
 

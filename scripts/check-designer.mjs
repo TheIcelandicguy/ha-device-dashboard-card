@@ -28,8 +28,10 @@
  * unpublish, Use on for a room and for No room — checked by drawing the card
  * with the config the editor ends up with —, closing with unsaved work, that
  * Discard saves nothing, that removing the editor saves the open design's
- * private copy and nothing else, Escape, and that the editor takes only design
- * keys); the workbench (drag from
+ * private copy and nothing else, Escape, that the editor takes only design
+ * keys, and at phone width Open asking which copy when the private one differs,
+ * "after <name>" beside a Use on tick, and a delete the account refuses keeping
+ * its row); the workbench (drag from
  * the palette, reorder, Delete, undo / redo, a refused drop, a kind with no
  * device, keyboard add, settings that follow the selection); the preview (the
  * devices it picks, redrawing on an edit and on undo, pinning, the empty state,
@@ -900,6 +902,65 @@ try {
   check('no uncaught exception on the page', g.errors.length === 0, JSON.stringify(g.errors));
   await g.close();
 
+  section('phone (412 × 915): open which copy, "after <name>" in Use on, a delete the account refuses');
+  const row2 = (...children) => ({ type: 'row', children });
+  const twoCfg = { ...CONFIG, design: ['fyrsta', 'onnur'], designs: {
+    fyrsta: { name: 'Fyrsta', applies_to: ['relay'], root: row2({ type: 'text', source: 'name' }) },
+    onnur: { name: 'Önnur', applies_to: ['relay'], root: row2({ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }) } } };
+  const o = await newPage('dist', twoCfg, [412, 915]);
+  await o.phone();
+  await o.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+    { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] }; return 1; })()`);
+  await openDesigner(o);
+  await o.evaluate(settle); await sleep(200);
+  await click(o, R, '.dash .row[data-id="onnur"] .open');
+  const ask = await o.evaluate(`(() => { const p = ${R}.querySelector('.prompt'); if (!p) return null;
+    return { title: p.querySelector('#dz-prompt-title').textContent.trim(), acts: [...p.querySelectorAll('.acts button')].map(b => b.textContent.trim()),
+      fit: [...p.querySelectorAll('.acts button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && b.scrollWidth <= b.clientWidth + 1; }) }; })()`);
+  check('Open on a dashboard design whose private copy differs asks which copy',
+    ask?.title === 'Open which “Önnur”?' && JSON.stringify(ask.acts) === '["Open your private copy","Open the dashboard\'s version","Cancel"]', JSON.stringify(ask));
+  check('…and every answer fits the phone\'s width, uncut', ask?.fit === true, JSON.stringify(ask));
+  await click(o, R, '.prompt .open-mine');
+  await sleep(200); await o.evaluate(settle);
+  check('"Open your private copy" opens it, nothing unsaved',
+    (await o.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Önnur breytt'
+    && !(await o.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)));
+  await click(o, R, '.useon-btn');
+  const afters = await o.evaluate(`Object.fromEntries([...${R}.querySelectorAll('.useon .check')].map(l => [l.dataset.key, [l.querySelector('input').checked, l.querySelector('.after')?.textContent.trim() ?? null]]))`);
+  check('Use on: the card rung, where "Fyrsta" comes first for relays, says "after Fyrsta" beside its tick',
+    JSON.stringify(afters.everywhere) === '[true,"after Fyrsta"]', JSON.stringify(afters));
+  check('…and a rung with nothing before it says nothing', afters['room:Stofa']?.[1] === null && afters['view:allt']?.[1] === null, JSON.stringify(afters));
+  await o.key('Escape', 'Escape', 27);
+  await o.evaluate(settle);
+  await click(o, R, '.back');
+  await click(o, R, '.dash .row[data-id="onnur"] .open');
+  await click(o, R, '.prompt .open-dashboard');
+  await sleep(200); await o.evaluate(settle);
+  check('"Open the dashboard\'s version" opens it, as unsaved changes to the private copy',
+    (await o.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Önnur'
+    && await o.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+  check('…and has written nothing yet', (await o.evaluate(`window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'onnur').design.name`)) === 'Önnur breytt');
+  await click(o, R, '.back');
+  await click(o, R, '.prompt .discard');
+  check('Discard leaves the private copy as it was', (await o.evaluate(`window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'onnur').design.name`)) === 'Önnur breytt');
+  await o.evaluate('(() => { window.__refuseSet = true; return 1; })()');
+  await click(o, R, '.mine .row[data-id="onnur"] .delete');
+  await click(o, R, '.prompt .confirm');
+  await sleep(200); await o.evaluate(settle);
+  check('a delete Home Assistant refuses says so, as an alert', (await text(o, R, '.toast-text')) === 'Could not delete it from your account. Try again.'
+    && await o.evaluate(`${R}.querySelector('.toast').getAttribute('role') === 'alert'`), await text(o, R, '.toast-text'));
+  check('…and keeps the row, and the design', await o.evaluate(`!!${R}.querySelector('.mine .row[data-id="onnur"]')
+    && window.__userData.ha_device_dashboard_designs.designs.some(d => d.id === 'onnur')`));
+  await o.evaluate('(() => { window.__refuseSet = false; return 1; })()');
+  await click(o, R, '.mine .row[data-id="onnur"] .delete');
+  await click(o, R, '.prompt .confirm');
+  await sleep(200); await o.evaluate(settle);
+  check('tried again with Home Assistant answering: deleted, and the row goes', (await text(o, R, '.toast-text')) === 'Deleted from your designs.'
+    && !(await o.evaluate(`!!${R}.querySelector('.mine .row[data-id="onnur"]')`)), await text(o, R, '.toast-text'));
+  check('nothing on this page made a service call', (await actuations(o)).length === 0, JSON.stringify(await actuations(o)));
+  check('no uncaught exception on the page', o.errors.length === 0, JSON.stringify(o.errors));
+  await o.close();
+
   section('notices on a design for a device with native controls (fan)');
   const fanCfg = { ...CONFIG, designs: { vifta: { name: 'Vifta', applies_to: ['plug'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } } } };
   const f = await newPage('dist', fanCfg, [1280, 800], true);
@@ -1744,8 +1805,8 @@ try {
   const reps3 = await rectsOf(c, E);
   await c.drag(await centre(c, `${WR}.querySelector('[data-part="each"]')`), { x: reps3[0].x + reps3[0].w / 2, y: reps3[0].y + reps3[0].h - 2 }, { steps: 12 });
   await settledC();
-  check('"Per channel" dropped into a block is refused: the reason under the tile, the design unchanged',
-    (await text(c, WR, '.refusal')) === 'each cannot be nested inside another each' && JSON.stringify(await design(c)) === before, await text(c, WR, '.refusal'));
+  check('"Per channel" dropped into a block is refused: the reason under the tile, in the designer\'s words, the design unchanged',
+    (await text(c, WR, '.refusal')) === 'A Per channel block cannot go inside another Per channel block.' && JSON.stringify(await design(c)) === before, await text(c, WR, '.refusal'));
   check('nothing on this page made a service call', (await actuations(c)).length === 0, JSON.stringify(await actuations(c)));
   check('no uncaught exception on the page', c.errors.length === 0, JSON.stringify(c.errors));
   await c.close();

@@ -172,6 +172,7 @@ export const designerStyles = css`
   .check { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 3px; cursor: pointer; font-size: 12px; }
   .check:hover { background: var(--s2); }
   .check input { accent-color: var(--teal); margin: 0; }
+  .check .after { margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--amber); white-space: nowrap; }
   .useon input[type='search'] { width: 100%; margin: 2px 0 4px; }
   .useon .done { margin-top: 8px; width: 100%; }
 
@@ -191,7 +192,9 @@ export const designerStyles = css`
   .prompt h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); margin-bottom: 8px; }
   .prompt p { margin: 0 0 8px; font-size: 12px; color: var(--t2); }
   .prompt ul { margin: 0 0 8px; padding-left: 18px; font-size: 12px; }
-  .prompt .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  .prompt .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+  /* At phone width the answers stack, full width, so a long one is never cut. */
+  dialog.narrow .prompt .acts { flex-direction: column; align-items: stretch; }
 `;
 
 /** `hdd-dz-workbench`: parts | tile | outline and settings, dense, the drop

@@ -275,6 +275,31 @@ export function setUseOn(config: Config, id: string, on: UseOn, used: boolean): 
 }
 
 /**
+ * The ids the rung `on` names, in the order the card tries them (`designIdsAt`:
+ * one id or a list, `none` included). A view is found as `setUseOn` finds it —
+ * a missing view, or an id two views share, names none — and No room reads
+ * `area_styles['No Area']`.
+ */
+export function rungIds(config: Config, on: UseOn): string[] {
+  switch (on.kind) {
+    case 'everywhere': return designIdsAt(config?.design);
+    case 'view': {
+      const views = Array.isArray(config?.views) ? config.views : [];
+      const at = views.filter(v => isPlainObject(v) && v.id === on.id);
+      return at.length === 1 ? designIdsAt(at[0].design) : [];
+    }
+    case 'room':
+    case 'device': {
+      const map = (config as unknown as Obj | undefined)?.[on.kind === 'room' ? 'area_styles' : 'device_styles'];
+      const key = on.kind === 'room' ? roomStyleKey(on.area) : on.id;
+      if (!isPlainObject(map) || !isSafeKey(key) || !own(map, key)) return [];
+      const block = map[key];
+      return isPlainObject(block) ? designIdsAt(block.design) : [];
+    }
+  }
+}
+
+/**
  * Every rung the designer can name where `id` is set — card, then views, rooms
  * and devices, in config order. A type rung is not a `UseOn` and is left out
  * (`unpublishDesign` still clears it). An id written after a `none` counts:
