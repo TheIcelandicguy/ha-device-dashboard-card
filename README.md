@@ -936,7 +936,7 @@ when the devices have the reading — with its own Min and Max (empty: 0–100, 
 the thermostat's own range). A slider, a bar and a Space take the room their line
 has spare. When the device on the workbench lacks a reading a part needs, the
 card leaves that part out, and a line under the tile names the reading and the
-parts. The grid, a repeat per channel, colours, `states` rules, and starting from
+parts. A repeat per channel, colours, `states` rules, and starting from
 one of the built-in tiles are not in the designer yet: add them in YAML. A design
 that has them still opens, and the designer keeps them.
 

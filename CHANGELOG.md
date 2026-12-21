@@ -61,7 +61,7 @@ or comes from another release, the editor says so under the button and carries o
   have what it reads. When the device on the workbench lacks a reading a part
   needs, a line under the tile names it and the parts the card leaves out. A
   vertical bar now stays thin in a row even when it is set to grow.
-- **Not in the designer yet:** the grid, a repeat per channel, colours, `states`
+- **Not in the designer yet:** a repeat per channel, colours, `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.
 
