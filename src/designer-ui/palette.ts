@@ -18,8 +18,9 @@
  *
  * `slice` keeps parts that came later out of reach of what already uses the
  * palette: slice 1 is the row, column, text, values, switch and sliders; slice
- * 2 adds the Space, a bar per reading with a natural range, an icon per role an
- * icon can show, and a Label (a badge with its own text).
+ * 2 adds the Grid (two columns, holding a spacer like the Row), the Space, a bar
+ * per reading with a natural range, an icon per role an icon can show, and a
+ * Label (a badge with its own text).
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -138,7 +139,12 @@ export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
     { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { ...ROW_STYLE }, children: [{ type: 'spacer' }] } },
     { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
   ];
-  if (two) items.push({ id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode });
+  if (two) {
+    items.push(
+      { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+      { id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode },
+    );
+  }
   items.push(
     { id: 'name', label: 'Name', group: 'show', node: { type: 'text', source: 'name' } },
     { id: 'room', label: 'Room', group: 'show', node: { type: 'text', source: 'area' } },
@@ -169,7 +175,7 @@ export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
 
 /** Parts every fleet is offered, device or not (and the online icon, which
  *  every device has): they say nothing about what the devices can do. */
-const ALWAYS = new Set(['row', 'column', 'space', 'name', 'room', 'badge', 'icon-online']);
+const ALWAYS = new Set(['row', 'column', 'grid', 'space', 'name', 'room', 'badge', 'icon-online']);
 
 /** One line saying why the palette holds only layout and text, or undefined
  *  when it offers more. */

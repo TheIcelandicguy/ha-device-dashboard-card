@@ -286,8 +286,10 @@ src/
   designer-ui/drop.ts   dropTarget: the innermost container under a point and
                         the gap nearest the pointer along its axis, judged by
                         the children drawn in that box (every repeat of an each
-                        shares a path), with a marker rect; the dragged part
-                        and its insides are never a target. Pure.
+                        shares a path), with a marker rect; a grid is judged
+                        by line (cells that overlap vertically), then by x
+                        within the line, its marker a bar beside the cell; the
+                        dragged part and its insides are never a target. Pure.
   designer-ui/bench-model.ts  The workbench's decisions, pure: insertPart,
                         movePart, deletePart, shiftPart over model.ts (moving
                         or deleting a container's last child also removes the
@@ -331,7 +333,7 @@ src/
                         that can be dropped — row, column, name, room, values,
                         switch, input button, and a brightness / position /
                         temperature slider where the devices have that role;
-                        slice 2 adds a Space, a bar per reading with a range,
+                        slice 2 adds a Grid, a Space, a bar per reading with a range,
                         an icon per state role and a Label —
                         or why only layout and text), simpleDesign (the
                         starter; a brightness slider line for dimmable

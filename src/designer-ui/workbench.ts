@@ -55,7 +55,7 @@ import { cardDefined, mountCard, type DesignerCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, insertPart, isContainer, missingLine, movePart, outlineOf, parentOf,
-  indexOf, sameDesign, setDirection, shiftPart, targetRect,
+  indexOf, sameDesign, setDirection, shiftPart, targetRect, type Direction,
 } from './bench-model';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -301,10 +301,10 @@ export class HddDzWorkbench extends LitElement {
     const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode> }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
     e.stopPropagation();
-    // Direction: a row turned into a column or back, children and style kept.
+    // Direction: a row, column or grid turned into another, children and style kept.
     const keys = Object.keys(d.patch);
     if (keys.length === 1 && keys[0] === 'type') {
-      this._commit(setDirection(this.design, d.path, d.patch.type as 'row' | 'column'), d.path);
+      this._commit(setDirection(this.design, d.path, d.patch.type as Direction), d.path);
       return;
     }
     this._commit(updateNode(this.design, d.path, d.patch), d.path);

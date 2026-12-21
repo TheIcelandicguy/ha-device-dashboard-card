@@ -16,15 +16,17 @@
  *   Choosing its own text clears the role (and a channel with it, which only a
  *   role may carry); choosing a reading clears the text, which would win.
  * - space: grow only
- * - row, column: direction (side by side or stacked — the tile's own one too,
- *   so a design started as one line can be made to stack), then as below
+ * - row, column, grid: direction (side by side, stacked or a grid — the tile's
+ *   own one too, so a design started as one line can be made to stack), then as
+ *   below; a grid also its Columns (1–6)
  * - row, column, grid, each: gap, align, justify
  * - every part: grow
  *
  * Colour and the rest of the look come later; this panel offers none. It edits
  * nothing itself: each change is one `hdd-dz-patch` event, which the workbench
  * turns into one `updateNode` and so one undo step (a Direction change is a
- * `type` patch, which the workbench sends through `setDirection`). A text field reports on
+ * `type` patch, which the workbench sends through `setDirection`, adding or
+ * dropping a grid's `columns`). A text field reports on
  * `change` (Enter or leaving it), not on every key.
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
@@ -41,8 +43,9 @@ import { live } from 'lit/directives/live.js';
 import type { DesignNode, DesignRole, DesignStyle } from '../types';
 import type { AvailableRoles } from './palette';
 import {
-  barBoundPatch, barRoles, directionOf, iconRoles, isContainer, nodeLabel, roleLabel, sliderBoundDefault,
-  sliderBoundPatch, sliderRoles, stylePatch, textBindingNote, toggleRoles, valueRoles,
+  barBoundPatch, barRoles, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles, isContainer, nodeLabel,
+  roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch, textBindingNote, toggleRoles, valueRoles,
+  type Direction,
 } from './bench-model';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -51,7 +54,7 @@ const SIZE_LABELS: Record<string, string> = { xs: 'Extra small', s: 'Small', m: 
 const ALIGNS: ReadonlyArray<NonNullable<DesignStyle['align']>> = ['start', 'center', 'end', 'stretch'];
 const JUSTIFIES: ReadonlyArray<NonNullable<DesignStyle['justify']>> = ['start', 'center', 'end', 'between'];
 const GROWS = [0, 1, 2, 3, 4];
-const DIRECTIONS = [{ value: 'row', label: 'Side by side' }, { value: 'column', label: 'Stacked' }];
+const DIRECTIONS = [{ value: 'row', label: 'Side by side' }, { value: 'column', label: 'Stacked' }, { value: 'grid', label: 'Grid' }];
 const ORIENTATIONS = [{ value: 'horizontal', label: 'Horizontal' }, { value: 'vertical', label: 'Vertical' }];
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
@@ -155,13 +158,15 @@ export class HddDzSettings extends LitElement {
       ${this._bound(n, 'max', 'Max', sliderBoundDefault(n.role, 'max'), sliderBoundPatch)}`;
   }
 
-  /** A Min or Max number field; `patch` turns its text into the node's patch. */
-  private _bound(n: DesignNode, key: 'min' | 'max', label: string, placeholder: string,
-    patch: (key: 'min' | 'max', raw: string) => Partial<DesignNode>): TemplateResult {
+  /** A number field for one of the node's numbers (a slider's or a bar's Min or
+   *  Max, a grid's Columns); `patch` turns its text into the node's patch. */
+  private _bound<K extends 'min' | 'max' | 'columns'>(n: DesignNode, key: K, label: string, placeholder: string,
+    patch: (key: K, raw: string) => Partial<DesignNode>, range?: { min: number; max: number }): TemplateResult {
     return html`
       <div class="field">
-        <label for="dz-set-${key}">${label}</label>
-        <input id="dz-set-${key}" type="number" step="any" placeholder=${placeholder}
+        <label for="dz-set-${key}">${label}${range ? html` <span class="hint">${range.min}–${range.max}</span>` : nothing}</label>
+        <input id="dz-set-${key}" type="number" step=${range ? '1' : 'any'} min=${range?.min ?? nothing} max=${range?.max ?? nothing}
+          placeholder=${placeholder}
           .value=${live(n[key] === undefined ? '' : String(n[key]))}
           @change=${(e: Event) => this._patch(patch(key, (e.target as HTMLInputElement).value))}>
       </div>`;
@@ -211,7 +216,9 @@ export class HddDzSettings extends LitElement {
     const dir = directionOf(n);
     return html`
       ${dir ? this._select('dz-set-dir', 'Direction', dir, DIRECTIONS,
-        v => { if (v && v !== dir) this._patch({ type: v as 'row' | 'column' }); }, false) : nothing}
+        v => { if (v && v !== dir) this._patch({ type: v as Direction }); }, false) : nothing}
+      ${n.type === 'grid' ? this._bound(n, 'columns', 'Columns', String(GRID_COLUMNS_DEFAULT), (_k, raw) => gridColumnsPatch(raw),
+        { min: 1, max: 6 }) : nothing}
       <div class="field">
         <label for="dz-set-gap">Gap <span class="hint">px, 0–32</span></label>
         <input id="dz-set-gap" type="number" min="0" max="32" step="1" placeholder="Default" .value=${live(gap === undefined ? '' : String(gap))}

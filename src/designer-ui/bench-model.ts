@@ -202,10 +202,11 @@ export function shiftPart(design: TileDesign, path: string, delta: -1 | 1): Edit
 // ── drop boxes ──────────────────────────────────────────────────────────────
 
 /** The axis a node lays its children out along: an `each` repeats as columns,
- *  a grid flows in rows. Null for a leaf. */
-export function axisOf(node: DesignNode | undefined): 'row' | 'column' | null {
+ *  a grid wraps them onto lines (`dropTarget` judges it by line). Null for a leaf. */
+export function axisOf(node: DesignNode | undefined): 'row' | 'column' | 'grid' | null {
   switch (node?.type) {
-    case 'row': case 'grid': return 'row';
+    case 'row': return 'row';
+    case 'grid': return 'grid';
     case 'column': case 'each': return 'column';
     default: return null;
   }
@@ -417,26 +418,49 @@ export function textBindingNote(n: DesignNode): string | undefined {
   return undefined;
 }
 
-/** What the Direction setting offers a row or a column: side by side (a row)
- *  or stacked (a column). Undefined for every other node — a grid or an `each`
- *  is not turned into a line here. */
-export function directionOf(node: DesignNode | undefined): 'row' | 'column' | undefined {
-  return node?.type === 'row' || node?.type === 'column' ? node.type : undefined;
+export type Direction = 'row' | 'column' | 'grid';
+
+const DIRECTIONS = new Set<string>(['row', 'column', 'grid']);
+
+/** What the Direction setting offers a row, a column or a grid: side by side (a
+ *  row), stacked (a column) or a grid. Undefined for every other node — an
+ *  `each` is not turned into a line here. */
+export function directionOf(node: DesignNode | undefined): Direction | undefined {
+  return node && DIRECTIONS.has(node.type) ? node.type as Direction : undefined;
 }
 
+/** How many columns a new grid gets — the palette's Grid has the same. */
+const NEW_GRID_COLUMNS = 2;
+
 /**
- * The design with the row or column at `path` turned the other way (`to`),
- * keeping its children and style: one edit, through `updateNode`, so it ends in
- * `validateDesign`. Refused for any other node; the same direction gives the
- * same design back.
+ * The design with the row, column or grid at `path` turned into `to`, keeping
+ * its children and style: one edit, through `updateNode`, so it ends in
+ * `validateDesign`. Becoming a grid sets `columns: 2` when the node has none;
+ * leaving a grid drops `columns`, which only a grid reads. Refused for any other
+ * node; the same direction gives the same design back.
  */
-export function setDirection(design: TileDesign, path: string, to: 'row' | 'column'): EditResult {
+export function setDirection(design: TileDesign, path: string, to: Direction): EditResult {
   const node = nodeAt(design, path);
   if (!node) return updateNode(design, path, {});   // the model's "gone"
-  if (!directionOf(node)) return { ok: false, reason: 'Only a row or a column can change direction.' };
-  if (to !== 'row' && to !== 'column') return { ok: false, reason: 'A direction is side by side or stacked.' };
+  if (!directionOf(node)) return { ok: false, reason: 'Only a row, a column or a grid can change direction.' };
+  if (!DIRECTIONS.has(to)) return { ok: false, reason: 'A direction is side by side, stacked or a grid.' };
   if (node.type === to) return { ok: true, design, path };
-  return updateNode(design, path, { type: to });
+  const patch: Partial<DesignNode> = { type: to };
+  if (to === 'grid') { if (node.columns === undefined) patch.columns = NEW_GRID_COLUMNS; }
+  else patch.columns = undefined;
+  return updateNode(design, path, patch);
+}
+
+/** What a grid's Columns field shows when the grid has none: the card draws
+ *  one column then (`boxStyle` in render.ts). */
+export const GRID_COLUMNS_DEFAULT = 1;
+
+/** The patch a grid's Columns field makes: a whole number from 1 to 6 (rounded,
+ *  and clamped into that range); an empty or unreadable field clears it. */
+export function gridColumnsPatch(raw: string): Partial<DesignNode> {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  return { columns: t === '' || !Number.isFinite(v) ? undefined : Math.max(1, Math.min(6, Math.round(v))) };
 }
 
 /** The patch that sets (or, with undefined, clears) one style key of a node. */

@@ -3607,8 +3607,8 @@ try {
         upl.paletteFor(roles, 1).map(p => p.id), ['row', 'column', 'name', 'room', 'value-power', 'value-energy', 'value-temperature', 'value-battery', 'switch', 'input']);
       const rich = { device: ['battery', 'signal', 'online', 'update', 'humidity'], channel: ['state', 'power', 'brightness', 'cover'], maxChannels: 1 };
       const p2 = upl.paletteFor(rich, 2);
-      eq('slice 2: Space after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
-        'row', 'column', 'space', 'name', 'room',
+      eq('slice 2: Grid and Space after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
+        'row', 'column', 'grid', 'space', 'name', 'room',
         'value-power', 'bar-power', 'value-brightness', 'bar-brightness', 'value-humidity', 'bar-humidity',
         'value-battery', 'bar-battery', 'value-signal', 'bar-signal', 'bar-cover',
         'icon-state', 'icon-battery', 'icon-signal', 'icon-online', 'icon-update', 'badge',
@@ -3623,8 +3623,16 @@ try {
       eq('…a signal bar fills over -100 to 0 dBm, or it would always draw empty',
         p2.find(p => p.id === 'bar-signal').node, { type: 'bar', role: 'signal', min: -100, max: 0, style: { grow: 1 } });
       ok('…no energy or temperature bar (no natural range)', !p2.some(p => p.id === 'bar-energy' || p.id === 'bar-temperature'));
-      eq('slice 2 with no device: layout, Space, name, room and a Label', upl.paletteFor(empty, 2).map(p => p.id),
-        ['row', 'column', 'space', 'name', 'room', 'badge']);
+      eq('slice 2 with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty, 2).map(p => p.id),
+        ['row', 'column', 'grid', 'space', 'name', 'room', 'badge']);
+      eq('the Grid part: two columns, the containers\' gap, one placeholder', p2.find(p => p.id === 'grid'),
+        { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: 8 }, children: [{ type: 'spacer' }] } });
+      ok('…it passes validateDesign as the root, in a row and in a column', [
+        p2.find(p => p.id === 'grid').node,
+        { type: 'row', children: [p2.find(p => p.id === 'grid').node] },
+        { type: 'column', children: [{ type: 'text', source: 'name' }, p2.find(p => p.id === 'grid').node] },
+      ].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
+      ok('…and a fresh Grid holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(p2.find(p => p.id === 'grid').node));
       eq('a relay-only fleet gets no battery bar or icon', upl.paletteFor(roles.device.includes('battery')
         ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles, 2).filter(p => /battery/.test(p.id)).map(p => p.id), []);
       {
@@ -4382,6 +4390,49 @@ try {
     const h1 = dr.dropTarget({ x: 150, y: 50 }, each);
     eq('in the second repeat of an each → the source container, index from that repeat', h1 && [h1.parentPath, h1.index], ['root.children.0', 2]);
     ok('…and the marker is drawn in that repeat', h1 && h1.marker.x >= 100 && h1.marker.y >= 55, JSON.stringify(h1));
+
+    // A 2 × 2 grid (0,0)–(200,120): cells 100 × 40, lines at y 0–40 and 50–90, room under them.
+    const gk = [0, 1, 2, 3].map(i => `root.children.${i}`);
+    const cell = (i, dx = 0, p = gk) => leaf(p[i], R(dx + (i % 2) * 100, Math.floor(i / 2) * 50, 100, 40));
+    const grid = [{ path: 'root', rect: R(0, 0, 200, 120), container: 'grid', childPaths: gk }, ...[0, 1, 2, 3].map(i => cell(i))];
+    const vbar = (m, x, y, h) => m && Math.abs(m.x + m.width / 2 - x) <= 2 && m.width === dr.MARKER_THICKNESS && m.y === y && m.height === h;
+    const g1 = dr.dropTarget({ x: 120, y: 20 }, grid);
+    eq('grid: between the two cells of line 1 → 1', g1 && [g1.parentPath, g1.index], ['root', 1]);
+    ok('…a vertical bar between them, as tall as the line', vbar(g1?.marker, 100, 0, 40), JSON.stringify(g1));
+    const g2 = dr.dropTarget({ x: 180, y: 20 }, grid);
+    eq('grid: right of line 1\'s last cell → 2 (the next line\'s first)', g2 && g2.index, 2);
+    ok('…the bar sits beside that last cell, on line 1', vbar(g2?.marker, 198.5, 0, 40), JSON.stringify(g2));
+    const g3d = dr.dropTarget({ x: 20, y: 70 }, grid);
+    eq('grid: left half of line 2\'s first cell → 2', g3d && g3d.index, 2);
+    ok('…the bar sits at that cell\'s start, on line 2', vbar(g3d?.marker, 1.5, 50, 40), JSON.stringify(g3d));
+    const g4 = dr.dropTarget({ x: 60, y: 110 }, grid);
+    eq('grid: below everything → 4', g4 && g4.index, 4);
+    ok('…the bar sits beside the last cell', vbar(g4?.marker, 198.5, 50, 40), JSON.stringify(g4));
+    eq('grid: a point in the gap between lines picks the nearer line', [dr.dropTarget({ x: 20, y: 42 }, grid)?.index,
+      dr.dropTarget({ x: 20, y: 48 }, grid)?.index], [0, 2]);
+    // Three cells in two columns: line 2 has an empty trailing cell.
+    const three = [{ path: 'root', rect: R(0, 0, 200, 90), container: 'grid', childPaths: gk.slice(0, 3) }, cell(0), cell(1), cell(2)];
+    const g5 = dr.dropTarget({ x: 150, y: 70 }, three);
+    eq('grid: in the empty cell after the last → n', g5 && g5.index, 3);
+    ok('…the bar sits right of the last cell, on its line', vbar(g5?.marker, 100, 50, 40), JSON.stringify(g5));
+    const g6 = dr.dropTarget({ x: 50, y: 20 }, [{ path: 'root', rect: R(0, 0, 200, 24), container: 'grid', childPaths: [] }]);
+    eq('an empty grid → 0', g6 && [g6.parentPath, g6.index], ['root', 0]);
+    ok('…a vertical bar at its start', vbar(g6?.marker, 1.5, 0, 24), JSON.stringify(g6));
+    // A grid inside each repeat of an each, side by side: judged within the repeat under the pointer.
+    const eg = gk.map(p => `root.children.0.children.0.${p.slice(5)}`);
+    const gridInEach = [
+      { path: 'root', rect: R(0, 0, 400, 90), container: 'row', childPaths: ['root.children.0'] },
+      ...[0, 200].flatMap(dx => [
+        { path: 'root.children.0', rect: R(dx, 0, 200, 90), container: 'column', childPaths: ['root.children.0.children.0'] },
+        { path: 'root.children.0.children.0', rect: R(dx, 0, 200, 90), container: 'grid', childPaths: eg },
+        ...[0, 1, 2, 3].map(i => cell(i, dx, eg))]),
+    ];
+    const g7 = dr.dropTarget({ x: 380, y: 20 }, gridInEach);
+    eq('a grid in the second repeat of an each: that repeat\'s cells decide', g7 && [g7.parentPath, g7.index], ['root.children.0.children.0', 2]);
+    ok('…and the bar is drawn in that repeat', vbar(g7?.marker, 398.5, 0, 40), JSON.stringify(g7));
+    const g8 = dr.dropTarget({ x: 220, y: 70 }, gridInEach);
+    eq('…its line 2 first cell, not the first repeat\'s', g8 && g8.index, 2);
+    ok('…drawn at x 200', vbar(g8?.marker, 201.5, 50, 40), JSON.stringify(g8));
     ok('withinPath: a path is within itself and its ancestors only',
       dr.withinPath('root.children.1.children.0', 'root.children.1') && dr.withinPath('root.children.1', 'root.children.1')
       && !dr.withinPath('root.children.10', 'root.children.1'));
@@ -4520,17 +4571,43 @@ try {
     eq('…and back', bm.setDirection(sd1.design, 'root', 'row').design.root, lineD.root);
     eq('…an inner row too', bm.setDirection(lineD, 'root.children.2', 'column').design.root.children[2].type, 'column');
     ok('…the same direction gives the same design', bm.sameDesign(bm.setDirection(lineD, 'root', 'row').design, lineD));
-    ok('a grid, an each or a leaf cannot change direction', [
-      bm.setDirection(D({ type: 'grid', columns: 2, children: [text('name')] }), 'root', 'column'),
+    ok('an each or a leaf cannot change direction', [
       bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'row'),
-      bm.setDirection(lineD, 'root.children.0', 'column')].every(r => !r.ok && r.reason.length > 0));
+      bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'grid'),
+      bm.setDirection(lineD, 'root.children.0', 'column'),
+      bm.setDirection(lineD, 'root.children.0', 'grid')].every(r => !r.ok && r.reason.length > 0));
     ok('…nor a part that is gone', !bm.setDirection(lineD, 'root.children.9', 'column').ok);
-    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }), bm.directionOf(undefined)],
-      ['row', 'column', undefined, undefined]);
+    ok('…nor to something that is not a direction', !bm.setDirection(lineD, 'root', 'each').ok && !bm.setDirection(lineD, 'root', 'text').ok);
+    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }),
+      bm.directionOf({ type: 'each' }), bm.directionOf(undefined)], ['row', 'column', 'grid', undefined, undefined]);
+    // Row → grid → column: children and style kept, columns added and dropped.
+    const toGrid = bm.setDirection(lineD, 'root', 'grid');
+    eq('setDirection: a row becomes a grid of 2 columns, children and style kept', toGrid.ok && [toGrid.design.root.type,
+      toGrid.design.root.columns, toGrid.design.root.style, toGrid.path], ['grid', 2, { align: 'center', gap: 8 }, 'root']);
+    ok('…the same children', toGrid.ok && toGrid.design.root.children === lineD.root.children);
+    const toCol = toGrid.ok && bm.setDirection(toGrid.design, 'root', 'column');
+    eq('…and the grid a column, without columns', toCol && toCol.ok && toCol.design.root,
+      { type: 'column', style: { align: 'center', gap: 8 }, children: lineD.root.children });
+    ok('…the column is a valid design', toCol && dv.validateDesign(toCol.design).ok);
+    const g3 = D({ type: 'grid', columns: 3, children: [text('name'), text('area')] });
+    eq('a grid\'s own columns stay when it is already a grid', bm.setDirection(g3, 'root', 'grid').design.root.columns, 3);
+    eq('…and a grid turned into a row loses them', 'columns' in bm.setDirection(g3, 'root', 'row').design.root, false);
+    eq('a row that already says columns (YAML) keeps that number as a grid',
+      bm.setDirection(D({ type: 'row', columns: 4, children: [text('name')] }), 'root', 'grid').design.root.columns, 4);
     eq('setDirection never writes its input', JSON.stringify(lineD), lineJson);
 
-    eq('an each lays out as a column, a grid flows as a row, a leaf holds nothing',
-      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'row', null]);
+    eq('gridColumnsPatch: a whole number 1–6; out of range is clamped, empty or unreadable clears', [
+      bm.gridColumnsPatch('3'), bm.gridColumnsPatch(' 9 '), bm.gridColumnsPatch('0'), bm.gridColumnsPatch('2.6'),
+      bm.gridColumnsPatch(''), bm.gridColumnsPatch('x')],
+      [{ columns: 3 }, { columns: 6 }, { columns: 1 }, { columns: 3 }, { columns: undefined }, { columns: undefined }]);
+    eq('…the field\'s default is the card\'s: one column', bm.GRID_COLUMNS_DEFAULT, 1);
+    eq('missingFor walks a grid\'s cells', bm.missingFor(D({ type: 'grid', columns: 2, children: [
+      text('name'), { type: 'value', role: 'power' }, { type: 'value', role: 'battery' }] }),
+    { device: { online: {} }, channels: [{ state: {} }] }).map(m => m.path), ['root.children.1', 'root.children.2']);
+
+    eq('an each lays out as a column, a grid as a grid, a leaf holds nothing',
+      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'grid', null]);
+    eq('boxesFor marks a grid as a grid', bm.boxesFor(g3, [{ path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } }])[0].container, 'grid');
 
     const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
     eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);

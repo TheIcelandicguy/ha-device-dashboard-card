@@ -41,7 +41,9 @@
  * line, a tap and a drag into the first line, its settings, drags on the inert
  * tiles, and Live controls); a bar, an icon, a Label and a Space each added by a
  * tap and by a drag, drawn with a real size, the Label's text edited, and the
- * line naming a reading the chosen device lacks; Direction turning a one-line design into a stacked one; the layout at
+ * line naming a reading the chosen device lacks; a Grid built by drag (two lines of
+ * two, a part moved across lines, the marker where the part lands, Columns 3);
+ * Direction turning a one-line design into a stacked one; the layout at
  * 1280 and 900 px;
  * and that the whole session makes no service call while Live controls is off.
  *
@@ -743,7 +745,7 @@ try {
   await click(q, R, '.dash .row[data-id="las"] .open');
   await sleep(300); await q.evaluate(settle);
   const parts2 = await q.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
-  check('the palette offers layout parts, name, room and a label, and says why', JSON.stringify(parts2) === '["row","column","space","name","room","badge"]'
+  check('the palette offers layout parts, name, room and a label, and says why', JSON.stringify(parts2) === '["row","column","grid","space","name","room","badge"]'
     && /No device of the chosen types/.test(await text(q, WR, '.palette-note') ?? ''), JSON.stringify(parts2));
   check('the tile area says so, with no card and the device picker disabled',
     /no device of this kind/.test(await text(q, WR, '.tile-status') ?? '') && !(await q.evaluate(`!!${BCARD}`)) && await q.evaluate(`${WR}.querySelector('#dz-device').disabled`));
@@ -1073,7 +1075,7 @@ try {
     ['space:Space:Layout', 'bar-battery:Battery bar:Show', 'bar-humidity:Humidity bar:Show', 'bar-power:Power bar:Show',
       'icon-state:State icon:Show', 'icon-battery:Battery icon:Show', 'icon-online:Online icon:Show', 'badge:Label:Show']
       .every(want => bparts.some(x => x.join(':') === want))
-    && bIds.indexOf('space') === bIds.indexOf('column') + 1 && bIds.indexOf('bar-battery') === bIds.indexOf('value-battery') + 1,
+    && bIds.indexOf('space') === bIds.indexOf('grid') + 1 && bIds.indexOf('bar-battery') === bIds.indexOf('value-battery') + 1,
     JSON.stringify(bparts));
   const pick = async (id) => { await b.evaluate(`(() => { const s = ${WR}.querySelector('#dz-device'); s.value = '${id}'; s.dispatchEvent(new Event('change')); return 1; })()`);
     await b.evaluate(settle); await sleep(300); await b.evaluate(settle); };
@@ -1207,6 +1209,99 @@ try {
   await b.close();
   }
 
+  {
+  section('Grid: four parts dragged into a 2-column grid, reordered across lines, then 3 columns');
+  const g = await newPage('dist');
+  await openDesigner(g);
+  await click(g, R, '.new-design');
+  await setInput(g, R, '#dz-new-name', 'Rist');
+  await click(g, R, '.pill[data-kind="sensor"]');
+  await click(g, R, '.create');
+  await sleep(300); await g.evaluate(settle);
+  check('(the workbench shows the H&T)', (await g.evaluate(`${BCARD}._config.devices.join()`)) === 'ht');
+  const gparts = await g.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(e => [e.dataset.part, e.textContent.trim(), e.closest('ul').previousElementSibling?.textContent.trim()])`);
+  const gIds = gparts.map(x => x[0]);
+  check('the palette offers Grid under Layout, after Column', gparts.some(x => x.join(':') === 'grid:Grid:Layout')
+    && gIds.indexOf('grid') === gIds.indexOf('column') + 1, JSON.stringify(gparts));
+  const settled = async () => { await g.evaluate(settle); await sleep(200); await g.evaluate(settle); };
+  const G = 'root.children.1';
+  const cellOf = async (i) => (await rectsOf(g, `${G}.children.${i}`))[0];
+  const partAt = async (id) => centre(g, `${WR}.querySelector('[data-part="${id}"]')`);
+  /** Drags a palette part to `to`, reading the marker (viewport rect) just before release. */
+  const dragIn = async (id, to) => {
+    let marker = null;
+    await g.drag(await partAt(id), to, { steps: 12, beforeRelease: async () => {
+      marker = await g.evaluate(`(() => { const m = ${WR}.querySelector('.marker'); if (!m) return null; const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+    } });
+    await settled();
+    return marker;
+  };
+  const cells = async () => (await design(g)).root.children[1]?.children?.map(c => c.type + ':' + (c.role ?? c.text ?? '')) ?? [];
+
+  await click(g, WR, '.outline [data-path="root"]');
+  await g.clickAt(await partAt('grid')); await settled();
+  check('a tap on "Grid" adds a 2-column grid holding the placeholder, under the line',
+    JSON.stringify((await design(g)).root.children[1]) === '{"type":"grid","columns":2,"style":{"gap":8},"children":[{"type":"spacer"}]}',
+    JSON.stringify((await design(g)).root));
+  const g0 = (await rectsOf(g, G))[0];
+  await dragIn('value-temperature', { x: g0.x + g0.w / 2, y: g0.y + g0.h / 2 });
+  check('a part dragged onto the fresh grid replaces its placeholder', JSON.stringify(await cells()) === '["value:temperature"]', JSON.stringify(await cells()));
+  let c0 = await cellOf(0), gr = (await rectsOf(g, G))[0];
+  const m1 = await dragIn('value-humidity', { x: gr.x + gr.w - 4, y: c0.y + c0.h / 2 });
+  check('a drag into the empty cell beside it lands second', JSON.stringify(await cells()) === '["value:temperature","value:humidity"]', JSON.stringify(await cells()));
+  check('…the marker stood right of the first cell, on its line', !!m1 && Math.abs(m1.x + m1.w / 2 - (c0.x + c0.w)) <= 3
+    && m1.w <= 4 && m1.y <= c0.y + c0.h / 2 && m1.y + m1.h >= c0.y + c0.h / 2, JSON.stringify({ m1, c0 }));
+  const c1 = await cellOf(1);
+  await dragIn('value-battery', { x: c1.x + c1.w - 3, y: c1.y + c1.h / 2 });
+  let c2 = await cellOf(2);
+  gr = (await rectsOf(g, G))[0];
+  const m3 = await dragIn('badge', { x: gr.x + gr.w - 4, y: c2.y + c2.h / 2 });
+  check('…four parts: Temperature, Humidity, Battery, Label', JSON.stringify(await cells()) === '["value:temperature","value:humidity","value:battery","badge:Label"]',
+    JSON.stringify(await cells()));
+  check('…the Label\'s marker stood in line 2, right of the Battery value', !!m3 && Math.abs(m3.x + m3.w / 2 - (c2.x + c2.w)) <= 3
+    && m3.y <= c2.y + c2.h / 2 && m3.y + m3.h >= c2.y + c2.h / 2, JSON.stringify({ m3, c2 }));
+  const four = await Promise.all([0, 1, 2, 3].map(cellOf));
+  const sameLine = (a, b) => Math.abs((a.y + a.h / 2) - (b.y + b.h / 2)) <= 2;
+  check('the cells sit in two lines of two', four.every(Boolean) && sameLine(four[0], four[1]) && sameLine(four[2], four[3])
+    && four[2].y >= four[0].y + four[0].h - 0.5 && four[1].x > four[0].x && four[3].x > four[2].x && Math.abs(four[2].x - four[0].x) <= 1,
+    JSON.stringify(four));
+
+  // The fourth dragged before the first: across lines.
+  let mv = null;
+  await g.drag({ x: four[3].x + four[3].w / 2, y: four[3].y + four[3].h / 2 }, { x: four[0].x + 3, y: four[0].y + four[0].h / 2 }, { steps: 12, beforeRelease: async () => {
+    mv = await g.evaluate(`(() => { const m = ${WR}.querySelector('.marker'); if (!m) return null; const r = m.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+  } });
+  await settled();
+  check('the fourth dragged before the first changes the order', JSON.stringify(await cells()) === '["badge:Label","value:temperature","value:humidity","value:battery"]',
+    JSON.stringify(await cells()));
+  check('…its marker stood at the first cell\'s start', !!mv && Math.abs(mv.x - four[0].x) <= 4 && mv.y <= four[0].y + four[0].h / 2 && mv.y + mv.h >= four[0].y + four[0].h / 2,
+    JSON.stringify({ mv, c: four[0] }));
+
+  // Settings: Direction (Grid) and Columns.
+  await click(g, WR, `.outline [data-path="${G}"]`);
+  const gset = await g.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'), c = ${SET}.querySelector('#dz-set-columns');
+    return { h4: ${SET}.querySelector('h4')?.textContent.trim(), dir: s?.value, opts: s ? [...s.options].map(o => o.textContent.trim()) : null,
+      cols: c?.value, min: c?.min, max: c?.max, gap: !!${SET}.querySelector('#dz-set-gap') }; })()`);
+  check('the grid\'s settings: Direction (Grid), Columns 2 (1–6), Gap', gset.h4 === 'Grid' && gset.dir === 'grid'
+    && JSON.stringify(gset.opts) === '["Side by side","Stacked","Grid"]' && gset.cols === '2' && gset.min === '1' && gset.max === '6' && gset.gap, JSON.stringify(gset));
+  await setInput(g, SET, '#dz-set-columns', '3', 'change');
+  await settled();
+  const three = await Promise.all([0, 1, 2, 3].map(cellOf));
+  check('Columns 3: three on the first line, the fourth under them', (await design(g)).root.children[1].columns === 3 && three.every(Boolean)
+    && sameLine(three[0], three[1]) && sameLine(three[1], three[2]) && three[3].y >= three[0].y + three[0].h - 0.5
+    && three[0].x < three[1].x && three[1].x < three[2].x, JSON.stringify(three));
+  await g.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); s.value = 'column'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await settled();
+  const asCol = (await design(g)).root.children[1];
+  check('Direction Stacked makes it a column, without columns, children kept', asCol.type === 'column' && !('columns' in asCol) && asCol.children.length === 4
+    && !(await g.evaluate(`!!${SET}.querySelector('#dz-set-columns')`)), JSON.stringify(asCol));
+  await click(g, R, '.undo');
+  check('…one Undo brings the 3-column grid back', JSON.stringify((await design(g)).root.children[1].columns) === '3' && (await design(g)).root.children[1].type === 'grid');
+  check('nothing on this page made a service call', (await actuations(g)).length === 0, JSON.stringify(await actuations(g)));
+  check('no uncaught exception on the page', g.errors.length === 0, JSON.stringify(g.errors));
+  await g.close();
+  }
+
   section('Direction: a design made as one line is turned to stack');
   const lineCfg = { ...CONFIG, designs: { lina: { name: 'Lína', applies_to: ['relay'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
     { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' },
@@ -1217,7 +1312,7 @@ try {
   await sleep(300); await v.evaluate(settle);
   await click(v, WR, '.outline [data-path="root"]');
   const dir0 = await v.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); return s ? [s.value, [...s.options].map(o => o.textContent.trim())] : null; })()`);
-  check('the tile (a row) has a Direction setting: Side by side, Stacked', JSON.stringify(dir0) === '["row",["Side by side","Stacked"]]', JSON.stringify(dir0));
+  check('the tile (a row) has a Direction setting: Side by side, Stacked, Grid', JSON.stringify(dir0) === '["row",["Side by side","Stacked","Grid"]]', JSON.stringify(dir0));
   const undo0 = await v.evaluate(`${D}._history.canUndo()`);
   await v.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); s.value = 'column'; s.dispatchEvent(new Event('change')); return 1; })()`);
   await v.evaluate(settle); await sleep(200); await v.evaluate(settle);
@@ -1233,7 +1328,8 @@ try {
   check('one Undo puts the line back: it was one undo step', !undo0 && (await design(v)).root.type === 'row'
     && !(await v.evaluate(`${D}._history.canUndo()`)), JSON.stringify((await design(v)).root.type));
   await click(v, WR, '.outline [data-path="root.children.2.children.1"]');
-  check('a grid (YAML only) gets no Direction setting', (await text(v, SET, 'h4')) === 'Grid' && !(await v.evaluate(`!!${SET}.querySelector('#dz-set-dir')`)));
+  check('a grid written in YAML gets a Direction setting (Grid) and its Columns', (await text(v, SET, 'h4')) === 'Grid'
+    && (await v.evaluate(`${SET}.querySelector('#dz-set-dir')?.value === 'grid' && ${SET}.querySelector('#dz-set-columns')?.value === '2'`)));
   await click(v, WR, '.outline [data-path="root.children.2"]');
   check('an inner row does', (await v.evaluate(`${SET}.querySelector('#dz-set-dir')?.value`)) === 'row');
   check('nothing on this page made a service call', (await actuations(v)).length === 0, JSON.stringify(await actuations(v)));

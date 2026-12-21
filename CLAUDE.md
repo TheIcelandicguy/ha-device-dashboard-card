@@ -244,7 +244,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
   name, room, values, switch, input button and a slider per slider role
   (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
-  which the workbench uses, adds a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
+  which the workbench uses, adds a Grid (`{ grid, columns: 2, gap: 8 }` holding the
+  placeholder), a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
   reading (power, brightness, humidity, battery, signal at -100–0, cover; `grow: 1`),
   an icon per `ICONS` role (state, battery, signal, online, update) and a Label
   (`{ badge, text: 'Label' }`); `paletteFor(roles, 1)` is slice 1's list, unchanged —
@@ -610,10 +611,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   so `targetRect` grows its drop box, hit area and selection outline to 24 px each
   way, and `boxesFor(…, tile)` stretches the root's drop box over the whole
   tile area (a column root with one line is only as tall as that line, so nothing
-  could otherwise be dropped under it). A row or column — the root included — has a
-  **Direction** setting (Side by side / Stacked): a `type` patch the workbench sends
-  through `setDirection`, one undo step, children and style kept; a grid or an
-  `each` has none. That is how a design made with a row root is fixed.
+  could otherwise be dropped under it). A row, column or grid — the root included —
+  has a **Direction** setting (Side by side / Stacked / Grid): a `type` patch the
+  workbench sends through `setDirection`, one undo step, children and style kept;
+  becoming a grid adds `columns: 2` when absent, leaving one drops `columns`; an
+  `each` has none. That is how a design made with a row root is fixed. A grid also
+  has Columns (1–6, `gridColumnsPatch`; empty clears, i.e. the card's one column).
+  A grid wraps, so `dropTarget` judges it by line (`gridTarget` in `drop.ts`): cells
+  overlapping vertically are one line, the nearest line by y is picked, then the gap
+  by x midpoints; past a line's last cell is the next line's first index, below the
+  last line `n`; the marker is a vertical bar as tall as the line, beside the cell.
   A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
   empty clears) — the format has no `step` (1, or the thermostat's own) — and a
   YAML-only `orientation` or `channel` survives an edit, since a patch names only
