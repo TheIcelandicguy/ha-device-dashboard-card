@@ -253,7 +253,7 @@ export function shiftPart(design: TileDesign, path: string, delta: -1 | 1): Edit
 }
 
 const TOP_LEVEL = 'Already at the top level.';
-const NOTHING_BESIDE = 'No row, column or grid beside it to move into.';
+const NOTHING_BESIDE = 'No row, column, grid or Per channel block beside it to move into.';
 const PLACEHOLDER_STAYS = 'This space only keeps its container open, so it stays where it is.';
 const TILE_MOVE = 'The tile itself cannot be moved.';
 

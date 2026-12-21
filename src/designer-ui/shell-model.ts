@@ -297,19 +297,26 @@ export function privateFor(privates: readonly PrivateDesign[], id: string): Priv
  *   id, stamped `now`. Opening `dashboard` writes nothing; the next Save puts
  *   it over the private copy;
  * - `copy` — no private copy: one is made from the published design;
+ * - `unread` — none is listed, but the list was made without the account
+ *   (`accountRead` false), which may hold one: `dashboard` is the published
+ *   design, to be opened with unsaved changes and nothing stored, as the
+ *   dashboard's version is under `ask`, so no copy is written over one the list
+ *   could not see;
  * - `none` — the dashboard has no such design.
  */
 export type OpenChoice =
   | { kind: 'private'; copy: PrivateDesign }
   | { kind: 'ask'; mine: PrivateDesign; dashboard: PrivateDesign }
   | { kind: 'copy' }
+  | { kind: 'unread'; dashboard: PrivateDesign }
   | { kind: 'none' };
 
-export function openChoice(privates: readonly PrivateDesign[], config: Config, id: string, now: string): OpenChoice {
+export function openChoice(privates: readonly PrivateDesign[], config: Config, id: string, now: string,
+  accountRead = true): OpenChoice {
   const published = privateFromPublished(config, id, now);
   if (!published) return { kind: 'none' };
   const mine = privateFor(privates, id);
-  if (!mine) return { kind: 'copy' };
+  if (!mine) return accountRead ? { kind: 'copy' } : { kind: 'unread', dashboard: published };
   if (publishedStatus(config, id, mine.design) !== 'differs') return { kind: 'private', copy: mine };
   return { kind: 'ask', mine, dashboard: { ...published, id: mine.id, publishedAs: id } };
 }

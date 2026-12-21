@@ -172,7 +172,13 @@ export const designerStyles = css`
   .check { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 3px; cursor: pointer; font-size: 12px; }
   .check:hover { background: var(--s2); }
   .check input { accent-color: var(--teal); margin: 0; }
-  .check .after { margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--amber); white-space: nowrap; }
+  .check > span:not(.after) { flex: 0 1 auto; min-width: 4em; }
+  /* A long design name is cut (it gives way before the rung's name does), never
+     the panel widened; the whole name is in its title. */
+  .check .after {
+    margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--amber);
+    flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
   .useon input[type='search'] { width: 100%; margin: 2px 0 4px; }
   .useon .done { margin-top: 8px; width: 100%; }
 
@@ -212,6 +218,8 @@ export const workbenchStyles = css`
   .palette li + li { margin-top: 4px; }
   .part { width: 100%; text-align: left; touch-action: none; cursor: grab; user-select: none; }
   .palette-note, .empty-group { margin: 4px 0 6px; }
+  /* Held (the phone layout's hold completed) or being dragged. */
+  .part.held { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.5); color: var(--teal); }
 
   .stage { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .picker { display: flex; align-items: center; gap: 8px; }
@@ -271,7 +279,10 @@ export const workbenchStyles = css`
   :host([narrow]) :is(.palette, .side, .tabs) :is(button, input, select) { scroll-margin-top: var(--dz-stage-h, 0px); }
   :host([narrow]) .palette ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   :host([narrow]) .palette li + li { margin-top: 0; }
-  :host([narrow]) .part { min-height: 40px; overflow: hidden; text-overflow: ellipsis; }
+  /* A finger on a part scrolls the list (pan-y); it drags a part only after a
+     hold (partPress), when the workbench stops the scroll itself. */
+  :host([narrow]) .part { min-height: 40px; overflow: hidden; text-overflow: ellipsis; touch-action: pan-y; -webkit-touch-callout: none; }
+  :host([narrow]) .parts-hint { margin: 0 0 6px; }
   .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
   .tabs [role='tab'] {
     flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px;

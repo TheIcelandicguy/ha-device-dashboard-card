@@ -922,7 +922,8 @@ something is not saved.
   its start). The selected outline row shows the same four moves as buttons, on every
   screen size, greyed out when the move cannot be made — the way to move a part
   without a keyboard, and to move a Space, which draws nothing in a column.
-  A row or column a move leaves empty goes with it, and every move is one undo.
+  A row, column, grid or Per channel block a move leaves empty goes with it, and
+  every move is one undo.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
@@ -936,7 +937,10 @@ something is not saved.
   picker and the tile stay at the top while the rest scrolls. Under them,
   **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
   you on Parts, tapping a part of the tile opens its Settings, and leaving the
-  Preview tab turns Live controls off.
+  Preview tab turns Live controls off. In Parts a swipe scrolls the list and a
+  tap adds a part; to drag one onto the tile, hold it for a moment first (it
+  lights up), then drag. Turning the phone, or resizing the window across
+  700 px, keeps the selected part, the chosen device and the pins.
 
 **What it can do so far.** The parts are a **Row**, a **Column**, a **Grid**, a
 **Space**, **Per channel** (below), the name or the room as text, a reading as a

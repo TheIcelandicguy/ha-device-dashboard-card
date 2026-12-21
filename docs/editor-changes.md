@@ -46,6 +46,9 @@ this is the way in.
 - Under the tile, a tab strip — **Parts · Outline · Settings · Preview** — shows
   one at a time; Parts is two columns of buttons instead of one full-width list.
   Before, Parts filled the first screen and the tile was below it.
+- Under the *Parts* heading, a line that shows only on a phone: *Tap a part to
+  add it, or hold and drag it onto the tile.* A swipe over the buttons scrolls
+  the list; a held button lights up teal before it can be dragged.
 - At 700 px and wider nothing changed: the desktop shot is byte-identical.
 
 | Before | After |

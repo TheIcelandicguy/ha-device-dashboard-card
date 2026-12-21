@@ -46,9 +46,12 @@ or comes from another release, the editor says so under the button and carries o
   Save; then the rest, scrolling sideways), the device picker and the tile stay
   at the top while you scroll, and **Parts · Outline · Settings · Preview** show
   one at a time under them. Adding a part keeps you on Parts; tapping a part of
-  the tile opens its Settings. Parts are two columns of buttons, the last control
-  clears the phone's navigation bar, and a settings field is scrolled into view
-  when the keyboard opens. Leaving the Preview tab turns Live controls off.
+  the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
+  them, a tap adds a part, and a part held for a moment can be dragged up onto
+  the tile. The last control clears the phone's navigation bar, and a settings
+  field is scrolled into view when the keyboard opens. Leaving the Preview tab
+  turns Live controls off. Turning the phone, or resizing across 700 px, keeps
+  the selected part, the chosen device and the pins.
 - **The preview.** The design on a few of your own devices of those kinds — one per
   channel count, plus an unavailable one — redrawn with every change. Pin a device
   to add it. A device the design does not fit shows its normal tile, and the
@@ -96,7 +99,8 @@ or comes from another release, the editor says so under the button and carries o
   channel the line under the tile says "…has no channel 2". A part moved into
   the block drops its own channel, and a block cannot go inside another (the
   designer says so in those words). A design with a block opens on the device
-  with the most channels.
+  with the most channels, and adding the first block moves the workbench there
+  unless you picked the device yourself.
 - **Not in the designer yet:** colours, `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.

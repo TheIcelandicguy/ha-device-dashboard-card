@@ -18,13 +18,16 @@
  * once per channel, so it and every part in it has a rect per repeat: each
  * repeat is a drop box of its own (`childrenIn` in drop.ts counts only the
  * parts inside the box under the pointer), and the outline covers them all.
- * The first device shown is the one with the most channels when the design
- * has such a block (`pickBenchDevice`).
+ * The device shown is the one with the most channels when the design has
+ * such a block (`pickBenchDevice`), also when its first block is added later,
+ * unless the user picked the device (`benchNeedsPick`).
  *
  * Pointer: press and move 4 px to drag — a palette part (inserted) or a part of
  * the tile (moved; a press inside the selected part drags that part, so a
  * container its children cover can be moved); a press without moving selects
- * the innermost part under it. Where it lands is
+ * the innermost part under it. In the phone layout a finger on a palette part
+ * scrolls the list, a tap adds the part, and it drags only after being held
+ * still for 350 ms (`partPress`). Where it lands is
  * `dropTarget`; what the edit does is `bench-model.ts`. An edit the model
  * refuses changes nothing and its reason shows under the tile for 4 s. When the
  * chosen device lacks a reading a part needs, the card leaves the part out and
@@ -71,7 +74,7 @@ import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
-import { pickBenchDevice } from './preview-pick';
+import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { cardDefined, newCardSync, syncCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
@@ -79,7 +82,10 @@ import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
   outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
-import { DZ_TABS, fieldScrollDelta, panelShown, tabByKey, type DzTab, type TabEvent } from './phone-tabs';
+import {
+  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  type DzTab, type PressState, type TabEvent,
+} from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -94,10 +100,15 @@ interface Drag {
   x0: number;
   y0: number;
   active: boolean;
+  /** 'mouse', 'pen' or 'touch'. */
+  pointerType: string;
+  /** When it went down (`performance.now()`). */
+  t0: number;
+  /** A palette press that had to hold (`pressNeedsHold`) and has. */
+  held: boolean;
+  /** How far it is from where it went down, at the last move. */
+  moved: number;
 }
-
-/** How far a press must move before it is a drag. */
-const DRAG_START = 4;
 /** How long a refusal stays under the tile. */
 const REFUSAL_MS = 4000;
 /** The coalescing window of the card's sensor-only renders, plus a margin. */
@@ -139,6 +150,12 @@ export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) tab: DzTab = 'parts';
 
   @state() private _deviceId = '';
+  /** The user chose `_deviceId` in the picker (`benchNeedsPick`). */
+  private _userPicked = false;
+  /** Whether the design had a Per channel block at the last update. */
+  private _perChannel = false;
+  /** The phone layout's hold on a palette part (`HOLD_MS`). */
+  private _holdTimer?: ReturnType<typeof setTimeout>;
   @state() private _selected?: string;
   /** Drawn nodes, relative to the overlay. */
   @state() private _rects: Array<{ path: string; rect: Rect }> = [];
@@ -195,6 +212,7 @@ export class HddDzWorkbench extends LitElement {
     (window.visualViewport ?? window).removeEventListener('resize', this._onViewportResize);
     clearTimeout(this._refusalTimer);
     clearTimeout(this._settleTimer);
+    clearTimeout(this._holdTimer);
     this._resize?.disconnect();
     this._resize = undefined;
     this._observed = undefined;
@@ -220,12 +238,17 @@ export class HddDzWorkbench extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
-    if (!this._kindDevices.some(d => d.device_id === this._deviceId)) {
-      // A design with a per-channel block opens on the device with the most
-      // channels, so its repeats show; the user's own pick is never changed.
-      const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, hasEach(this.design));
-      this._deviceId = pick?.device_id ?? '';
+    // A design with a per-channel block shows on the device with the most
+    // channels, so its repeats show — also when its first block is added later;
+    // the user's own pick is never changed while that device is there.
+    const each = hasEach(this.design);
+    const inList = this._kindDevices.some(d => d.device_id === this._deviceId);
+    if (benchNeedsPick({ inList, userPicked: this._userPicked, perChannelBefore: this._perChannel, perChannelNow: each })) {
+      const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, each);
+      if (!inList) this._userPicked = false;
+      if ((pick?.device_id ?? '') !== this._deviceId) { this._deviceId = pick?.device_id ?? ''; this._settled = false; }
     }
+    this._perChannel = each;
   }
 
   protected updated(): void {
@@ -464,19 +487,54 @@ export class HddDzWorkbench extends LitElement {
     return best?.path;
   }
 
-  private _press(e: PointerEvent, d: Omit<Drag, 'pointerId' | 'el' | 'x0' | 'y0' | 'active'>): void {
+  private _press(e: PointerEvent, d: Pick<Drag, 'kind' | 'item' | 'from' | 'label'>): void {
     // A drag whose captured element left the DOM got its lostpointercapture at
     // the document, not here; it must not block this press.
     if (this._drag && !this._drag.el.isConnected) this._endDrag();
     if (e.button !== 0 || this._drag) return;
     const el = e.currentTarget as Element;
     try { el.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over it */ }
-    this._drag = { ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false };
+    this._drag = {
+      ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false,
+      pointerType: e.pointerType || 'mouse', t0: performance.now(), held: false, moved: 0,
+    };
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
     this._press(e, { kind: 'new', item, label: item.label });
+    const d = this._drag;
+    // In the phone layout a finger scrolls the list, taps a part to add it, and
+    // drags one only after holding it still (`partPress`).
+    if (d?.kind !== 'new' || d.pointerId !== e.pointerId || !pressNeedsHold(d.pointerType, this.narrow)) return;
+    clearTimeout(this._holdTimer);
+    this._holdTimer = setTimeout(() => {
+      const now = this._drag;
+      if (now !== d) return;
+      const state = partPress({ pointerType: now.pointerType, narrow: this.narrow, elapsed: Math.max(HOLD_MS, performance.now() - now.t0), moved: now.moved, held: false });
+      if (state !== 'held') return;
+      this._drag = { ...now, held: true };
+      try { navigator.vibrate?.(10); } catch { /* no vibration */ }
+    }, HOLD_MS);
   }
+
+  /** What a palette press is now (`partPress`). */
+  private _pressState(d: Drag): PressState {
+    if (d.active) return 'drag';
+    return partPress({ pointerType: d.pointerType, narrow: this.narrow, elapsed: performance.now() - d.t0, moved: d.moved, held: d.held });
+  }
+
+  /** A finger in the phone layout scrolls Parts until its hold completes; then,
+   *  and for every other press, the page must not scroll under the drag. A
+   *  touchmove is the only thing that can still stop a scroll the parts'
+   *  `touch-action` allows, so this listener is not passive. */
+  private _onPaletteTouchMove = {
+    handleEvent: (e: TouchEvent): void => {
+      const d = this._drag;
+      if (!d || d.kind !== 'new' || !e.cancelable) return;
+      if (pressBlocksScroll({ pointerType: d.pointerType, narrow: this.narrow, state: this._pressState(d) })) e.preventDefault();
+    },
+    passive: false,
+  };
 
   private _onOverlayPointerDown(e: PointerEvent): void {
     if (e.button !== 0) return;
@@ -510,7 +568,14 @@ export class HddDzWorkbench extends LitElement {
     const d = this._drag;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.active) {
-      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DRAG_START) return;
+      const moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0);
+      if (d.kind === 'new') {
+        d.moved = Math.max(d.moved, moved);
+        const state = this._pressState(d);
+        // A swipe: the browser scrolls the list, and this press is over.
+        if (state === 'scroll') { this._endDrag(); return; }
+        if (state !== 'drag') return;
+      } else if (moved < DRAG_START) return;
       // The root cannot be moved, and a press on nothing drags nothing.
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
       const label = d.kind === 'move' ? crumbsOf(this.design, d.from!).pop()?.label ?? '' : d.label;
@@ -529,10 +594,14 @@ export class HddDzWorkbench extends LitElement {
     this._endDrag();
     if (!d.active) {
       // A press without a drag: on the tile it selects; on the palette the
-      // button's own click adds the part.
+      // button's own click adds the part — unless a hold completed, which adds
+      // nothing when it is let go without moving (`pressRelease`).
       if (d.kind === 'move') {
         this._selected = this._pressHit;
         this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
+      } else if (pressRelease(this._pressState(d)) !== 'add') {
+        this._suppressClick = true;
+        setTimeout(() => { this._suppressClick = false; }, 0);
       }
       return;
     }
@@ -558,6 +627,7 @@ export class HddDzWorkbench extends LitElement {
   private _endDrag(): void {
     const d = this._drag;
     if (d) { try { d.el.releasePointerCapture(d.pointerId); } catch { /* already released */ } }
+    clearTimeout(this._holdTimer);
     this._drag = undefined;
     this._marker = undefined;
     this._ghost = undefined;
@@ -607,17 +677,20 @@ export class HddDzWorkbench extends LitElement {
         id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
         <h3 id="dz-parts-h">Parts</h3>
         <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
+        ${this.narrow ? html`<p class="note parts-hint">Tap a part to add it, or hold and drag it onto the tile.</p>` : nothing}
         ${note ? html`<p class="note warn palette-note">${note}</p>` : nothing}
         ${GROUPS.map(g => {
           const list = items.filter(i => i.group === g.id);
           return html`
             <h4>${g.label}</h4>
             ${list.length ? html`<ul role="list">${list.map(i => html`
-              <li><button type="button" class="part" data-part=${i.id} aria-describedby="dz-parts-help"
+              <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
+                data-part=${i.id} aria-describedby="dz-parts-help"
                 title="Drag onto the tile, or press Enter to add it"
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
-                @lostpointercapture=${this._onLostCapture}
+                @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
+                @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
                 @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
             : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
         })}
@@ -630,7 +703,7 @@ export class HddDzWorkbench extends LitElement {
       <div class="picker">
         <label for="dz-device">Device</label>
         <select id="dz-device" data-value=${this._deviceId} ?disabled=${!list.length}
-          @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._settled = false; }}>
+          @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._userPicked = true; this._settled = false; }}>
           ${list.length ? list.map(d => html`
             <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
           : html`<option value="">No device of this kind</option>`}

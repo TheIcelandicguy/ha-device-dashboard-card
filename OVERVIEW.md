@@ -252,8 +252,14 @@ src/
                         the tab (phone-tabs.ts) kept here and passed to the
                         workbench, and the preview hidden — `shown` false,
                         which turns Live controls off — unless its tab is
-                        chosen. Open on a dashboard design asks which copy when
-                        the private one differs (openChoice); Delete keeps the
+                        chosen. Only the bar changes across 700 px: the edit
+                        view is one template, so the workbench and preview are
+                        the same elements either side and keep the selection,
+                        the device and the pins (a typed name is kept too).
+                        Open on a dashboard design asks which copy when
+                        the private one differs (openChoice), and opens it
+                        unsaved, storing no copy, when the list could not read
+                        the account (listAll); Delete keeps the
                         row and says deleteFailedText(where) when the store's
                         remove is not gone; a forced close (close()) saves
                         through forcedCloseCopy, which never writes over a
@@ -281,12 +287,17 @@ src/
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device
-                        with the most channels (pickBenchDevice). In the phone
+                        with the most channels (pickBenchDevice), and moves
+                        there when its first block is added, unless the user
+                        picked the device (benchNeedsPick). In the phone
                         layout (`narrow`) the tile block comes first and is
                         sticky (at most 40dvh), then the tab strip (role
                         tablist; Left / Right / Home / End; Alt+Arrow stays
                         the part moves'), then the chosen panel; Parts is two
-                        columns; --dz-stage-h, the tile block's height, is
+                        columns, where a finger swipe scrolls, a tap adds and a
+                        part drags only after a 350 ms hold (partPress; a
+                        non-passive touchmove then stops the scroll, so it can
+                        go up onto the sticky tile); --dz-stage-h, the tile block's height, is
                         every panel control's scroll margin, so focus never
                         lands under the tile; a visualViewport resize scrolls
                         the focused settings field between tile and keyboard.
@@ -406,7 +417,8 @@ src/
                         that can be dropped — row, column, name, room, values,
                         switch, input button, and a brightness / position /
                         temperature slider where the devices have that role;
-                        slice 2 adds a Grid, a Space, a bar per reading with a range,
+                        with 2 as its second argument, as the workbench calls
+                        it, also a Grid, a Space, a bar per reading with a range,
                         an icon per state role, a Label, and Per channel (an
                         each over the channels) when a device has more than one
                         channel or any channel role —
@@ -419,13 +431,18 @@ src/
                         the tile or a breadcrumb shows Settings; adding a part
                         keeps the tab; another design starts on Parts;
                         crossing 700 px keeps it), tabByKey (never with Alt,
-                        Ctrl or Meta), panelShown, liveAllowed and
+                        Ctrl or Meta), panelShown, liveAllowed,
                         fieldScrollDelta (a focused field between the sticky
-                        tile and the keyboard).
+                        tile and the keyboard), and what a press on a part in
+                        Parts is: partPress (a finger in the phone layout
+                        scrolls, taps, or drags after a 350 ms hold; a mouse,
+                        a pen or the wide layout drags after 4 px),
+                        pressBlocksScroll and pressRelease.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one; and
                         pickBenchDevice, the workbench's first device (the most
-                        channels for a design with a per-channel block). Pure.
+                        channels for a design with a per-channel block), and
+                        benchNeedsPick, when it picks again. Pure.
   designer-ui/store.ts  createUserStore, the DesignStore for designs not yet
                         published: the user's Home Assistant storage
                         (frontend/get|set_user_data, key
@@ -434,7 +451,8 @@ src/
                         it is gone, and if not which place kept it (account:
                         HA unreadable or refusing, nothing changed; browser:
                         this browser's copy could not be written);
-                        list merges both, newest per id; unknown shapes are
+                        list merges both, newest per id (listAll also says
+                        whether the account was read); unknown shapes are
                         skipped, never lost.
                         hass and storage are injected, so it is tested.
   designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf, rungIds:

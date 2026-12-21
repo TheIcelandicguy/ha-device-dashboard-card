@@ -3845,6 +3845,14 @@ try {
     eq('…without one, the preview\'s first pick', upp.pickBenchDevice([pm2b, pm1, pm2a, plug], states, false)?.name,
       upp.pickPreviewDevices([pm2b, pm1, pm2a, plug], states, [], [], 1)[0]?.name);
     eq('…none at all, none', upp.pickBenchDevice([], states, true), undefined);
+    const repick = (o) => upp.benchNeedsPick({ inList: true, userPicked: false, perChannelBefore: false, perChannelNow: false, ...o });
+    eq('benchNeedsPick: the device left the list (or none was chosen yet) → pick again, whoever chose it',
+      [repick({ inList: false }), repick({ inList: false, userPicked: true })], [true, true]);
+    eq('…the design gains its first Per channel block and the device was picked for the user → pick again',
+      repick({ perChannelNow: true }), true);
+    eq('…but never over the user\'s own pick', repick({ perChannelNow: true, userPicked: true }), false);
+    eq('…a design that already had a block, or still has none, keeps its device',
+      [repick({ perChannelBefore: true, perChannelNow: true }), repick({}), repick({ perChannelBefore: true })], [false, false, false]);
     eq('the preview shows a 2-channel device for a design with a per-channel block (one per channel count)',
       upp.pickPreviewDevices(all, states, profs, []).some(d => d.name === 'Stofa A'), true);
   }
@@ -4068,6 +4076,10 @@ try {
       eq('a failed read is not followed by a write (no clobbering) → browser', await store.save(P('nytt', '2026-12-20T10:00:00Z')), { where: 'browser' });
       ok('…set_user_data was never called', !h.calls.includes('frontend/set_user_data') && h.value.designs[0].id === 'eldra');
       eq('list still answers from the browser', ids(await store.list()), ['nytt']);
+      const all = await store.listAll();
+      eq('listAll says the account was not read', [ids(all.designs), all.accountRead], [['nytt'], false]);
+      h.failGet = false;
+      eq('…and that it was, once Home Assistant answers', [ids((await store.listAll()).designs), (await store.listAll()).accountRead], [['nytt', 'eldra'], true]);
     }
     {
       const h = fakeHass(null, { throwSync: true }), s = fakeStorage(null);
@@ -4433,6 +4445,12 @@ try {
     eq('a copy published under another id is compared the same way', [askL.kind, askL.dashboard?.id, askL.dashboard?.publishedAs], ['ask', 'mitt', 'b']);
     eq('"differs" is the published-status rule', ush.openChoice(mine, cfg, 'b', 'T2').kind === 'ask', co.publishedStatus(cfg, 'b', mine[1].design) === 'differs');
     eq('a design the dashboard does not have: nothing to open', ush.openChoice(mine, cfg, 'ekki', 'T2').kind, 'none');
+    const unread = ush.openChoice(mine, cfg, 'c', 'T2', false);
+    eq('no private copy listed, but the account could not be read: open the dashboard\'s version unsaved, make no copy',
+      [unread.kind, unread.dashboard?.id, unread.dashboard?.publishedAs, unread.dashboard?.design.name], ['unread', 'c', 'c', 'C']);
+    eq('…a private copy that was listed is opened as before, account read or not',
+      [ush.openChoice(mine, cfg, 'a', 'T2', false).kind, ush.openChoice(mine, cfg, 'b', 'T2', false).kind], ['private', 'ask']);
+    eq('…and with the account read, no private copy still makes one', ush.openChoice(mine, cfg, 'c', 'T2', true).kind, 'copy');
   }
 
   console.log('\ndesigner shell — Use on says when a tick does nothing ("after <name>")');
@@ -4753,16 +4771,18 @@ try {
       eq('…path (the container moved up one place)', i2.path, 'root.children.0.children.0');
       const both = D({ type: 'column', children: [row(text('name')), pw, row(text('model'))] });
       eq('…the one before wins over the one after', bm.indentPart(both, 'root.children.1').path, 'root.children.0.children.1');
-      const fresh2 = D({ type: 'column', children: [row(text('name')), pw, row({ type: 'spacer' })] });
+      const fresh2 = D({ type: 'column', children: [row({ type: 'spacer' }), pw] });
       const i3 = bm.indentPart(D({ type: 'column', children: [pw, row({ type: 'spacer' })] }), 'root.children.0');
       eq('…into a fresh Row it replaces the placeholder', i3.ok && i3.design.root.children, [row(pw)]);
       eq('…path', i3.path, 'root.children.0.children.0');
       eq('…a leaf before it is not a container: the one after is used', bm.indentPart(D({ type: 'column', children: [text('name'), pw, row(text('model'))] }), 'root.children.1').path,
         'root.children.1.children.0');
-      ok('(fixture) a fresh Row before it', bm.indentPart(fresh2, 'root.children.1').ok);
+      const f2 = bm.indentPart(fresh2, 'root.children.1');
+      eq('…into a fresh Row before it, the placeholder is replaced too', f2.ok && f2.design.root.children, [row(pw)]);
+      eq('…path', f2.path, 'root.children.0.children.0');
       const none = bm.indentPart(base, 'root.children.0');
-      ok('indent with no container beside it is refused: "No row, column or grid beside it to move into."',
-        !none.ok && none.reason === 'No row, column or grid beside it to move into.', none.reason);
+      ok('indent with no container beside it is refused: "No row, column, grid or Per channel block beside it to move into."',
+        !none.ok && none.reason === 'No row, column, grid or Per channel block beside it to move into.', none.reason);
       ok('…and the tile itself cannot be moved in', !bm.indentPart(base, 'root').ok);
 
       const blocks = D({ type: 'column', children: [each(text('name')), each(text('area'))] });
@@ -4798,7 +4818,7 @@ try {
       eq('moveButtons: four, up, down, out, in, each named for the part', mb.map(b => [b.dir, b.name]), [
         ['up', 'Move Power value up'], ['down', 'Move Power value down'], ['out', 'Move Power value out'], ['in', 'Move Power value in']]);
       eq('…disabled where the move is refused (the last in its row; nothing beside it to go into)', mb.map(b => b.disabled), [false, true, false, true]);
-      ok('…a disabled one carries the reason', mb[3].reason === 'No row, column or grid beside it to move into.' && mb[0].reason === undefined, JSON.stringify(mb));
+      ok('…a disabled one carries the reason', mb[3].reason === 'No row, column, grid or Per channel block beside it to move into.' && mb[0].reason === undefined, JSON.stringify(mb));
       eq('…at the root\'s own children Out is disabled', bm.moveButtons(ind, 'root.children.1').map(b => b.disabled), [false, false, true, false]);
       eq('…none for the tile itself or a path the design does not have', [bm.moveButtons(ind, 'root'), bm.moveButtons(ind, 'root.children.9')], [[], []]);
       const mph = bm.moveButtons(ph, 'root.children.0.children.0');
@@ -5109,6 +5129,23 @@ try {
     eq('…one under the sticky tile is brought down to it', pt.fieldScrollDelta({ top: 250, bottom: 280 }, 300, 585), 265 - 442.5);
     eq('…a field taller than the gap lines its top up under the tile', pt.fieldScrollDelta({ top: 600, bottom: 900 }, 300, 585), 300);
     eq('…no gap at all: nothing to do', pt.fieldScrollDelta({ top: 700, bottom: 730 }, 500, 480), 0);
+    const press = (o) => pt.partPress({ pointerType: 'touch', narrow: true, elapsed: 0, moved: 0, held: false, ...o });
+    eq('partPress: a finger on a part in the phone layout waits; held still for 350 ms it is held',
+      [press({}), press({ elapsed: 349 }), press({ elapsed: 350 }), press({ elapsed: 350, moved: 8 })], ['wait', 'wait', 'held', 'held']);
+    eq('…moving more than 8 px before that is a scroll, however long it took',
+      [press({ moved: 9 }), press({ moved: 9, elapsed: 600 }), press({ moved: 30, elapsed: 100 })], ['scroll', 'scroll', 'scroll']);
+    eq('…once held, a move of 4 px starts the drag', [press({ held: true, moved: 3 }), press({ held: true, moved: 4, elapsed: 900 })], ['held', 'drag']);
+    eq('…a mouse or a pen, and a finger in the wide layout, drag after 4 px with no hold, as before',
+      [press({ pointerType: 'mouse', moved: 4 }), press({ pointerType: 'pen', moved: 4 }), press({ narrow: false, moved: 4 }),
+        press({ pointerType: 'mouse', moved: 3, elapsed: 900 }), press({ pointerType: 'mouse', moved: 40 })], ['drag', 'drag', 'drag', 'wait', 'drag']);
+    eq('pressNeedsHold: only a finger in the phone layout',
+      [pt.pressNeedsHold('touch', true), pt.pressNeedsHold('touch', false), pt.pressNeedsHold('pen', true), pt.pressNeedsHold('mouse', true)], [true, false, false, false]);
+    eq('pressBlocksScroll: a finger in the phone layout scrolls until the hold, never after',
+      ['wait', 'held', 'drag'].map(state => pt.pressBlocksScroll({ pointerType: 'touch', narrow: true, state })), [false, true, true]);
+    eq('…every other press blocks it from the start, as before',
+      [pt.pressBlocksScroll({ pointerType: 'pen', narrow: true, state: 'wait' }), pt.pressBlocksScroll({ pointerType: 'touch', narrow: false, state: 'wait' })], [true, true]);
+    eq('pressRelease: lifted while waiting it is a tap (the part is added), while held nothing, after a drag a drop',
+      ['wait', 'held', 'drag', 'scroll'].map(pt.pressRelease), ['add', 'nothing', 'drop', 'nothing']);
     eq('Live controls may stay on only while the preview shows',
       [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
   }

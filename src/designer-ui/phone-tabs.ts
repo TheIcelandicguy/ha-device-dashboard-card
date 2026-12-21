@@ -8,6 +8,9 @@
  * on a desktop and there is no tab strip: `panelShown` is then true for all.
  *
  * "Narrow" is the designer's own width (its dialog's box), not a device check.
+ *
+ * Also what a press on a part in Parts is (`partPress`): on a phone a finger
+ * swipes the list, taps a part to add it, and holds one before dragging it.
  */
 
 export type DzTab = 'parts' | 'outline' | 'settings' | 'preview';
@@ -91,6 +94,53 @@ export function fieldScrollDelta(field: { top: number; bottom: number }, visible
   if (field.top >= visibleTop && field.bottom <= visibleBottom) return 0;
   if (field.bottom - field.top > visibleBottom - visibleTop) return field.top - visibleTop;
   return (field.top + field.bottom) / 2 - (visibleTop + visibleBottom) / 2;
+}
+
+/** How far a press must move before it is a drag. */
+export const DRAG_START = 4;
+/** How long a finger rests on a part in the phone layout before it can drag it. */
+export const HOLD_MS = 350;
+/** How far that finger may wander meanwhile and still be holding. */
+export const HOLD_SLOP = 8;
+
+/** A press on a part in Parts, so far: `wait` (a tap if lifted now), `held`
+ *  (the hold is complete: the next move drags), `drag`, or `scroll` (the
+ *  browser scrolls the list; the press is over). */
+export type PressState = 'wait' | 'held' | 'drag' | 'scroll';
+
+/** Only a finger in the phone layout has to hold before it drags a part. */
+export function pressNeedsHold(pointerType: string, narrow: boolean): boolean {
+  return narrow && pointerType === 'touch';
+}
+
+/**
+ * What a press on a part in Parts is, from the pointer, the layout, the time
+ * since it went down (ms) and how far it has moved from there (px). In the
+ * phone layout a finger that moves more than `HOLD_SLOP` before `HOLD_MS` is
+ * scrolling the list; one that stays put that long is held, and a move of
+ * `DRAG_START` from then on drags the part. A mouse, a pen, and a finger in the
+ * wide layout drag after `DRAG_START`, with no hold.
+ */
+export function partPress(p: { pointerType: string; narrow: boolean; elapsed: number; moved: number; held: boolean }): PressState {
+  if (!pressNeedsHold(p.pointerType, p.narrow)) return p.moved >= DRAG_START ? 'drag' : 'wait';
+  if (p.held) return p.moved >= DRAG_START ? 'drag' : 'held';
+  if (p.moved > HOLD_SLOP) return 'scroll';
+  return p.elapsed >= HOLD_MS ? 'held' : 'wait';
+}
+
+/** Whether the page must not scroll under this press: in the phone layout a
+ *  finger scrolls the list until its hold is complete, never after (so a part
+ *  can be dragged up onto the sticky tile); every other press blocks it from the
+ *  start, as the parts' `touch-action: none` does outside the phone layout. */
+export function pressBlocksScroll(p: { pointerType: string; narrow: boolean; state: PressState }): boolean {
+  if (!pressNeedsHold(p.pointerType, p.narrow)) return true;
+  return p.state === 'held' || p.state === 'drag';
+}
+
+/** What lifting the pointer does: a tap adds the part (the button's click),
+ *  a drag drops it, a completed hold that never moved does nothing. */
+export function pressRelease(state: PressState): 'add' | 'drop' | 'nothing' {
+  return state === 'wait' ? 'add' : state === 'drag' ? 'drop' : 'nothing';
 }
 
 /** Live controls may stay on only while the preview can be seen: a hidden

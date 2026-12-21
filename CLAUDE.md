@@ -129,8 +129,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   on a Simple design, a touch drag into a fresh Row, the outline's four move
   buttons — 40 px each, out of a Row that then goes, up, down, in), the phone
   layout (a two-line top bar, the sticky tile, each tab showing only its panel,
-  nothing wider than the screen, a touch drag from scrolled Parts onto the
-  sticky tile, a tile tap opening Settings, focus never under the tile, the last
+  nothing wider than the screen, the Parts hint, a touch swipe on a part scrolling
+  Parts and adding nothing, a quick touch drag adding nothing, a held part (its
+  held look) dragged from scrolled Parts onto the sticky tile with the page not
+  scrolling, a tile tap opening Settings, focus never under the tile, the last
   setting 56 px clear of the bottom, a keyboard-opening resize scrolling the
   focused field back, tabs by arrow keys with Alt+Arrow still moving the part,
   Live controls off on leaving Preview), a dimmer design's
@@ -145,7 +147,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing, edited adds "<name> (unsaved copy)", after a Save the private copy),
   "after <name>" beside a Use on tick, a delete the account refuses
   (`window.__refuseSet`: the alert, the row kept) and one this browser cannot
-  finish ("Could not delete it. Try again."), and the
+  finish ("Could not delete it. Try again."), a long design name's "after" note
+  cut with an ellipsis inside a 412 px panel, a Per channel block added later
+  moving the workbench to the 2-channel relay (a user's pick kept), 1280 → 600 →
+  1280 px in place (the same workbench and preview elements, the selection, the
+  device, a typed name, Live controls off while hidden), and the
   1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
   recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
@@ -271,14 +277,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   an icon per `ICONS` role (state, battery, signal, online, update), a Label
   (`{ badge, text: 'Label' }`) and Per channel (`{ each, of: channels }` holding the
   placeholder; offered when a device has more than one channel or any channel role);
-  `paletteFor(roles, 1)` is slice 1's list, unchanged —
+  `paletteFor(roles, 1)` leaves those out (the first list, kept for its tests;
+  the workbench passes 2) —
   the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on; `pickBenchDevice`, the workbench's first device — the most channels
-  for a design with a per-channel block), `store.ts` (private designs: the user's HA storage, then
-  localStorage; `remove` resolves false when a place refused), `config-ops.ts`
+  preview on; `pickBenchDevice`, the workbench's device — the most channels
+  for a design with a per-channel block — and `benchNeedsPick`, when it picks again:
+  the device left, or the design gained its first block while the device is still
+  the workbench's own choice; a device the user picked stays), `store.ts` (private
+  designs: the user's HA storage, then localStorage; `remove` resolves
+  `{ gone: false, where }` when a place refused; `listAll` also says whether the
+  account was read, and `openChoice` opens a dashboard design unsaved, storing no
+  copy, when it was not), `config-ops.ts`
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
   (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
-  `liveAllowed`, `fieldScrollDelta`).
+  `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
+  `pressBlocksScroll`, `pressRelease`).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -671,7 +684,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   draw (the card drops them) — a fixed channel past the device's last is named as
   the channel ("…has no channel 2 and no Battery reading, so…"); the workbench shows that line under the tile, in
   the same place as its other tile notes. A vertical bar is `max-width:.5em` in
-  `designer.ts`, or `grow` stretched it into a block.
+  `src/styles/designer.ts`, or `grow` stretched it into a block.
   Without a pointer, `partMove` is the one decision: Alt+Up / Down are `shiftPart`,
   Alt+Left `outdentPart` (to just after its container; "Already at the top
   level." at the root's children) and Alt+Right `indentPart` (into the container
@@ -769,7 +782,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`tabAfter`); the workbench sends `hdd-dz-tab { event }`. The bench is
   `display: block` there: a sticky child of a grid cell cannot move. Panels
   hide with `hidden` (`[hidden] { display: none !important }` in
-  `controlStyles`), so their content stays rendered. `--dz-stage-h` (the tile
+  `controlStyles`), so their content stays rendered. Crossing 700 px swaps only
+  the top bar: `_renderEdit` is one template, `<main class="edit">` and the
+  workbench and preview in it in the same place for both widths, so those
+  elements — and the selection, the chosen device and the pins they hold —
+  survive a resize either way; a name typed but not committed is kept in
+  `_nameDraft` for the other bar's field. A finger on a part in Parts scrolls
+  the list there (`touch-action: pan-y` on `.part`, narrow only), a tap adds it,
+  and it drags only after `HOLD_MS` (350 ms) within `HOLD_SLOP` (8 px):
+  `partPress` decides, the button turns `held`, and a non-passive `touchmove`
+  listener then stops the scroll (`pressBlocksScroll`), so the part can be
+  dragged up onto the sticky tile. A mouse, a pen, and the wide layout drag after
+  4 px as before; a narrow-only line in Parts says "Tap a part to add it, or hold
+  and drag it onto the tile." `--dz-stage-h` (the tile
   block's height, measured) is the panels' and settings fields' `scroll-margin-top`,
   or anything scrolled into view lands under the tile. The Live controls checkbox
   is styled as `label.live`, never `.live`: the preview card's host gets a `live`

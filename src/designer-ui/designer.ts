@@ -36,7 +36,8 @@
  * the second scrolling sideways, and the workbench's panels and the preview take
  * turns behind a tab strip the workbench draws. The tab is view state here
  * (`tabAfter` in `phone-tabs.ts`); the preview gets `shown`, and turns Live
- * controls off when it is hidden.
+ * controls off when it is hidden. Only the bar differs between the layouts: the
+ * workbench and preview are the same elements on either side of 700 px.
  */
 import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
@@ -107,6 +108,10 @@ export class HddDesigner extends LitElement {
   /** The phone layout's tab; kept, unseen, while wide. */
   @state() private _tab: DzTab = DEFAULT_TAB;
   private _widthWatch?: ResizeObserver;
+  /** The name field's text while it is being typed (until `change`). */
+  private _nameDraft?: string;
+  /** Whether the last list of private designs included the account's. */
+  private _accountRead = true;
 
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
@@ -282,7 +287,9 @@ export class HddDesigner extends LitElement {
   }
 
   private async _reload(): Promise<void> {
-    this._privates = await this._getStore().list();
+    const r = await this._getStore().listAll();
+    this._privates = r.designs;
+    this._accountRead = r.accountRead;
     this._loaded = true;
   }
 
@@ -325,6 +332,7 @@ export class HddDesigner extends LitElement {
     this._overPrivate = overPrivate;
     this._useOnOpen = false;
     this._deviceQuery = '';
+    this._nameDraft = undefined;
     this._tab = tabAfter(this._tab, { kind: 'open' });
     this._mode = 'edit';
     this._rev++;
@@ -337,9 +345,16 @@ export class HddDesigner extends LitElement {
   private async _openPublished(id: string): Promise<void> {
     const cfg = this._cfg ?? ({} as Config);
     const now = new Date().toISOString();
-    const choice = openChoice(this._privates, cfg, id, now);
+    const choice = openChoice(this._privates, cfg, id, now, this._accountRead);
     if (choice.kind === 'none') return;
     if (choice.kind === 'private') { this._openDesign(choice.copy); return; }
+    if (choice.kind === 'unread') {
+      // The account may hold a private copy the list could not see: open the
+      // dashboard's version without storing anything over it.
+      this._openDesign(choice.dashboard, true, true);
+      this._say('Your designs could not be read from your account, so this opens unsaved. Nothing is stored until you save.', true);
+      return;
+    }
     if (choice.kind === 'ask') {
       this._openPrompt({ kind: 'open', name: designName((cfg.designs ?? {})[id], id), mine: choice.mine, dashboard: choice.dashboard });
       return;
@@ -435,6 +450,7 @@ export class HddDesigner extends LitElement {
   };
 
   private _rename(value: string): void {
+    this._nameDraft = undefined;
     const d = this._design;
     if (!d) return;
     const name = value.trim();
@@ -743,9 +759,19 @@ export class HddDesigner extends LitElement {
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
-    if (this._narrow) return this._renderEditNarrow(design, id, pubId, status, errors);
+    // One template for both widths: only the bar is chosen by width, so
+    // `<main>` and the workbench and preview in it are the same elements on
+    // either side of 700 px, and keep the selection, the device and the pins.
     return html`
       <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
+      ${this._narrow ? this._renderBarNarrow(design, id, pubId, status, errors) : this._renderBarWide(design, id, pubId, status, errors)}
+      <main class="edit">${this._renderWorkbench(design)}</main>`;
+  }
+
+  /** The top bar at 700 px and wider: one line. */
+  private _renderBarWide(design: TileDesign, id: string, pubId: string, status: PublishStatus,
+    errors: number): TemplateResult {
+    return html`
       <header>
         ${this._backButton()}
         ${this._nameInput(design)}
@@ -762,19 +788,16 @@ export class HddDesigner extends LitElement {
         ${this._publishButtons(status, pubId)}
         ${this._saveButton()}
         ${this._closeButton()}
-      </header>
-      <main class="edit">${this._renderWorkbench(design)}</main>`;
+      </header>`;
   }
 
   /** The top bar below 700 px: back, the name (which shrinks) and Save on one
    *  line; everything else on a second that scrolls sideways, never a third. Use
    *  on's panel opens under the bar, outside the scrolling line, which would clip it.
    *  Both bars are built from the same pieces, so a button's rule cannot differ. */
-  private _renderEditNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
+  private _renderBarNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
     errors: number): TemplateResult {
-    const name = designName(design, id);
     return html`
-      <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
       <header class="two-line">
         <div class="bar1">
           ${this._backButton()}
@@ -790,8 +813,7 @@ export class HddDesigner extends LitElement {
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._useOnPanel(status !== 'unpublished', pubId)}</div>
-      <main class="edit">${this._renderWorkbench(design)}</main>`;
+      <div class="useon-wrap useon-under">${this._useOnPanel(status !== 'unpublished', pubId)}</div>`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.
@@ -800,8 +822,12 @@ export class HddDesigner extends LitElement {
     return html`<button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>`;
   }
 
+  /** The name field. What is typed but not yet committed (`change`) is kept
+   *  in `_nameDraft`, so the other bar's field, drawn when the width crosses
+   *  700 px, shows it too. */
   private _nameInput(design: TileDesign): TemplateResult {
-    return html`<input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
+    return html`<input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${this._nameDraft ?? design.name ?? ''}
+      @input=${(e: Event) => { this._nameDraft = (e.target as HTMLInputElement).value; }}
       @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>`;
   }
 

@@ -22,7 +22,10 @@
  *   anything was listed from, so it does not count.
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
- *   still listed once Home Assistant answers again.
+ *   still listed once Home Assistant answers again. `listAll` also says whether
+ *   the account was read: a list made without it may lack designs the account
+ *   holds, and the shell then opens a dashboard design without storing a copy
+ *   (`openChoice`).
  * - Operations on one store run one at a time, in call order. `save` and
  *   `remove` each read the whole value, change it and write it back; two of
  *   them overlapping would each write what they read, and the second write
@@ -57,6 +60,9 @@ export interface PrivateDesign {
 
 export interface DesignStore {
   list(): Promise<PrivateDesign[]>;
+  /** `list`, and whether the account was read for it: when it was not, the list
+   *  is this browser's alone, and the account may hold designs it lacks. */
+  listAll(): Promise<{ designs: PrivateDesign[]; accountRead: boolean }>;
   save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
   /** Gone from every place it could be listed from; or not, with the place that
    *  kept it: `account` when Home Assistant could not be read or refused the
@@ -187,16 +193,20 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
     return writeBrowser(br.raw.filter(r => entryId(r) !== id));
   }
 
+  const listAll = () => run(async () => {
+    const merged = new Map<string, PrivateDesign>();
+    const acc = await readAccount();
+    if (acc.kind === 'ok') mergeInto(merged, acc.raw);
+    const br = readBrowser();
+    if (br.kind === 'ok') mergeInto(merged, br.raw);
+    const designs = [...merged.values()].sort((a, b) =>
+      (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { designs, accountRead: acc.kind !== 'failed' };
+  });
+
   return {
-    list: () => run(async () => {
-      const merged = new Map<string, PrivateDesign>();
-      const acc = await readAccount();
-      if (acc.kind === 'ok') mergeInto(merged, acc.raw);
-      const br = readBrowser();
-      if (br.kind === 'ok') mergeInto(merged, br.raw);
-      return [...merged.values()].sort((a, b) =>
-        (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    }),
+    listAll,
+    list: () => listAll().then(r => r.designs),
 
     save: (d) => run(async (): Promise<{ where: 'account' | 'browser' }> => {
       const entry = privateDesignFrom(d);

@@ -235,14 +235,17 @@ async function launch() {
         await S('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await sleep(300);
       },
-      drag: async (a, b, steps = 14) => {
+      /** A finger that rests `hold` ms before it moves (0: moves at once); `beforeRelease` runs with it still down. */
+      drag: async (a, b, steps = 14, { hold = 0, beforeMove, beforeRelease } = {}) => {
         await S('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
-        await sleep(50);
+        await sleep(hold || 50);
+        if (beforeMove) await beforeMove();
         for (let i = 1; i <= steps; i++) {
           await S('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + (b.x - a.x) * i / steps, y: a.y + (b.y - a.y) * i / steps }] });
           await sleep(20);
         }
         await sleep(80);
+        if (beforeRelease) await beforeRelease();
         await S('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await sleep(300);
       },
@@ -296,7 +299,7 @@ const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_styl
 const MOUNT = (config, fan = false) => `(async () => {
   const snap = await (await fetch('/fleet.json${fan ? '?fan=1' : ''}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
-  window.__refuseSet = false;
+  window.__refuseSet = false; window.__refuseGet = false;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__docEsc++; });
   window.addEventListener('hdd-editor-goto', (e) => window.__goto.push(e.detail));
   window.addEventListener('hass-more-info', () => window.__moreInfo++);
@@ -304,7 +307,10 @@ const MOUNT = (config, fan = false) => `(async () => {
     callService: (domain, service, data) => { window.__calls.push({ kind: 'service', domain, service, data }); return Promise.resolve(); },
     callApi: (method, path) => { window.__calls.push({ kind: 'api', method, path }); return Promise.resolve([]); },
     callWS: (msg) => { const m = JSON.parse(JSON.stringify(msg));
-      if (msg.type === 'frontend/get_user_data') return Promise.resolve({ value: window.__userData[msg.key] ?? null });
+      if (msg.type === 'frontend/get_user_data') {
+        if (window.__refuseGet) return Promise.reject(new Error('unreadable'));
+        return Promise.resolve({ value: window.__userData[msg.key] ?? null });
+      }
       if (msg.type === 'frontend/set_user_data') {
         if (window.__refuseSet) return Promise.reject(new Error('refused'));
         window.__userData[msg.key] = msg.value; return Promise.resolve(null);
@@ -904,8 +910,10 @@ try {
 
   section('phone (412 × 915): open which copy, "after <name>" in Use on, a delete the account refuses');
   const row2 = (...children) => ({ type: 'row', children });
+  /** A design name long enough to widen a Use on row on a phone if nothing stops it. */
+  const LONG_NAME = 'Fyrsta hönnunin fyrir öll ljósin í eldhúsinu og í stofunni';
   const twoCfg = { ...CONFIG, design: ['fyrsta', 'onnur'], designs: {
-    fyrsta: { name: 'Fyrsta', applies_to: ['relay'], root: row2({ type: 'text', source: 'name' }) },
+    fyrsta: { name: LONG_NAME, applies_to: ['relay'], root: row2({ type: 'text', source: 'name' }) },
     onnur: { name: 'Önnur', applies_to: ['relay'], root: row2({ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }) } } };
   const o = await newPage('dist', twoCfg, [412, 915]);
   await o.phone();
@@ -927,8 +935,15 @@ try {
     && !(await o.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)));
   await click(o, R, '.useon-btn');
   const afters = await o.evaluate(`Object.fromEntries([...${R}.querySelectorAll('.useon .check')].map(l => [l.dataset.key, [l.querySelector('input').checked, l.querySelector('.after')?.textContent.trim() ?? null]]))`);
-  check('Use on: the card rung, where "Fyrsta" comes first for relays, says "after Fyrsta" beside its tick',
-    JSON.stringify(afters.everywhere) === '[true,"after Fyrsta"]', JSON.stringify(afters));
+  check('Use on: the card rung, where the long-named design comes first for relays, says "after <its name>" beside its tick',
+    JSON.stringify(afters.everywhere) === JSON.stringify([true, `after ${LONG_NAME}`]), JSON.stringify(afters));
+  const afterFit = await o.evaluate(`(() => { const p = ${R}.querySelector('.useon'); const l = p.querySelector('.check[data-key="everywhere"]'); const a = l.querySelector('.after');
+    const r = (el) => el.getBoundingClientRect();
+    return { vw: innerWidth, panelR: r(p).right, panelSide: p.scrollWidth - p.clientWidth, rowR: r(l).right, afterR: r(a).right, cut: a.scrollWidth > a.clientWidth + 1,
+      ellipsis: getComputedStyle(a).textOverflow, title: a.title, rung: r(l.querySelector('span')).width }; })()`);
+  check('…on the phone that note stays inside the panel and the screen: cut with an ellipsis, the full name in its title',
+    afterFit.panelR <= afterFit.vw + 0.5 && afterFit.panelSide <= 0 && afterFit.afterR <= afterFit.panelR + 0.5 && afterFit.cut
+    && afterFit.ellipsis === 'ellipsis' && afterFit.title.includes(LONG_NAME) && afterFit.rung >= 40, JSON.stringify(afterFit));
   check('…and a rung with nothing before it says nothing', afters['room:Stofa']?.[1] === null && afters['view:allt']?.[1] === null, JSON.stringify(afters));
   await o.key('Escape', 'Escape', 27);
   await o.evaluate(settle);
@@ -1013,6 +1028,29 @@ try {
   check('nothing on this page made a service call', (await actuations(ov)).length === 0, JSON.stringify(await actuations(ov)));
   check('no uncaught exception on the page', ov.errors.length === 0, JSON.stringify(ov.errors));
   await ov.close();
+
+  section('Open on a dashboard design while the account cannot be read');
+  const ur = await newPage('dist', twoCfg);
+  await ur.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+    { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] };
+    window.__refuseGet = true; return 1; })()`);
+  const urData = await ur.evaluate('JSON.stringify(window.__userData)');
+  await openDesigner(ur);
+  await ur.evaluate(settle); await sleep(200);
+  await click(ur, R, '.dash .row[data-id="onnur"] .open');
+  await sleep(300); await ur.evaluate(settle);
+  check('the account unreadable, Open opens the dashboard\'s version unsaved and says why',
+    (await ur.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Önnur'
+    && await ur.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)
+    && (await text(ur, R, '.toast-text')) === 'Your designs could not be read from your account, so this opens unsaved. Nothing is stored until you save.',
+    await text(ur, R, '.toast-text'));
+  check('…and writes no copy over the private one the list could not see', (await ur.evaluate('JSON.stringify(window.__userData)')) === urData
+    && !(await ur.evaluate(`localStorage.getItem('ha_device_dashboard_designs')`)), await ur.evaluate('JSON.stringify(window.__userData)'));
+  await ur.evaluate('(() => { window.__refuseGet = false; window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  check('…nor does the editor going away with it open untouched', (await ur.evaluate('JSON.stringify(window.__userData)')) === urData);
+  check('no uncaught exception on the page', ur.errors.length === 0, JSON.stringify(ur.errors));
+  await ur.close();
 
   section('a delete this browser cannot complete');
   const bw = await newPage('dist');
@@ -1103,7 +1141,7 @@ try {
     && JSON.stringify((await design(t)).root.children[2].children) === '[{"type":"spacer"}]', JSON.stringify((await design(t)).root));
   const fresh = (await rectsOf(t, 'root.children.2'))[0];
   check('(the card draws that Row with no height — nothing to aim at without the workbench\'s help)', !!fresh && fresh.h < 1, JSON.stringify(fresh));
-  await t.touch.drag(await centre(t, `${WR}.querySelector('[data-part="room"]')`), { x: fresh.x + fresh.w / 2, y: fresh.y + 4 });
+  await t.touch.drag(await centre(t, `${WR}.querySelector('[data-part="room"]')`), { x: fresh.x + fresh.w / 2, y: fresh.y + 4 }, 14, { hold: 500 });
   await t.evaluate(settle);
   const td2 = await design(t);
   check('a touch drag onto it puts the part in it, replacing its placeholder',
@@ -1230,13 +1268,49 @@ try {
   await ph.evaluate(settle);
   const last = await ph.evaluate(`[...${WR}.querySelectorAll('.part')].at(-1).dataset.part`);
   const from = await ph.evaluate(`(() => { const r = [...${WR}.querySelectorAll('.part')].at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const hint = await ph.evaluate(`${WR}.querySelector('.palette .parts-hint')?.textContent.trim() ?? null`);
+  check('Parts says how: "Tap a part to add it, or hold and drag it onto the tile."', hint === 'Tap a part to add it, or hold and drag it onto the tile.', String(hint));
+  // The bottom of the tile, under the first line: a part dropped there goes last on the tile.
   const tileBox = await ph.evaluate(`(() => { const r = ${WR}.querySelector('.tile-wrap').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+  const quick = JSON.stringify(await design(ph));
   await ph.touch.drag(from, tileBox);
   await ph.evaluate(settle);
+  check(`a quick touch drag of "${last}" (no hold) from Parts onto the tile adds nothing`, JSON.stringify(await design(ph)) === quick,
+    JSON.stringify((await design(ph)).root));
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = sc.scrollHeight; return 1; })()`);
+  await ph.evaluate(settle);
+  const from2 = await ph.evaluate(`(() => { const r = [...${WR}.querySelectorAll('.part')].at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const line1 = (await rectsOf(ph, 'root.children.0'))[0];
+  const tileBox2 = await ph.evaluate(`(() => { const r = ${WR}.querySelector('.tile-wrap').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+  let heldAt = {}, markAt = {};
+  await ph.touch.drag(from2, tileBox2, 14, { hold: 500,
+    beforeMove: async () => { heldAt = await ph.evaluate(`(() => { const b = [...${WR}.querySelectorAll('.part')].at(-1); return { held: b.classList.contains('held'), scrolled: ${SCROLLER}.scrollTop }; })()`); },
+    beforeRelease: async () => { await ph.evaluate(settle); markAt = await ph.evaluate(`(() => { const m = ${WR}.querySelector('.marker'); const g = ${WR}.querySelector('.ghost');
+      const r = m?.getBoundingClientRect(); return { marker: !!m, y: r ? r.y : null, w: r ? r.width : 0, h: r ? r.height : 0, ghost: g?.textContent.trim() ?? null, scrolled: ${SCROLLER}.scrollTop }; })()`); } });
+  await ph.evaluate(settle);
   const after = await design(ph);
-  check(`a touch drag of "${last}" from the end of Parts onto the sticky tile adds it`,
-    JSON.stringify(after.root).length > JSON.stringify(before.root).length, JSON.stringify({ before: before.root, after: after.root }));
+  check('a finger held on a part shows it is held before it moves', heldAt.held === true, JSON.stringify(heldAt));
+  check(`…then dragged up onto the sticky tile, the page does not scroll, and the marker stands under the first line`,
+    markAt.marker && markAt.scrolled === heldAt.scrolled && markAt.w > markAt.h && markAt.y >= line1.y + line1.h - 4 && !!markAt.ghost, JSON.stringify({ markAt, heldAt, line1 }));
+  check(`…and "${last}" is inserted there: after the first line, last on the tile, the rest unchanged`,
+    after.root.children.length === before.root.children.length + 1
+    && JSON.stringify(after.root.children.slice(0, -1)) === JSON.stringify(before.root.children), JSON.stringify({ before: before.root, after: after.root }));
   check('…and the user stays on Parts', JSON.stringify((await ph.evaluate(PANELS)).selected) === '["parts"]');
+  // A swipe that starts on a part scrolls the list and adds nothing.
+  await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = 0; return 1; })()`);
+  await ph.evaluate(settle);
+  const sw0 = await ph.evaluate(`(() => { const sc = ${SCROLLER}; const st = ${WR}.querySelector('.stage').getBoundingClientRect();
+    const b = [...${WR}.querySelectorAll('.part')].find(e => { const r = e.getBoundingClientRect(); return r.top > st.bottom + 40 && r.bottom < innerHeight - 20; });
+    const r = b?.getBoundingClientRect(); return { scroller: !!sc, room: sc ? sc.scrollHeight - sc.clientHeight : 0, top: sc ? sc.scrollTop : null,
+      at: r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null, part: b?.dataset.part ?? null }; })()`);
+  check('(at 412 × 640 the Parts list overflows: there is a scroller with room to scroll, and a part well below the tile to start on)',
+    sw0.scroller && sw0.room > 60 && !!sw0.at, JSON.stringify(sw0));
+  const swiped = JSON.stringify(await design(ph));
+  if (sw0.at) await ph.touch.drag(sw0.at, { x: sw0.at.x, y: sw0.at.y - 160 }, 10);
+  await ph.evaluate(settle);
+  const sw1 = await ph.evaluate(`${SCROLLER}.scrollTop`);
+  check(`a touch swipe up that starts on "${sw0.part}" scrolls Parts and adds nothing`, sw1 > sw0.top + 20 && JSON.stringify(await design(ph)) === swiped,
+    JSON.stringify({ before: sw0.top, after: sw1, changed: JSON.stringify(await design(ph)) !== swiped }));
   await ph.evaluate(`(() => { const sc = ${SCROLLER}; sc.scrollTop = 0; return 1; })()`);
   await ph.evaluate(settle);
   const n0 = JSON.stringify(await design(ph)).length;
@@ -1795,6 +1869,16 @@ try {
   await sleep(300); await c.evaluate(settle);
   const pickC = async (id) => { await c.evaluate(`(() => { const s = ${WR}.querySelector('#dz-device'); s.value = '${id}'; s.dispatchEvent(new Event('change')); return 1; })()`);
     await settledC(); await sleep(150); await settledC(); };
+  const benchDev = () => c.evaluate(`[${WR}.querySelector('#dz-device').value, ${BCARD}._config.devices.join()].join()`);
+  check('(a new relay design opens on a 1-channel relay)', (await benchDev()) === 'pm1,pm1', await benchDev());
+  await c.clickAt(await centre(c, `${WR}.querySelector('[data-part="each"]')`)); await settledC();
+  check('adding its first Per channel block moves the workbench to the 2-channel relay, so the repeats show',
+    (await benchDev()) === 'pm3,pm3' && (await rectsOf(c, 'root.children.1')).length === 2, JSON.stringify([await benchDev(), await rectsOf(c, 'root.children.1')]));
+  await click(c, R, '.undo');
+  await pickC('pm2');
+  await c.clickAt(await centre(c, `${WR}.querySelector('[data-part="each"]')`)); await settledC();
+  check('…but a device the user picked is kept when a block is added', (await benchDev()) === 'pm2,pm2', await benchDev());
+  await click(c, R, '.undo');
   await pickC('pm3');
   check('(the workbench shows the 2PM)', (await c.evaluate(`${BCARD}._config.devices.join()`)) === 'pm3');
   const cparts = await c.evaluate(`[...${WR}.querySelectorAll('[data-part]')].map(e => [e.dataset.part, e.textContent.trim(), e.closest('ul').previousElementSibling?.textContent.trim()])`);
@@ -1914,6 +1998,52 @@ try {
   check('nothing on this page made a service call', (await actuations(v)).length === 0, JSON.stringify(await actuations(v)));
   check('no uncaught exception on the page', v.errors.length === 0, JSON.stringify(v.errors));
   await v.close();
+
+  {
+  section('crossing 700 px in place: the same workbench and preview, the selection, the device and a typed name kept');
+  const rz = await newPage('dist');
+  await openDesigner(rz);
+  await click(rz, R, '.new-design');
+  await setInput(rz, R, '#dz-new-name', 'Snúningur');
+  await click(rz, R, '.pill[data-kind="relay"]');
+  await click(rz, R, '.create');
+  await sleep(300); await rz.evaluate(settle);
+  const settledR = async () => { await rz.evaluate(settle); await sleep(250); await rz.evaluate(settle); };
+  await rz.evaluate(`(() => { const s = ${WR}.querySelector('#dz-device'); s.value = 'pm2'; s.dispatchEvent(new Event('change')); return 1; })()`);
+  await settledR();
+  await click(rz, WR, '.outline [data-path="root.children.0.children.0"]');
+  await rz.evaluate(`(() => { const i = ${R}.querySelector('.name-input'); i.value = 'Snúningur í stofu'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await click(rz, PR, '#dz-live');
+  await rz.evaluate(`(() => { window.__wb0 = ${WB}; window.__pv0 = ${PV}; return 1; })()`);
+  const now = () => rz.evaluate(`({ narrow: ${R}.querySelector('dialog').classList.contains('narrow'), sameWb: ${WB} === window.__wb0, samePv: ${PV} === window.__pv0,
+    sel: ${WR}.querySelector('hdd-dz-settings').path, current: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null,
+    device: ${WR}.querySelector('#dz-device').value, bench: ${BCARD}?._config.devices.join() ?? null,
+    name: ${R}.querySelector('.name-input').value, live: ${PR}.querySelector('#dz-live').checked, inert: ${PCARD}?.inert ?? null })`);
+  const r0 = await now();
+  check('(at 1280: the Stofa relay chosen, the name part selected, a name typed but not committed, Live controls on)',
+    !r0.narrow && r0.sel === 'root.children.0.children.0' && r0.device === 'pm2' && r0.bench === 'pm2' && r0.name === 'Snúningur í stofu' && r0.live && r0.inert === false, JSON.stringify(r0));
+  await rz.S('Emulation.setDeviceMetricsOverride', { width: 600, height: 800, deviceScaleFactor: DPR, mobile: false });
+  await settledR();
+  const r1 = await now();
+  check('resized to 600 px: the phone layout, with the same workbench and preview elements', r1.narrow && r1.sameWb && r1.samePv, JSON.stringify(r1));
+  check('…the selection, the chosen device (on the tile too) and the typed name are kept',
+    r1.sel === r0.sel && r1.current === r0.sel && r1.device === 'pm2' && r1.bench === 'pm2' && r1.name === 'Snúningur í stofu', JSON.stringify(r1));
+  check('…and Live controls went off with the preview hidden behind the Parts tab', !r1.live && r1.inert === true, JSON.stringify(r1));
+  await click(rz, WR, '[role="tab"][data-tab="settings"]');
+  const rset = await rz.evaluate(`({ shown: ${WR}.querySelector('hdd-dz-settings').getClientRects().length > 0, h: ${SET}.querySelector('h4')?.textContent.trim() ?? null,
+    source: ${SET}.querySelector('#dz-set-source')?.value ?? null })`);
+  check('…the Settings tab shows that part\'s settings', rset.shown && rset.h === 'Name' && rset.source === 'name', JSON.stringify(rset));
+  await rz.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: DPR, mobile: false });
+  await settledR();
+  const r2 = await now();
+  check('back at 1280 px: the desktop layout, the same elements, the selection, the device and the typed name',
+    !r2.narrow && r2.sameWb && r2.samePv && r2.sel === r0.sel && r2.device === 'pm2' && r2.bench === 'pm2' && r2.name === 'Snúningur í stofu', JSON.stringify(r2));
+  const order = await rz.evaluate(`[...${R}.querySelector('.frame .frame').children].map(e => e.tagName.toLowerCase() + (e.className ? '.' + e.className : ''))`);
+  check('…and the edit view is h2, header, main, as before', JSON.stringify(order) === '["h2.sr","header","main.edit"]', JSON.stringify(order));
+  check('nothing on this page made a service call', (await actuations(rz)).length === 0, JSON.stringify(await actuations(rz)));
+  check('no uncaught exception on the page', rz.errors.length === 0, JSON.stringify(rz.errors));
+  await rz.close();
+  }
 
   section('layout at 900 px: stacked');
   const n = await newPage('dist', CONFIG, [900, 800]);
