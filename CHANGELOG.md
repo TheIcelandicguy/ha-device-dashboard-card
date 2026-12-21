@@ -65,11 +65,15 @@ or comes from another release, the editor says so under the button and carries o
   device, adding the design to that layer's list; a tick behind an earlier design
   for the same kinds says **after** *its name*, since the card tries that one
   first. Unpublish takes it off the card and out of every layer; the private copy
-  stays. Delete removes the private copy, and says "Could not delete it from your
-  account. Try again." — keeping it listed — when Home Assistant refuses. Open on
-  a dashboard design whose private copy differs asks which to open: your private
-  copy, or the dashboard's version, which replaces the private copy only at your
-  next Save. The designer changes no other setting of the card.
+  stays. Delete removes the private copy and keeps it listed unless it could make
+  sure it is gone: "Could not delete it from your account. Try again." when Home
+  Assistant cannot be reached or refuses, "Could not delete it. Try again." when
+  this browser cannot let go of its copy. Open on a dashboard design whose private
+  copy differs asks which to open: your private copy, or the dashboard's version,
+  which replaces the private copy only at your next Save — if the edit dialog
+  closes first, the private copy is kept as it was, and any changes are saved as
+  a new private design, "*name* (unsaved copy)". The designer changes no other
+  setting of the card.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.

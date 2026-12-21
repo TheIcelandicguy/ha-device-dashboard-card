@@ -78,7 +78,10 @@ export const newCardSync = (): CardSync => ({ run: 0 });
 export async function syncCard(host: HTMLElement | null, s: CardSync, configFn: () => HADeviceDashboardConfig,
   next: { key: unknown[]; hass: HomeAssistant | undefined; again?: boolean }): Promise<{ hassChanged: boolean } | undefined> {
   if (!host || !cardDefined()) {
-    if (s.card && !host?.contains(s.card)) s.card = undefined;
+    // Forget a card that has left the page, never one still attached: with no
+    // host to ask (the pane not drawn yet this render), `isConnected` is the
+    // only test, and forgetting a live card would mount a second one.
+    if (s.card && !(host ? host.contains(s.card) : s.card.isConnected)) s.card = undefined;
     return undefined;
   }
   const configChanged = !s.key || s.key.length !== next.key.length || next.key.some((v, i) => v !== s.key![i]);

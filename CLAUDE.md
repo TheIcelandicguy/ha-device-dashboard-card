@@ -141,8 +141,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   none —, the Label's text, the missing-reading line on a relay), Grid, Per channel
   (a fixed channel, a block into a block refused in the designer's words),
   Direction, at 412×915 Open asking which copy (both answers fit, the dashboard's
-  version unsaved until Save), "after <name>" beside a Use on tick, and a delete
-  the account refuses (`window.__refuseSet`: the alert, the row kept), and the
+  version unsaved until Save, and a forced close over it: untouched saves
+  nothing, edited adds "<name> (unsaved copy)", after a Save the private copy),
+  "after <name>" beside a Use on tick, a delete the account refuses
+  (`window.__refuseSet`: the alert, the row kept) and one this browser cannot
+  finish ("Could not delete it. Try again."), and the
   1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
   recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
@@ -602,9 +605,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   never by id alone, since ids can be missing or repeated; the designer never
   adds or reorders views — and its `disconnectedCallback` closes an open overlay.
   That `close()` never asks: unsaved changes to the open design are saved, best
-  effort, to its private copy only (`forcedCloseCopy` in `shell-model.ts`; never
-  published, no config sent). The user's Close and Escape ask Save / Discard /
-  Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
+  effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
+  published, no config sent) — to its private copy, except while the dashboard's
+  version is open over a differing private copy and not yet saved
+  (`_overPrivate`): then that copy is never written, an untouched design saves
+  nothing, and real edits become a new private design under a fresh id
+  (`newDesignId` over every id in use), named "<name> (unsaved copy)". After the
+  first Save the ordinary rule applies. The user's Close and Escape ask Save /
+  Discard / Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
   bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
@@ -702,7 +710,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the shell, the workbench and the preview has a `createFleetCache()`: discovery
   is keyed on `hass.entities` / `hass.devices` / `hass.areas`, the config object
   and the count of registry entities with a state (and with a `device_class`) —
-  the card's own device-cache key — so ten state pushes run it once. `roles`
+  the card's own device-cache key — so ten state pushes run it once.
+  `statesReady` in `shell-model.ts` duplicates the card's `_statesReadyCount`
+  (`ha-device-dashboard.ts`), since the designer may not import the card: change
+  one and the other must agree. `roles`
   reads `hass.states` (a reading's `device_class`, whether a light dims, the
   update entity) and is worked out per new `states`, returning the previous object
   while equal. The preview's device pick (online status) and the workbench's
@@ -710,15 +721,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   device, config and `states`, so a drag's pointer moves do not redo it. The cards
   themselves still get every `hass`. A new piece of derived data goes through the
   cache or names what it reads.
-- **Delete and Open tell the truth.** `DesignStore.remove` resolves false when
-  Home Assistant refuses the write — then this browser's copy is left too, so the
-  row and the design stay together and the shell says "Could not delete it from
-  your account. Try again." A design only this browser holds has no account write
-  to refuse; an account that cannot be read is not where it was listed from.
+- **Delete and Open tell the truth.** `DesignStore.remove` resolves `{ gone:
+  true }` only when it could confirm the design is gone, else `{ gone: false,
+  where }`. `account`: Home Assistant could not be read or refused the write —
+  then nothing is touched, this browser's copy included, so the row and the
+  design stay together; the store cannot tell a failed read from a browser with
+  no Home Assistant (both are a rejected `callWS`), so there is no browser-only
+  delete. `browser`: this browser's copy could not be written. The shell's alert
+  is `deleteFailedText(where)`: "Could not delete it from your account. Try
+  again." / "Could not delete it. Try again." A design only this browser holds,
+  with the account readable, has no account write to refuse.
   Open on "On this dashboard" asks (`openChoice`, the `publishedStatus` comparison)
   when the private copy differs: "Open your private copy" / "Open the dashboard's
   version" — the second opens with unsaved changes over the private copy's id, so
-  nothing is written until Save and Discard keeps the private copy. Use on's
+  nothing is written until Save, Discard keeps the private copy, and a forced
+  close keeps it too (see the second-bundle bullet). Use on's
   "after <name>" (`useOnAfter`) names the first earlier id at that rung — before a
   `none`, existing in `designs` — whose `applies_to` (read as the card reads it,
   `compiledFor`) shares a kind with this design; a tick there may change nothing.

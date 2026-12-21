@@ -20,7 +20,7 @@ import type { States } from '../channels';
 import { NO_DESIGN } from '../cascade';
 import { compiledFor } from '../designer/compile';
 import { STORED_WHEN, publishedStatus, rungIds, usesOf, type UseOn } from './config-ops';
-import { rolesAvailable, type AvailableRoles } from './palette';
+import { newDesignId, rolesAvailable, type AvailableRoles } from './palette';
 import type { PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
@@ -68,7 +68,9 @@ export function discoverDevices(hass: HomeAssistant | undefined, config: Config 
  * `device_class`: the one thing discovery reads from `hass.states` that can
  * change what it finds (universal scope keeps a sensor by its class, and a
  * device whose states have not arrived yet is detected from nothing). The card
- * keys its own device cache on the same count.
+ * keys its own device cache on the same count: this must agree with
+ * `_statesReadyCount` in `ha-device-dashboard.ts`, which it duplicates because
+ * the designer bundle may not import the card.
  */
 function statesReady(hass: HomeAssistant): number {
   const reg = (hass as unknown as { entities?: Record<string, unknown> }).entities;
@@ -464,14 +466,37 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
 
 /**
  * What to save when the designer is closed from outside — the editor going
- * away — rather than by the user: the open design's private copy when it has
- * unsaved changes, else nothing. Only the private copy: a forced close never
+ * away — rather than by the user. Only ever a private copy: a forced close never
  * publishes and never sends a config. The user's own Close keeps its Save /
  * Discard / Cancel prompt and does not come here.
+ *
+ * - Ordinarily: the open design's private copy when it has unsaved changes
+ *   (`dirty`), else nothing.
+ * - `overPrivate`: the dashboard's version is open over a private copy that
+ *   differs, and has not been saved yet. Neither copy may be lost, so the
+ *   private copy is never written: nothing when the user has not changed
+ *   anything (`edited` false), else the edits as a new private design under a
+ *   fresh id (`newDesignId`, avoiding `taken` and the open id), named
+ *   "<name> (unsaved copy)" and not published. After the first Save the design
+ *   is the private copy and the ordinary rule applies.
  */
 export function forcedCloseCopy(o: {
   dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string;
+  overPrivate?: boolean; edited?: boolean; taken?: string[];
 }, now: string): PrivateDesign | undefined {
   if (!o.dirty || !o.id || !o.design || typeof o.design !== 'object') return undefined;
+  if (o.overPrivate) {
+    if (!o.edited) return undefined;
+    const name = `${designName(o.design, o.id)} (unsaved copy)`;
+    const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id]);
+    return { id, design: { ...o.design, name }, updated: now };
+  }
   return { id: o.id, design: o.design, updated: now, ...(o.publishedAs ? { publishedAs: o.publishedAs } : {}) };
+}
+
+/** The message when Delete did not take: the store names the place that kept it. */
+export function deleteFailedText(where: 'account' | 'browser'): string {
+  return where === 'account'
+    ? 'Could not delete it from your account. Try again.'
+    : 'Could not delete it. Try again.';
 }

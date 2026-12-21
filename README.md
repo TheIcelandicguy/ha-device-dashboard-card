@@ -968,11 +968,18 @@ dashboard sees it. **Publish** copies it into this card's `designs:`; like every
 other edit in the dialog, a published design is **stored when the dashboard is
 saved**. After that, **Update published copy** sends your later changes, and
 **Unpublish** takes it off the card and out of every place it is used (your private
-copy stays). **Delete** removes the private copy only; when Home Assistant refuses,
-the designer says "Could not delete it from your account. Try again." and the
-design stays in the list. **Open** on a design on this dashboard whose private copy
+copy stays). **Delete** removes the private copy only, and only says so when it
+could make sure: when Home Assistant cannot be reached or refuses, the designer says
+"Could not delete it from your account. Try again.", and when this browser cannot
+let go of its copy, "Could not delete it. Try again." — either way the design stays
+in the list. **Open** on a design on this dashboard whose private copy
 is not the same asks which to open — *Open your private copy* or *Open the
 dashboard's version*; the second replaces the private copy only when you next save.
+If the dashboard's edit dialog closes before then, the private copy is kept as it
+was: nothing is saved if you changed nothing, and your changes are saved as a new
+private design named "*name* (unsaved copy)". Otherwise, when the dialog closes
+with the designer open, unsaved changes are saved to the private copy; nothing is
+ever published that way.
 
 **Use on** says where a published design draws: the whole card, a view, a room
 (including the devices with no room) or one device. Each tick adds the design to

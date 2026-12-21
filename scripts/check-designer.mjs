@@ -961,6 +961,75 @@ try {
   check('no uncaught exception on the page', o.errors.length === 0, JSON.stringify(o.errors));
   await o.close();
 
+  section('the editor goes away while the dashboard\'s version is open over a differing private copy');
+  const ov = await newPage('dist', twoCfg);
+  await ov.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+    { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] }; return 1; })()`);
+  const reattach = () => ov.evaluate(`(async () => { const ed = window.__ed; document.body.appendChild(ed); await ed.updateComplete;
+    ed._tab = 'design'; ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+  const openDashboardVersion = async () => {
+    await openDesigner(ov);
+    await ov.evaluate(settle); await sleep(200);
+    await click(ov, R, '.dash .row[data-id="onnur"] .open');
+    await click(ov, R, '.prompt .open-dashboard');
+    await sleep(200); await ov.evaluate(settle);
+  };
+  await openDashboardVersion();
+  check('(the dashboard\'s version is open, unsaved)', (await ov.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Önnur'
+    && await ov.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+  const ud0 = await ov.evaluate('JSON.stringify(window.__userData)');
+  const ls0 = await ov.evaluate('JSON.stringify({ ...localStorage })');
+  const vc0 = await ov.evaluate('window.__configs.length');
+  await ov.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  check('untouched: removing the editor closes the designer', !(await ov.evaluate(`!!${D}`)));
+  check('…and saves nothing: the account and this browser are exactly as they were',
+    (await ov.evaluate('JSON.stringify(window.__userData)')) === ud0 && (await ov.evaluate('JSON.stringify({ ...localStorage })')) === ls0,
+    await ov.evaluate('JSON.stringify(window.__userData)'));
+  await reattach();
+  await openDashboardVersion();
+  await setInput(ov, R, '.name-input', 'Önnur á símanum', 'change');
+  await ov.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  const ovd = await ov.evaluate('window.__userData.ha_device_dashboard_designs.designs');
+  check('edited: the private copy is exactly as it was',
+    JSON.stringify(ovd.find(d => d.id === 'onnur')) === JSON.stringify(JSON.parse(ud0).ha_device_dashboard_designs.designs[0]), JSON.stringify(ovd));
+  const extra = ovd.filter(d => d.id !== 'onnur');
+  check('…and the edits are a new private design, "<name> (unsaved copy)", under a fresh id, not published',
+    extra.length === 1 && extra[0].design.name === 'Önnur á símanum (unsaved copy)' && !['onnur', 'fyrsta'].includes(extra[0].id) && !('publishedAs' in extra[0]),
+    JSON.stringify(extra));
+  check('…and nothing was published or sent to the editor', (await ov.evaluate('window.__configs.length')) === vc0
+    && !(await ov.evaluate(`JSON.stringify(window.__ed._config).includes('unsaved copy')`)));
+  await reattach();
+  await openDashboardVersion();
+  await setInput(ov, R, '.name-input', 'Önnur vistuð', 'change');
+  await click(ov, R, '.save');
+  await sleep(300); await ov.evaluate(settle);
+  await setInput(ov, R, '.name-input', 'Önnur eftir vistun', 'change');
+  await ov.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  check('after a Save, the ordinary rule: a forced close saves to the private copy',
+    (await ov.evaluate(`window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'onnur').design.name`)) === 'Önnur eftir vistun');
+  check('nothing on this page made a service call', (await actuations(ov)).length === 0, JSON.stringify(await actuations(ov)));
+  check('no uncaught exception on the page', ov.errors.length === 0, JSON.stringify(ov.errors));
+  await ov.close();
+
+  section('a delete this browser cannot complete');
+  const bw = await newPage('dist');
+  await bw.evaluate(`(() => { localStorage.setItem('ha_device_dashboard_designs', JSON.stringify({ version: 1, designs: [
+    { id: 'vafri', design: { name: 'Í vafra', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } }, updated: '${T}' }] }));
+    Storage.prototype.setItem = () => { throw new Error('quota'); }; return 1; })()`);
+  await openDesigner(bw);
+  await bw.evaluate(settle); await sleep(200);
+  await click(bw, R, '.mine .row[data-id="vafri"] .delete');
+  await click(bw, R, '.prompt .confirm');
+  await sleep(200); await bw.evaluate(settle);
+  check('a design only this browser holds, which it cannot let go: "Could not delete it. Try again."',
+    (await text(bw, R, '.toast-text')) === 'Could not delete it. Try again.', await text(bw, R, '.toast-text'));
+  check('…and the row stays', await bw.evaluate(`!!${R}.querySelector('.mine .row[data-id="vafri"]')`));
+  check('no uncaught exception on the page', bw.errors.length === 0, JSON.stringify(bw.errors));
+  await bw.close();
+
   section('notices on a design for a device with native controls (fan)');
   const fanCfg = { ...CONFIG, designs: { vifta: { name: 'Vifta', applies_to: ['plug'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } } } };
   const f = await newPage('dist', fanCfg, [1280, 800], true);

@@ -11,11 +11,15 @@
  *   not recognise are carried over as they were.
  * - `save` says where the design went. It rejects only when neither place took
  *   it — the one case a caller must not be told it is saved. `list` and `remove`
- *   never reject; `remove` resolves false when a place that holds the design
- *   refused to let it go (Home Assistant first: when it refuses, this browser's
- *   copy is left too), so a caller never drops a row for a design still kept.
- *   A design only this browser holds has no account write to refuse. A place
- *   that cannot be read is not where it was listed from, so it does not count.
+ *   never reject; `remove` says the design is gone only when it could confirm
+ *   that, so a caller never drops a row for a design still kept. When Home
+ *   Assistant cannot be read, or refuses the write, nothing is touched — this
+ *   browser's copy is left too — and the answer names the account. The store
+ *   cannot tell an account that failed to answer from a browser with no Home
+ *   Assistant at all (both are a rejected `callWS`), so there is no browser-only
+ *   delete. When the account is fine but this browser's copy cannot be written,
+ *   the answer names the browser. A browser that cannot be read is not where
+ *   anything was listed from, so it does not count.
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
  *   still listed once Home Assistant answers again.
@@ -54,11 +58,15 @@ export interface PrivateDesign {
 export interface DesignStore {
   list(): Promise<PrivateDesign[]>;
   save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
-  /** True when the design is gone from every place it could be listed from;
-   *  false when Home Assistant refused the write (nothing is changed then) or
-   *  this browser's copy could not be written. Never rejects. */
-  remove(id: string): Promise<boolean>;
+  /** Gone from every place it could be listed from; or not, with the place that
+   *  kept it: `account` when Home Assistant could not be read or refused the
+   *  write (nothing is changed then), `browser` when this browser's copy could
+   *  not be written. Never rejects. */
+  remove(id: string): Promise<RemoveResult>;
 }
+
+/** What `remove` did. `where` names the place that kept the design. */
+export type RemoveResult = { gone: true } | { gone: false; where: 'account' | 'browser' };
 
 type Hass = { callWS(msg: object): Promise<unknown> };
 type BrowserStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -205,15 +213,17 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
       throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
     }),
 
-    remove: (id) => run(async (): Promise<boolean> => {
-      if (typeof id !== 'string') return false;
+    remove: (id) => run(async (): Promise<RemoveResult> => {
+      if (typeof id !== 'string') return { gone: false, where: 'browser' };
       const acc = await readAccount();
+      // Unreadable: the account may hold it, and a delete cannot be confirmed.
+      // Leave this browser's copy too, so the design and its row stay together.
+      if (acc.kind === 'failed') return { gone: false, where: 'account' };
       if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
-        // Refused: leave this browser's copy too, so the design and its row stay
-        // together rather than half of it going.
-        if (!(await writeAccount(acc.raw.filter(r => entryId(r) !== id)))) return false;
+        // Refused: the same, for the same reason.
+        if (!(await writeAccount(acc.raw.filter(r => entryId(r) !== id)))) return { gone: false, where: 'account' };
       }
-      return dropFromBrowser(id);
+      return dropFromBrowser(id) ? { gone: true } : { gone: false, where: 'browser' };
     }),
   };
 }

@@ -254,8 +254,12 @@ src/
                         which turns Live controls off — unless its tab is
                         chosen. Open on a dashboard design asks which copy when
                         the private one differs (openChoice); Delete keeps the
-                        row and says "Could not delete it from your account.
-                        Try again." when the store's remove is false; Use on
+                        row and says deleteFailedText(where) when the store's
+                        remove is not gone; a forced close (close()) saves
+                        through forcedCloseCopy, which never writes over a
+                        private copy the dashboard's version is open over
+                        (untouched: nothing; edited: a new "(unsaved copy)");
+                        Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from
                         a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
@@ -427,7 +431,9 @@ src/
                         (frontend/get|set_user_data, key
                         ha_device_dashboard_designs), localStorage when HA
                         refuses. save says where it went; remove says whether
-                        it is gone (false, nothing changed, when HA refuses);
+                        it is gone, and if not which place kept it (account:
+                        HA unreadable or refusing, nothing changed; browser:
+                        this browser's copy could not be written);
                         list merges both, newest per id; unknown shapes are
                         skipped, never lost.
                         hass and storage are injected, so it is tested.

@@ -47,13 +47,13 @@ import type { DeviceProfile, HADeviceDashboardConfig, TileDesign } from '../type
 import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
-import { createUserStore, type DesignStore, type PrivateDesign } from './store';
+import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   PUBLISH_NOTE, publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, designName, forcedCloseCopy, kindsLabel, myDesignRows, openChoice, publishLabel,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy, kindsLabel, myDesignRows, openChoice, publishLabel,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
   type FleetDevice, type UseOnChoice,
 } from './shell-model';
@@ -113,6 +113,9 @@ export class HddDesigner extends LitElement {
   private _publishedAs?: string;
   /** A new design, or a copy made from the dashboard, not yet in the store. */
   private _neverSaved = false;
+  /** The dashboard's version is open over a private copy that differs, and
+   *  has not been saved yet: a forced close must not write over that copy. */
+  private _overPrivate = false;
   private _configSeen?: Config;
   private _store?: DesignStore;
   /** Discovery and kinds, worked out once per change that can alter them —
@@ -226,14 +229,17 @@ export class HddDesigner extends LitElement {
   }
 
   /** Close now, without asking — what the editor calls when it goes away. Unsaved
-   *  changes to the open design are first saved, best effort, to its private
-   *  copy only (`forcedCloseCopy`): nothing is published or sent, nothing throws
-   *  and the close does not wait. The user's Close and Escape go through
-   *  `_requestClose`, which asks first, and its Discard saves nothing. */
+   *  changes to the open design are first saved, best effort, as a private
+   *  design only (`forcedCloseCopy`: its private copy, or — when the dashboard's
+   *  version is open over a differing private copy and not saved yet — nothing
+   *  if untouched, else a new "(unsaved copy)"). Nothing is published or sent,
+   *  nothing throws and the close does not wait. The user's Close and Escape go
+   *  through `_requestClose`, which asks first, and its Discard saves nothing. */
   close(): void {
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
+        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(),
       }, new Date().toISOString());
       if (copy) this._getStore().save(copy).catch(() => undefined);
     } catch { /* closing matters more than this save */ }
@@ -311,11 +317,12 @@ export class HddDesigner extends LitElement {
 
   // ── list and opening ────────────────────────────────────────────────────
 
-  private _openDesign(p: PrivateDesign, neverSaved = false): void {
+  private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false): void {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
     this._publishedAs = p.publishedAs;
     this._neverSaved = neverSaved;
+    this._overPrivate = overPrivate;
     this._useOnOpen = false;
     this._deviceQuery = '';
     this._tab = tabAfter(this._tab, { kind: 'open' });
@@ -368,11 +375,7 @@ export class HddDesigner extends LitElement {
     const name = this._newName.trim();
     if (!name || !this._newKinds.length) return;
     const cfg = this._cfg ?? ({} as Config);
-    const taken = [
-      ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
-      ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
-    ];
-    const id = newDesignId(name, taken);
+    const id = newDesignId(name, this._takenIds());
     const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
     let design: TileDesign;
     if (this._newStart === 'simple') {
@@ -381,6 +384,15 @@ export class HddDesigner extends LitElement {
       design = blankDesign(name, kinds);
     }
     this._openDesign({ id, design, updated: new Date().toISOString() }, true);
+  }
+
+  /** Every design id in use: private, published-as and on the dashboard. */
+  private _takenIds(): string[] {
+    const cfg = this._cfg ?? ({} as Config);
+    return [
+      ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
+      ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
+    ];
   }
 
   private _askDelete(p: PrivateDesign): void {
@@ -455,7 +467,7 @@ export class HddDesigner extends LitElement {
         ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
       });
       // Only what was written counts as saved: an edit made meanwhile stays dirty.
-      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; }
+      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; this._overPrivate = false; }
       if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
       void this._reload();
       this._rev++;
@@ -509,6 +521,7 @@ export class HddDesigner extends LitElement {
     this._id = undefined;
     this._publishedAs = undefined;
     this._neverSaved = false;
+    this._overPrivate = false;
     this._useOnOpen = false;
     this._mode = 'list';
     this._focusAfterRender = '.new-design';
@@ -536,35 +549,36 @@ export class HddDesigner extends LitElement {
   }
 
   /** Delete the private copy. Only a design really gone loses its row: when
-   *  the store says a place refused (`remove` false), the row stays and the
-   *  user is told to try again. */
+   *  the store could not confirm it, the row stays and the user is told which
+   *  place kept it (`deleteFailedText`) and to try again. */
   private async _confirmDelete(id: string): Promise<void> {
     this._prompt = undefined;
     this._busy = true;
-    let gone = false;
+    let r: RemoveResult = { gone: false, where: 'browser' };
     try {
-      gone = await this._getStore().remove(id);
+      r = await this._getStore().remove(id);
       await this._reload();
     } finally {
       this._busy = false;
     }
-    if (gone) {
+    if (r.gone) {
       this._say('Deleted from your designs.');
       this._focusAfterRender = '.new-design';
     } else {
-      this._say('Could not delete it from your account. Try again.', true);
+      this._say(deleteFailedText(r.where), true);
       this._focusAfterRender = `.mine .row[data-id="${CSS.escape(id)}"] .delete`;
     }
   }
 
   /** The answer to "Open which copy?". The dashboard's version is opened over
    *  the private copy's id with unsaved changes: nothing is written until the
-   *  user's next Save, and Discard leaves the private copy as it was. */
+   *  user's next Save, Discard leaves the private copy as it was, and a forced
+   *  close never writes over it either (`overPrivate`, `forcedCloseCopy`). */
   private _openCopy(which: 'mine' | 'dashboard', p: { mine: PrivateDesign; dashboard: PrivateDesign }): void {
     this._prompt = undefined;
     this._promptReturn = null;
     if (which === 'mine') this._openDesign(p.mine);
-    else this._openDesign(p.dashboard, true);
+    else this._openDesign(p.dashboard, true, true);
   }
 
   private _confirmUnpublish(next: Config): void {

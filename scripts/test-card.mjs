@@ -4091,7 +4091,7 @@ try {
       let threw = false, gone;
       try { gone = await store.remove('eldra'); } catch { threw = true; }
       ok('…and remove does not throw', !threw);
-      eq('…and removed it from the account, and says it is gone', [h.value.designs, gone], [[], true]);
+      eq('…and removed it from the account, and says it is gone', [h.value.designs, gone], [[], { gone: true }]);
     }
     {
       for (const garbage of ['{not json', 'null', '[1,2]', '"text"', '{"version":1,"designs":"nope"}', '42']) {
@@ -4141,13 +4141,13 @@ try {
       const h = fakeHass({ version: 1, designs: [P('a', '2026-12-20T10:00:00Z'), P('b', '2026-12-20T10:00:00Z')] });
       const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('a', '2026-12-20T09:00:00Z'), P('c', '2026-12-20T09:00:00Z')] }));
       const store = ust.createUserStore(h, s);
-      eq('remove takes the id out of both places, and resolves true', [await store.remove('a'), h.value.designs.map(d => d.id), browserIds(s)], [true, ['b'], ['c']]);
+      eq('remove takes the id out of both places, and says it is gone', [await store.remove('a'), h.value.designs.map(d => d.id), browserIds(s)], [{ gone: true }, ['b'], ['c']]);
       h.failSet = true;
       let threw = false, gone;
       try { gone = await store.remove('b'); } catch { threw = true; }
       ok('remove never rejects when Home Assistant refuses', !threw);
-      eq('…it resolves false, and the account still holds it', [gone, h.value.designs.map(d => d.id)], [false, ['b']]);
-      eq('a design only this browser holds: no account write to refuse → true', [await store.remove('c'), browserIds(s)], [true, []]);
+      eq('…it says the account kept it, and the account still holds it', [gone, h.value.designs.map(d => d.id)], [{ gone: false, where: 'account' }, ['b']]);
+      eq('a design only this browser holds: no account write to refuse → gone', [await store.remove('c'), browserIds(s)], [{ gone: true }, []]);
     }
     {
       // The account refuses while this browser also has a copy: neither is
@@ -4155,19 +4155,28 @@ try {
       const h = fakeHass({ version: 1, designs: [P('bada', '2026-12-20T10:00:00Z')] }, { failSet: true });
       const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('bada', '2026-12-20T09:00:00Z')] }));
       const store = ust.createUserStore(h, s);
-      eq('account refused, a browser copy too → false, both kept', [await store.remove('bada'), h.value.designs.map(d => d.id), browserIds(s)], [false, ['bada'], ['bada']]);
+      eq('account refused, a browser copy too → not gone (account), both kept', [await store.remove('bada'), h.value.designs.map(d => d.id), browserIds(s)], [{ gone: false, where: 'account' }, ['bada'], ['bada']]);
       eq('…and it is still listed', ids(await store.list()), ['bada']);
     }
     {
-      // Home Assistant cannot be read: the list came from this browser alone.
-      const h = fakeHass(null, { failGet: true });
+      // Home Assistant cannot be read. The store cannot tell that from a
+      // browser with no Home Assistant at all (both are a rejected callWS), and
+      // the account may hold the design: nothing is touched, and it is not gone.
+      const h = fakeHass({ version: 1, designs: [P('vafri', '2026-12-20T10:00:00Z')] }, { failGet: true });
       const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
       const store = ust.createUserStore(h, s);
-      eq('account unreadable: what this browser holds is removed → true', [await store.remove('vafri'), browserIds(s)], [true, []]);
+      eq('account unreadable → not gone (account); the browser copy is left too',
+        [await store.remove('vafri'), browserIds(s), h.value.designs.map(d => d.id)], [{ gone: false, where: 'account' }, ['vafri'], ['vafri']]);
       const s2 = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
       const store2 = ust.createUserStore(fakeHass(null), s2);
       s2.failSet = true;
-      eq('the browser copy cannot be written → false', [await store2.remove('vafri'), browserIds(s2)], [false, ['vafri']]);
+      eq('the browser copy cannot be written → not gone (browser)', [await store2.remove('vafri'), browserIds(s2)], [{ gone: false, where: 'browser' }, ['vafri']]);
+      const s3 = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-20T09:00:00Z')] }));
+      eq('an id that is not a string → not gone, nothing touched',
+        [await ust.createUserStore(fakeHass(null), s3).remove(7), browserIds(s3)], [{ gone: false, where: 'browser' }, ['vafri']]);
+      eq('deleteFailedText: an account refusal, or an account that could not be read',
+        ush.deleteFailedText('account'), 'Could not delete it from your account. Try again.');
+      eq('deleteFailedText: this browser could not let it go', ush.deleteFailedText('browser'), 'Could not delete it. Try again.');
     }
     {
       // Review focus 4: publish, then cancel the dashboard's edit dialog.
@@ -4316,6 +4325,25 @@ try {
         ush.forcedCloseCopy({ dirty: false, id: 'ljos', design: d }, T) === undefined
         && ush.forcedCloseCopy({ dirty: true, design: d }, T) === undefined
         && ush.forcedCloseCopy({ dirty: true, id: 'ljos' }, T) === undefined);
+
+      // The dashboard's version opened over a private copy that differs, not
+      // saved yet: neither copy may be lost.
+      const over = { dirty: true, id: 'ljos', design: d, publishedAs: 'ljos', overPrivate: true };
+      eq('over the private copy, untouched → nothing (the private copy stays as it was)',
+        ush.forcedCloseCopy({ ...over, edited: false, taken: ['ljos'] }, T), undefined);
+      const edited = { ...d, name: 'Ljós', root: { type: 'text', role: 'name' } };
+      const c = ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'] }, T);
+      eq('over the private copy, edited → a new private design: fresh id, "(unsaved copy)" name, not published',
+        c, { id: 'ljos_unsaved_copy', design: { ...edited, name: 'Ljós (unsaved copy)' }, updated: T });
+      ok('…the old copy\'s id is not reused, and the edited design is not changed in place', c.id !== 'ljos' && edited.name === 'Ljós');
+      eq('…the fresh id avoids private ids, published-as ids and dashboard ids alike',
+        ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos', 'ljos_unsaved_copy', 'ljos_unsaved_copy_2', 'ljos_unsaved_copy_3'] }, T).id,
+        'ljos_unsaved_copy_4');
+      eq('…and the open id is avoided even when the caller left it out of taken',
+        ush.forcedCloseCopy({ ...over, id: 'ljos_unsaved_copy', design: edited, edited: true, taken: [] }, T).id, 'ljos_unsaved_copy_2');
+      eq('after the first Save (no longer over the private copy) → the ordinary rule',
+        ush.forcedCloseCopy({ ...over, overPrivate: false, design: edited, edited: true, taken: ['ljos'] }, T),
+        { id: 'ljos', design: edited, updated: T, publishedAs: 'ljos' });
     }
     // Each choice round-trips through setUseOn.
     const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
