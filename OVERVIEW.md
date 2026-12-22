@@ -327,7 +327,11 @@ src/
                         layout (`narrow`) the tile block comes first and is
                         sticky (at most 40dvh), then the tab strip (role
                         tablist; Left / Right / Home / End; Alt+Arrow stays
-                        the part moves'), then the chosen panel; Parts is two
+                        the part moves') under a handle (a full-width button:
+                        a tap or a 24 px drag down hides every panel, the
+                        tile block then filling the room above the strip;
+                        a tap, a drag up or a tab opens them), then the
+                        chosen panel; Parts is two
                         columns, where a finger swipe scrolls, a tap adds and a
                         part drags only after a 350 ms hold (partPress; a
                         non-passive touchmove then stops the scroll, so it can
@@ -508,7 +512,11 @@ src/
                         another design starts on Parts; crossing 700 px keeps
                         it), moreFade (which edge of the top bar's scrolling
                         second line fades), tabByKey (never with Alt,
-                        Ctrl or Meta), panelShown, liveAllowed,
+                        Ctrl or Meta), panelShown, liveAllowed (both told
+                        whether the panels are collapsed), sheetAfter and
+                        handleGesture (the handle: a tap toggles, a drag of
+                        SHEET_DRAG, 24 px, collapses or opens, a tab or
+                        another design opens, leaving narrow clears it),
                         fieldScrollDelta (a focused field between the sticky
                         tile and the keyboard), and what a press on a part in
                         Parts is: partPress (a finger in the phone layout

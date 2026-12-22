@@ -171,6 +171,12 @@ export const designerStyles = css`
   }
   dialog.narrow .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 0; }
   dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
+  /* Panels collapsed under the handle: nothing scrolls here; the workbench
+     fills the body, its tile block taking the room above the tab strip. The
+     bottom padding stays, so the strip clears a phone's navigation bar even
+     where the page is drawn under it with no safe-area inset. */
+  dialog.narrow .workbench.collapsed { overflow: hidden; }
+  dialog.narrow .workbench.collapsed > hdd-dz-workbench { flex: 1 1 auto; min-height: 0; }
 
   /* ── use on ── */
   .useon-wrap { position: relative; }
@@ -329,7 +335,7 @@ export const workbenchStyles = css`
   }
   :host([narrow]) .palette, :host([narrow]) .side { border: 0; }
   /* The workbench sets --dz-stage-h to the tile block's height (+ 8 px). */
-  :host([narrow]) :is(.palette, .side, .tabs) :is(button, input, select) { scroll-margin-top: var(--dz-stage-h, 0px); }
+  :host([narrow]) :is(.palette, .side, .tabs) :is(button, input, select), :host([narrow]) .sheet-handle { scroll-margin-top: var(--dz-stage-h, 0px); }
   :host([narrow]) .palette ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   :host([narrow]) .palette li + li { margin-top: 0; }
   /* A finger on a part scrolls the list (pan-y); it drags a part only after a
@@ -340,6 +346,22 @@ export const workbenchStyles = css`
   :host([narrow]) .outline .node { min-height: 40px; }
   :host([narrow]) .crumb { min-height: 40px; }
   .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
+  /* The handle over the tab strip: a full-width button with a pill line in it.
+     A finger on it drags (touch-action: none), it does not scroll the page. */
+  .sheet-handle {
+    display: flex; align-items: center; justify-content: center; width: 100%; height: 20px; min-height: 20px; padding: 0;
+    background: var(--s1); border: 0; border-top: 1px solid var(--border2); border-radius: 0; touch-action: none; cursor: grab;
+  }
+  .sheet-handle::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: var(--t2); }
+  .sheet-handle:hover:not(:disabled) { background: var(--s2); }
+  .sheet-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* Collapsed: the panels are hidden; the tile block, no longer sticky or
+     capped, takes the height above the strip and scrolls inside itself, and
+     the strip sits at the bottom, above the shell's reserve for the phone's
+     navigation bar. */
+  :host([narrow][collapsed]) .bench { display: flex; flex-direction: column; min-height: 0; }
+  :host([narrow][collapsed]) .stage { position: static; max-height: none; flex: 1 1 auto; min-height: 0; border-bottom: 0; }
+  :host([narrow][collapsed]) .sheet-bar { flex: 0 0 auto; background: var(--s1); }
   .tabs [role='tab'] {
     flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px;
     background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--t2);

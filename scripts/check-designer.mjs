@@ -32,6 +32,10 @@
  *                            design at 1280×800 after Power value was added to
  *                            its line ({v} ''), and on a phone (412×915) after
  *                            Row, Power value and Energy value ({v} '-phone')
+ *   npm run check:designer -- --sheet-shot <name{v}.png>
+ *                            also save the phone (412×915, layout view on) with
+ *                            that design on Parts ({v} '') and with the panels
+ *                            hidden by the handle ({v} '-collapsed')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -106,6 +110,7 @@ const LOOK_SHOT = opt('--look-shot');
 const TILE_SHOT = opt('--tile-shot');
 const LIST_SHOT = opt('--list-shot');
 const LAYOUT_SHOT = opt('--layout-shot');
+const SHEET_SHOT = opt('--sheet-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -3682,6 +3687,150 @@ try {
   check('nothing on this page made a service call', (await actuations(ln)).length === 0);
   check('no uncaught exception on the page', ln.errors.length === 0, JSON.stringify(ln.errors));
   await ln.close();
+  }
+  {
+  // ── the phone's panel sheet: its handle, collapsed and open ──
+  section('phone (412 × 915, touch): the handle over the tab strip, tapped, dragged and pressed');
+  const sp = await newPage('dist', CONFIG, [412, 915], false, 'module', 'unset');
+  await sp.phone();
+  await openDesigner(sp);
+  await click(sp, R, '.new-design');
+  await setInput(sp, R, '#dz-new-name', 'Rofi');
+  await click(sp, R, '.pill[data-kind="relay"]');
+  await click(sp, R, '.create');
+  await sleep(300); await sp.evaluate(settle);
+  const tapS = async (id) => { await sp.touch.tap(await centre(sp, `${WR}.querySelector('[data-part="${id}"]')`)); await sp.evaluate(settle); };
+  await tapS('row');
+  await tapS('value-power');
+  await tapS('value-energy');
+  await sp.evaluate(`(() => { ${SCROLLER}?.scrollTo(0, 0); return 1; })()`);
+  await sleep(200); await sp.evaluate(settle);
+  if (SHEET_SHOT) { await sp.shot(SHEET_SHOT.replace('{v}', '')); console.log(`(sheet screenshot saved to ${SHEET_SHOT.replace('{v}', '')})`); }
+  const HANDLE = `${WR}.querySelector('.sheet-handle')`;
+  const sheet = () => sp.evaluate(`(() => { const w = ${WR}; const h = w.querySelector('.sheet-handle'); const st = w.querySelector('.stage');
+    const strip = w.querySelector('.sheet-bar') ?? w.querySelector('.tabs'); const tabs = w.querySelector('.tabs'); const dlg = ${R}.querySelector('dialog');
+    const rb = (e) => e ? e.getBoundingClientRect() : null; const hr = rb(h);
+    return { handle: h ? { h: hr.height, w: hr.width, l: hr.left, label: h.getAttribute('aria-label'), exp: h.getAttribute('aria-expanded'), ctl: h.getAttribute('aria-controls'), tag: h.tagName } : null,
+      tabsW: rb(tabs)?.width ?? 0, tabsL: rb(tabs)?.left ?? 0, stageH: rb(st).height, stageMax: getComputedStyle(st).maxHeight, stripBottom: rb(strip).bottom,
+      dlgBottom: rb(dlg).bottom, vh: innerHeight, vw: innerWidth, doc: document.documentElement.scrollWidth, wbW: ${WB}.getBoundingClientRect().right,
+      reserve: parseFloat(getComputedStyle(${R}.querySelector('.workbench')).paddingBottom) }; })()`);
+  const panels = () => sp.evaluate(PANELS);
+  const s0 = await sheet();
+  check('a handle over the tab strip: a button, at least 20 px tall, the strip\'s full width',
+    !!s0.handle && s0.handle.tag === 'BUTTON' && s0.handle.h >= 20 && Math.abs(s0.handle.w - s0.tabsW) <= 1 && Math.abs(s0.handle.l - s0.tabsL) <= 1, JSON.stringify(s0));
+  check('…open: named "Hide panel", aria-expanded true, controlling the panels',
+    s0.handle?.label === 'Hide panel' && s0.handle?.exp === 'true' && /dz-panel-parts/.test(s0.handle?.ctl ?? '') && /dz-panel-settings/.test(s0.handle?.ctl ?? ''), JSON.stringify(s0.handle));
+  const handleAt = () => centre(sp, HANDLE);
+  await sp.touch.tap(await handleAt());
+  await sp.evaluate(settle);
+  const s1 = await sheet(), p1 = await panels();
+  check('a tap collapses: every panel hidden, "Show panel", aria-expanded false',
+    !p1.parts && !p1.outline && !p1.settings && !p1.preview && s1.handle?.label === 'Show panel' && s1.handle?.exp === 'false', JSON.stringify({ p1, h: s1.handle }));
+  check('…the strip sits at the bottom, above the same reserve for a phone\'s navigation bar as when open (56 px + at least 16)',
+    s1.reserve >= 72 && Math.abs(s1.dlgBottom - s1.reserve - s1.stripBottom) <= 2 && s1.dlgBottom <= s1.vh + 0.5, JSON.stringify(s1));
+  // What a finger at the reserve would press: the element under it, through every shadow root.
+  const under = await sp.evaluate(`(() => { const x = innerWidth / 2, y = ${s1.dlgBottom} - 10; let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) { const n = el.shadowRoot.elementFromPoint(x, y); if (!n || n === el) break; el = n; }
+    return { tag: el?.tagName ?? null, cls: el?.className ?? null, pressable: !!el?.closest?.('button, [role="tab"], input, select, a') }; })()`);
+  check('…and the reserve is background, nothing to press', !under.pressable, JSON.stringify(under));
+  check('…the tile block is taller than before and no longer capped, and nothing scrolls sideways',
+    s1.stageH > s0.stageH + 50 && s1.stageMax === 'none' && s1.doc <= s1.vw && s1.wbW <= s1.vw + 0.5, JSON.stringify({ s0, s1 }));
+  if (SHEET_SHOT) { await sp.shot(SHEET_SHOT.replace('{v}', '-collapsed')); console.log(`(collapsed sheet screenshot saved to ${SHEET_SHOT.replace('{v}', '-collapsed')})`); }
+  await chooseTab(sp, 'outline');
+  const p2 = await panels();
+  check('a tab tapped while collapsed opens the panel on that tab', p2.outline && !p2.parts && JSON.stringify(p2.selected) === '["outline"]'
+    && (await sheet()).handle?.exp === 'true', JSON.stringify(p2));
+  const dragHandle = async (dy) => { const a = await handleAt(); await sp.touch.drag(a, { x: a.x, y: a.y + dy }, 8); await sp.evaluate(settle); return (await sheet()).handle?.exp; };
+  check('a finger dragged down 10 px on the handle does nothing (not a tap either)', (await dragHandle(10)) === 'true');
+  check('…down 30 px collapses', (await dragHandle(30)) === 'false');
+  check('…down 30 px again leaves it collapsed', (await dragHandle(30)) === 'false');
+  check('…up 30 px opens it', (await dragHandle(-30)) === 'true');
+  check('…and up 30 px again leaves it open', (await dragHandle(-30)) === 'true');
+  // The same by mouse: only the primary button presses the handle.
+  const mouseDrag = async (dy, button = 'left') => {
+    const a = await handleAt(); const b = button === 'left' ? { button: 'left', buttons: 1 } : { button: 'right', buttons: 2 };
+    await sp.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y, button: 'none', buttons: 0 });
+    await sp.S('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, ...b, clickCount: 1 });
+    for (let i = 1; i <= 6; i++) await sp.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a.x, y: a.y + dy * i / 6, ...b });
+    await sleep(60);
+    await sp.S('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: a.y + dy, button: b.button, buttons: 0, clickCount: 1 });
+    await sleep(200); await sp.evaluate(settle);
+    return (await sheet()).handle?.exp;
+  };
+  check('a mouse dragged down 10 px on the handle changes nothing', (await mouseDrag(10)) === 'true');
+  check('…down 30 px collapses, and the click after the drag does not open it again', (await mouseDrag(30)) === 'false');
+  await sp.clickAt(await handleAt()); await sp.evaluate(settle);
+  check('…a plain mouse click opens it', (await sheet()).handle?.exp === 'true');
+  check('…and a right-button drag of 30 px down changes nothing', (await mouseDrag(30, 'right')) === 'true');
+  await sp.evaluate(`(() => { ${HANDLE}.focus(); return 1; })()`);
+  await sp.key('Enter', 'Enter', 13); await sp.evaluate(settle);
+  const k1 = (await sheet()).handle;
+  await sp.key('Enter', 'Enter', 13); await sp.evaluate(settle);
+  const k2 = (await sheet()).handle;
+  check('Enter on the handle collapses, and again opens; aria-expanded follows',
+    k1?.exp === 'false' && k1?.label === 'Show panel' && k2?.exp === 'true' && k2?.label === 'Hide panel', JSON.stringify([k1, k2]));
+  const space = async () => {
+    await sp.S('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+    await sp.S('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await sp.evaluate(settle);
+  };
+  await space();
+  const k3 = (await sheet()).handle;
+  await space();
+  const k4 = (await sheet()).handle;
+  check('Space on the handle collapses, and again opens', k3?.exp === 'false' && k4?.exp === 'true', JSON.stringify([k3, k4]));
+  check('…focus stays on the handle, with a visible focus ring', await sp.evaluate(`(() => { const a = ${DEEP}; return a?.classList.contains('sheet-handle')
+    && getComputedStyle(a).outlineStyle !== 'none' && parseFloat(getComputedStyle(a).outlineWidth) >= 1; })()`));
+  // Parts scrolled to its end, then Shift+Tab back up to the handle: focus
+  // must not land under the sticky tile block.
+  await chooseTab(sp, 'parts');
+  await sp.evaluate(`(() => { [...${WR}.querySelectorAll('.palette .part')].at(-1).focus(); return 1; })()`);
+  await sp.evaluate(settle);
+  const scrolledDown = await sp.evaluate(`(${SCROLLER})?.scrollTop ?? 0`);
+  for (let i = 0; i < 80 && !(await sp.evaluate(`${DEEP}?.classList.contains('sheet-handle') ?? false`)); i++) await sp.key('Tab', 'Tab', 9, 8);
+  await sp.evaluate(settle);
+  const fh = await sp.evaluate(`(() => { const a = ${DEEP}; const st = ${WR}.querySelector('.stage').getBoundingClientRect();
+    return { on: a?.classList.contains('sheet-handle') ?? false, top: a?.getBoundingClientRect().top ?? null, stageBottom: st.bottom }; })()`);
+  check('Shift+Tab from the end of Parts reaches the handle, and it is not under the sticky tile', scrolledDown > 0 && fh.on && fh.top >= fh.stageBottom - 1,
+    JSON.stringify({ scrolledDown, fh }));
+  await chooseTab(sp, 'settings');
+  await sp.evaluate(`(() => { const f = ${SET}.querySelector('input, select, button'); f.focus(); return 1; })()`);
+  const inSet = await sp.evaluate(`(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) { if (a.tagName === 'HDD-DZ-SETTINGS') return true; a = a.shadowRoot.activeElement; } return false; })()`);
+  // Collapse without the pointer or keys touching the handle (they would focus it).
+  await sp.evaluate(`(() => { ${WB}.dispatchEvent(new CustomEvent('hdd-dz-tab', { detail: { event: { kind: 'sheet-tap' } }, bubbles: true, composed: true })); return 1; })()`);
+  await sp.evaluate(settle);
+  check('focus in Settings, then collapsed: focus moves to the handle', inSet && await sp.evaluate(`${DEEP}?.classList.contains('sheet-handle') ?? false`) && (await sheet()).handle?.exp === 'false',
+    JSON.stringify({ inSet, at: await sp.evaluate(`${DEEP}?.className ?? null`) }));
+  await sp.touch.tap(await handleAt()); await sp.evaluate(settle);
+  check('…opening again leaves focus where it was (the handle)', await sp.evaluate(`${DEEP}?.classList.contains('sheet-handle') ?? false`) && (await sheet()).handle?.exp === 'true');
+  check('…and the tile block\'s measured height is the open block\'s again', await sp.evaluate(`(() => { const h = parseFloat(${WB}.style.getPropertyValue('--dz-stage-h'));
+    return Math.abs(h - (Math.ceil(${WR}.querySelector('.stage').getBoundingClientRect().height) + 8)) <= 1; })()`));
+  await chooseTab(sp, 'preview');
+  await sp.evaluate(`(() => { ${PR}.querySelector('#dz-live').click(); return 1; })()`);
+  await sp.evaluate(settle);
+  const liveOn = await sp.evaluate(`({ on: ${PR}.querySelector('#dz-live').checked, inert: ${PCARD}.inert })`);
+  await sp.touch.tap(await handleAt()); await sp.evaluate(settle);
+  const liveOff = await sp.evaluate(`({ on: ${PR}.querySelector('#dz-live').checked, shown: ${PV}.shown, inert: ${PCARD}.inert })`);
+  check('Live controls on (the preview card not inert), then collapsed: Live controls goes off, the card is inert again, and no service call was made',
+    liveOn.on && liveOn.inert === false && !liveOff.on && liveOff.shown === false && liveOff.inert === true && (await actuations(sp)).length === 0, JSON.stringify({ liveOn, liveOff }));
+  const pressed = await sp.evaluate(`(() => { const t = ${PCARD}.shadowRoot.querySelector('.dz-toggle'); if (!t) return false; t.click();
+    t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); return true; })()`);
+  await sp.evaluate(settle);
+  check('…a toggle on the preview card pressed by script then calls nothing', pressed && (await actuations(sp)).length === 0, JSON.stringify({ pressed, calls: await actuations(sp) }));
+  const pw = (await rectsOf(sp, 'root.children.1.children.0'))[0];
+  await sp.touch.tap({ x: pw.x + pw.w / 2, y: pw.y + pw.h / 2 }); await sp.evaluate(settle);
+  const tt = await sp.evaluate(`({ sel: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null, tab: ${WB}.tab })`);
+  check('a tile tap while collapsed selects the part and picks Settings, but stays collapsed',
+    tt.sel === 'root.children.1.children.0' && tt.tab === 'settings' && (await sheet()).handle?.exp === 'false' && !(await panels()).settings, JSON.stringify(tt));
+  await sp.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 915, deviceScaleFactor: DPR, mobile: false });
+  await sleep(300); await sp.evaluate(settle);
+  check('at 1280 px wide there is no handle, and every panel shows', await sp.evaluate(`!${HANDLE}`) && Object.entries(await panels()).filter(([k]) => k !== 'selected').every(([, v]) => v));
+  await sp.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+  await sleep(300); await sp.evaluate(settle);
+  check('back at 412 px it is open again', (await sheet()).handle?.exp === 'true' && (await panels()).settings, JSON.stringify(await panels()));
+  check('nothing on this page made a service call', (await actuations(sp)).length === 0);
+  check('no uncaught exception on the page', sp.errors.length === 0, JSON.stringify(sp.errors));
+  await sp.close();
   }
 } finally {
   browser.close();

@@ -76,7 +76,13 @@
  * (`hdd-dz-tab`) and `tabAfter` decides: a tap that selects a part on the tile,
  * or a breadcrumb, shows Settings; adding a part keeps Parts. Left / Right, Home
  * and End move between tabs (`tabByKey`); Alt+Arrow is never the strip's, so it
- * still moves the selected part. When a settings field takes focus and the
+ * still moves the selected part. Over the strip, a handle (a button the
+ * strip's width) hides the panels and shows them again: a tap, Enter or Space,
+ * or a drag of 24 px down or up (`handleGesture`; the shell's `sheetAfter`
+ * decides, as for the tab). Collapsed (`collapsed`), the tile block fills the
+ * room above the strip; a tab pressed opens the panels on it, a tile tap
+ * still picks Settings without opening them, and focus in a panel as it
+ * collapses goes to the handle. When a settings field takes focus and the
  * on-screen keyboard opens (a `visualViewport` resize), the field is scrolled
  * into view, between the sticky tile and the keyboard (`fieldScrollDelta`).
  *
@@ -93,7 +99,7 @@
  * made from `design`.
  *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
- * `profiles` (the kinds the design is for), `narrow`, `tab`. Events (bubbling,
+ * `profiles` (the kinds the design is for), `narrow`, `tab`, `collapsed`. Events (bubbling,
  * composed): `hdd-dz-edit` — `detail: { design }`, the whole design after one
  * edit; `hdd-dz-tab` — `detail: { event }`, a `TabEvent`.
  *
@@ -122,7 +128,7 @@ import {
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
-  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, handleGesture, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
@@ -217,6 +223,8 @@ export class HddDzWorkbench extends LitElement {
   @property({ type: Boolean, reflect: true }) narrow = false;
   /** The phone layout's tab (the shell's state). */
   @property({ attribute: false }) tab: DzTab = 'parts';
+  /** Phone layout: the panels are hidden under the handle (the shell's `sheetAfter`). */
+  @property({ type: Boolean, reflect: true }) collapsed = false;
 
   @state() private _deviceId = '';
   /** The user chose `_deviceId` in the picker (`benchNeedsPick`). */
@@ -284,6 +292,12 @@ export class HddDzWorkbench extends LitElement {
 
   /** After an arrow key in the tab strip, focus this tab once it is chosen. */
   private _focusTab?: DzTab;
+  /** Focus was in a panel as it collapsed: put it on the handle once drawn. */
+  private _focusHandle = false;
+  /** A press on the handle: where it started, the furthest it went. */
+  private _handlePress?: { id: number; x0: number; y0: number; far: number };
+  /** The click after a handle drag is not a tap (`paletteClickAdds`). */
+  private _handleDragged = false;
   /** The settings field that has focus, scrolled into view when the keyboard opens. */
   private _field?: HTMLElement;
 
@@ -329,6 +343,9 @@ export class HddDzWorkbench extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    // Collapsing hides the panels; focus inside one (or in the shell's preview)
+    // goes to the handle rather than to nowhere. Opening does not move it.
+    if (changed.has('collapsed') && this.collapsed && this.narrow && this._focusInPanel()) this._focusHandle = true;
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
     if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
     // A chosen slot holds only on the design it was chosen on, or its own add's.
@@ -362,6 +379,10 @@ export class HddDzWorkbench extends LitElement {
       const btn = dir ? this.renderRoot.querySelector<HTMLButtonElement>(`.outline .moves [data-dir="${dir}"]`) : null;
       if (btn && btn.getAttribute('aria-disabled') !== 'true') btn.focus();
       else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+    }
+    if (this._focusHandle) {
+      this._focusHandle = false;
+      this.renderRoot.querySelector<HTMLElement>('.sheet-handle')?.focus();
     }
     if (this._focusTab && this._focusTab === this.tab) {
       this.renderRoot.querySelector<HTMLElement>(`[role="tab"][data-tab="${this._focusTab}"]`)?.focus();
@@ -992,7 +1013,7 @@ export class HddDzWorkbench extends LitElement {
     const note = paletteNote(this._roles);
     return html`
       <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
-        id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
+        id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow, this.collapsed)}>
         <h3 id="dz-parts-h">Parts</h3>
         <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
         ${this.narrow ? html`<p class="note parts-hint">Tap a part to add it, or hold and drag it onto the tile.</p>` : nothing}
@@ -1183,13 +1204,13 @@ export class HddDzWorkbench extends LitElement {
   private _renderSide(): TemplateResult {
     const sel = this._sel;
     const rows = outlineOf(this.design);
-    const narrow = this.narrow;
+    const narrow = this.narrow, shut = this.collapsed;
     return html`
       <section class="side" aria-label="Outline and settings"
-        ?hidden=${!panelShown('outline', this.tab, this.narrow) && !panelShown('settings', this.tab, this.narrow)}>
+        ?hidden=${!panelShown('outline', this.tab, narrow, shut) && !panelShown('settings', this.tab, narrow, shut)}>
         <div class="outline-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-outline' : nothing}
           aria-labelledby=${narrow ? 'dz-tab-outline' : nothing}
-          ?hidden=${!panelShown('outline', this.tab, narrow)}>
+          ?hidden=${!panelShown('outline', this.tab, narrow, shut)}>
         <h3 id="dz-outline-h">Outline</h3>
         <ul class="outline" aria-labelledby="dz-outline-h">
           ${rows.map(r => html`
@@ -1200,7 +1221,7 @@ export class HddDzWorkbench extends LitElement {
         </div>
         <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}
           aria-labelledby=${narrow ? 'dz-tab-settings' : nothing}
-          ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
+          ?hidden=${!panelShown('settings', this.tab, narrow, shut)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
@@ -1211,16 +1232,71 @@ export class HddDzWorkbench extends LitElement {
       </section>`;
   }
 
+  /** True while keyboard focus is in one of the panels: Parts, the outline,
+   *  the settings, or the shell's preview (another shadow root). */
+  private _focusInPanel(): boolean {
+    const here = (this.renderRoot as ShadowRoot).activeElement;
+    if (here?.closest('.palette, .side')) return true;
+    let a: Element | null = document.activeElement;
+    while (a) {
+      if (a.tagName === 'HDD-DZ-PREVIEW') return true;
+      a = a.shadowRoot?.activeElement ?? null;
+    }
+    return false;
+  }
+
+  // The handle over the tab strip: a tap (or Enter / Space, a click) toggles
+  // the panels; a drag says how far it went and `sheetAfter` decides.
+  private _onHandleDown = (e: PointerEvent): void => {
+    // The primary button of the primary pointer only: a right-button drag or
+    // a second finger does nothing.
+    if (e.button !== 0 || !e.isPrimary) return;
+    this._handleDragged = false;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    this._handlePress = { id: e.pointerId, x0: e.clientX, y0: e.clientY, far: 0 };
+  };
+
+  private _onHandleMove = (e: PointerEvent): void => {
+    const p = this._handlePress;
+    if (!p || p.id !== e.pointerId) return;
+    p.far = Math.max(p.far, Math.hypot(e.clientX - p.x0, e.clientY - p.y0));
+  };
+
+  private _onHandleUp = (e: PointerEvent): void => {
+    const p = this._handlePress;
+    if (!p || p.id !== e.pointerId) return;
+    this._handlePress = undefined;
+    const g = handleGesture(Math.max(p.far, Math.hypot(e.clientX - p.x0, e.clientY - p.y0)), e.clientY - p.y0);
+    if (g.kind === 'sheet-drag') { this._handleDragged = true; this._tabEvent(g); }
+  };
+
+  private _onHandleCancel = (): void => { this._handlePress = undefined; };
+
+  private _onHandleClick = (e: MouseEvent): void => {
+    const tap = paletteClickAdds(this._handleDragged, e.detail);
+    this._handleDragged = false;
+    if (tap) this._tabEvent({ kind: 'sheet-tap' });
+  };
+
   /** The phone layout's tab strip: one tab stop, arrows between the tabs. The
    *  Preview panel is the shell's, in another shadow root, so it has no
-   *  aria-controls; the shell labels it. */
+   *  aria-controls; the shell labels it. Above it, the handle that hides the
+   *  panels (all four, the preview by the shell) and shows them again. */
   private _renderTabs(): TemplateResult {
+    const open = !this.collapsed;
     return html`
+      <div class="sheet-bar">
+      <button type="button" class="sheet-handle" aria-expanded=${open ? 'true' : 'false'}
+        aria-controls="dz-panel-parts dz-panel-outline dz-panel-settings" aria-label=${open ? 'Hide panel' : 'Show panel'}
+        title=${open ? 'Hide panel' : 'Show panel'}
+        @pointerdown=${this._onHandleDown} @pointermove=${this._onHandleMove} @pointerup=${this._onHandleUp}
+        @pointercancel=${this._onHandleCancel} @click=${this._onHandleClick}></button>
       <div class="tabs" role="tablist" aria-label="Designer panels" @keydown=${this._onTabKey}>
         ${DZ_TABS.map(t => html`<button type="button" role="tab" id="dz-tab-${t.id}" data-tab=${t.id}
           aria-selected=${t.id === this.tab ? 'true' : 'false'} tabindex=${t.id === this.tab ? 0 : -1}
           aria-controls=${t.id === 'preview' ? nothing : `dz-panel-${t.id}`}
           @click=${() => this._tabEvent({ kind: 'choose', tab: t.id })}>${t.label}</button>`)}
+      </div>
       </div>`;
   }
 

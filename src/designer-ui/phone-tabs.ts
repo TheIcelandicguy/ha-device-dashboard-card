@@ -86,7 +86,9 @@ export type TabEvent =
   | { kind: 'add' }                         // a part was added from Parts (tap or drag)
   | { kind: 'removed' }                     // Settings' Remove part removed the selected part
   | { kind: 'open' }                        // another design was opened
-  | { kind: 'width'; narrow: boolean };     // the designer crossed 700 px
+  | { kind: 'width'; narrow: boolean }      // the designer crossed 700 px
+  | { kind: 'sheet-tap' }                   // the handle over the tab strip: a tap, Enter or Space
+  | { kind: 'sheet-drag'; dy: number };     // …a drag on it, `dy` px down (negative: up)
 
 const isTab = (t: unknown): t is DzTab => DZ_TABS.some(x => x.id === t);
 
@@ -125,9 +127,44 @@ export function tabByKey(tab: DzTab, key: string, mods: { alt?: boolean; ctrl?: 
   return undefined;
 }
 
-/** Whether a panel shows: always when wide; when narrow, only the chosen tab's. */
-export function panelShown(panel: DzTab, tab: DzTab, narrow: boolean): boolean {
-  return !narrow || panel === tab;
+/** Whether a panel shows: always when wide; when narrow, only the chosen tab's,
+ *  and none while the panels are collapsed under their handle. */
+export function panelShown(panel: DzTab, tab: DzTab, narrow: boolean, collapsed = false): boolean {
+  return !narrow || (!collapsed && panel === tab);
+}
+
+/** How far a drag on the handle must go, down or up, to collapse or open the panels. */
+export const SHEET_DRAG = 24;
+/** A press on the handle that moves less than this is a tap; from it, a drag. */
+export const SHEET_TAP_SLOP = 8;
+
+/**
+ * A finished press on the handle: a tap while it stayed within `SHEET_TAP_SLOP`
+ * (`far`, the furthest it went), else a drag that ended `dy` px down — which
+ * only counts from `SHEET_DRAG`, so a short drag does nothing and is never
+ * also a tap.
+ */
+export function handleGesture(far: number, dy: number): TabEvent {
+  return far < SHEET_TAP_SLOP ? { kind: 'sheet-tap' } : { kind: 'sheet-drag', dy };
+}
+
+/**
+ * Whether the phone layout's panels are collapsed after an event, leaving the
+ * tile block and the tab strip with its handle. A tap on the handle toggles; a
+ * drag of `SHEET_DRAG` or more down collapses and up opens; a tab pressed opens
+ * on that tab; another design opens; leaving the narrow layout clears it, so it
+ * is never remembered. Anything else — a tile tap that picks Settings, an add —
+ * leaves it as it is.
+ */
+export function sheetAfter(collapsed: boolean, ev: TabEvent): boolean {
+  switch (ev.kind) {
+    case 'sheet-tap': return !collapsed;
+    case 'sheet-drag': return ev.dy >= SHEET_DRAG ? true : ev.dy <= -SHEET_DRAG ? false : collapsed;
+    case 'choose': return false;
+    case 'open': return false;
+    case 'width': return ev.narrow ? collapsed : false;
+    default: return collapsed;
+  }
 }
 
 /**
@@ -232,6 +269,6 @@ export function moreFade(scrollLeft: number, clientWidth: number, scrollWidth: n
 
 /** Live controls may stay on only while the preview can be seen: a hidden
  *  preview must not keep switching real devices out of sight. */
-export function liveAllowed(tab: DzTab, narrow: boolean): boolean {
-  return panelShown('preview', tab, narrow);
+export function liveAllowed(tab: DzTab, narrow: boolean, collapsed = false): boolean {
+  return panelShown('preview', tab, narrow, collapsed);
 }

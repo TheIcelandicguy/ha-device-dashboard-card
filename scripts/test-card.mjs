@@ -5902,6 +5902,30 @@ try {
     }
     eq('Live controls may stay on only while the preview shows',
       [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
+
+    // The phone's panel sheet: the handle over the tab strip hides the panels.
+    eq('the handle\'s drag threshold and tap slop', [pt.SHEET_DRAG, pt.SHEET_TAP_SLOP], [24, 8]);
+    eq('sheetAfter: a tap toggles', [pt.sheetAfter(false, { kind: 'sheet-tap' }), pt.sheetAfter(true, { kind: 'sheet-tap' })], [true, false]);
+    eq('…a drag of 24 px or more down collapses, up opens; less does nothing',
+      [pt.sheetAfter(false, { kind: 'sheet-drag', dy: 24 }), pt.sheetAfter(false, { kind: 'sheet-drag', dy: 23 }), pt.sheetAfter(true, { kind: 'sheet-drag', dy: 30 }),
+        pt.sheetAfter(true, { kind: 'sheet-drag', dy: -24 }), pt.sheetAfter(true, { kind: 'sheet-drag', dy: -10 }), pt.sheetAfter(false, { kind: 'sheet-drag', dy: -30 })],
+      [true, false, true, false, true, false]);
+    eq('…a tab pressed opens it; another design opens it; a tile tap, an add or the outline leave it',
+      [pt.sheetAfter(true, { kind: 'choose', tab: 'outline' }), pt.sheetAfter(true, { kind: 'open' }), pt.sheetAfter(true, { kind: 'tile-tap', hit: true }),
+        pt.sheetAfter(true, { kind: 'crumb' }), pt.sheetAfter(true, { kind: 'add' }), pt.sheetAfter(true, { kind: 'outline' }), pt.sheetAfter(true, { kind: 'removed' })],
+      [false, false, true, true, true, true, true]);
+    eq('…leaving the narrow layout clears it; crossing into it keeps it open',
+      [pt.sheetAfter(true, { kind: 'width', narrow: false }), pt.sheetAfter(true, { kind: 'width', narrow: true }), pt.sheetAfter(false, { kind: 'width', narrow: true })],
+      [false, true, false]);
+    eq('the tab is not changed by the handle', [pt.tabAfter('outline', { kind: 'sheet-tap' }), pt.tabAfter('parts', { kind: 'sheet-drag', dy: 40 })], ['outline', 'parts']);
+    eq('handleGesture: under the slop a tap, from it a drag with its distance',
+      [pt.handleGesture(0, 0), pt.handleGesture(7, 5), pt.handleGesture(8, 3), pt.handleGesture(30, -30)],
+      [{ kind: 'sheet-tap' }, { kind: 'sheet-tap' }, { kind: 'sheet-drag', dy: 3 }, { kind: 'sheet-drag', dy: -30 }]);
+    eq('collapsed and narrow, no panel shows; wide, collapsed means nothing',
+      [pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', true, true)), pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', false, true))],
+      [[false, false, false, false], [true, true, true, true]]);
+    eq('…so the preview counts as hidden, and Live controls goes off',
+      [pt.liveAllowed('preview', true, true), pt.liveAllowed('preview', true, false), pt.liveAllowed('preview', false, true)], [false, true, true]);
   }
 
   console.log('\ndesigner wording — a design error under the tile');
