@@ -929,6 +929,23 @@ something is not saved.
   reached with Tab, and pressing it says why.
   A row, column, grid or Per channel block a move leaves empty goes with it, and
   every move is one undo.
+- **Show layout.** A checkbox beside the device picker, on until you turn it
+  off (this browser remembers which). The workbench tile then outlines every
+  Row, Column, Grid and Per channel block, with its name on its edge (*Grid · 2*
+  for a two-column grid), and draws a dashed **+** where the next part can go:
+  the end of a Row, the bottom of a Column, the next cell of a Grid, a new line
+  at the bottom of the tile, and once in each channel of a Per channel block.
+  To make room for them the workbench spaces the parts out a little, and says
+  so under the tile ("Layout view adds space between parts. Preview shows the
+  real tile."); the design itself, and what is saved or published, is never
+  changed by it. Press a **+** (or reach it with Tab after the tile and press
+  Enter) and the next parts you tap in Parts go there, one after another; a
+  part that cannot go there (Per channel inside a Per channel block) is greyed
+  out and says why when pressed. Selecting a part, Escape, or an undo that
+  changes that container lets go of it. A part dragged onto a **+** lands
+  there. While you drag a part, the outlines show even with the checkbox off,
+  and a container that cannot take the part is dimmed. On a phone the **+** is
+  at least 40 px.
 - **The look.** A selected part has a **Colour** — a text, a value, an icon, a
   Label, a bar, a switch or a slider — and a row, column, grid, Per channel
   block or Label inside the tile a **Background**: a row of swatches, *Theme default*, the six

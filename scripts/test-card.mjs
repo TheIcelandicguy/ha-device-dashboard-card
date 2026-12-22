@@ -6079,6 +6079,19 @@ try {
     eq('…a Row holding one', bm.slotRefusal(d, inEach, { type: 'row', children: [block] }), refusal);
     eq('…a plain value fits', bm.slotRefusal(d, inEach, { type: 'value', role: 'power' }), undefined);
     eq('…a Per channel block into a Row fits', bm.slotRefusal(d, { parent: 'root.children.0', index: 0 }, block), undefined);
+
+    // readLayoutView / writeLayoutView: the switch remembered in this browser
+    const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
+    const st = mem();
+    ok('nothing remembered: on', bm.readLayoutView(st) === true);
+    bm.writeLayoutView(st, false);
+    ok('turned off: remembered off, under its key', bm.readLayoutView(st) === false && st.m.get(bm.LAYOUT_VIEW_KEY) === '0');
+    bm.writeLayoutView(st, true);
+    ok('turned on again: remembered on', bm.readLayoutView(st) === true && st.m.get(bm.LAYOUT_VIEW_KEY) === '1');
+    const broken = { getItem: () => { throw new Error('no storage'); }, setItem: () => { throw new Error('no storage'); } };
+    ok('a storage that cannot be read: on, and no error', bm.readLayoutView(broken) === true);
+    ok('…nor written: no error', (() => { bm.writeLayoutView(broken, false); return true; })());
+    ok('no storage at all: on', bm.readLayoutView(undefined) === true);
   }
 
 } finally {

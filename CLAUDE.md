@@ -236,7 +236,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   interception on the test page (CDP `Fetch`, same-origin paths only, a control
   request first) must see no request for either, no inline style in the designer
   may hold `url(`, and the hex field shows the text with the reason; and a root
-  background from YAML is offered and cleared. A phone page drops the
+  background from YAML is offered and cleared. Every section runs with the
+  layout view remembered off but the last, which runs it on: a design with a Row,
+  a Grid and a Per channel block made once with the view off (the outline picks
+  the place) and once on (slots do), with Save, Update published copy and a
+  forced close storing the same JSON; the switch on with nothing remembered, the
+  labels and slots, a slot by click and by Tab + Enter, Escape, two taps filling
+  the Row, Per channel refused in a Per channel slot, a slot let go by an undo
+  and by a selection, a picker's draft keeping the spacing and committing one
+  step, a drag dimming the block and dropping on the Grid's slot, the marks
+  during a drag with the switch off, the choice kept across a reopen, and on a
+  phone 40 px slots within the screen. `--layout-shot <name{v}.png>` saves a new
+  relay design with the view on at 1280×800 (`{v}` '') and on a phone
+  (`-phone`). A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -430,7 +442,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (the device's room's columns, else the card's, else 3), `spanNote` and
   `spanBenchNote` (the line under the workbench tile for a width of 2 or more),
   and for the outline's buttons and announcements `removeButton`, `containerName`,
-  `addedText`, `movedText` and `removedText`.
+  `addedText`, `movedText` and `removedText`; and the layout view's
+  `layoutDraft`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
+  `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -916,6 +930,35 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   region, drawn quieter (`addedText` / `movedText` / `removedText`). A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
   selects the innermost part.
+- **The layout view draws a spaced-out copy; the design never has it.** "Show
+  layout" (`#dz-layout`, beside the device picker) is on unless this browser
+  remembers it off (`LAYOUT_VIEW_KEY`, `readLayoutView` / `writeLayoutView` in
+  `bench-model.ts`; no storage reads as on). While on, the workbench card draws
+  `layoutDraft(design)` — every container's padding and gap raised to
+  `LAYOUT_PAD` / `LAYOUT_GAP` and one `SLOT_STAND_IN` badge appended to it, real
+  paths unchanged — made once per design object (`_drawnDesign`, the colour
+  picker's `_draft` included). Only `benchConfig` sees it: `hdd-dz-edit`, the
+  history, Save, Publish and a forced close are made from `design`, and
+  `check:designer` compares their stored JSON with the same design made with
+  the view off. The overlay draws `layoutMarks(design, rects, rootRect)`: an
+  outline per container rect (`.lm`, shaded by depth, aria-hidden, the label on
+  the top edge, left at even depths and right at odd), and a slot button per
+  container rect (`.slot`, named by its label, after the tile in the tab order;
+  24 px, 40 px narrow or coarse, grown from the stand-in's start and kept on the
+  tile, `_placeSlot`). A stand-in's rect is never a part: `isSlotStandIn` keeps
+  it out of hit-testing (`_partRects`), and `boxesFor` drops it. A chosen slot
+  (`_slot`, with its container's child count) takes palette adds and moves on
+  by `slotAfterAdd`; it is let go by selecting a part (`_pick`, from the tile,
+  outline or breadcrumb), Escape, the switch going off, or the container's count
+  changing (undo, redo, a remove, a move). A palette part `slotRefusal` refuses
+  there is `aria-disabled` and says the reason, as the move buttons do. During a
+  drag the marks show with the switch off too (no stand-ins, so `layoutMarks`
+  places slots by geometry), and containers that would refuse the part are
+  dimmed (`_refusedByDrag`); a drop lands on a slot only with the switch on,
+  where each slot is its stand-in's own room (`_slotAt`), so a drag with it off
+  goes where `dropTarget` says, as before. Every `check:designer` section but the
+  layout view's mounts with the switch remembered off (`MOUNT`'s `layout`), so
+  `DESKTOP_RECTS` and the other measurements are of the real spacing.
 - **Drop targets in a grid and in a Per channel block are not a row's.** A grid
   wraps, so `dropTarget` judges it by line (`gridTarget` in `drop.ts`): cells
   overlapping vertically are one line, the nearest line by y is picked, then the gap

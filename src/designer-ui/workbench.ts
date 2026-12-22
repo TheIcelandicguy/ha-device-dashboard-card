@@ -80,6 +80,18 @@
  * on-screen keyboard opens (a `visualViewport` resize), the field is scrolled
  * into view, between the sticky tile and the keyboard (`fieldScrollDelta`).
  *
+ * Layout view ("Show layout", beside the device picker; on unless this browser
+ * remembers it off): the card draws `layoutDraft(design)`, spaced out with a
+ * stand-in at the end of every container, and the overlay draws `layoutMarks` —
+ * an outline and a label per container, and a "+" slot button where the next
+ * part can go. The stand-ins are never parts: not hit, not selected, not drop
+ * boxes. A chosen slot (`_slot`) takes palette adds and moves on after each;
+ * selecting a part, Escape, the switch going off or its container changing
+ * lets it go, and a palette part it refuses is `aria-disabled` and says why.
+ * During any drag the marks show, the switch off or not, and containers that
+ * cannot take the part are dimmed. Nothing spaced leaves this element: edits are
+ * made from `design`.
+ *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
  * `profiles` (the kinds the design is for), `narrow`, `tab`. Events (bubbling,
  * composed): `hdd-dz-edit` — `detail: { design }`, the whole design after one
@@ -104,9 +116,10 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
-  movedText, outlineOf, parentOf, indexOf, partMove, removeButton, removedText, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect,
-  type Direction, type MoveButton, type MoveDir,
+  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, layoutDraft,
+  layoutMarks, missingLine, moveButtons, movePart, movedText, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
+  sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
+  type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
   DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
@@ -180,6 +193,20 @@ function scrollParent(el: Element): HTMLElement | null {
 const contains = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
 
+/** A chosen add-here slot: the container, the gap, and the container's child
+ *  count when it was chosen (or last added to) — a different count means the
+ *  container changed under it (undo, redo, a remove or a move), and it is let go. */
+interface ChosenSlot { parent: string; index: number; count: number }
+
+/** This browser's storage, or none where it cannot be reached. */
+function browserStorage(): Storage | undefined {
+  try { return window.localStorage; } catch { return undefined; }
+}
+
+/** The least size, px, of an add-here slot's button: 24, or 40 for a finger. */
+const SLOT_MIN = 24;
+const SLOT_MIN_TOUCH = 40;
+
 export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) design?: TileDesign;
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -216,6 +243,20 @@ export class HddDzWorkbench extends LitElement {
   @state() private _draft?: TileDesign;
   /** Each theme colour as the tile is drawn with it, for the colour swatches. */
   @state() private _theme: Partial<Record<DesignToken, string>> = {};
+  /** The layout view's switch ("Show layout"), remembered in this browser. */
+  @state() private _layout = readLayoutView(browserStorage());
+  /** The add-here slot a palette tap adds at, while one is chosen. */
+  @state() private _slot?: ChosenSlot;
+  /** The overlay's own area, from its corner: the slots are kept inside it. */
+  @state() private _tileBox?: Rect;
+  /** The spaced-out copy the card draws, for the design it was made from. */
+  private _spaced?: { from: TileDesign; out: TileDesign };
+  /** The layout view's marks, for the design and rects they were made from. */
+  private _marks?: { design: TileDesign; rects: unknown; tile: unknown; out: { marks: LayoutMark[]; slots: LayoutSlot[] } };
+  /** Why each palette part cannot go at the chosen slot, for the design and slot. */
+  private _slotWhy?: { design: TileDesign; slot: ChosenSlot; why: Map<string, string | undefined> };
+  /** The containers a dragged part cannot go into, for the design and drag. */
+  private _dragRefuses?: { design: TileDesign; key: unknown; paths: Set<string> };
 
   /** The inert card the tile is drawn on (`syncCard`). */
   private _cs = newCardSync();
@@ -289,6 +330,8 @@ export class HddDzWorkbench extends LitElement {
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
     if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
+    // A chosen slot whose container went, or changed under it, is let go.
+    if (this._slot && changed.has('design') && !this._slotHolds(this.design, this._slot)) this._slot = undefined;
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -396,7 +439,7 @@ export class HddDzWorkbench extends LitElement {
    *  it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    const design = this._draft ?? this.design, id = this._deviceId;
+    const design = this._drawnDesign(), id = this._deviceId;
     const drawn = await syncCard(design && id ? host : null, this._cs, () => benchConfig(this.config, id, design!),
       { key: [design, this.config, id], hass: this.hass, again: !this._settled });
     if (!drawn) return;
@@ -408,6 +451,17 @@ export class HddDzWorkbench extends LitElement {
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
     }
+  }
+
+  /** What the tile draws: the design, or a colour picker's draft of it, and with
+   *  the layout view on a spaced-out copy of that (`layoutDraft`, made once per
+   *  design). Only the card sees it: edits, the history and every save are made
+   *  from `design`. */
+  private _drawnDesign(): TileDesign | undefined {
+    const d = this._draft ?? this.design;
+    if (!d || !this._layout) return d;
+    if (this._spaced?.from !== d) this._spaced = { from: d, out: layoutDraft(d) };
+    return this._spaced.out;
   }
 
   /** The theme's colours as the tile is drawn with them (its own accent
@@ -438,6 +492,96 @@ export class HddDzWorkbench extends LitElement {
     const vr = this._viewportRects();
     this._rects = vr.map(r => ({ path: r.path, rect: this._toOverlay(r.rect) }));
     this._drawn = vr.length > 0;
+    const o = this._overlay?.getBoundingClientRect();
+    const box = o ? { x: 0, y: 0, width: o.width, height: o.height } : undefined;
+    if (JSON.stringify(box) !== JSON.stringify(this._tileBox)) this._tileBox = box;
+  }
+
+  /** The drawn nodes that are parts of the design: not the layout view's stand-ins. */
+  private _partRects(): Array<{ path: string; rect: Rect }> {
+    const d = this.design;
+    return this._viewportRects().filter(r => !isSlotStandIn(d, r.path));
+  }
+
+  // ── the layout view ─────────────────────────────────────────────────────
+
+  /** Whether the outlines, labels and slots are drawn: the switch, or a drag. */
+  private get _marksShown(): boolean {
+    return this._layout || !!this._drag?.active;
+  }
+
+  /** The marks and slots for the rects drawn now (overlay coordinates). */
+  private _layoutNow(): { marks: LayoutMark[]; slots: LayoutSlot[] } {
+    const d = this.design!;
+    const m = this._marks;
+    if (m && m.design === d && m.rects === this._rects && m.tile === this._tileBox) return m.out;
+    const out = layoutMarks(d, this._rects, this._rootBox(this._rects) ?? this._tileBox);
+    this._marks = { design: d, rects: this._rects, tile: this._tileBox, out };
+    return out;
+  }
+
+  /** The tile's own column as drawn: the "new line" slot spans its width, which
+   *  is the card's tile, not the wider area around it. */
+  private _rootBox(rects: ReadonlyArray<{ path: string; rect: Rect }>): Rect | undefined {
+    return rects.find(r => r.path === 'root')?.rect;
+  }
+
+  /** The child count of the container at `parent`, or -1 when it is not one. */
+  private _countAt(d: TileDesign | undefined, parent: string): number {
+    const n = d ? nodeAt(d, parent) : undefined;
+    return isContainer(n) ? (n!.children ?? []).length : -1;
+  }
+
+  /** True while the chosen slot's container is there and unchanged in size. */
+  private _slotHolds(d: TileDesign | undefined, s: ChosenSlot): boolean {
+    return slotStillThere(d, s) && this._countAt(d, s.parent) === s.count;
+  }
+
+  private _onLayoutSwitch = (e: Event): void => {
+    this._layout = (e.target as HTMLInputElement).checked;
+    writeLayoutView(browserStorage(), this._layout);
+    if (!this._layout) this._slot = undefined;
+  };
+
+  /** A slot pressed (tap, click or Enter): the next palette part goes there. */
+  private _chooseSlot(s: LayoutSlot): void {
+    this._slot = { parent: s.parent, index: s.index, count: this._countAt(this.design, s.parent) };
+  }
+
+  /** Select a part from the tile, the outline or the breadcrumb: a chosen slot is let go. */
+  private _pick(path: string | undefined): void {
+    this._selected = path;
+    this._slot = undefined;
+  }
+
+  /** Why a palette part cannot go at the chosen slot (`slotRefusal`), or undefined. */
+  private _slotRefusal(item: PaletteItem): string | undefined {
+    const d = this.design, s = this._slot;
+    if (!d || !s) return undefined;
+    if (this._slotWhy?.design !== d || this._slotWhy.slot !== s) this._slotWhy = { design: d, slot: s, why: new Map() };
+    const why = this._slotWhy.why;
+    if (!why.has(item.id)) why.set(item.id, slotRefusal(d, s, item.node));
+    return why.get(item.id);
+  }
+
+  /** The containers the part being dragged cannot go into: a refusal at their
+   *  end, or (a move) the part itself and what is inside it. */
+  private _refusedByDrag(): Set<string> {
+    const d = this.design, g = this._drag;
+    if (!d || !g?.active) return new Set();
+    const key = g.kind === 'new' ? g.item : g.from;
+    if (this._dragRefuses?.design === d && this._dragRefuses.key === key) return this._dragRefuses.paths;
+    const node = g.kind === 'new' ? g.item?.node : g.from ? nodeAt(d, g.from) : undefined;
+    const paths = new Set<string>();
+    if (node) {
+      for (const r of this._rects) {
+        if (paths.has(r.path) || !isContainer(nodeAt(d, r.path))) continue;
+        if (g.kind === 'move' && g.from && withinPath(r.path, g.from)) { paths.add(r.path); continue; }
+        if (slotRefusal(d, { parent: r.path, index: this._countAt(d, r.path) }, node)) paths.add(r.path);
+      }
+    }
+    this._dragRefuses = { design: d, key, paths };
+    return paths;
   }
 
   // ── edits ───────────────────────────────────────────────────────────────
@@ -491,8 +635,23 @@ export class HddDzWorkbench extends LitElement {
 
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
-    const t = this._addTarget();
-    if (this._commit(insertPart(this.design, t.parent, t.index, item.node), undefined, added)) this._tabEvent({ kind: 'add' });
+    // A chosen slot takes it over the usual place; one that refuses it says why.
+    if (this._slot && !this._slotHolds(this.design, this._slot)) this._slot = undefined;
+    const t = this._slot ?? this._addTarget();
+    this._addAt(t.parent, t.index, item.node);
+  }
+
+  /** Add a part at a gap; when that gap is the chosen slot's, the slot moves on
+   *  to the gap after it (`slotAfterAdd`), so the next tap goes after this part. */
+  private _addAt(parent: string, index: number, node: DesignNode): void {
+    const d = this.design!, s = this._slot;
+    const r = insertPart(d, parent, index, node);
+    if (!this._commit(r, undefined, added)) return;
+    if (r.ok && r.path !== undefined && s && s.parent === parent && s.index === index) {
+      const next = slotAfterAdd(r.design, s, r.path);
+      this._slot = { ...next, count: this._countAt(r.design, parent) };
+    }
+    this._tabEvent({ kind: 'add' });
   }
 
   private _deleteSelected(): boolean {
@@ -601,7 +760,7 @@ export class HddDzWorkbench extends LitElement {
   /** The smallest drawn node under a viewport point. */
   private _hit(x: number, y: number): string | undefined {
     let best: { path: string; a: number } | undefined;
-    for (const r0 of this._viewportRects()) {
+    for (const r0 of this._partRects()) {
       const r = { path: r0.path, rect: this._target(r0.path, r0.rect) };
       if (!contains(r.rect, x, y)) continue;
       const a = r.rect.width * r.rect.height;
@@ -683,9 +842,28 @@ export class HddDzWorkbench extends LitElement {
       const self = boxes.some(b => withinPath(b.path, d.from!) && contains(b.rect, x, y));
       // Over itself, the drop goes to whatever container is under the pointer —
       // itself or a part inside it — so the model says why that cannot be.
-      return { target: dropTarget({ x, y }, boxes, self ? undefined : d.from), self };
+      return { target: self ? dropTarget({ x, y }, boxes) : this._slotAt(x, y) ?? dropTarget({ x, y }, boxes, d.from), self };
     }
-    return { target: dropTarget({ x, y }, boxes), self: false };
+    return { target: this._slotAt(x, y) ?? dropTarget({ x, y }, boxes), self: false };
+  }
+
+  /** The add-here slot under a viewport point, as a drop. Only with the layout
+   *  view on: then each slot is the room the card gave its stand-in, beside the
+   *  parts; during a drag with the switch off the slots are drawn over the
+   *  parts' edges and a drop there goes where `dropTarget` says, as before. */
+  private _slotAt(x: number, y: number): DropResult | null {
+    if (!this._layout || !this.design) return null;
+    const vr = this._viewportRects();
+    const o = this._overlay?.getBoundingClientRect();
+    const box = o ? { x: o.x, y: o.y, width: o.width, height: o.height } : undefined;
+    const s = layoutMarks(this.design, vr, this._rootBox(vr)).slots.find(sl => contains(this._placeSlot(sl, box), x, y));
+    if (!s) return null;
+    const r = s.rect;
+    // A bar across a row's or a grid's gap; a line along the root's or a column's.
+    const axis = s.parent === 'root' ? 'column' : axisOf(nodeAt(this.design, s.parent));
+    const across = axis === 'row' || axis === 'grid';
+    const marker = across ? { x: r.x, y: r.y, width: 3, height: r.height } : { x: r.x, y: r.y, width: r.width, height: 3 };
+    return { parentPath: s.parent, index: s.index, marker };
   }
 
   private _onPointerMove = (e: PointerEvent): void => {
@@ -709,7 +887,7 @@ export class HddDzWorkbench extends LitElement {
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
       const label = d.kind === 'move' ? crumbsOf(this.design, d.from!).pop()?.label ?? '' : d.label;
       this._drag = { ...d, active: true, label };
-      if (d.kind === 'move') this._selected = d.from;
+      if (d.kind === 'move') this._pick(d.from);
     }
     const { target, self } = this._targetAt(d, e.clientX, e.clientY);
     this._overSelf = self;
@@ -726,7 +904,7 @@ export class HddDzWorkbench extends LitElement {
       // button's own click adds the part — unless a hold completed, which adds
       // nothing when it is let go without moving (`pressRelease`).
       if (d.kind === 'move') {
-        this._selected = this._pressHit;
+        this._pick(this._pressHit);
         this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
       } else if (pressRelease(this._pressState(d)) !== 'add') {
         this._suppressClick = true;
@@ -739,7 +917,7 @@ export class HddDzWorkbench extends LitElement {
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
     const before = this.design;
-    if (d.kind === 'new') { if (this._commit(insertPart(before, target.parentPath, target.index, d.item!.node), undefined, added)) this._tabEvent({ kind: 'add' }); }
+    if (d.kind === 'new') this._addAt(target.parentPath, target.index, d.item!.node);
     else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, target.parentPath));
   };
 
@@ -777,6 +955,13 @@ export class HddDzWorkbench extends LitElement {
       this._endDrag();
       return;
     }
+    if (e.key === 'Escape' && this._slot) {
+      // Lets go of the chosen slot; the next Escape reaches the shell.
+      e.stopPropagation();
+      e.preventDefault();
+      this._slot = undefined;
+      return;
+    }
     const t = e.composedPath()[0] as HTMLElement | undefined;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     // The outline row or crumb that had focus is redrawn for the new tree, so
@@ -812,15 +997,22 @@ export class HddDzWorkbench extends LitElement {
           const list = items.filter(i => i.group === g.id);
           return html`
             <h4>${g.label}</h4>
-            ${list.length ? html`<ul role="list">${list.map(i => html`
+            ${list.length ? html`<ul role="list">${list.map(i => {
+              // A part the chosen slot cannot take stays focusable, says why
+              // in its description, and says it again when pressed.
+              const no = this._slotRefusal(i);
+              return html`
               <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
-                data-part=${i.id} aria-describedby="dz-parts-help"
+                data-part=${i.id} aria-describedby=${no ? `dz-parts-help dz-why-part-${i.id}` : 'dz-parts-help'}
+                aria-disabled=${no ? 'true' : nothing}
                 title="Drag onto the tile, or press Enter to add it"
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
                 @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
-                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button></li>`)}</ul>`
+                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button>${no
+                  ? html`<span class="sr" id="dz-why-part-${i.id}">${no}</span>` : nothing}</li>`;
+            })}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
       </section>`;
@@ -837,6 +1029,8 @@ export class HddDzWorkbench extends LitElement {
             <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
           : html`<option value="">No device of this kind</option>`}
         </select>
+        <label class="layout-switch"><input type="checkbox" id="dz-layout" .checked=${this._layout}
+          @change=${this._onLayoutSwitch}>Show layout</label>
       </div>`;
   }
 
@@ -888,7 +1082,7 @@ export class HddDzWorkbench extends LitElement {
           <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = i === 0 ? undefined : c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
+              @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
@@ -897,6 +1091,7 @@ export class HddDzWorkbench extends LitElement {
               @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
               @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
               @lostpointercapture=${this._onLostCapture}>
+              ${this._marksShown && this.design ? this._renderLayout() : nothing}
               ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
               ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
             </div>
@@ -907,8 +1102,59 @@ export class HddDzWorkbench extends LitElement {
           in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
+        ${hasTile && this._layout ? html`<p class="note tile-status layout-note">Layout view adds space between parts. Preview shows the real tile.</p>` : nothing}
         <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
+  }
+
+  /**
+   * Where a slot's button is drawn and hit: its rect, grown to 24 px (40 px for
+   * a finger). It grows from the stand-in's start — along a row or a grid from
+   * its left edge, down a column from its top — into the room after the last
+   * part, rather than over it, and stays inside `box` (the overlay, in the same
+   * coordinates), so the page never scrolls sideways.
+   */
+  private _placeSlot(s: LayoutSlot, box?: Rect): Rect {
+    const touch = this.narrow || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    const least = touch ? SLOT_MIN_TOUCH : SLOT_MIN;
+    const r = s.rect;
+    const width = Math.max(r.width, least), height = Math.max(r.height, least);
+    const axis = s.parent === 'root' ? 'column' : axisOf(this.design ? nodeAt(this.design, s.parent) : undefined);
+    let x = axis === 'row' || axis === 'grid' ? r.x : r.x - (width - r.width) / 2;
+    let y = axis === 'column' ? r.y : r.y - (height - r.height) / 2;
+    if (box && width <= box.width) x = Math.min(Math.max(x, box.x), box.x + box.width - width);
+    if (box && height <= box.height) y = Math.min(Math.max(y, box.y), box.y + box.height - height);
+    return { x, y, width, height };
+  }
+
+  /**
+   * The layout view on the overlay: an outline round every row, column, grid and
+   * Per channel block, shaded by depth, with its name on its top edge (on the
+   * left at even depths, on the right at odd ones, so nested names do not sit on
+   * each other), and a dashed "+" button at each place the next part can go. The
+   * outlines are hidden from assistive technology — the outline list already
+   * names every container —; the slots are buttons named for their place, after
+   * the tile in the tab order. During a drag, a container that cannot take the
+   * part is dimmed, with its slot.
+   */
+  private _renderLayout(): TemplateResult {
+    const { marks, slots } = this._layoutNow();
+    const refused = this._refusedByDrag();
+    const chosen = this._slot;
+    const box = this._tileBox && { ...this._tileBox };
+    const place = (s: LayoutSlot): Rect => this._placeSlot(s, box);
+    return html`
+      ${marks.map(m => html`<div class="lm d${Math.min(m.depth, 3)} ${m.depth % 2 ? 'odd' : ''} ${refused.has(m.path) ? 'refuses' : ''}" aria-hidden="true"
+        data-path=${m.path} style="left:${m.rect.x}px;top:${m.rect.y}px;width:${m.rect.width}px;height:${m.rect.height}px"><span class="lm-label">${m.label}</span></div>`)}
+      ${slots.map(s => {
+        const r = place(s);
+        const on = !!chosen && chosen.parent === s.parent && chosen.index === s.index;
+        return html`<button type="button" class="slot ${on ? 'chosen' : ''} ${refused.has(s.parent) ? 'refuses' : ''}" data-parent=${s.parent} data-index=${s.index}
+          aria-label=${s.label} aria-pressed=${on ? 'true' : 'false'} title=${s.label}
+          style="left:${r.x}px;top:${r.y}px;width:${r.width}px;height:${r.height}px"
+          @pointerdown=${(e: PointerEvent) => e.stopPropagation()}
+          @click=${() => this._chooseSlot(s)}>+</button>`;
+      })}`;
   }
 
   /** Up, down, out, in and Remove under the selected outline row — the touch
@@ -947,7 +1193,7 @@ export class HddDzWorkbench extends LitElement {
           ${rows.map(r => html`
             <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
               style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
-              @click=${() => { this._selected = r.path; this._tabEvent({ kind: 'outline' }); }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
+              @click=${() => { this._pick(r.path); this._tabEvent({ kind: 'outline' }); }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
         </ul>
         </div>
         <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}

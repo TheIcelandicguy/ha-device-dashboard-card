@@ -306,6 +306,18 @@ src/
                         part's new path. A refused edit shows its reason for
                         4 s; a made one is said in the same polite status
                         (addedText, movedText, removedText).
+                        "Show layout" (on unless this browser remembers it
+                        off): the card draws layoutDraft(design), spaced out
+                        with a stand-in at the end of every container, and the
+                        overlay draws layoutMarks — container outlines with
+                        their names, and a "+" slot button per container. A
+                        chosen slot takes the next palette taps (slotAfterAdd);
+                        selecting a part, Escape or a change to its container
+                        lets it go; a part it refuses (slotRefusal) is
+                        aria-disabled and says why. The marks show during any
+                        drag, dimming containers that would refuse the part.
+                        Only the card sees the spaced copy: edits, the history
+                        and every save are made from the design.
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device

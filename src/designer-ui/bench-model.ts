@@ -1176,6 +1176,27 @@ export function slotAfterAdd(design: TileDesign, slot: { parent: string; index: 
   return { parent: slot.parent, index: Math.min(indexOf(addedPath) + 1, count) };
 }
 
+/** Where this browser remembers whether the layout view is on. */
+export const LAYOUT_VIEW_KEY = 'ha_device_dashboard_layout_view';
+
+/** Whether the layout view is on: what this browser remembered, else on. A
+ *  browser whose storage cannot be read gets on, and no error. */
+export function readLayoutView(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(LAYOUT_VIEW_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** Remember the layout view's switch in this browser; a storage that refuses
+ *  the write keeps nothing, and says nothing. */
+export function writeLayoutView(storage: Pick<Storage, 'setItem'> | undefined, on: boolean): void {
+  try {
+    storage?.setItem(LAYOUT_VIEW_KEY, on ? '1' : '0');
+  } catch { /* not remembered */ }
+}
+
 /** Why `node` cannot be added at `slot` — in the designer's words, as for a
  *  drop — or undefined when it can. */
 export function slotRefusal(design: TileDesign, slot: { parent: string; index: number }, node: DesignNode): string | undefined {
