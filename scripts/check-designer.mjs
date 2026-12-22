@@ -2103,6 +2103,31 @@ try {
       !('style' in (await nodeOf(VAL))) && (await cssOf(VAL, 'color')) === c0 && !(await lk.evaluate(`!!${SET}.querySelector('#dz-set-color-pick')`)),
       JSON.stringify([await nodeOf(VAL), await cssOf(VAL, 'color'), c0]));
 
+    // A picker closed without a `change` (dragged back to where it started, or
+    // cancelled): its draft must not stay on the tile.
+    const dragNoChange = async (focus) => {
+      await press(sw('color', 'custom'));
+      await lk.evaluate(`(async () => { window.__h0 = ${D}._history.current(); const i = ${SET}.querySelector('#dz-set-color-pick');
+        ${focus ? 'i.focus();' : ''}
+        for (const c of ['#204060', '#406080', '#a01030']) { i.value = c; i.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 16)); }
+        return 1; })()`);
+      await settledL();
+      return cssOf(VAL, 'color');
+    };
+    const noStep = () => lk.evaluate(`${D}._history.current() === window.__h0`);
+    const dragged1 = await dragNoChange(true);
+    await lk.evaluate(`(() => { ${SET}.querySelector('#dz-set-color-hex').focus(); return 1; })()`);   // the picker loses focus
+    await settledL();
+    check('picker inputs with no change, then the picker loses focus: the tile drops the draft and shows the colour from before; nothing written, no undo step',
+      dragged1 === 'rgb(160, 16, 48)' && (await cssOf(VAL, 'color')) === c0 && !('style' in (await nodeOf(VAL))) && await noStep(),
+      JSON.stringify([dragged1, await cssOf(VAL, 'color'), c0, await nodeOf(VAL)]));
+    const dragged2 = await dragNoChange(false);
+    await press(sw('color', ''));
+    check('picker inputs with no change, then Theme default (the colour already there): the tile shows the colour from before; nothing written, no undo step',
+      dragged2 === 'rgb(160, 16, 48)' && (await cssOf(VAL, 'color')) === c0 && !('style' in (await nodeOf(VAL))) && await noStep()
+      && (await lk.evaluate(`${sw('color', '')}.getAttribute('aria-pressed')`)) === 'true',
+      JSON.stringify([dragged2, await cssOf(VAL, 'color'), c0, await nodeOf(VAL)]));
+
     const w0 = await cssOf(VAL, 'fontWeight');
     await press(`${SET}.querySelector('#dz-set-weight')`, 'ArrowDown');
     await press(`${SET}.querySelector('#dz-set-weight')`, 'ArrowDown');

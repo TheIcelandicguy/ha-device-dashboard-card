@@ -681,7 +681,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the shell owns the history, so Ctrl+Z is the shell's. The one exception is a
   colour picker being dragged: the settings send each `input` as a patch marked
   `draft`, the workbench draws it on its card (`_draft`, dropped when the design
-  or the selection changes) and sends nothing, and the picker's `change` is the
+  or the selection changes, on any other patch — a swatch or the hex field always
+  sends one, even for the colour already there, and an unchanged design is not
+  an edit — and on `hdd-dz-draft-end`, sent when the picker loses focus, since a
+  picker dragged back to its start fires no `change`) and sends nothing, and the picker's `change` is the
   one edit and the one undo step. The picker's value is bound without `live`, or
   a render mid-drag would set it back. The colour swatches show the theme's
   colours as the workbench tile is drawn with them (`themeColours` over the

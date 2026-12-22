@@ -5,7 +5,8 @@
  *
  * A colour picker being dragged sends patches marked `draft`: the tile draws
  * the draft (`_draft`), nothing is sent, and the picker's `change` sends the one
- * edit. The settings' swatches show the theme's colours as this tile is drawn
+ * edit; any other patch, or `hdd-dz-draft-end` (the picker lost focus without a
+ * `change`), drops the draft. The settings' swatches show the theme's colours as this tile is drawn
  * with them (`themeColours`, read from the card's computed style).
  *
  * The tile is a real `<ha-device-dashboard>` — the element the card bundle
@@ -174,7 +175,8 @@ export class HddDzWorkbench extends LitElement {
   @state() private _refusal = '';
   /** A colour picker's value while it is dragged: drawn on the tile, never sent
    *  as an edit, so it is not an undo step. Dropped when the design or the
-   *  selection changes, and replaced by the one edit the picker's `change` makes. */
+   *  selection changes, on any other patch and when the picker loses focus
+   *  (`hdd-dz-draft-end`), and replaced by the one edit its `change` makes. */
   @state() private _draft?: TileDesign;
   /** Each theme colour as the tile is drawn with it, for the colour swatches. */
   @state() private _theme: Partial<Record<DesignToken, string>> = {};
@@ -473,6 +475,12 @@ export class HddDzWorkbench extends LitElement {
       this._focusDir = dir;
     }
   }
+
+  /** The colour picker lost focus: a draft left without a `change` goes. */
+  private _onDraftEnd = (e: Event): void => {
+    e.stopPropagation();
+    this._draft = undefined;
+  };
 
   private _onPatch = (e: Event): void => {
     const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
@@ -840,7 +848,8 @@ export class HddDzWorkbench extends LitElement {
           ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
-          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} @hdd-dz-patch=${this._onPatch}
+          @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;
   }

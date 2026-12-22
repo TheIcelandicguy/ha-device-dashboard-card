@@ -47,7 +47,8 @@
  * `change` (Enter or leaving it), not on every key. The colour picker sends
  * each `input` as a patch marked `draft`: the workbench draws it on the tile and
  * keeps it out of the history; its `change` sends the one patch that is the
- * undo step.
+ * undo step. When the picker loses focus, `hdd-dz-draft-end` tells the workbench
+ * to drop whatever draft is left (a picker closed without a `change`).
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
  * the design's kinds have), `inEach` (the node is inside a per-channel block),
@@ -275,11 +276,13 @@ export class HddDzSettings extends LitElement {
     this._custom = next;
   }
 
-  /** A swatch pick: Theme default or a theme colour. Closes Custom. */
+  /** A swatch pick: Theme default or a theme colour. Closes Custom. Always
+   *  sent, also when it is the colour already there: the workbench drops a
+   *  picker draft on any patch and writes nothing for an unchanged design. */
   private _pickColour(n: DesignNode, key: ColourKey, value: DesignColor | undefined): void {
     this._setCustom(key, false);
     this._colourError = { ...this._colourError, [key]: undefined };
-    if (n.style?.[key] !== value) this._patch(stylePatch(n, key, value));
+    this._patch(stylePatch(n, key, value));
   }
 
   /** The hex field: a refused value writes nothing and says why. */
@@ -287,7 +290,13 @@ export class HddDzSettings extends LitElement {
     const r = parseColour(raw);
     if (!r.ok) { this._colourError = { ...this._colourError, [key]: r.reason }; return; }
     this._colourError = { ...this._colourError, [key]: undefined };
-    if (n.style?.[key] !== r.value) this._patch(stylePatch(n, key, r.value));
+    this._patch(stylePatch(n, key, r.value));
+  }
+
+  /** The picker lost focus: whatever it drew without a `change` (a cancel, or a
+   *  drag back to where it started, which fires none) is dropped from the tile. */
+  private _endDraft(): void {
+    this.dispatchEvent(new CustomEvent('hdd-dz-draft-end', { detail: { path: this.path }, bubbles: true, composed: true }));
   }
 
   /** The native picker: every `input` a draft, the `change` the one edit. Its
@@ -327,7 +336,8 @@ export class HddDzSettings extends LitElement {
         ${open ? keyed(`${this.path} ${key}`, html`
           <div class="custom">
             <input type="color" id="dz-set-${key}-pick" aria-label="${label}: pick a colour" .value=${start}
-              @input=${(e: Event) => this._pickedColour(n, key, e, true)} @change=${(e: Event) => this._pickedColour(n, key, e, false)}>
+              @input=${(e: Event) => this._pickedColour(n, key, e, true)} @change=${(e: Event) => this._pickedColour(n, key, e, false)}
+              @blur=${() => this._endDraft()}>
             <input type="text" id="dz-set-${key}-hex" autocomplete="off" spellcheck="false" placeholder="#38d9c0"
               aria-label="${label}: hex colour" aria-invalid=${err ? 'true' : 'false'} aria-describedby=${err ? `dz-set-${key}-err` : nothing}
               .value=${kind === 'custom' ? String(v) : ''} @change=${(e: Event) => this._typedColour(n, key, (e.target as HTMLInputElement).value)}>
