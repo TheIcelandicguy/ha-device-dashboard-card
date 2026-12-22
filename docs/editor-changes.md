@@ -27,15 +27,18 @@ its switch selected, then at Width 2 (`npm run check:designer -- --tile-shot <na
   the room's columns adds *This room has 3 columns, so the tile is 3 wide here.*
   under the field (not in the shots).
 - **The breadcrumb's first step, *Tile*,** now clears the selection and so shows
-  these settings; the outline's *Tile* row still selects the tile's own column
-  (Direction, Gap, Align…), which no longer has a Background of its own.
+  these settings, and with nothing selected the breadcrumb reads *Tile* (marked
+  current; before, *Nothing selected*); the outline's *Tile* row still selects
+  the tile's own column (Direction, Gap, Align…), which no longer has a
+  Background of its own unless one was written in YAML.
 - **A switch's settings** gain **Shape**, under *Reads*: Switch, Round button,
-  Pill. A slider's gain **Thickness** after Min and Max (Default, Thin, Medium,
+  Pill (no Pill on an input button). A slider's gain **Thickness** after Min and Max (Default, Thin, Medium,
   Thick) — not in the shots, which select a switch.
 - **Width in columns 2 or more** (the last pair, `-wide`: the tile's own
   settings filled in and Width 2, against the same *nothing selected* before)
   changes three things. Under the workbench tile, which stays one column wide,
-  is the line *On the dashboard this tile is 2 columns wide. See Preview.* The
+  is the line *On the dashboard this tile is 2 columns wide. See Preview.*, in
+  the plain note colour, not amber. The
   preview switches to two columns and its **first tile spans both**, showing the
   width; the others draw the same design one column wide. Above them a plain
   caption says *The first tile shows the width. The others are one column wide

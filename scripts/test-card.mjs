@@ -4539,6 +4539,15 @@ try {
       eq('after the first Save (no longer over the private copy) → the ordinary rule',
         ush.forcedCloseCopy({ ...over, overPrivate: false, design: edited, edited: true, taken: ['ljos'] }, T),
         { id: 'ljos', design: edited, updated: T, publishedAs: 'ljos' });
+      // With the account unread, `taken` may lack ids the account holds: the
+      // fresh id gets New design's random suffix.
+      const unread = ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], accountRead: false, random: () => 0 }, T);
+      eq('…with the account unread, the fresh id gets four random characters (as New design\'s does), the name does not',
+        [unread?.id, unread?.design.name], ['ljos_unsaved_copy_aaaa', 'Ljós (unsaved copy)']);
+      eq('…and with it read (or not said), no suffix',
+        [ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], accountRead: true, random: () => 0 }, T).id,
+          ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], random: () => 0 }, T).id],
+        ['ljos_unsaved_copy', 'ljos_unsaved_copy']);
     }
     // Each choice round-trips through setUseOn.
     const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
@@ -5134,6 +5143,9 @@ try {
     const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
     eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);
     eq('crumbs of a path that is gone: none', bm.crumbsOf(vD, 'root.children.5'), []);
+    eq('breadcrumb: the selection\'s crumbs; with nothing selected (or a selection that is gone) the one crumb Tile, which stands for the Tile settings',
+      [bm.breadcrumb(vD, 'root.children.0.children.0').map(x => x.label), bm.breadcrumb(vD, undefined), bm.breadcrumb(vD, 'root.children.5'), bm.breadcrumb(undefined, undefined)],
+      [['Tile', 'Row', 'Power value'], [{ path: '', label: 'Tile' }], [{ path: '', label: 'Tile' }], []]);
     eq('outline: every node with its depth and label', bm.outlineOf(base).map(o => [o.path, o.depth, o.label]),
       [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
     eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
@@ -5316,7 +5328,7 @@ try {
     eq('…a hex, with or without #, lower-cased and written with #',
       ['#38d9c0', '38D9C0', '#ABC', 'abc', '#38D9C0FF', '#38d9c0 ', ' 38d9c0\t'].map(uc.parseColour),
       ['#38d9c0', '#38d9c0', '#abc', '#abc', '#38d9c0ff', '#38d9c0', '#38d9c0'].map(value => ({ ok: true, value })));
-    eq('…a half-typed, pasted or named colour is refused with the reason (Review Focus 4)',
+    eq('…a half-typed, pasted or named colour is refused with the reason',
       ['#1', '#12345', 'rgb(1,2,3)', 'red', '#0000', '##38d9c0', '#38d9c0;', '#38d9c0 x', 'var(--sc-accent)', 'url(x)', '#ggg'].map(uc.parseColour),
       Array(11).fill({ ok: false, reason: REASON }));
     eq('…whatever it accepts passes the validator', ['#38d9c0', '38D9C0', 'abc', '#00000000', 'muted'].every(s => dv.isDesignColor(uc.parseColour(s).value)), true);
@@ -5337,6 +5349,15 @@ try {
     eq('pickerHex: the native picker\'s #rrggbb for a custom colour (alpha dropped, #rgb spelled out), none for a token or unset',
       [uc.pickerHex('#38d9c0'), uc.pickerHex('#AbC'), uc.pickerHex('#38d9c080'), uc.pickerHex('accent'), uc.pickerHex(undefined)],
       ['#38d9c0', '#aabbcc', '#38d9c0', undefined, undefined]);
+    // What a swatch may draw: a design opened as it is can hold any string, and a
+    // swatch's colour becomes CSS — `url(…)` there would make the browser fetch it.
+    eq('swatchColour: a hex colour or a theme token is drawn; anything else, as no colour',
+      ['#abc', '#38D9C0', '#38d9c080', 'accent', 'ok'].map(uc.swatchColour)
+        .concat(['url(x)', 'url(/probe)', 'red', 'var(--x)', '#12345', '#38d9c0;background:url(x)', 'rgb(1,2,3)', '', ' #abc', 42, null, undefined, {}].map(uc.swatchColour)),
+      ['#abc', '#38D9C0', '#38d9c080', 'accent', 'ok', ...Array(13).fill(undefined)]);
+    eq('colourRefusal: the reason for a colour the designer cannot draw; nothing for unset, a token or a hex',
+      [uc.colourRefusal('url(/probe)'), uc.colourRefusal('red'), uc.colourRefusal(undefined), uc.colourRefusal('muted'), uc.colourRefusal('#38d9c0')],
+      [REASON, REASON, undefined, undefined, undefined]);
 
     eq('weightChoices: Normal, Medium, Bold on a text, a value and a Label; none elsewhere',
       ['text', 'value', 'badge', 'icon', 'row', 'toggle', 'bar'].map(type => bm.weightChoices({ type }).map(c => c.value + ':' + c.label).join()),
@@ -5365,15 +5386,16 @@ try {
     const iconOn = um.updateNode(L3({ type: 'column', children: [row] }), 'root.children.0.children.0', bm.iconPatch(row.children[0], true));
     eq('Show icon on a role-bound value validates', iconOn.ok && iconOn.design.root.children[0].children[0], { type: 'value', role: 'power', icon: true });
 
-    // Review Focus 5: a design saved by slice 2 gains no key from an edit it did not ask for.
+    // A design with none of the look's keys (colour, background, weight, icon)
+    // gains no key from an edit it did not ask for.
     const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-    const slice2 = freeze(L3({ type: 'column', style: { gap: 8 }, children: [
+    const plainDesign = freeze(L3({ type: 'column', style: { gap: 8 }, children: [
       { type: 'row', style: { align: 'center' }, children: [{ type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] },
       { type: 'row', children: [{ type: 'value', role: 'power', unit: 'W' }, { type: 'bar', role: 'power', style: { grow: 1 } }, { type: 'badge', text: 'Afl' }] }] }));
-    const json2 = JSON.stringify(slice2);
+    const json2 = JSON.stringify(plainDesign);
     const at = (d, path) => um.nodeAt(d, path);
     const step = (d, path, patch) => { const r = um.updateNode(d, path, patch); return r.ok ? r.design : (() => { throw new Error(r.reason); })(); };
-    let e = slice2;
+    let e = plainDesign;
     e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', 'accent'));
     e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', undefined));
     e = step(e, 'root.children.1', bm.stylePatch(at(e, 'root.children.1'), 'background', '#123456'));
@@ -5382,13 +5404,13 @@ try {
     e = step(e, 'root.children.0.children.0', bm.stylePatch(at(e, 'root.children.0.children.0'), 'weight', undefined));
     e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), true));
     e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), false));
-    eq('a slice-2 design, given a colour, a background, a weight and an icon and each taken away again, is the design it was (Review Focus 5)',
+    eq('a design with none of the look\'s keys, given a colour, a background, a weight and an icon and each taken away again, is the design it was',
       JSON.stringify(e), json2);
-    const sized = step(slice2, 'root.children.1.children.2', bm.stylePatch(at(slice2, 'root.children.1.children.2'), 'size', 'l'));
+    const sized = step(plainDesign, 'root.children.1.children.2', bm.stylePatch(at(plainDesign, 'root.children.1.children.2'), 'size', 'l'));
     const diff = (a, b, p = '') => a && typeof a === 'object'
       ? [...new Set([...Object.keys(a), ...Object.keys(b ?? {})])].flatMap(k => diff(a[k], b?.[k], `${p}.${k}`))
       : (JSON.stringify(a) === JSON.stringify(b) ? [] : [p]);
-    eq('…and an unrelated edit (a Label\'s Size) adds only the key it set', diff(sized, slice2), ['.root.children.1.children.2.style.size']);
+    eq('…and an unrelated edit (a Label\'s Size) adds only the key it set', diff(sized, plainDesign), ['.root.children.1.children.2.style.size']);
   }
 
   console.log('\ndesigner look — the tile\'s own settings, a toggle\'s shape, a slider\'s thickness');
@@ -5467,7 +5489,14 @@ try {
       [undefined, 1, 2, 3, 4].map(s => [bm.previewWide(withSpan(s)), bm.previewSpanNote(withSpan(s)) !== undefined,
         bm.previewConfig({}, ['pm1', 'pm3'], withSpan(s)).columns === 2]),
       [[false, false, false], [false, false, false], [true, true, true], [true, true, true], [true, true, true]]);
-    eq('shapeChoices: Switch, Round button, Pill', bm.shapeChoices.map(c => [c.value, c.label]), [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']]);
+    const shapes = (n) => bm.shapeChoices(n).map(c => [c.value, c.label]);
+    const ALL_SHAPES = [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']];
+    eq('shapeChoices: Switch, Round button, Pill for an on/off toggle (shaped or not) and with no node',
+      [shapes({ type: 'toggle', role: 'state' }), shapes({ type: 'toggle', role: 'state', shape: 'pill' }), shapes({ type: 'toggle', entity: 'switch.eldhus' }), shapes(undefined)],
+      [ALL_SHAPES, ALL_SHAPES, ALL_SHAPES, ALL_SHAPES]);
+    eq('…an input (press) toggle has no Pill — a press button would always read "Off" — unless it already is one, so the choice shows what is set',
+      [shapes({ type: 'toggle', role: 'input' }), shapes({ type: 'toggle', role: 'input', shape: 'button' }), shapes({ type: 'toggle', role: 'input', shape: 'pill' })],
+      [ALL_SHAPES.slice(0, 2), ALL_SHAPES.slice(0, 2), ALL_SHAPES]);
     eq('shapePatch: Switch is the default and clears the key; the others set it',
       ['switch', 'button', 'pill', ''].map(bm.shapePatch), [{ shape: undefined }, { shape: 'button' }, { shape: 'pill' }, { shape: undefined }]);
     eq('thicknessChoices: Thin, Medium, Thick (Default, which clears, is the select\'s own first option)',
@@ -5487,9 +5516,13 @@ try {
       [uc.colourTargets({ type: 'column' }, 'root'), uc.colourTargets({ type: 'row' }, 'root'), uc.colourTargets({ type: 'column' }, 'root.children.0'),
         uc.colourTargets({ type: 'column' })],
       [{ color: false, background: false }, { color: false, background: false }, { color: false, background: true }, { color: false, background: true }]);
+    eq('…but a tile\'s own column that already has a background (from YAML) has Background, so it can be changed or cleared; other style keys do not count',
+      [uc.colourTargets({ type: 'column', style: { background: 'surface', gap: 4 } }, 'root'), uc.colourTargets({ type: 'column', style: { gap: 4 } }, 'root'),
+        uc.colourTargets({ type: 'row', style: { background: '#123456' } }, 'root'), uc.colourTargets({ type: 'column', style: {} }, 'root')],
+      [{ color: false, background: true }, { color: false, background: false }, { color: false, background: true }, { color: false, background: false }]);
 
-    // Review Focus 5: a YAML design with a tile block, and a root background the
-    // designer no longer offers, keeps every key an edit did not name.
+    // A YAML design with a tile block and a root background keeps every key an
+    // edit did not name.
     const yaml = freeze({ name: 'Úr YAML', applies_to: ['relay'], tile: { background: '#123456', accent: 'ok', radius: 8, padding: 6, min_height: 90, span: 2 },
       states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }],
       root: { type: 'column', style: { background: 'surface', gap: 4 }, children: [

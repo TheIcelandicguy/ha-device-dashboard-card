@@ -42,7 +42,9 @@
  * With no part selected the settings are the Tile settings (the design's `tile`
  * block, `hdd-dz-tile` → `updateTile`, one undo step; a colour picker's draft as
  * above). The breadcrumb's first crumb, "Tile", clears the selection to show
- * them; the outline's "Tile" row still selects the tile's own column. The tile
+ * them; with nothing selected the breadcrumb is that one crumb, marked current,
+ * so a crumb pressed from the keyboard keeps focus (`breadcrumb`). The
+ * outline's "Tile" row still selects the tile's own column. The tile
  * is always drawn one cell wide (`benchConfig` has one column): a design wider
  * than that gets a line under the tile (`spanBenchNote`), and the preview draws
  * it across two columns (`previewConfig`).
@@ -94,7 +96,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
+  benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
   outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
@@ -813,7 +815,9 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderStage(): TemplateResult {
     const sel = this._sel;
-    const crumbs = sel ? crumbsOf(this.design, sel) : [];
+    // With nothing selected the one crumb "Tile" (the Tile settings), so the
+    // crumb a person pressed to get there is still there, focused and current.
+    const crumbs = breadcrumb(this.design, sel);
     const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
@@ -823,11 +827,10 @@ export class HddDzWorkbench extends LitElement {
       <section class="stage" aria-label="Tile">
         ${this._renderPicker()}
         <nav class="crumbs" aria-label="Selected part">
-          ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
+          <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = i === 0 ? undefined : c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
-          : html`<span class="note">Nothing selected</span>`}
+              @click=${() => { this._selected = i === 0 ? undefined : c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
@@ -845,7 +848,7 @@ export class HddDzWorkbench extends LitElement {
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
-        ${wide ? html`<p class="note warn tile-status tile-wide">${wide}</p>` : nothing}
+        ${wide ? html`<p class="note tile-status tile-wide">${wide}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }

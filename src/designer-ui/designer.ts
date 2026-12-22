@@ -244,7 +244,7 @@ export class HddDesigner extends LitElement {
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
-        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(),
+        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
       }, new Date().toISOString());
       if (copy) this._getStore().save(copy).catch(() => undefined);
     } catch { /* closing matters more than this save */ }

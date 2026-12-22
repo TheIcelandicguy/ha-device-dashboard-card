@@ -176,16 +176,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   step), Theme default, Weight Bold (700), Show icon and a Row's Background, all
   by keyboard, and on the phone checks the swatch row wraps within 412 px. The
   tile section (`--tile-shot <name{v}.png>`: nothing selected and a toggle
-  selected, desktop and phone, and `-wide` at Width 2) clears the selection by the breadcrumb's *Tile*,
+  selected, desktop and phone, and `-wide` at Width 2) clears the selection by the breadcrumb's *Tile*
+  pressed with Enter (focus stays on that crumb, the breadcrumb then reads *Tile*),
   sets each Tile setting and measures it on the workbench tile and every preview
   tile (the background on the tile's `::after`), a Background picker's draft,
-  a clamped radius, the width note for 4 on 3 columns, Width 2 (the workbench
-  tile's width unchanged with its line, the preview's draft tile about twice the
-  others, no sideways scroll, the preview's plain caption above the card; gone
+  a clamped radius (and 50 typed over 32: the field reads 32, no undo step), the
+  width note for 4 on 3 columns, Width 2 (the workbench
+  tile's width unchanged with its plain line, not amber, the preview's draft tile
+  about twice the others, no sideways scroll, the preview's plain caption above the card; gone
   at 1, within the screen on the phone) and back to 1, Shape (Round button square,
   Pill with its word, Switch removing the key), undo back through all 13 steps,
   a Round button on the preview with Live controls off (no call) and on (one),
-  and a slider's Thickness (12 / 18 / 24 px). A phone page drops the
+  and a slider's Thickness (12 / 18 / 24 px). A section opens invalid designs
+  whose tile background and a part's colour are `url(/probe-…)` — request
+  interception on the test page (CDP `Fetch`, same-origin paths only, a control
+  request first) must see no request for either, no inline style in the designer
+  may hold `url(`, and the hex field shows the text with the reason; and a root
+  background from YAML is offered and cleared. A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
@@ -349,11 +356,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   with or without `#` through the validator's `HEX_COLOR`, else "Use a theme
   colour or a hex colour such as #38d9c0." —, `colourKind`, `colourTargets`
   (no Background on the `root` path: the tile's Background is `tile.background`;
-  a root background from YAML is kept, just not offered),
+  a root that already has a background, from YAML, is offered it so it can be
+  changed or cleared), `swatchColour` (what a swatch or the picker may draw: a
+  token or a `HEX_COLOR` hex, else nothing — a design opens as it is, and a
+  swatch's colour becomes CSS, so `url(…)` there would be fetched) and
+  `colourRefusal` (the reason the hex field shows for such a colour),
   `TOKEN_PROPERTY` / `themeColours` (the swatches' real colours; `TOKEN_PROPERTY`
   is `render.ts`'s `TOKEN_VAR` without `var()`, a test keeps them in step) and
   `pickerHex`); `bench-model.ts` also has `weightChoices` and `iconOffered` /
-  `iconPatch`, `shapeChoices` / `shapePatch` (Switch removes `shape`) and
+  `iconPatch`, `shapeChoices` (no Pill on an input toggle unless it is one) /
+  `shapePatch` (Switch removes `shape`), `breadcrumb` (the workbench's crumbs;
+  with nothing selected the one crumb *Tile*) and
   `thicknessChoices`, and for the Tile settings `tileNumberPatch` (the Columns
   rule: rounded, clamped to the validator's ranges, empty clears), `spanColumns`
   (the device's room's columns, else the card's, else 3), `spanNote` and
@@ -689,7 +702,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   version is open over a differing private copy and not yet saved
   (`_overPrivate`): then that copy is never written, an untouched design saves
   nothing, and real edits become a new private design under a fresh id
-  (`newDesignId` over every id in use), named "<name> (unsaved copy)". After the
+  (`newDesignId` over every id in use, with its random suffix while the account
+  is unread), named "<name> (unsaved copy)". After the
   first Save the ordinary rule applies. The user's Close and Escape ask Save /
   Discard / Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
   bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
@@ -722,8 +736,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   setting (`hdd-dz-tile`) is `updateTile` — one undo step, the same draft rule
   for its two colours — and leaves the selection empty. **Nothing selected is
   the Tile settings**; the breadcrumb's first crumb, *Tile*, clears the
-  selection to show them, while the outline's *Tile* row still selects the
-  root column (Direction, Gap…). **A wide tile (`tile.span` ≥ 2) stays one
+  selection to show them, and with nothing selected the breadcrumb is that one
+  crumb, marked current (so a crumb pressed from the keyboard keeps focus),
+  while the outline's *Tile* row still selects the root column (Direction,
+  Gap…). A number field (the Tile numbers, Min / Max, Columns) is given back the
+  value it wrote — a clamp to the value already there changes no design and so
+  draws nothing, and would leave the typed number showing. **A wide tile (`tile.span` ≥ 2) stays one
   cell on the workbench** — `benchConfig` keeps `columns: 1`; a 380 px bench
   could not show a span anyway, since the card's ≤ 380 px container rule drops
   every span — with "On the dashboard this tile is N columns wide. See

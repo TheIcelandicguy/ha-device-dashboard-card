@@ -931,15 +931,18 @@ something is not saved.
   theme's real colour) and *Custom*, which opens the browser's colour picker and
   a hex field. The field takes `#rgb`, `#rrggbb` or `#rrggbbaa` (the last two
   digits are transparency), with or without the `#`; anything else writes
-  nothing and says why. Dragging the colour picker recolours the tile as you go,
+  nothing and says why. A colour already in a design (written in YAML) that is
+  neither a theme colour nor a hex colour is drawn as none, and its hex field
+  shows the text and why, so you can replace it. Dragging the colour picker recolours the tile as you go,
   and the whole pick is one undo. A text, a value and a Label have a **Weight**
   (Normal, Medium, Bold), and a value that reads something has **Show icon**: the
   reading's icon before its number. A switch has a **Shape** — *Switch*, *Round
-  button* or *Pill* (the pill says On or Off) — and a slider a **Thickness** —
+  button* or *Pill* (the pill says On or Off; an input button, which is never
+  on, is not offered *Pill*) — and a slider a **Thickness** —
   *Default* (the browser's own track), *Thin*, *Medium* or *Thick*.
 - **The tile's own look.** With no part selected — or after pressing *Tile*,
-  the first step of the breadcrumb above the tile — the settings are the
-  **Tile settings**: the tile's **Background** and **Accent** (the same swatches),
+  the first step of the breadcrumb above the tile, which then reads just *Tile* —
+  the settings are the **Tile settings**: the tile's **Background** and **Accent** (the same swatches),
   **Corner radius** and **Padding** (0–32 px), **Minimum height** (0–400 px) and
   **Width in columns** (1–4; a tile two wide takes two cells of its room's grid).
   When the room has fewer columns than the width asks for, the line under it says
@@ -951,7 +954,9 @@ something is not saved.
   caption above them says which tile shows the width. The tile size,
   columns and gap of the grid itself are the editor's Design tab's, not a
   design's. The *Tile* row of the outline still selects the tile's own column,
-  for its Direction, Gap and alignment.
+  for its Direction, Gap and alignment (and its Background only when it already
+  has one, from YAML, so it can be changed or cleared). A number typed out of
+  range is put back as the number written.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A

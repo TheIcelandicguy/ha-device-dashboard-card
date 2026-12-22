@@ -464,17 +464,20 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
  *   anything (`edited` false), else the edits as a new private design under a
  *   fresh id (`newDesignId`, avoiding `taken` and the open id), named
  *   "<name> (unsaved copy)" and not published. After the first Save the design
- *   is the private copy and the ordinary rule applies.
+ *   is the private copy and the ordinary rule applies. With the account unread
+ *   (`accountRead` false) `taken` may lack ids the account holds, so the fresh
+ *   id gets New design's random suffix (`random`, for tests).
  */
 export function forcedCloseCopy(o: {
   dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string;
   overPrivate?: boolean; edited?: boolean; taken?: string[];
+  accountRead?: boolean; random?: () => number;
 }, now: string): PrivateDesign | undefined {
   if (!o.dirty || !o.id || !o.design || typeof o.design !== 'object') return undefined;
   if (o.overPrivate) {
     if (!o.edited) return undefined;
     const name = `${designName(o.design, o.id)} (unsaved copy)`;
-    const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id]);
+    const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id], o.accountRead !== false, o.random);
     return { id, design: { ...o.design, name }, updated: now };
   }
   return { id: o.id, design: o.design, updated: now, ...(o.publishedAs ? { publishedAs: o.publishedAs } : {}) };

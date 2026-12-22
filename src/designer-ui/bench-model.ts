@@ -479,6 +479,16 @@ export function crumbsOf(design: TileDesign | undefined, path: string): Array<{ 
   return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p)) }));
 }
 
+/** The breadcrumb the workbench shows: the selection's crumbs, or — with
+ *  nothing selected, which shows the Tile settings — the one crumb "Tile" with
+ *  no path. Never empty while a design is open, so the crumb a person pressed
+ *  is still there (and keeps focus) after it clears the selection. */
+export function breadcrumb(design: TileDesign | undefined, selected: string | undefined): Array<{ path: string; label: string }> {
+  if (!design) return [];
+  const crumbs = selected ? crumbsOf(design, selected) : [];
+  return crumbs.length ? crumbs : [{ path: '', label: 'Tile' }];
+}
+
 // ── settings ────────────────────────────────────────────────────────────────
 
 const VALUE_ORDER: DesignRole[] = [
@@ -684,8 +694,13 @@ const SHAPES: ReadonlyArray<{ value: NonNullable<DesignNode['shape']>; label: st
   { value: 'switch', label: 'Switch' }, { value: 'button', label: 'Round button' }, { value: 'pill', label: 'Pill' },
 ];
 
-/** A toggle's Shape choices. Switch is what a toggle with no `shape` draws. */
-export const shapeChoices = SHAPES;
+/** A toggle's Shape choices. Switch is what a toggle with no `shape` draws. An
+ *  input (press) toggle is never on, so a Pill would always read "Off": it is
+ *  left out there — unless the toggle already is one (YAML), so the choice
+ *  shows what is set rather than changing it unseen. */
+export function shapeChoices(node: Pick<DesignNode, 'role' | 'shape'> | undefined): ReadonlyArray<{ value: NonNullable<DesignNode['shape']>; label: string }> {
+  return node?.role === 'input' && node.shape !== 'pill' ? SHAPES.filter(s => s.value !== 'pill') : SHAPES;
+}
 
 /** The patch a Shape choice makes: Switch (the default) removes the key, so a
  *  design that never had one gains nothing; Round button and Pill set it. */

@@ -12,7 +12,10 @@
  *   change is one `hdd-dz-tile` event — `detail: { patch, draft? }`, a
  *   `Partial<DesignTile>` — which the workbench turns into one `updateTile`.
  * - toggle: the role it drives, and its Shape (Switch — no `shape` —, Round
- *   button, Pill; `shapePatch`)
+ *   button, Pill; `shapePatch`). An input (press) toggle is not offered Pill
+ *   unless it already is one (`shapeChoices`).
+ * - a number field (the Tile numbers, Min / Max, Columns) shows, once changed,
+ *   the value it wrote — rounded, clamped or cleared (`shownBack`).
  * - slider: the role it drives (brightness, position, temperature), its Min
  *   and Max and its Thickness (Default — the browser's track, no key —, Thin,
  *   Medium, Thick). There is no step: the card uses 1, or a thermostat's own. A
@@ -41,13 +44,16 @@
  * - the look (`colour.ts`): **Colour** on a text, value, icon, Label, bar, switch
  *   and slider, **Background** on a row, column, grid, Per channel block and
  *   Label (`colourTargets`) — not on the tile's own column, whose Background is
- *   the Tile settings' (a root background from YAML is kept, not offered) — a
- *   row of swatches: Theme default (clears the key),
+ *   the Tile settings', unless it already has one (from YAML), so it can be
+ *   changed or cleared — a row of swatches: Theme default (clears the key),
  *   the six theme colours drawn in the theme's real colours (`theme`, which the
  *   workbench reads from its card), and Custom, which opens the browser's colour
  *   picker and a hex field (the field is what allows alpha). A typed colour goes
  *   through `parseColour`: a refused one writes nothing and shows the reason
- *   under the field. **Weight** (Normal / Medium / Bold) on a text, a value and
+ *   under the field. A design is opened as it is, so a colour in it may be any
+ *   string: only a hex colour or a token is ever drawn (`swatchColour`); any
+ *   other draws as no colour, and the hex field shows its text with the reason
+ *   (`colourRefusal`) so it can be replaced. **Weight** (Normal / Medium / Bold) on a text, a value and
  *   a Label (`weightChoices`); **Show icon** on a value bound to a role
  *   (`iconPatch`).
  *
@@ -83,7 +89,7 @@ import {
   iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
   sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
-import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourTargets, parseColour, pickerHex } from './colour';
+import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
 import { controlStyles, settingsStyles } from './styles';
 
 const SIZES: ReadonlyArray<NonNullable<DesignStyle['size']>> = ['xs', 's', 'm', 'l', 'xl'];
@@ -107,6 +113,17 @@ const TILE_FIELDS: ReadonlyArray<{ key: TileNumber; label: string; hint: string;
   { key: 'min_height', label: 'Minimum height', hint: 'px, 0–400', placeholder: 'Default', min: 0, max: 400 },
   { key: 'span', label: 'Width in columns', hint: '1–4', placeholder: '1', min: 1, max: 4 },
 ];
+/**
+ * A number field's `change`: the value its patch writes (rounded, clamped, or
+ * cleared) is put back into the field, then the patch is returned to be sent.
+ * When that value is the one already there the design does not change and
+ * nothing re-renders, so without this the field would keep what was typed.
+ */
+function shownBack<P extends object>(e: Event, patch: P, key: keyof P): P {
+  const v = patch[key];
+  (e.target as HTMLInputElement).value = v === undefined ? '' : String(v);
+  return patch;
+}
 /** The native picker's start when the part has no custom colour yet. */
 const PICKER_START = '#38d9c0';
 
@@ -256,7 +273,7 @@ export class HddDzSettings extends LitElement {
   private _toggleBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
     return html`
       ${this._roleSelect(n, toggleRoles(roles, n.role))}
-      ${this._select('dz-set-shape', 'Shape', n.shape ?? 'switch', shapeChoices,
+      ${this._select('dz-set-shape', 'Shape', n.shape ?? 'switch', shapeChoices(n),
         v => { const p = shapePatch(v ?? ''); if (p.shape !== n.shape) this._patch(p); }, false)}`;
   }
 
@@ -277,7 +294,7 @@ export class HddDzSettings extends LitElement {
             <input id="dz-set-tile-${f.key}" type="number" min=${f.min} max=${f.max} step="1" placeholder=${f.placeholder}
               aria-describedby=${f.key === 'span' && note ? 'dz-set-span-note' : nothing}
               .value=${live(t[f.key] === undefined ? '' : String(t[f.key]))}
-              @change=${(e: Event) => this._tilePatch(tileNumberPatch(f.key, (e.target as HTMLInputElement).value))}>
+              @change=${(e: Event) => this._tilePatch(shownBack(e, tileNumberPatch(f.key, (e.target as HTMLInputElement).value), f.key))}>
           </div>`)}
         ${note ? html`<p class="note span-note" id="dz-set-span-note">${note}</p>` : nothing}
         <p class="note tile-editor-note">Tile size, columns and gap are set in the editor's Design tab.</p>
@@ -294,7 +311,7 @@ export class HddDzSettings extends LitElement {
         <input id="dz-set-${key}" type="number" step=${range ? '1' : 'any'} min=${range?.min ?? nothing} max=${range?.max ?? nothing}
           placeholder=${placeholder}
           .value=${live(n[key] === undefined ? '' : String(n[key]))}
-          @change=${(e: Event) => this._patch(patch(key, (e.target as HTMLInputElement).value))}>
+          @change=${(e: Event) => this._patch(shownBack(e, patch(key, (e.target as HTMLInputElement).value), key))}>
       </div>`;
   }
 
@@ -387,7 +404,11 @@ export class HddDzSettings extends LitElement {
   private _colour(key: ColourKey, label: string, v: DesignColor | undefined, send: ColourSend): TemplateResult {
     const kind = colourKind(v);
     const open = kind === 'custom' || this._custom.has(key);
-    const err = this._colourError[key];
+    // A design is opened as it is, so `v` may be any string. Only a hex colour
+    // or a token is ever drawn (`swatchColour`); anything else draws as no
+    // colour, and the hex field shows the text with the reason, to be replaced.
+    const drawable = swatchColour(v);
+    const err = this._colourError[key] ?? colourRefusal(v);
     const token = COLOUR_TOKENS.find(t => t.value === v);
     const current = kind === 'default' ? 'Theme default' : token ? token.label : String(v);
     const start = pickerHex(v) ?? (() => { const t = token ? this.theme[token.value] : undefined; const r = t ? parseColour(t) : undefined;
@@ -403,7 +424,7 @@ export class HddDzSettings extends LitElement {
             aria-pressed=${!open && v === t.value ? 'true' : 'false'} aria-label=${t.label} title=${t.label}
             @click=${() => this._pickColour(key, t.value, send)}>${sw(this.theme[t.value] ?? `var(${TOKEN_PROPERTY[t.value]})`)}</button>`)}
           <button type="button" class="swatch" data-colour="custom" aria-pressed=${open ? 'true' : 'false'} aria-expanded=${open ? 'true' : 'false'}
-            aria-label="Custom" title="Custom" @click=${() => this._setCustom(key, true)}>${kind === 'custom' ? sw(String(v)) : sw('', 'any')}</button>
+            aria-label="Custom" title="Custom" @click=${() => this._setCustom(key, true)}>${kind !== 'custom' ? sw('', 'any') : sw(drawable ?? 'transparent')}</button>
         </div>
         ${open ? keyed(`${this.path} ${key}`, html`
           <div class="custom">

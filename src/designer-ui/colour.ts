@@ -46,6 +46,23 @@ export function parseColour(raw: string):
   return { ok: false, reason: COLOUR_REASON };
 }
 
+/**
+ * The colour a swatch, or the native picker, may be drawn with: a theme token or
+ * a hex colour that passes `HEX_COLOR` — anything else is undefined, i.e. no
+ * colour. The designer opens a design as it is, invalid ones included, and a
+ * swatch's colour becomes CSS: a string such as `url(…)` there would make the
+ * browser fetch it. Every swatch's colour from a design goes through this.
+ */
+export function swatchColour(v: unknown): DesignColor | undefined {
+  return typeof v === 'string' && (isToken(v) || HEX_COLOR.test(v)) ? v as DesignColor : undefined;
+}
+
+/** Why a design's colour cannot be drawn (`swatchColour` refuses it), for the
+ *  hex field that shows it; undefined when unset or drawable. */
+export function colourRefusal(v: unknown): string | undefined {
+  return v === undefined || swatchColour(v) !== undefined ? undefined : COLOUR_REASON;
+}
+
 /** Unset (the theme's own), a theme token, or a custom hex colour. */
 export function colourKind(v: DesignColor | undefined): 'default' | 'token' | 'custom' {
   if (v === undefined) return 'default';
@@ -58,11 +75,13 @@ const BACKGROUND_ON = new Set(['row', 'column', 'grid', 'each', 'badge']);
 /** Which colour settings a part has: Colour on what draws text or a fill,
  *  Background on the containers and a Label — but not on the tile's own column
  *  (`path` 'root'): the tile's Background (`tile.background`, in the Tile
- *  settings) is the one the designer offers there. A root background written in
- *  YAML is kept; it is just not offered. */
-export function colourTargets(node: Pick<DesignNode, 'type'> | undefined, path?: string): { color: boolean; background: boolean } {
+ *  settings) is the one the designer offers there. A root that already has a
+ *  background (written in YAML) has Background too, so it can be changed or
+ *  cleared; once cleared, the setting goes. */
+export function colourTargets(node: Pick<DesignNode, 'type' | 'style'> | undefined, path?: string): { color: boolean; background: boolean } {
   const t = node?.type ?? '';
-  return { color: COLOUR_ON.has(t), background: BACKGROUND_ON.has(t) && path !== 'root' };
+  const rootHas = node?.style?.background !== undefined;
+  return { color: COLOUR_ON.has(t), background: BACKGROUND_ON.has(t) && (path !== 'root' || rootHas) };
 }
 
 /** Each token's colour as the card draws it, read through `read` (a computed

@@ -42,23 +42,27 @@ or comes from another release, the editor says so under the button and carries o
   colours, and Custom, which opens the browser's colour picker and a hex field
   (`#rgb`, `#rrggbb`, or `#rrggbbaa` for transparency; the `#` is optional). A
   half-typed or unknown colour writes nothing and says "Use a theme colour or a
-  hex colour such as #38d9c0." under the field. Dragging the colour picker
+  hex colour such as #38d9c0." under the field. A colour already in a design
+  that is neither (from YAML) is drawn as none, never handed to the browser, and
+  its hex field shows the text with that reason. Dragging the colour picker
   recolours the tile as you go and is one undo step when you let go. A text, a
   value and a Label also have **Weight** (Normal, Medium, Bold), and a value
   bound to a reading has **Show icon**, the reading's icon before its number.
 - **The tile's own look, a switch's shape, a slider's thickness.** With no part
-  selected (or after *Tile* in the breadcrumb) the settings are the **Tile
+  selected (or after *Tile* in the breadcrumb, which then reads just *Tile* and
+  keeps the focus) the settings are the **Tile
   settings**: Background and Accent (the same swatches), Corner radius, Padding,
   Minimum height and Width in columns (1–4). A number out of range is clamped and
-  a fraction rounded; an empty field goes back to the default. A width wider than
+  a fraction rounded, and the field shows the number written; an empty field goes back to the default. A width wider than
   the room's columns says "This room has 3 columns, so the tile is 3 wide here."
   The workbench keeps a wide tile one cell wide and says how wide it is on the
   dashboard; the preview shows it across two columns among normal tiles, with a
   caption saying the first tile shows the width.
   The grid's own tile size, columns and gap stay in the editor's Design tab. The
   tile's own column no longer offers a Background of its own — the tile's is the
-  one; one already written in YAML is kept. A switch has **Shape** (Switch, Round
-  button, Pill) and a slider **Thickness** (Default, Thin, Medium, Thick). Each
+  one; one already written in YAML is kept and offered, so it can be changed or
+  cleared. A switch has **Shape** (Switch, Round button, Pill — no Pill on an input
+  button, which is never on, unless it already is one) and a slider **Thickness** (Default, Thin, Medium, Thick). Each
   change is one undo step.
 - **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
   neighbours, Alt+← moves it out of the row, column, grid or Per channel block it

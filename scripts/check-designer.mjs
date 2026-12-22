@@ -279,7 +279,9 @@ async function launch() {
       const r = await S('Page.captureScreenshot', { format: 'png' });
       writeFileSync(file, Buffer.from(r.data, 'base64'));
     };
-    return { S, evaluate, key, mouse, clickAt, drag, touch, phone, shot, errors, close: () => send('Target.closeTarget', { targetId }) };
+    /** A CDP event of this page (e.g. `Fetch.requestPaused`), with its params. */
+    const on = (method, fn) => listeners.add((m) => { if (m.sessionId === sessionId && m.method === method) fn(m.params); });
+    return { S, evaluate, key, mouse, clickAt, drag, touch, phone, shot, on, errors, close: () => send('Target.closeTarget', { targetId }) };
   }
   return { page, close: () => { try { ws.close(); } catch { /* already closed */ } chrome.kill(); } };
 }
@@ -1890,6 +1892,11 @@ try {
   check('Columns 3: three on the first line, the fourth under them', (await design(g)).root.children[1].columns === 3 && three.every(Boolean)
     && sameLine(three[0], three[1]) && sameLine(three[1], three[2]) && three[3].y >= three[0].y + three[0].h - 0.5
     && three[0].x < three[1].x && three[1].x < three[2].x, JSON.stringify(three));
+  await g.evaluate(`(() => { window.__g3 = ${D}._history.current(); return 1; })()`);
+  await setInput(g, SET, '#dz-set-columns', '3.2', 'change');
+  await settled();
+  const g32 = await g.evaluate(`({ field: ${SET}.querySelector('#dz-set-columns').value, same: ${D}._history.current() === window.__g3 })`);
+  check('…3.2 typed rounds to the 3 already there: the field reads 3 again, and no undo step is added', g32.field === '3' && g32.same, JSON.stringify(g32));
   await g.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-dir'); s.value = 'column'; s.dispatchEvent(new Event('change')); return 1; })()`);
   await settled();
   const asCol = (await design(g)).root.children[1];
@@ -2279,10 +2286,20 @@ try {
       const t0 = await tileSets();
       // The shot above left the toggle selected; the breadcrumb's first crumb clears it.
       check('(the toggle is selected: Tile › Row › Switch)', t0.crumbs === 'Tile › Row › Switch' && t0.current === TOG, JSON.stringify(t0));
-      await click(tk, WR, '.crumbs .crumb');
+      // Pressed with the keyboard: focus must stay in the breadcrumb, on its Tile.
+      await tk.evaluate(`(() => { ${WR}.querySelector('.crumbs .crumb').focus(); return 1; })()`);
+      await tk.key('Enter', 'Enter', 13);
+      await tk.evaluate(settle);
       const t1 = await tileSets();
-      check('the breadcrumb\'s first crumb, Tile, selects nothing: the settings are the Tile settings',
-        t1.crumbs === 'Nothing selected' && t1.current === null && t1.h === 'Tile', JSON.stringify(t1));
+      check('the breadcrumb\'s first crumb, Tile, selects nothing: the settings are the Tile settings, and the breadcrumb reads Tile',
+        t1.crumbs === 'Tile' && t1.current === null && t1.h === 'Tile', JSON.stringify(t1));
+      const focusT = await tk.evaluate(`(() => { let a = document.activeElement; const chain = [];
+        while (a) { chain.push(a.tagName.toLowerCase() + (a.className && typeof a.className === 'string' ? '.' + a.className.trim().split(/\\s+/).join('.') : ''));
+          if (!a.shadowRoot?.activeElement) break; a = a.shadowRoot.activeElement; }
+        const c = ${WR}.querySelector('.crumbs .crumb');
+        return { inCrumbs: !!a?.closest?.('.crumbs'), onTile: a === c, current: c?.getAttribute('aria-current') ?? null, chain }; })()`);
+      check('…pressed with Enter, focus stays on that crumb, which is marked current',
+        focusT.inCrumbs && focusT.onTile && focusT.current === 'true', JSON.stringify(focusT));
       check('…Background and Accent (the colour control), Corner radius, Padding, Minimum height, Width in columns',
         JSON.stringify(t1.colours) === '["tile-background:Background","tile-accent:Accent"]' && JSON.stringify(t1.fields) === JSON.stringify(TILE_FIELDS), JSON.stringify(t1));
       check('…and the line that the grid\'s tile size, columns and gap are the editor\'s; no width note', t1.note === NOTE && t1.span === null, JSON.stringify(t1));
@@ -2338,6 +2355,13 @@ try {
       await setInput(tk, SET, '#dz-set-tile-radius', '50.4', 'change');
       await step();
       check('a corner radius past 32 is written as 32 (the field clamps, as Columns does)', (await design(tk)).tile?.radius === 32 && (await looks()).bench.radius === '32px');
+      // Clamped to the value already there: the design does not change, so
+      // nothing re-renders — the field itself must say 32 again.
+      await tk.evaluate(`(() => { window.__h32 = ${D}._history.current(); return 1; })()`);
+      await setInput(tk, SET, '#dz-set-tile-radius', '50', 'change');
+      await settledT();
+      const f32 = await tk.evaluate(`({ field: ${SET}.querySelector('#dz-set-tile-radius').value, same: ${D}._history.current() === window.__h32, radius: ${D}._history.current().tile?.radius })`);
+      check('…at 32 already, 50 typed: the field reads 32 again, and no undo step is added', f32.field === '32' && f32.same && f32.radius === 32, JSON.stringify(f32));
 
       await setInput(tk, SET, '#dz-set-tile-span', '4', 'change');
       await step();
@@ -2348,6 +2372,8 @@ try {
       const benchNote = () => tk.evaluate(`${WR}.querySelector('.tile-wide')?.textContent.trim() ?? null`);
       check('…and under the workbench tile: on the dashboard it is 3 columns wide', (await benchNote()) === 'On the dashboard this tile is 3 columns wide. See Preview.',
         String(await benchNote()));
+      const wideCls = await tk.evaluate(`${WR}.querySelector('.tile-wide')?.className ?? null`);
+      check('…a plain note, not the amber warning style (it is information)', wideCls === 'note tile-status tile-wide', String(wideCls));
       /** Each preview tile's width by device, and whether the preview scrolls sideways. */
       const widths = () => tk.evaluate(`(() => { const s = ${PCARD}.shadowRoot; const w = {};
         for (const t of s.querySelectorAll('.tile')) { const d = t.querySelector('[data-d]')?.dataset.d; if (d) w[d] = t.getBoundingClientRect().width; }
@@ -2509,6 +2535,97 @@ try {
       && pcap.right <= pcap.vw + 0.5 && pcap.pageOver <= 0, JSON.stringify(pcap));
     check('…and nothing on the phone page made a service call', (await actuations(tp)).length === 0);
     await tp.close();
+  }
+
+  section('a design\'s colour that is not a colour: drawn as none, fetched never; a root background from YAML can be cleared');
+  {
+    // Invalid designs open as they are. Their colours are CSS-shaped strings
+    // pointing at same-origin probe paths on this test page; request
+    // interception records any request for them (and answers it here).
+    const probeCfg = { ...CONFIG, designs: {
+      probe: { name: 'Prófun', applies_to: ['relay'], tile: { background: 'url(/probe-tile)' }, root: { type: 'column', children: [
+        { type: 'text', source: 'name', style: { color: 'url(/probe-part)' } }, { type: 'toggle', role: 'state' }] } },
+      einn: { name: 'Einn litur', applies_to: ['relay'], tile: { background: 'url(/probe-one)' }, root: { type: 'column', children: [
+        { type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] } },
+      rotbak: { name: 'Rótarbakgrunnur', applies_to: ['relay'], root: { type: 'column', style: { background: '#123456', gap: 4 }, children: [
+        { type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] } } } };
+    const pp = await newPage('dist', probeCfg);
+    const probes = [];
+    pp.on('Fetch.requestPaused', (params) => {
+      probes.push(new URL(params.request.url).pathname);
+      void pp.S('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 204, responseHeaders: [] }).catch(() => {});
+    });
+    await pp.S('Fetch.enable', { patterns: [{ urlPattern: '*/probe-*' }] });
+    await pp.evaluate(`fetch('/probe-control').then(() => 1, () => 0)`);
+    await sleep(100);
+    check('(control: a request for a probe path is seen by the interception, so the checks below can fail)', probes.includes('/probe-control'), JSON.stringify(probes));
+    /** Every inline style in the designer (its shadow roots, the cards inside them included) holding `url(`. */
+    const INLINE_URLS = `(() => { const out = []; const walk = (root) => { for (const el of root.querySelectorAll('*')) {
+      const s = el.getAttribute('style'); if (s && /url\\(/i.test(s)) out.push(el.tagName.toLowerCase() + ': ' + s); if (el.shadowRoot) walk(el.shadowRoot); } };
+      if (${D}) walk(${D}.shadowRoot); return out; })()`;
+    const swatchOf = (key) => pp.evaluate(`(() => { const c = ${SET}.querySelector('.colour[data-key="${key}"]'); if (!c) return null;
+      const s = c.querySelector('[data-colour="custom"] .sw'); const cs = getComputedStyle(s);
+      return { bgImage: cs.backgroundImage, bg: cs.backgroundColor, hex: c.querySelector('input[type="text"]')?.value ?? null,
+        pick: c.querySelector('input[type="color"]')?.value ?? null, err: c.querySelector('.colour-error')?.textContent.trim() ?? null,
+        errShown: !!c.querySelector('.colour-error') && !c.querySelector('.colour-error').hidden }; })()`);
+    await openDesigner(pp);
+    await click(pp, R, '.dash .row[data-id="probe"] .open');
+    await sleep(500); await pp.evaluate(settle);
+    const REASON = 'Use a theme colour or a hex colour such as #38d9c0.';
+    const tb = await swatchOf('tile-background');
+    check('a design whose tile background is url(/probe-tile) opens; its Tile settings show it in the hex field with the reason',
+      tb?.hex === 'url(/probe-tile)' && tb.errShown && tb.err === REASON, JSON.stringify(tb));
+    check('…its swatch draws no colour and no image, and the picker starts from a colour', tb?.bgImage === 'none' && tb.bg === 'rgba(0, 0, 0, 0)' && /^#[0-9a-f]{6}$/.test(tb.pick), JSON.stringify(tb));
+    await sleep(300);
+    check('…no request for /probe-tile was made', !probes.includes('/probe-tile'), JSON.stringify(probes));
+    check('…and no inline style in the designer holds url(', (await pp.evaluate(INLINE_URLS)).length === 0, JSON.stringify(await pp.evaluate(INLINE_URLS)));
+    await click(pp, WR, '.outline [data-path="root.children.0"]');
+    await sleep(300); await pp.evaluate(settle);
+    const pc = await swatchOf('color');
+    check('the part whose colour is url(/probe-part), selected: the same — the text with the reason, a swatch of no colour',
+      pc?.hex === 'url(/probe-part)' && pc.errShown && pc.err === REASON && pc.bgImage === 'none' && pc.bg === 'rgba(0, 0, 0, 0)', JSON.stringify(pc));
+    await sleep(300);
+    check('…no request for /probe-part (nor /probe-tile) was made', !probes.includes('/probe-part') && !probes.includes('/probe-tile'), JSON.stringify(probes));
+    check('…and still no inline style in the designer holds url(', (await pp.evaluate(INLINE_URLS)).length === 0, JSON.stringify(await pp.evaluate(INLINE_URLS)));
+    check('nothing on this page made a service call', (await actuations(pp)).length === 0);
+    check('no uncaught exception on the page', pp.errors.length === 0, JSON.stringify(pp.errors));
+    await pp.close();
+
+    // One such colour: typing a hex over it replaces it.
+    const p1 = await newPage('dist', probeCfg);
+    const probes1 = [];
+    p1.on('Fetch.requestPaused', (params) => {
+      probes1.push(new URL(params.request.url).pathname);
+      void p1.S('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 204, responseHeaders: [] }).catch(() => {});
+    });
+    await p1.S('Fetch.enable', { patterns: [{ urlPattern: '*/probe-*' }] });
+    await openDesigner(p1);
+    await click(p1, R, '.dash .row[data-id="einn"] .open');
+    await sleep(500); await p1.evaluate(settle);
+    await setInput(p1, SET, '#dz-set-tile-background-hex', '#204060', 'change');
+    await sleep(200); await p1.evaluate(settle);
+    const fixed = await p1.evaluate(`(() => { const c = ${SET}.querySelector('.colour[data-key="tile-background"]'); const e = c.querySelector('.colour-error');
+      return { bg: getComputedStyle(c.querySelector('[data-colour="custom"] .sw')).backgroundColor, errShown: !e.hidden && !!e.textContent.trim() }; })()`);
+    check('a design with one such colour: typing a hex over it replaces it — written, drawn on the swatch, the reason gone, nothing fetched',
+      (await design(p1)).tile?.background === '#204060' && fixed.bg === 'rgb(32, 64, 96)' && !fixed.errShown && probes1.length === 0,
+      JSON.stringify([(await design(p1)).tile, fixed, probes1]));
+    await p1.close();
+
+    // A root background written in YAML: offered while it is there, so it can be cleared.
+    const rb = await newPage('dist', probeCfg);
+    await openDesigner(rb);
+    await click(rb, R, '.dash .row[data-id="rotbak"] .open');
+    await sleep(300); await rb.evaluate(settle);
+    await click(rb, WR, '.outline [data-path="root"]');
+    const rootCols = () => rb.evaluate(`[...${SET}.querySelectorAll('.colour')].map(c => c.dataset.key)`);
+    check('the tile\'s own column with a background from YAML has Background', JSON.stringify(await rootCols()) === '["background"]', JSON.stringify(await rootCols()));
+    await click(rb, SET, '.colour[data-key="background"] [data-colour=""]');
+    await sleep(200); await rb.evaluate(settle);
+    const rootAfter = (await design(rb)).root;
+    check('…Theme default clears it (the other style keys kept), and then Background is gone',
+      !('background' in (rootAfter.style ?? {})) && rootAfter.style?.gap === 4 && (await rootCols()).length === 0, JSON.stringify([rootAfter.style, await rootCols()]));
+    check('nothing on this page made a service call', (await actuations(rb)).length === 0);
+    await rb.close();
   }
 
   {
