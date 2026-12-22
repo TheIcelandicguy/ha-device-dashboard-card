@@ -98,8 +98,8 @@ cannot collide with another card loaded the same way.
   Tab after the tile and chosen with Enter, takes the parts tapped in Parts next,
   in order; a part it cannot take (Per channel inside a Per channel block) is
   greyed out, stays in the Tab order and says why when pressed. Selecting a
-  part, Escape, or a change to that container (an undo, a remove, a move) lets
-  go of it. A part dragged onto a **+** lands there. During a drag the outlines
+  part, Escape, or any other change to the design (an undo, a remove, a move)
+  lets go of it. A part dragged onto a **+** lands there. During a drag the outlines
   and **+** show even with the checkbox off, and a container that cannot take
   the part is dimmed. On a phone each **+** is at least 40 px.
 - **On a phone.** Below 700 px wide, or below 500 px tall (a phone on its side;
@@ -114,7 +114,10 @@ cannot collide with another card loaded the same way.
   the tile. A finger that slides off a part before lifting adds nothing, even
   sideways, and a hold counts on a busy phone that runs late. The last control clears the phone's navigation bar, and a settings
   field is scrolled into view when the keyboard opens. Leaving the Preview tab
-  turns Live controls off. Remove part in Settings goes back to Outline. Outline
+  turns Live controls off. A short line over the tabs hides the panels for more
+  room for the tile: tap it, or drag it down, and only the tabs are left, at
+  the bottom, with the tile above them; tap it again, drag it up or tap a tab
+  to bring them back. Live controls goes off while the panels are hidden. Remove part in Settings goes back to Outline. Outline
   rows, breadcrumb buttons and Use on's rows are at least 40 px tall there.
   Turning the phone, or resizing across 700 px, keeps
   the selected part, the chosen device and the pins.

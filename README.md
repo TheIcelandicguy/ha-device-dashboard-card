@@ -996,7 +996,10 @@ something is not saved.
   picker and the tile stay at the top while the rest scrolls. Under them,
   **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
   you on Parts, tapping a part of the tile opens its Settings, and leaving the
-  Preview tab turns Live controls off. In Parts a swipe scrolls the list and a
+  Preview tab turns Live controls off. The short line over the tabs hides the
+  panels, to give the tile the screen: tap it or drag it down, and only the
+  tabs stay, at the bottom; tap it, drag it up or tap a tab to bring the panels
+  back. Live controls turns off while they are hidden. In Parts a swipe scrolls the list and a
   tap adds a part; to drag one onto the tile, hold it for a moment first (it
   lights up), then drag. Remove part in Settings takes you back to Outline. Turning
   the phone, or resizing the window across 700 px, keeps the selected part, the

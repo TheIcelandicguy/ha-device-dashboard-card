@@ -171,6 +171,10 @@ export const designerStyles = css`
   }
   dialog.narrow .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 0; }
   dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
+  /* Panels collapsed under the handle: nothing scrolls here; the workbench
+     fills the body, its tile block taking the room above the tab strip. */
+  dialog.narrow .workbench.collapsed { overflow: hidden; padding-bottom: 0; }
+  dialog.narrow .workbench.collapsed > hdd-dz-workbench { flex: 1 1 auto; min-height: 0; }
 
   /* ── use on ── */
   .useon-wrap { position: relative; }
@@ -340,6 +344,21 @@ export const workbenchStyles = css`
   :host([narrow]) .outline .node { min-height: 40px; }
   :host([narrow]) .crumb { min-height: 40px; }
   .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
+  /* The handle over the tab strip: a full-width button with a pill line in it.
+     A finger on it drags (touch-action: none), it does not scroll the page. */
+  .sheet-handle {
+    display: flex; align-items: center; justify-content: center; width: 100%; height: 20px; min-height: 20px; padding: 0;
+    background: var(--s1); border: 0; border-top: 1px solid var(--border2); border-radius: 0; touch-action: none; cursor: grab;
+  }
+  .sheet-handle::before { content: ''; width: 36px; height: 4px; border-radius: 2px; background: var(--t2); }
+  .sheet-handle:hover:not(:disabled) { background: var(--s2); }
+  .sheet-handle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* Collapsed: the panels are hidden; the tile block, no longer sticky or
+     capped, takes the height above the strip and scrolls inside itself, and
+     the strip sits at the bottom, above the phone's safe area. */
+  :host([narrow][collapsed]) .bench { display: flex; flex-direction: column; min-height: 0; }
+  :host([narrow][collapsed]) .stage { position: static; max-height: none; flex: 1 1 auto; min-height: 0; border-bottom: 0; }
+  :host([narrow][collapsed]) .sheet-bar { flex: 0 0 auto; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--s1); }
   .tabs [role='tab'] {
     flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px;
     background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--t2);

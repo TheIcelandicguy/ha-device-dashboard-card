@@ -151,6 +151,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   on a Simple design, a touch drag into a fresh Row, the outline's four move
   buttons — 40 px each, out of a Row that then goes, up, down, in), the phone
   layout (a two-line top bar, the sticky tile, each tab showing only its panel,
+  the handle over the tab strip — tapped, dragged 10 / 30 px down and 30 px up,
+  Enter, focus from Settings, Live controls going off, a tile tap staying
+  collapsed, none at 1280 px, open again after 412 → 1280 → 412 —,
   nothing wider than the screen, the Parts hint, a touch swipe on a part scrolling
   Parts and adding nothing, a quick touch drag adding nothing, a held part (its
   held look) dragged from scrolled Parts onto the sticky tile with the page not
@@ -422,7 +425,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   500), `sizeAfter` / `narrowAfter` / `isTypingTarget` (the height read as the
   tallest seen at this width, and never a switch on height while typing),
   `tabAfter`, `moreFade`, `tabByKey`, `panelShown`,
-  `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
+  `liveAllowed`, `fieldScrollDelta`; the panels collapsed under the handle:
+  `sheetAfter`, `handleGesture`, `SHEET_DRAG`, `SHEET_TAP_SLOP`; and a press on a part in Parts: `partPress`,
   `pressAfterMove`, `pressBlocksScroll`, `pressRelease`, `paletteClickAdds`) and
   `colour.ts` (the colour control:
   `COLOUR_TOKENS`, `parseColour` — empty is the theme default, a token, a hex
@@ -1080,7 +1084,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   workbench (`narrow`, reflected) renders the tile block first, sticky and at
   most `40dvh`, then a tab strip, then one panel. The shell owns the tab
   (`tabAfter`); the workbench sends `hdd-dz-tab { event }`. The bench is
-  `display: block` there: a sticky child of a grid cell cannot move. Panels
+  `display: block` there: a sticky child of a grid cell cannot move. **A handle
+  over the tab strip collapses the panels**: `.sheet-handle`, a full-width 20 px
+  `<button>` drawing a 36 × 4 px line, "Hide panel" / "Show panel" with
+  `aria-expanded`. A tap (or Enter / Space: its click) toggles; a drag
+  (`touch-action: none`, pointer capture) is judged by `handleGesture` — within
+  `SHEET_TAP_SLOP` (8 px) a tap, else a drag, and its click is suppressed
+  (`paletteClickAdds`), so a drag is never also a tap — and counts only from
+  `SHEET_DRAG` (24 px): down collapses, up opens. The shell keeps the state
+  beside the tab (`_sheet`, `sheetAfter`, the same `hdd-dz-tab` events) and
+  passes `collapsed`: every panel `hidden` (`panelShown(…, collapsed)`), the
+  preview not `shown` (`liveAllowed(…, collapsed)`, so Live controls goes off),
+  the shell's `.workbench.collapsed` not scrolling, and the bench a flex column
+  in which the tile block, neither sticky nor capped, takes the height above the
+  strip. A tab pressed opens it on that tab; a tile tap picks Settings and stays
+  collapsed; another design, or leaving the narrow layout, opens it — it is
+  never remembered. Collapsing with focus in a panel (the preview included)
+  puts focus on the handle (`_focusInPanel`, read in `willUpdate` before the
+  panels hide); opening moves no focus. Panels
   hide with `hidden` (`[hidden] { display: none !important }` in
   `controlStyles`), so their content stays rendered. Crossing 700 px swaps only
   the top bar: `_renderEdit` is one template, `<main class="edit">` and the
