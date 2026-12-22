@@ -3555,8 +3555,14 @@ export class HADeviceDashboard extends LitElement {
   private _spanColumns(device: HADevice, areaKey: string | undefined): number {
     if (areaKey) return 1;
     const view = this._getActiveView() ?? undefined;
-    const rooms = view ? view.show_rooms !== false : this._config.show_rooms !== false;
-    return cascade.columnsFor(this._config, view, rooms ? this._areaStyleFor(device) : undefined);
+    return cascade.columnsFor(this._config, view, this._roomsShown(view) ? this._areaStyleFor(device) : undefined);
+  }
+
+  /** Whether rooms are shown: the view's own choice, else the card's; both
+   *  default to on. One place, read by `render()` and `_spanColumns`, so a
+   *  span is clamped to the grid the tile is actually drawn in. */
+  private _roomsShown(view: ViewConfig | null | undefined): boolean {
+    return (view ?? this._config).show_rooms !== false;
   }
 
   /** Where every drawn design node is on screen, for the designer's hit-testing:
@@ -4365,9 +4371,7 @@ export class HADeviceDashboard extends LitElement {
     const showFavourites = !activeView || activeView.show_favourites === true;
     // A view's own choice wins; otherwise the card's. Both default to on, so a
     // config that sets neither groups by room exactly as it always did.
-    const showRooms = activeView
-      ? activeView.show_rooms !== false
-      : this._config.show_rooms !== false;
+    const showRooms = this._roomsShown(activeView);
 
     // Cloud connectivity stats from binary_sensor.*_cloud entities — only
     // scanned when the cloud chips are enabled (opt-in). The Object.values
