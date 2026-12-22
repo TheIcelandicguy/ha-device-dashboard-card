@@ -9,8 +9,9 @@
  * a device the draft does not fit shows its normal tile — and the pane says so,
  * in one line, rather than leaving the user guessing. A draft wider than one
  * column is drawn on two columns, on the first device only, among the others'
- * one-column tiles (see `previewConfig`), and a plain caption above the card says
- * so (`previewSpanNote`). It is handed the new
+ * one-column tiles (see `previewConfig`), and a plain caption above the card names
+ * that device (`previewSpanNote`): the card orders the tiles itself, so the wide
+ * one is not always drawn first. It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *
@@ -203,8 +204,10 @@ export class HddDzPreview extends LitElement {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
     const names = this._shown.map(d => d.name).join(', ');
     const status = this._status();
-    // Two columns, the first tile wide and the others one column: say so.
-    const wide = previewSpanNote(this.design);
+    // Two columns, one tile wide and the others one column: say which. The card
+    // orders the tiles itself, so the wide one — the first device given — is
+    // named rather than placed.
+    const wide = previewSpanNote(this.design, this._shown[0]?.name);
     return html`
       <section class="preview" aria-labelledby="dz-prev-h" @keydown=${this._onKeydown} @hass-more-info=${this._stopMoreInfo}>
         <div class="prev-head">
@@ -217,13 +220,13 @@ export class HddDzPreview extends LitElement {
         </div>
         ${this._live ? html`<p class="live-warn" role="status">Controls now switch real devices.</p>` : nothing}
         ${this._renderPins()}
-        ${!this._kindDevices.length ? html`<p class="note warn prev-empty">No devices of this kind</p>`
+        ${!this._kindDevices.length ? html`<p class="note warn prev-empty">No device of this kind is on this dashboard.</p>`
           : !cardDefined() ? html`<p class="note warn prev-empty">The card is not loaded on this page, so the preview cannot be shown.</p>`
           : html`
             <p class="sr" id="dz-prev-desc">The design on ${names}.${this._live ? ''
               : ' The preview cannot be read by a screen reader; the outline lists the design\'s parts.'}</p>
             ${wide ? html`<p class="note prev-wide">${wide}</p>` : nothing}
-            <div class="prev-host ${this._live ? 'live' : ''}" aria-describedby="dz-prev-desc"></div>`}
+            <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;
   }

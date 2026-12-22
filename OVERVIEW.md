@@ -288,13 +288,19 @@ src/
                         and the amber drop marker, a device picker, the outline
                         and breadcrumb, and the settings panel. Pointer drags
                         (4 px to start) insert from the palette or move a part;
-                        Enter on a part adds it from the keyboard; Delete;
+                        Enter on a part adds it from the keyboard; Delete or
+                        Backspace on the outline, breadcrumb or overlay only;
                         Alt+Up / Down among siblings, Alt+Left out of the
                         container (outdentPart), Alt+Right into the one beside
                         it (indentPart); the selected outline row shows the
-                        same four as 40 px buttons (moveButtons). Keys and
+                        same four as 40 px buttons (moveButtons) and Remove
+                        (removeButton), focusable with aria-disabled where
+                        they cannot act, which then say why. The settings'
+                        Remove part sends hdd-dz-remove. Keys and
                         buttons are both partMove; the selection follows the
-                        part's new path. A refused edit shows its reason for 4 s.
+                        part's new path. A refused edit shows its reason for
+                        4 s; a made one is said in the same polite status
+                        (addedText, movedText, removedText).
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device
@@ -326,8 +332,8 @@ src/
                         devices: one inert card showing pickPreviewDevices
                         (pinned devices always included; up to 4, drawn in
                         the card's own order) with previewConfig, a Pin a
-                        device picker, "No devices of this kind" when there
-                        are none, one line naming the devices the draft does
+                        device picker, "No device of this kind is on this
+                        dashboard." when there are none, one line naming the devices the draft does
                         not fit (they draw their normal tile), and Live
                         controls — inert off on this card only, with "Controls
                         now switch real devices." shown while on; off again for
@@ -336,7 +342,7 @@ src/
                         or more (previewWide) the card has two columns, the
                         first device draws the whole draft and the others the
                         draft without its span, under previewSpanNote's
-                        caption. Escape closes the card's detail
+                        caption, which names that first device. Escape closes the card's detail
                         sheet here; a more-info request is stopped at the pane.
                         Its card is kept in step by syncCard; `inert` is set
                         here, by Live controls, never by syncCard.
@@ -359,8 +365,9 @@ src/
                         setDirection), a grid's columns (1–6), a container's
                         gap / align / justify (a per-channel block has no
                         direction, one line on how it lays out), a channel-role
-                        part's Channel (First or 1…n; "Channel: each" inside a
-                        block, channelSetting), and grow; and the look:
+                        part's Channel (First or 1…n; "Channel: every channel
+                        (from the Per channel block)" inside a block,
+                        channelSetting), and grow; and the look:
                         Colour and Background as swatches (Theme default, the
                         six theme colours in the tile's real colours, Custom:
                         the browser's colour picker and a hex field, through
@@ -474,10 +481,13 @@ src/
                         the randomness injected). Pure.
   designer-ui/phone-tabs.ts  The phone layout's decisions, pure: DZ_TABS (Parts,
                         Outline, Settings, Preview), isNarrow (< 700 px of the
-                        designer's width), tabAfter (a tap selecting a part on
-                        the tile or a breadcrumb shows Settings; adding a part
-                        keeps the tab; another design starts on Parts;
-                        crossing 700 px keeps it), tabByKey (never with Alt,
+                        designer's width, or < 500 px of its height: a phone
+                        on its side), tabAfter (a tap selecting a part on the
+                        tile or a breadcrumb shows Settings; adding a part
+                        keeps the tab; Remove part in Settings shows Outline;
+                        another design starts on Parts; crossing 700 px keeps
+                        it), moreFade (which edge of the top bar's scrolling
+                        second line fades), tabByKey (never with Alt,
                         Ctrl or Meta), panelShown, liveAllowed,
                         fieldScrollDelta (a focused field between the sticky
                         tile and the keyboard), and what a press on a part in

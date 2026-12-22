@@ -84,6 +84,21 @@ function copyNode(node: DesignNode): DesignNode {
   return JSON.parse(JSON.stringify(node)) as DesignNode;
 }
 
+/** A validator message in the designer's words, when it has some. */
+export function uiReason(message: string | undefined): string | undefined {
+  return message === undefined ? undefined : UI_REASONS[message];
+}
+
+/** The line under the workbench tile for a design that fails the validator:
+ *  its first error in the designer's words (`UI_REASONS`), or — where there are
+ *  none, since the validator's own name the format — how to get out of it. */
+export function designErrorLine(errors: ReadonlyArray<{ message: string }>): string {
+  const ui = uiReason(errors[0]?.message);
+  return ui
+    ? `The design has an error, so the card draws its error tile: ${ui.replace(/\.$/, '')}.`
+    : 'The design has an error, so the card draws its error tile. Undo the last change to fix it.';
+}
+
 function finish(design: TileDesign, path?: string): EditResult {
   const v = validateDesign(design);
   if ('errors' in v) {
@@ -139,7 +154,7 @@ export function moveNode(design: TileDesign, fromPath: string, toParentPath: str
   const from = parsePath(fromPath);
   const to = parsePath(toParentPath);
   if (!from || !to || !nodeAtIndices(design, from)) return { ok: false, reason: GONE };
-  if (from.length === 0) return { ok: false, reason: 'The root cannot be moved.' };
+  if (from.length === 0) return { ok: false, reason: 'The tile itself cannot be moved.' };
   const target = nodeAtIndices(design, to);
   if (!target) return { ok: false, reason: GONE };
   if (to.length >= from.length && from.every((v, i) => to[i] === v)) return { ok: false, reason: INTO_ITSELF };
@@ -166,7 +181,7 @@ export function moveNode(design: TileDesign, fromPath: string, toParentPath: str
 export function removeNode(design: TileDesign, path: string): EditResult {
   const indices = parsePath(path);
   if (!indices || !nodeAtIndices(design, indices)) return { ok: false, reason: GONE };
-  if (indices.length === 0) return { ok: false, reason: 'The root cannot be removed.' };
+  if (indices.length === 0) return { ok: false, reason: 'The tile itself cannot be removed.' };
   return finish(removeAt(design, indices), toPath(indices.slice(0, -1)));
 }
 

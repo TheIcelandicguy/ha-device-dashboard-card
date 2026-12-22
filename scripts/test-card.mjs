@@ -3581,7 +3581,8 @@ try {
     // remove / update
     const r1 = um.removeNode(d0, 'root.children.1.children.0');
     eq('remove a node', [r1.ok, texts(r1.design.root.children[1])], [true, ['c']]);
-    eq('removing the root is refused', [um.removeNode(d0, 'root').ok, um.removeNode(d0, 'root').reason], [false, 'The root cannot be removed.']);
+    eq('removing the root is refused', [um.removeNode(d0, 'root').ok, um.removeNode(d0, 'root').reason], [false, 'The tile itself cannot be removed.']);
+    eq('…and moving it, in the designer\'s words', um.moveNode(d0, 'root', 'root.children.1', 0).reason, 'The tile itself cannot be moved.');
     const u1 = um.updateNode(d0, 'root.children.0', { text: 'Loftljós', style: { size: 'l' } });
     eq('update merges the patch', u1.design.root.children[0], { type: 'text', text: 'Loftljós', style: { size: 'l' } });
     const u2 = um.updateNode(u1.design, 'root.children.0', { style: undefined });
@@ -4611,13 +4612,32 @@ try {
     // The designer sees only the dashboard's working config, never the saved one.
     eq('publishLabel: the bar', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x)),
       ['Private', 'Published · stored when the dashboard is saved', 'Published · unpublished changes']);
-    eq('publishLabel: the list chip', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x, true)),
-      ['', 'published · stored when the dashboard is saved', 'published · unpublished changes']);
-    ok('a published label never claims more than when it is stored',
-      ['same', 'differs'].every(x => [false, true].every(sh => /stored when the dashboard is saved|unpublished changes/.test(ush.publishLabel(x, sh)))));
-    ok('one source for the wording: PUBLISH_NOTE, the Use on note and the unpublish note all carry STORED_WHEN',
-      [co.PUBLISH_NOTE, ush.USE_ON_NOTE, ush.UNPUBLISH_NOTE].every(t => t.includes(co.STORED_WHEN))
+    eq('publishLabel: the list chip is the short word', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x, true)),
+      ['', 'Published', 'Unpublished changes']);
+    ok('the bar\'s published label never claims more than when it is stored',
+      ['same', 'differs'].every(x => /stored when the dashboard is saved|unpublished changes/.test(ush.publishLabel(x))));
+    ok('one source for the wording: PUBLISH_NOTE and the unpublish note carry STORED_WHEN',
+      [co.PUBLISH_NOTE, ush.UNPUBLISH_NOTE].every(t => t.includes(co.STORED_WHEN))
       && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
+    eq('the Use on note, the two list notes, the browser-only save and the line beside a disabled Use on',
+      [ush.USE_ON_NOTE, ush.MINE_NOTE, ush.DASH_NOTE, ush.BROWSER_ONLY, ush.USE_ON_FIRST],
+      ['Press Save in the card editor to keep these.', 'Private to you. A dashboard does not use these until you publish.',
+        "Saved in this card's settings. These can be used on tiles.", "Saved in this browser only. Other phones and computers won't see it.",
+        'Publish first to choose where it is used.']);
+    eq('publishedText: a publish says what is left to do; saved to the account it says nothing more',
+      ush.publishedText({ where: 'account' }), 'Published. Choose where it is used with Use on, then press Save in the card editor.');
+    eq('…saved only in this browser, it says so; under a new id, that note; beside a different design, that too',
+      [ush.publishedText({ where: 'browser' }), ush.publishedText({ where: 'account', note: 'Saved to your account as a new design. X.' }),
+        ush.publishedText({ where: 'account', beside: 'Lampi' })],
+      ["Published. Saved in this browser only. Other phones and computers won't see it. Choose where it is used with Use on, then press Save in the card editor.",
+        'Published. Saved to your account as a new design. X. Choose where it is used with Use on, then press Save in the card editor.',
+        'Published. This dashboard\'s own “Lampi” is a different design and is kept as it is. Choose where it is used with Use on, then press Save in the card editor.']);
+    eq('…an update of the published copy says only to save', ush.publishedText({ where: 'account', update: true }),
+      'Published copy updated. Press Save in the card editor to keep it.');
+    eq('historyFocusAfter: nowhere new while the pressed button can still act; else the other, else the name field',
+      [ush.historyFocusAfter('undo', true, false), ush.historyFocusAfter('undo', false, true), ush.historyFocusAfter('undo', false, false),
+        ush.historyFocusAfter('redo', false, true), ush.historyFocusAfter('redo', true, false), ush.historyFocusAfter('redo', false, false)],
+      [undefined, 'redo', 'name', undefined, 'undo', 'name']);
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
   }
@@ -5068,7 +5088,7 @@ try {
     eq('…also when the emptied containers go all the way up', bm.deletePart(lone2, 'root.children.0.children.0.children.0').design.root.children, [{ type: 'spacer' }]);
     const d5 = bm.deletePart(D({ type: 'row', children: [{ type: 'spacer' }] }), 'root.children.0');
     ok('the root\'s last spacer stays, and says why', !d5.ok && d5.reason.length > 0);
-    ok('the root itself cannot be deleted', !bm.deletePart(base, 'root').ok);
+    eq('the root itself cannot be deleted, and says so in the designer\'s words', bm.deletePart(base, 'root').reason, 'The tile itself cannot be removed.');
 
     const s1 = bm.shiftPart(base, 'root.children.0', 1);
     eq('Alt+Arrow moves a part one place later', [kinds(s1), s1.path], [['toggle', 'text'], 'root.children.1']);
@@ -5154,8 +5174,32 @@ try {
       eq('partMove out / in are outdent / indent', [bm.partMove(inRow, 'root.children.0.children.1', 'out').path, bm.partMove(ind, 'root.children.1', 'in').path],
         ['root.children.1', 'root.children.0.children.1']);
       const mb = bm.moveButtons(inRow, 'root.children.0.children.1');
-      eq('moveButtons: four, up, down, out, in, each named for the part', mb.map(b => [b.dir, b.name]), [
-        ['up', 'Move Power value up'], ['down', 'Move Power value down'], ['out', 'Move Power value out'], ['in', 'Move Power value in']]);
+      eq('moveButtons: four, up, down, out, in, each named for the part, Out for the container it leaves', mb.map(b => [b.dir, b.name]), [
+        ['up', 'Move Power value up'], ['down', 'Move Power value down'], ['out', 'Move Power value out of Row'], ['in', 'Move Power value in']]);
+      eq('…In for the container it would land in; Out of the tile itself at the top level',
+        bm.moveButtons(ind, 'root.children.1').map(b => b.name).slice(2), ['Move Power value out of the tile', 'Move Power value into Row']);
+      eq('removeButton: named for the part, what Delete does', [bm.removeButton(inRow, 'root.children.0.children.1'), bm.removeButton(ind, 'root.children.1')],
+        [{ name: 'Remove Power value', disabled: false }, { name: 'Remove Power value', disabled: false }]);
+      eq('…disabled with the reason where Delete is refused (the tile\'s last space); none for the tile or a missing path',
+        [bm.removeButton(D({ type: 'column', children: [{ type: 'spacer' }] }), 'root.children.0'), bm.removeButton(ind, 'root'), bm.removeButton(ind, 'root.children.9')],
+        [{ name: 'Remove Space', disabled: true, reason: 'The tile needs at least one part, so its last space stays.' }, undefined, undefined]);
+      // What each edit says, in the polite status under the tile.
+      const addR = bm.insertPart(ind, 'root.children.0', 1, text('area'));
+      const addT = bm.insertPart(ind, 'root', 3, text('area'));
+      eq('addedText: the part and the container it went into; the root is "the tile"',
+        [bm.addedText(addR.design, addR.path), bm.addedText(addT.design, addT.path)], ['Room added to Row', 'Room added to the tile']);
+      eq('removedText: the part, from the design it was removed from', bm.removedText(ind, 'root.children.1'), 'Power value removed');
+      const mvIn = bm.partMove(ind, 'root.children.1', 'in');
+      const mvOut = bm.partMove(inRow, 'root.children.0.children.1', 'out');
+      eq('movedText: up, down, out of the container it left, into the one it entered',
+        [bm.movedText(ind, 'root.children.1', ind, 'root.children.0', 'up'), bm.movedText(ind, 'root.children.1', ind, 'root.children.2', 'down'),
+          bm.movedText(inRow, 'root.children.0.children.1', mvOut.design, mvOut.path, 'out'), bm.movedText(ind, 'root.children.1', mvIn.design, mvIn.path, 'in')],
+        ['Moved up', 'Moved down', 'Moved out of Row', 'Moved into Row']);
+      eq('…a drag reads as up or down within its container, else into where it landed',
+        [bm.movedText(ind, 'root.children.2', ind, 'root.children.0'), bm.movedText(ind, 'root.children.0', ind, 'root.children.2'),
+          bm.movedText(ind, 'root.children.1', mvIn.design, mvIn.path)], ['Moved up', 'Moved down', 'Moved into Row']);
+      eq('containerName: the root is "the tile", anything else its outline label',
+        [bm.containerName(ind, 'root'), bm.containerName(ind, undefined), bm.containerName(ind, 'root.children.0')], ['the tile', 'the tile', 'Row']);
       eq('…disabled where the move is refused (the last in its row; nothing beside it to go into)', mb.map(b => b.disabled), [false, true, false, true]);
       ok('…a disabled one carries the reason', mb[3].reason === 'No row, column, grid or Per channel block beside it to move into.' && mb[0].reason === undefined, JSON.stringify(mb));
       eq('…at the root\'s own children Out is disabled', bm.moveButtons(ind, 'root.children.1').map(b => b.disabled), [false, false, true, false]);
@@ -5339,7 +5383,7 @@ try {
     {
       const bound = { type: 'text', role: 'power', text: 'Afl' };
       eq('textBindingNote: a text bound to a role is shown read-only, never as Own text',
-        bm.textBindingNote(bound), `Reads ${bm.roleLabel('power')}. Edit in YAML.`);
+        bm.textBindingNote(bound), `Reads ${bm.roleLabel('power')}. Edit it in YAML.`);
       eq('…a text bound to a fixed entity likewise',
         bm.textBindingNote({ type: 'text', entity: 'sensor.eldhus_afl', text: 'x' }), 'Reads a fixed entity, sensor.eldhus_afl. Edit it in YAML.');
       eq('…and an ordinary text node, own or sourced, is not',
@@ -5598,11 +5642,13 @@ try {
       [p2.design, p2.device_styles.pm1, p2.designs.__draft.tile, p2.designs.__draft_one.tile, 'tile' in p4.designs.__draft_one],
       ['__draft_one', { color: '#123456', design: '__draft' }, { span: 2, radius: 8 }, { radius: 8 }, false]);
     eq('…and the draft itself is not written', [JSON.stringify(p2.designs.__draft.root) === JSON.stringify(base.root), p2.designs.__draft_one.root === base.root], [true, true]);
-    const CAPTION = 'The first tile shows the width. The others are one column wide for comparison.';
+    const CAPTION = 'Eldhús relay shows the width. The others are one column wide for comparison.';
     const withSpan = (span) => ({ ...base, ...(span === undefined ? {} : { tile: { span } }) });
-    eq('previewSpanNote: the preview\'s caption with a width of 2 or more, nothing below',
-      [undefined, 1, 2, 4].map(s => bm.previewSpanNote(withSpan(s))).concat(bm.previewSpanNote(undefined)),
+    eq('previewSpanNote: the preview\'s caption with a width of 2 or more, naming the device drawn wide; nothing below',
+      [undefined, 1, 2, 4].map(s => bm.previewSpanNote(withSpan(s), 'Eldhús relay')).concat(bm.previewSpanNote(undefined, 'Eldhús relay')),
       [undefined, undefined, CAPTION, CAPTION, undefined]);
+    eq('…with no name it still says one tile does', [bm.previewSpanNote(withSpan(2)), bm.previewSpanNote(withSpan(2), ' ')],
+      ['One tile shows the width. The others are one column wide for comparison.', 'One tile shows the width. The others are one column wide for comparison.']);
     eq('…shown exactly when previewConfig draws two columns (previewWide, one rule for both)',
       [undefined, 1, 2, 3, 4].map(s => [bm.previewWide(withSpan(s)), bm.previewSpanNote(withSpan(s)) !== undefined,
         bm.previewConfig({}, ['pm1', 'pm3'], withSpan(s)).columns === 2]),
@@ -5661,7 +5707,13 @@ try {
       [['parts', 'Parts'], ['outline', 'Outline'], ['settings', 'Settings'], ['preview', 'Preview']]);
     eq('the default tab is Parts', pt.DEFAULT_TAB, 'parts');
     eq('narrow below 700 px of the designer\'s own width; 700 is wide; 0 (not laid out yet) is not narrow',
-      [412, 699, 699.5, 700, 1280, 0].map(pt.isNarrow), [true, true, true, false, false, false]);
+      [412, 699, 699.5, 700, 1280, 0].map(w => pt.isNarrow(w)), [true, true, true, false, false, false]);
+    eq('…or below 500 px of its height (a phone on its side); no height, or 0, is not short',
+      [[915, 412], [1280, 499], [1280, 500], [1280, 800], [915, 0], [0, 300]].map(([w, h]) => pt.isNarrow(w, h)), [true, true, false, false, false, false]);
+    eq('Remove part in Settings shows the Outline, where its parent is', [pt.tabAfter('settings', { kind: 'removed' })], ['outline']);
+    eq('moreFade: the phone bar\'s second line fades the edge that hides more',
+      [pt.moreFade(0, 300, 300), pt.moreFade(0, 300, 500), pt.moreFade(100, 300, 500), pt.moreFade(200, 300, 500), pt.moreFade(199.5, 300, 500)],
+      ['', 'fade-end', 'fade-start fade-end', 'fade-start', 'fade-start']);
     const after = (tab, ev) => pt.tabAfter(tab, ev);
     eq('choosing a tab shows it', pt.DZ_TABS.map(t => after('parts', { kind: 'choose', tab: t.id })), ['parts', 'outline', 'settings', 'preview']);
     eq('…an unknown tab changes nothing', after('outline', { kind: 'choose', tab: 'nope' }), 'outline');
@@ -5737,6 +5789,48 @@ try {
     }
     eq('Live controls may stay on only while the preview shows',
       [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
+  }
+
+  console.log('\ndesigner wording — a design error under the tile');
+  {
+    eq('designErrorLine: a validator message the designer rewords is shown in its words',
+      um.designErrorLine([{ path: 'root.children.0', message: 'each cannot be nested inside another each' }]),
+      'The design has an error, so the card draws its error tile: A Per channel block cannot go inside another Per channel block.');
+    eq('…one it does not reword is not printed (it names the format): it says how to get out',
+      um.designErrorLine([{ path: 'root.children.0.style.gap', message: 'gap must be a number from 0 to 32' }]),
+      'The design has an error, so the card draws its error tile. Undo the last change to fix it.');
+    eq('…and so does an empty list', um.designErrorLine([]), 'The design has an error, so the card draws its error tile. Undo the last change to fix it.');
+  }
+
+  console.log('\ndesigner look — informational text is readable on its panel (WCAG AA, 4.5:1)');
+  {
+    // Read from the stylesheet source: the tokens' fallback colours, and every
+    // rule that sets a text colour.
+    const src = readFileSync(join('src', 'designer-ui', 'styles.ts'), 'utf8');
+    const token = (name) => {
+      const m = new RegExp(`--${name}:\\s*var\\(--hdd-dz-${name},\\s*(#[0-9a-fA-F]{6})\\)`).exec(src);
+      return m ? m[1] : null;
+    };
+    const lum = (hex) => {
+      const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const surfaces = ['bg', 's1', 's2'];
+    const texts = ['text', 't2', 'teal', 'amber', 'red'];
+    const all = [...surfaces, ...texts, 't3'].map(n => [n, token(n)]);
+    ok('(every token\'s fallback colour is read from styles.ts)', all.every(([, v]) => v), JSON.stringify(all));
+    const low = [];
+    for (const t of texts) for (const s of surfaces) { const r = ratio(token(t), token(s)); if (r < 4.5) low.push(`${t} on ${s}: ${r.toFixed(2)}`); }
+    eq('every text colour the designer uses for words is at least 4.5:1 on every panel surface (bg, s1, s2)', low, []);
+    ok('(--t3 is not: below 4.5:1, so it is for decoration only)', ratio(token('t3'), token('s1')) < 4.5);
+    // Rules (naively split at braces) whose declarations set color to a token.
+    const rules = [...src.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => [m[1].trim().split('\n').at(-1).trim(), m[2]]);
+    const colourOf = (body) => [...body.matchAll(/(?:^|[;\s])color:\s*var\(--([a-z0-9]+)\)/g)].map(m => m[1]);
+    const t3 = rules.filter(([, body]) => colourOf(body).includes('t3')).map(([sel]) => sel);
+    eq('--t3 colours only the breadcrumb\'s › separator', t3, ['.crumb-sep']);
+    const used = [...new Set(rules.flatMap(([, body]) => colourOf(body)))].filter(t => t !== 't3').sort();
+    eq('…and every other text colour a rule sets is one of the checked tokens', used.filter(t => !texts.includes(t)), []);
   }
 
 } finally {

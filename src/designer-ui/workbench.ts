@@ -53,13 +53,21 @@
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
  * Space on a palette part adds it to the selected container (after a selected
  * leaf; to the tile when nothing is selected); Delete / Backspace removes the
- * selection; Alt+ArrowUp / Down moves it among its siblings, Alt+ArrowLeft out
- * of its container (`outdentPart`) and Alt+ArrowRight into the one beside it
- * (`indentPart`); Escape cancels a drag. The selected outline row also shows
- * the four moves as buttons (`moveButtons`), for touch: the keys and the buttons
- * are both `partMove`, so they cannot disagree, and the selection — and focus,
- * when it was in the outline — follows the part to its new path.
- * Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the history.
+ * selection while focus is on an outline row, a crumb or the tile — never on a
+ * button of the selected row, a part in Parts or a setting; Alt+ArrowUp / Down
+ * moves it among its siblings, Alt+ArrowLeft out of its container
+ * (`outdentPart`) and Alt+ArrowRight into the one beside it (`indentPart`);
+ * Escape cancels a drag. The selected outline row also shows the four moves and
+ * Remove as buttons (`moveButtons`, `removeButton`), for touch, and the settings
+ * end with Remove part: the keys and the buttons are both `partMove` /
+ * `deletePart`, so they cannot disagree, and the selection — and focus, when it
+ * was in the outline — follows the part to its new path (after a remove, the
+ * parent's row). A button that cannot act stays focusable (`aria-disabled`),
+ * with its reason as its description; pressing it says the reason. Each edit
+ * made here is said in the polite status under the tile ("Room added to Row",
+ * "Moved up", "Room removed": `addedText`, `movedText`, `removedText`), where
+ * refusals are said too. Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the
+ * history.
  *
  * Phone layout (`narrow`, set by the shell below 700 px of its width): the tile
  * block — picker, breadcrumb, tile, the line under it — comes first and is
@@ -88,7 +96,7 @@ import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADe
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
-import { nodeAt, updateNode, updateTile, type EditResult } from './model';
+import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
@@ -96,8 +104,9 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
-  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
+  addedText, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
+  movedText, outlineOf, parentOf, indexOf, partMove, removeButton, removedText, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect,
+  type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
   DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
@@ -126,8 +135,23 @@ interface Drag {
   /** How far it is from where it went down, at the last move. */
   moved: number;
 }
-/** How long a refusal stays under the tile. */
+/** How long a refusal (or what an edit did) stays under the tile. */
 const REFUSAL_MS = 4000;
+/** The reason a move button gives when the move would change nothing. */
+const NO_CHANGE = 'That move would change nothing.';
+type RemoveButton = NonNullable<ReturnType<typeof removeButton>>;
+
+/** Whether Delete / Backspace removes the selected part from where focus is:
+ *  the outline's rows, the breadcrumb or the tile — not a move or Remove button,
+ *  a part in Parts, a tab or anything in the settings. */
+function deleteKeyHere(t: HTMLElement | undefined): boolean {
+  if (!t) return false;
+  if (t.classList.contains('overlay')) return true;
+  return !!t.closest('.outline, .crumbs') && !t.closest('.moves');
+}
+
+/** What an add says: "Room added to Row". */
+const added = (d: TileDesign, p: string | undefined): string => (p ? addedText(d, p) : 'Part added');
 /** The coalescing window of the card's sensor-only renders, plus a margin. */
 const SENSOR_SETTLE_MS = 2200;
 
@@ -183,6 +207,8 @@ export class HddDzWorkbench extends LitElement {
   @state() private _overSelf = false;
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
+  /** `_refusal` is what an edit did, not a refusal: drawn quieter. */
+  @state() private _said = false;
   /** A colour picker's value while it is dragged: drawn on the tile, never sent
    *  as an edit, so it is not an undo step. Dropped when the design or the
    *  selection changes, on any other patch and when the picker loses focus
@@ -209,8 +235,8 @@ export class HddDzWorkbench extends LitElement {
   /** …or, after one of its move buttons was pressed, that button again (the row
    *  when the button is now disabled), so the next press moves the part on. */
   private _focusDir?: MoveDir;
-  /** The selected row's move buttons, for the design and path they were made for. */
-  private _moves?: { design: TileDesign; path: string; buttons: MoveButton[] };
+  /** The selected row's move and Remove buttons, for the design and path they were made for. */
+  private _moves?: { design: TileDesign; path: string; buttons: MoveButton[]; remove?: RemoveButton };
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
@@ -290,7 +316,7 @@ export class HddDzWorkbench extends LitElement {
       const dir = this._focusDir;
       this._focusDir = undefined;
       const btn = dir ? this.renderRoot.querySelector<HTMLButtonElement>(`.outline .moves [data-dir="${dir}"]`) : null;
-      if (btn && !btn.disabled) btn.focus();
+      if (btn && btn.getAttribute('aria-disabled') !== 'true') btn.focus();
       else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
     }
     if (this._focusTab && this._focusTab === this.tab) {
@@ -416,27 +442,40 @@ export class HddDzWorkbench extends LitElement {
 
   // ── edits ───────────────────────────────────────────────────────────────
 
+  /** Why an edit was refused, under the tile in the polite status region. */
   private _refuse(reason: string): void {
+    this._tell(reason, false);
+  }
+
+  /** What an edit did ("Room added to Row"), in the same region, drawn quieter. */
+  private _announce(text: string): void {
+    this._tell(text, true);
+  }
+
+  private _tell(text: string, said: boolean): void {
     clearTimeout(this._refusalTimer);
     const n = ++this._refusals;
     // Re-set even when it is the same text, so a live region says it again.
     this._refusal = '';
     void this.updateComplete.then(() => {
       if (n !== this._refusals) return;
-      this._refusal = reason;
+      this._refusal = text;
+      this._said = said;
       this._refusalTimer = setTimeout(() => { if (n === this._refusals) this._refusal = ''; }, REFUSAL_MS);
     });
   }
 
   /** Report one edit, or show why it was refused. An edit that leaves the
-   *  design as it was is not reported. True when an edit went out. */
-  private _commit(r: EditResult, select?: string): boolean {
+   *  design as it was is not reported. True when an edit went out; `say` gives
+   *  the words announced for it. */
+  private _commit(r: EditResult, select?: string, say?: (design: TileDesign, path: string | undefined) => string): boolean {
     if (!r.ok) { this._refuse(r.reason); return false; }
     if (sameDesign(r.design, this.design)) return false;
     this._lastSent = r.design;
     this.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: r.design }, bubbles: true, composed: true }));
     const next = select ?? r.path;
     if (next !== undefined) this._selected = next;
+    if (say) this._announce(say(r.design, r.path));
     return true;
   }
 
@@ -453,30 +492,32 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     const t = this._addTarget();
-    if (this._commit(insertPart(this.design, t.parent, t.index, item.node))) this._tabEvent({ kind: 'add' });
+    if (this._commit(insertPart(this.design, t.parent, t.index, item.node), undefined, added)) this._tabEvent({ kind: 'add' });
   }
 
   private _deleteSelected(): boolean {
-    const sel = this._sel;
-    if (!this.design || !sel) return false;
+    const sel = this._sel, before = this.design;
+    if (!before || !sel) return false;
     // The parent is selected after a delete; after the root's last part goes, the tile.
-    return this._commit(deletePart(this.design, sel));
+    return this._commit(deletePart(before, sel), undefined, () => removedText(before, sel));
   }
 
   /** Up / down among its siblings, out of its container or into the one beside
    *  it (`partMove`); the selection follows the part to its new path. */
   private _moveSelected(dir: MoveDir): boolean {
-    const sel = this._sel;
-    if (!this.design || !sel) return false;
-    return this._commit(partMove(this.design, sel, dir));
+    const sel = this._sel, before = this.design;
+    if (!before || !sel) return false;
+    return this._commit(partMove(before, sel, dir), undefined, (d, p) => movedText(before, sel, d, p ?? sel, dir));
   }
 
-  /** The selected row's move buttons, made once per design and selection. */
-  private _moveButtons(path: string): MoveButton[] {
+  /** The selected row's move and Remove buttons, made once per design and selection. */
+  private _moveButtons(path: string): { buttons: MoveButton[]; remove?: RemoveButton } {
     const d = this.design;
-    if (!d) return [];
-    if (this._moves?.design !== d || this._moves.path !== path) this._moves = { design: d, path, buttons: moveButtons(d, path) };
-    return this._moves.buttons;
+    if (!d) return { buttons: [] };
+    if (this._moves?.design !== d || this._moves.path !== path) {
+      this._moves = { design: d, path, buttons: moveButtons(d, path), remove: removeButton(d, path) };
+    }
+    return this._moves;
   }
 
   private _onMoveButton(dir: MoveDir): void {
@@ -485,6 +526,22 @@ export class HddDzWorkbench extends LitElement {
       this._focusDir = dir;
     }
   }
+
+  /** Remove (the outline's button, or the settings' Remove part): what Delete
+   *  does, then focus on the parent's outline row. From the settings in the
+   *  phone layout the Outline tab is shown, so that row can be. */
+  private _onRemove(fromSettings: boolean): void {
+    if (!this._deleteSelected()) return;
+    this._focusSelection = this._lastSent;
+    if (fromSettings && this.narrow) this._tabEvent({ kind: 'removed' });
+  }
+
+  private _onSettingsRemove = (e: Event): void => {
+    e.stopPropagation();
+    const b = this._sel ? this._moveButtons(this._sel).remove : undefined;
+    if (b?.disabled) this._refuse(b.reason ?? NO_CHANGE);
+    else this._onRemove(true);
+  };
 
   /** The colour picker lost focus: a draft left without a `change` goes. */
   private _onDraftEnd = (e: Event): void => {
@@ -681,8 +738,9 @@ export class HddDzWorkbench extends LitElement {
     if (!this.design) return;
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
-    if (d.kind === 'new') { if (this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node))) this._tabEvent({ kind: 'add' }); }
-    else this._commit(movePart(this.design, d.from!, target.parentPath, target.index));
+    const before = this.design;
+    if (d.kind === 'new') { if (this._commit(insertPart(before, target.parentPath, target.index, d.item!.node), undefined, added)) this._tabEvent({ kind: 'add' }); }
+    else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!));
   };
 
   /** Capture lost without a pointerup (the element went away, or the browser
@@ -726,7 +784,7 @@ export class HddDzWorkbench extends LitElement {
     const follow = !!t?.closest?.('.outline, .crumbs');
     let done = false;
     if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (!this._sel) return;
+      if (!this._sel || !deleteKeyHere(t)) return;
       e.preventDefault();
       done = this._deleteSelected();
     } else if (e.altKey && !e.ctrlKey && !e.metaKey && ARROW_MOVES.has(e.key)) {
@@ -763,7 +821,7 @@ export class HddDzWorkbench extends LitElement {
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
                 @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
                 @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button></li>`)}</ul>`
-            : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
+            : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
       </section>`;
   }
@@ -795,7 +853,7 @@ export class HddDzWorkbench extends LitElement {
     }
     if (!cardDefined()) return 'The card is not loaded on this page, so the tile cannot be shown.';
     const v = validateDesign(this.design);
-    if ('errors' in v) return `The design has an error, so the card draws its error tile: ${v.errors[0]?.message ?? ''}.`;
+    if ('errors' in v) return designErrorLine(v.errors);
     const device = this._kindDevices.find(d => d.device_id === this._deviceId);
     if (this._settled && !this._drawn) {
       return `None of this design's parts apply to ${device?.name ?? 'this device'}, so the card draws its normal tile.`;
@@ -847,21 +905,30 @@ export class HddDzWorkbench extends LitElement {
           Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>
-        ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
-        ${wide ? html`<p class="note tile-status tile-wide">${wide}</p>` : nothing}
-        <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
+        ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
+        ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
+        <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }
 
-  /** Up, down, out, in under the selected outline row — the touch way to move a
-   *  part, and the keys' twin (both are `partMove`). */
+  /** Up, down, out, in and Remove under the selected outline row — the touch
+   *  way to move or remove a part, and the keys' twins (`partMove`, `deletePart`).
+   *  One that cannot act stays focusable (`aria-disabled`), its reason is its
+   *  description, and pressing it says the reason and does nothing. */
   private _renderMoves(path: string, depth: number): TemplateResult | typeof nothing {
-    const buttons = this._moveButtons(path);
-    if (!buttons.length) return nothing;
+    const { buttons, remove } = this._moveButtons(path);
+    if (!buttons.length && !remove) return nothing;
+    const why = (id: string, b: { disabled: boolean; reason?: string }) =>
+      b.disabled ? html`<span class="sr" id="dz-why-${id}">${b.reason ?? NO_CHANGE}</span>` : nothing;
     return html`
-      <div class="moves" role="group" aria-label="Move" style="padding-left:${8 + Math.min(depth, 3) * 12}px">
+      <div class="moves" role="group" aria-label="Move or remove" style="padding-left:${8 + Math.min(depth, 3) * 12}px">
         ${buttons.map(b => html`<button type="button" class="move" data-dir=${b.dir} aria-label=${b.name}
-          title=${b.reason ?? b.name} ?disabled=${b.disabled} @click=${() => this._onMoveButton(b.dir)}>${b.glyph}</button>`)}
+          aria-disabled=${b.disabled ? 'true' : nothing} aria-describedby=${b.disabled ? `dz-why-${b.dir}` : nothing} title=${b.name}
+          @click=${() => (b.disabled ? this._refuse(b.reason ?? NO_CHANGE) : this._onMoveButton(b.dir))}>${b.glyph}</button>`)}
+        ${remove ? html`<button type="button" class="move remove" data-dir="remove" aria-label=${remove.name}
+          aria-disabled=${remove.disabled ? 'true' : nothing} aria-describedby=${remove.disabled ? 'dz-why-remove' : nothing} title=${remove.name}
+          @click=${() => (remove.disabled ? this._refuse(remove.reason ?? NO_CHANGE) : this._onRemove(false))}>Remove</button>` : nothing}
+        ${buttons.map(b => why(b.dir, b))}${remove ? why('remove', remove) : nothing}
       </div>`;
   }
 
@@ -889,8 +956,8 @@ export class HddDzWorkbench extends LitElement {
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
-          .columns=${this._columns()}
-          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile}
+          .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
+          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;

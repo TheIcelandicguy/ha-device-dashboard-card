@@ -176,10 +176,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   cut with an ellipsis inside a 412 px panel, a Per channel block added later
   moving the workbench to the 2-channel relay (a user's pick kept), 1280 → 600 →
   1280 px in place (the same workbench and preview elements, the selection, the
-  device, a typed name, Live controls off while hidden), and the
+  device, a typed name, Live controls off while hidden), removing a part without
+  a keyboard (the outline's Remove by touch, Settings' Remove part — the Outline
+  tab then shown, focus on the parent's row — and Backspace / Delete on a colour
+  swatch removing nothing), a greyed move button pressed (its reason said, the
+  design unchanged), the polite announcements ("Room added to Row", "Moved out
+  of Row", "Room removed"), Undo and Redo pressed by Enter until each disables
+  itself and Publish by Enter (the deep `document.activeElement` still inside the
+  designer each time, on Redo, Undo and Unpublish), the first publish opening
+  Use on and its toast, the visible "Publish first…" line, the design list at
+  412, 360 and 320 px (no row wider than its list, both buttons on screen, no
+  raw id, the short chips), 40 px outline rows, crumbs and Use on rows on the
+  phone, Publish first and on screen in the phone bar with its fade, a 24 px
+  Unpin, the wide tile's caption naming the device that is wide, a 915×412 page
+  taking the phone layout, and the
   1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
   recorded before the phone layout; the settings' height, and what it pushes at
-  900 and 720 px, re-recorded when nothing selected became the Tile settings).
+  900 and 720 px, re-recorded when nothing selected became the Tile settings; and
+  the header's, for the "Publish first…" line beside Use on).
+  `--list-shot <png>` saves the design list on a phone.
   Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
   the phone's Parts tab (and `<png>-outline/-settings/-preview.png` beside it),
@@ -335,12 +350,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   choices with `useOnAfter`, the fleet's kinds, `discoverDevices`, `devicesOfKinds`,
   `createFleetCache`, `openChoice`, and where Save and Publish write: `saveKind`,
   `idAfterRefusal`, `unreadSaveTarget`, `publishTarget`, `savedAsNewText`,
-  `withNameDraft`), `drop.ts`
+  `withNameDraft`; `publishLabel(status, short)` — the list's chip is the short
+  word —, `publishedText` (what Publish says), `historyFocusAfter` (where focus
+  goes when Undo or Redo disables itself), and the notes `MINE_NOTE`, `DASH_NOTE`,
+  `USE_ON_NOTE`, `USE_ON_FIRST`, `BROWSER_ONLY`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
-  message that names the format; and `updateTile`, the one design-level edit:
+  message that names the format (`uiReason`; `designErrorLine` is the line under
+  a tile whose design is invalid, never a path); and `updateTile`, the one design-level edit:
   the `tile` block merged, `undefined` keys removed, the block dropped when
   empty), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles, `paletteFor(roles)`
@@ -366,7 +385,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   account was read, and `openChoice` opens a dashboard design unsaved, storing no
   copy, when it was not), `config-ops.ts`
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
-  (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
+  (the phone layout's tab rules: `isNarrow` (width below 700, or height below
+  500), `tabAfter`, `moreFade`, `tabByKey`, `panelShown`,
   `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
   `pressAfterMove`, `pressBlocksScroll`, `pressRelease`, `paletteClickAdds`) and
   `colour.ts` (the colour control:
@@ -388,7 +408,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `thicknessChoices`, and for the Tile settings `tileNumberPatch` (the Columns
   rule: rounded, clamped to the validator's ranges, empty clears), `spanColumns`
   (the device's room's columns, else the card's, else 3), `spanNote` and
-  `spanBenchNote` (the line under the workbench tile for a width of 2 or more).
+  `spanBenchNote` (the line under the workbench tile for a width of 2 or more),
+  and for the outline's buttons and announcements `removeButton`, `containerName`,
+  `addedText`, `movedText` and `removedText`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -784,8 +806,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   preview tile draws the draft, the first device the draft and the others
   `__draft_one`, the draft without its span: the wide tile among normal ones.
   While it does (`previewWide`), a plain `.note.prev-wide` caption above the
-  preview card says so (`previewSpanNote`: "The first tile shows the width.
-  The others are one column wide for comparison.").
+  preview card says so (`previewSpanNote(design, name)`, named for the first
+  device picked, the one drawing the draft — the card may draw it later than
+  first: "Eldhús relay shows the width. The others are one column wide for
+  comparison.").
   Edits are
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),
@@ -836,11 +860,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   or Per channel block beside it to move into."). Both go through `movePart` and return the
   part's real new path, which matters when the move empties a container. The
   bare placeholder is never moved in or out. The selected outline row shows the
-  four as 40 px buttons (`moveButtons`, disabled where `partMove` refuses) on every
+  four as 40 px buttons (`moveButtons`, named for the container: "Move Name out of
+  Row") and Remove (`removeButton`, over `deletePart`) on every
   screen size — on a phone, and for a Space in a column, which draws nothing, the
-  only way.
+  only way. One that cannot act is `aria-disabled`, never `disabled`: it keeps
+  focus, its reason is its `aria-describedby`, and pressing it says the reason.
+  A part's settings end with Remove part (`hdd-dz-remove`, the same edit); after
+  either, focus goes to the parent's outline row (and on a phone, from Settings,
+  to the Outline tab). Delete / Backspace act only with focus on the outline, the
+  breadcrumb or the overlay (`deleteKeyHere`), never a swatch or a settings or
+  move button.
   A drop on a part's own place is not an edit; a refused one shows its reason
-  under the tile for 4 s. A press inside the selected part drags that part
+  under the tile for 4 s, and a made one is said in the same polite status
+  region, drawn quieter (`addedText` / `movedText` / `removedText`). A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
   selects the innermost part.
 - **Drop targets in a grid and in a Per channel block are not a row's.** A grid
@@ -860,7 +892,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `model.ts`'s `UI_REASONS` shows "A Per channel block cannot go inside another Per
   channel block." instead. Outside a block a channel-role part has **Channel** —
   First (unset, read as 1) or 1…n (`channelChoices(maxChannels, current)`,
-  `channelPatch`) — and inside one it reads "Channel: each" (`channelSetting`). A
+  `channelPatch`) — and inside one it reads "Channel: every channel (from the Per
+  channel block)" (`channelSetting`). A
   Reads change to a device role drops `channel` (`rolePatch`): a device role has
   none, and the validator would refuse it.
 - **The designer's derived data is cached per registry, not per push.** Each of
@@ -938,10 +971,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
-- **Below 700 px the designer is a phone layout, decided by its own width.** The
+- **Below 700 px the designer is a phone layout, decided by its own size.** Below
+  500 px of height counts too (a phone on its side). The
   shell's `ResizeObserver` on the dialog sets `_narrow` (`isNarrow`), never a
   media query or a device check, because the layout changes DOM, not just CSS:
-  a two-line top bar (back, name, Save; the rest in `.more`, scrolling sideways,
+  a two-line top bar (back, name, Save; the rest in `.more`, Publish first,
+  scrolling sideways with a fade at the cut edge (`moreFade`),
   Use on's panel opened under the bar since `.more` would clip it), and the
   workbench (`narrow`, reflected) renders the tile block first, sticky and at
   most `40dvh`, then a tab strip, then one panel. The shell owns the tab
@@ -973,7 +1008,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   or anything scrolled into view lands under the tile. The Live controls checkbox
   is styled as `label.live`, never `.live`: the preview card's host gets a `live`
   class while it is on, and `inline-flex` there shrank the card to its content. At
-  phone width a prompt's buttons stack full width (`dialog.narrow .prompt .acts`).
+  phone width a prompt's buttons stack full width (`dialog.narrow .prompt .acts`),
+  and outline rows, breadcrumb buttons and Use on's rows are at least 40 px tall
+  (narrow only; the desktop rectangles do not move). A list row wraps there, its
+  buttons a group of their own, and drops the raw id.
   At 700 px and wider the
   key rectangles are pinned by `check:designer` (`DESKTOP_RECTS`), so any change
   to them is a deliberate re-record.

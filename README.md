@@ -911,17 +911,23 @@ something is not saved.
   settings), filling each line before the next.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
-  change it on the right, Delete to remove it, Ctrl+Z to undo and Ctrl+Y (or
-  Ctrl+Shift+Z) to redo. A row, column or grid, and the tile itself, has a **Direction**: *Side by
+  change it on the right, and remove it with Delete or Backspace (while the
+  outline, the breadcrumb or the tile has focus), the selected outline row's
+  **Remove** button or **Remove part** at the end of its settings. Ctrl+Z undoes
+  and Ctrl+Y (or Ctrl+Shift+Z) redoes. Each edit is said quietly under the tile
+  for a screen reader ("Room added to Row", "Moved up", "Room removed"), in the
+  same place a refused move gives its reason. A row, column or grid, and the tile itself, has a **Direction**: *Side by
   side*, *Stacked* or *Grid* — a design made as one long line is fixed by setting its tile to
   Stacked. The outline on the right reaches every part from the keyboard: Enter on a
   part in the list adds it; with a part selected, **Alt+↑ / Alt+↓** move it among
   its neighbours, **Alt+←** moves it out of the row, column, grid or Per channel
   block it is in, to just after it, and **Alt+→** into the row, column, grid or Per
   channel block beside it (the one before it, at its end; else the one after it, at
-  its start). The selected outline row shows the same four moves as buttons, on every
-  screen size, greyed out when the move cannot be made — the way to move a part
-  without a keyboard, and to move a Space, which draws nothing in a column.
+  its start). The selected outline row shows the same four moves as buttons, and
+  Remove, on every screen size, each named for where the part goes ("Move Name out
+  of Row") — the way to move a part without a keyboard, and to move a Space, which
+  draws nothing in a column. One that cannot act is greyed out but can still be
+  reached with Tab, and pressing it says why.
   A row, column, grid or Per channel block a move leaves empty goes with it, and
   every move is one undo.
 - **The look.** A selected part has a **Colour** — a text, a value, an icon, a
@@ -951,7 +957,8 @@ something is not saved.
   under it ("On the dashboard this tile is 2 columns wide. See Preview."); the
   preview draws it across two columns, beside your other devices' tiles at one
   (a width of 3 or 4 shows as 2 there, as the card does at that width), and a
-  caption above them says which tile shows the width. The tile size,
+  caption above them names it ("Eldhús relay shows the width. The others are one
+  column wide for comparison."). The tile size,
   columns and gap of the grid itself are the editor's Design tab's, not a
   design's. The *Tile* row of the outline still selects the tile's own column,
   for its Direction, Gap and alignment (and its Background only when it already
@@ -960,20 +967,23 @@ something is not saved.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
-  device the design does not fit shows its normal tile, and the preview names it.
-  Nothing in the designer switches a device: the preview's controls work only
+  device the design does not fit shows its normal tile, and the preview names it;
+  with no device of those kinds it says "No device of this kind is on this
+  dashboard." Nothing in the designer switches a device: the preview's controls work only
   while **Live controls** is on, and it says "Controls now switch real devices."
   for as long as it is. It is off again whenever the designer or another design
   is opened.
-- **On a phone** (the designer narrower than 700 px) the top bar is two lines —
-  back, the name and Save, then the rest scrolling sideways — and the device
+- **On a phone** (the designer narrower than 700 px, or shorter than 500 px — a
+  phone on its side) the top bar is two lines — back, the name and Save, then
+  Publish and the rest, scrolling sideways and faded where it is cut — and the device
   picker and the tile stay at the top while the rest scrolls. Under them,
   **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
   you on Parts, tapping a part of the tile opens its Settings, and leaving the
   Preview tab turns Live controls off. In Parts a swipe scrolls the list and a
   tap adds a part; to drag one onto the tile, hold it for a moment first (it
-  lights up), then drag. Turning the phone, or resizing the window across
-  700 px, keeps the selected part, the chosen device and the pins.
+  lights up), then drag. Remove part in Settings takes you back to Outline. Turning
+  the phone, or resizing the window across 700 px, keeps the selected part, the
+  chosen device and the pins.
 
 **What it can do so far.** The parts are a **Row**, a **Column**, a **Grid**, a
 **Space**, **Per channel** (below), the name or the room as text, a reading as a
@@ -1003,7 +1013,9 @@ them still opens, and the designer keeps them.
 Assistant user data, or in this browser when that cannot be written — and no
 dashboard sees it. **Publish** copies it into this card's `designs:`; like every
 other edit in the dialog, a published design is **stored when the dashboard is
-saved**. After that, **Update published copy** sends your later changes, and
+saved** — "Published. Choose where it is used with Use on, then press Save in the
+card editor." The first publish opens Use on; until then a line beside it says
+"Publish first to choose where it is used." After that, **Update published copy** sends your later changes, and
 **Unpublish** takes it off the card and out of every place it is used (your private
 copy stays). **Delete** removes the private copy only, and only says so when it
 could make sure: when Home Assistant cannot be reached or refuses, the designer says

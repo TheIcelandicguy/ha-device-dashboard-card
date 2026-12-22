@@ -19,7 +19,11 @@ from beside the card the first time the button is pressed, so the card itself
 grows by only a few kilobytes; a manual install copies both files. If the file is missing,
 or comes from another release, the editor says so under the button and carries on.
 
-- **Lists and new designs.** *My designs* and *On this dashboard*. A new design
+- **Lists and new designs.** *My designs* ("Private to you. A dashboard does
+  not use these until you publish.") and *On this dashboard* ("Saved in this
+  card's settings. These can be used on tiles."). A row's chip is one word or
+  two (*Published*, *Unpublished changes*); on a phone a row wraps, with Open and
+  Delete or Unpublish on a line of their own, down to 320 px. A new design
   has a name, the kinds of device it is for, and starts from *Simple* (the name
   and a switch, and for lights that dim a second line with a brightness slider)
   or *Blank*. The tile stacks its parts: a part added to it goes
@@ -31,10 +35,17 @@ or comes from another release, the editor says so under the button and carries o
   the tile; an amber line shows where it lands. Move parts by dragging, select one
   to set its reading, unit, size, alignment, gap or grow, a slider's role and its
   Min and Max, a grid's Columns, or turn a row, a column, a grid or the tile
-  itself side by side, stacked or into a grid (Direction). Delete removes it,
-  Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes. The outline and breadcrumb
-  reach every part from the keyboard. A move the design cannot take — a row into
-  itself — is refused, and the reason shows under the tile.
+  itself side by side, stacked or into a grid (Direction). Delete or Backspace
+  removes it while the outline, the breadcrumb or the tile has focus (never from
+  a settings control), and so do the selected outline row's **Remove** button and
+  **Remove part** at the end of its settings; focus then goes to the row of the
+  part that held it. Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes; Undo or
+  Redo pressed until it greys out hands focus to the other one. The outline and
+  breadcrumb reach every part from the keyboard. A move the design cannot take —
+  a row into itself — is refused, and the reason shows under the tile; an edit
+  that is made is said there too, quietly, for a screen reader ("Room added to
+  Row", "Moved up", "Room removed"). A design with an error says what to do:
+  "Undo the last change to fix it."
 - **Colour, weight and a value's icon.** A selected part has **Colour** (a
   text, value, icon, Label, bar, switch or slider) and **Background** (a row,
   column, grid, Per channel block or Label): a row of swatches — Theme default,
@@ -57,7 +68,8 @@ or comes from another release, the editor says so under the button and carries o
   the room's columns says "This room has 3 columns, so the tile is 3 wide here."
   The workbench keeps a wide tile one cell wide and says how wide it is on the
   dashboard; the preview shows it across two columns among normal tiles, with a
-  caption saying the first tile shows the width.
+  caption naming the device that shows the width ("Eldhús relay shows the width.
+  The others are one column wide for comparison.").
   The grid's own tile size, columns and gap stay in the editor's Design tab. The
   tile's own column no longer offers a Background of its own — the tile's is the
   one; one already written in YAML is kept and offered, so it can be changed or
@@ -68,11 +80,13 @@ or comes from another release, the editor says so under the button and carries o
   neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
   is in, to just after it, and Alt+→ into the container beside it (the one before
   it, at its end, else the one after it, at its start). The selected outline row
-  has the same four moves as buttons, on every screen size, each greyed out when
-  the move cannot be made. A container a move leaves empty goes in the same step,
-  and each move is one undo.
-- **On a phone.** Below 700 px wide the top bar is two lines (back, the name and
-  Save; then the rest, scrolling sideways), the device picker and the tile stay
+  has the same four moves as buttons, and Remove, on every screen size, named for
+  where the part goes ("Move Name out of Row"). A button whose move cannot be
+  made is greyed out but stays in the Tab order; pressing it says why. A
+  container a move leaves empty goes in the same step, and each move is one undo.
+- **On a phone.** Below 700 px wide, or below 500 px tall (a phone on its side),
+  the top bar is two lines (back, the name and Save; then Publish and the rest,
+  scrolling sideways, faded at the edge where it is cut), the device picker and the tile stay
   at the top while you scroll, and **Parts · Outline · Settings · Preview** show
   one at a time under them. Adding a part keeps you on Parts; tapping a part of
   the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
@@ -80,12 +94,17 @@ or comes from another release, the editor says so under the button and carries o
   the tile. A finger that slides off a part before lifting adds nothing, even
   sideways, and a hold counts on a busy phone that runs late. The last control clears the phone's navigation bar, and a settings
   field is scrolled into view when the keyboard opens. Leaving the Preview tab
-  turns Live controls off. Turning the phone, or resizing across 700 px, keeps
+  turns Live controls off. Remove part in Settings goes back to Outline. Outline
+  rows, breadcrumb buttons and Use on's rows are at least 40 px tall there.
+  Turning the phone, or resizing across 700 px, keeps
   the selected part, the chosen device and the pins.
 - **The preview.** The design on a few of your own devices of those kinds — one per
   channel count, plus an unavailable one — redrawn with every change. Pin a device
   to add it. A device the design does not fit shows its normal tile, and the
-  preview names it.
+  preview names it. With no device of those kinds it says "No device of this
+  kind is on this dashboard."
+- **Readable small print.** Group headings, Use on's headings and the range
+  under a number field are drawn at a contrast of at least 4.5:1 on their panel.
 - **Nothing switches by accident.** Both of the designer's cards are inert: no tap
   reaches a device. The preview's **Live controls** makes its controls work, says
   "Controls now switch real devices." while it is on, and is off again for every
@@ -94,7 +113,10 @@ or comes from another release, the editor says so under the button and carries o
 - **Private, then published.** Save keeps a design in your Home Assistant user
   data (or this browser when that cannot be written), where no dashboard sees it.
   Publish copies it into the card's `designs:` — stored when the dashboard is
-  saved — and **Use on** picks the card, a view, a room (including No room) or a
+  saved — and says "Published. Choose where it is used with Use on, then press
+  Save in the card editor."; the first time, Use on opens by itself, and focus
+  moves to Unpublish. Until then a line beside Use on says "Publish first to
+  choose where it is used." **Use on** picks the card, a view, a room (including No room) or a
   device, adding the design to that layer's list; a tick behind an earlier design
   for the same kinds says **after** *its name*, since the card tries that one
   first. Unpublish takes it off the card and out of every layer; the private copy

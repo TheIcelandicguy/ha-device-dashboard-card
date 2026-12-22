@@ -46,7 +46,7 @@ const PLACEHOLDER: DesignNode = { type: 'spacer' };
 const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
 
 const LAST_SPACE = 'The tile needs at least one part, so its last space stays.';
-const ROOT_DELETE = 'The tile itself cannot be deleted.';
+const ROOT_DELETE = 'The tile itself cannot be removed.';
 
 // ── paths ───────────────────────────────────────────────────────────────────
 
@@ -314,11 +314,19 @@ export interface MoveButton {
   dir: MoveDir;
   /** What the button shows. */
   glyph: string;
-  /** Its accessible name: "Move Power value up". */
+  /** Its accessible name: "Move Power value up", "Move Room out of Row",
+   *  "Move Room into Row" (the container it would land in). */
   name: string;
   /** True when the move is refused; `reason` says why. */
   disabled: boolean;
   reason?: string;
+}
+
+/** What the designer calls the container at `path`: "the tile" for the root,
+ *  else its outline label ("Row", "Per channel"). */
+export function containerName(design: TileDesign | undefined, path: string | undefined): string {
+  if (path === undefined || path === 'root') return 'the tile';
+  return nodeLabel(design ? nodeAt(design, path) : undefined) || 'the tile';
 }
 
 const MOVE_DIRS: ReadonlyArray<{ dir: MoveDir; glyph: string }> = [
@@ -329,17 +337,57 @@ const MOVE_DIRS: ReadonlyArray<{ dir: MoveDir; glyph: string }> = [
  * The selected outline row's four move buttons, each disabled when `partMove`
  * refuses it — the same function the keys call, so a button and its key cannot
  * disagree. A move that would change nothing counts as refused. None for the
- * tile itself or a path the design does not have.
+ * tile itself or a path the design does not have. Out names the container the
+ * part is in; In the one it would land in (just "in" when there is none).
  */
 export function moveButtons(design: TileDesign | undefined, path: string): MoveButton[] {
   if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return [];
   const label = nodeLabel(nodeAt(design, path));
   return MOVE_DIRS.map(({ dir, glyph }) => {
     const r = partMove(design, path, dir);
-    const name = `Move ${label} ${dir}`;
+    let name = `Move ${label} ${dir}`;
+    if (dir === 'out') name = `Move ${label} out of ${containerName(design, parentOf(path))}`;
+    else if (dir === 'in' && r.ok && r.path !== undefined) name = `Move ${label} into ${containerName(r.design, parentOf(r.path))}`;
     if ('reason' in r) return { dir, glyph, name, disabled: true, reason: r.reason };
     return { dir, glyph, name, disabled: sameDesign(r.design, design) };
   });
+}
+
+/** The selected outline row's Remove button and the Settings' "Remove part":
+ *  what Delete does (`deletePart`), disabled with its reason where that is
+ *  refused. Undefined for the tile itself or a path the design does not have. */
+export function removeButton(design: TileDesign | undefined, path: string): { name: string; disabled: boolean; reason?: string } | undefined {
+  if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return undefined;
+  const name = `Remove ${nodeLabel(nodeAt(design, path))}`;
+  const r = deletePart(design, path);
+  return 'reason' in r ? { name, disabled: true, reason: r.reason } : { name, disabled: false };
+}
+
+// ── what an edit says ───────────────────────────────────────────────────────
+
+/** The polite status after a part was added: "Room added to Row". */
+export function addedText(design: TileDesign, path: string): string {
+  return `${nodeLabel(nodeAt(design, path))} added to ${containerName(design, parentOf(path))}`;
+}
+
+/** The polite status after a part was removed: "Room removed". `before` is the
+ *  design it was removed from. */
+export function removedText(before: TileDesign, path: string): string {
+  return `${nodeLabel(nodeAt(before, path)) || 'Part'} removed`;
+}
+
+/**
+ * The polite status after a move: "Moved up", "Moved down", "Moved out of Row",
+ * "Moved into Row". `dir` is the move's when it came from a key or a button; a
+ * drag has none, and reads as up or down within its container, else "into" the
+ * container it landed in.
+ */
+export function movedText(before: TileDesign, from: string, after: TileDesign, to: string, dir?: MoveDir): string {
+  if (dir === 'up') return 'Moved up';
+  if (dir === 'down') return 'Moved down';
+  if (dir === 'out') return `Moved out of ${containerName(before, parentOf(from))}`;
+  if (dir === undefined && parentOf(from) === parentOf(to)) return indexOf(to) < indexOf(from) ? 'Moved up' : 'Moved down';
+  return `Moved into ${containerName(after, parentOf(to))}`;
 }
 
 // ── drop boxes ──────────────────────────────────────────────────────────────
@@ -608,7 +656,7 @@ export const barBoundPatch = sliderBoundPatch;
  */
 export function textBindingNote(n: DesignNode): string | undefined {
   if (n?.type !== 'text' || n.source !== undefined) return undefined;
-  if (n.role !== undefined) return `Reads ${roleLabel(n.role)}. Edit in YAML.`;
+  if (n.role !== undefined) return `Reads ${roleLabel(n.role)}. Edit it in YAML.`;
   if (n.entity !== undefined) return `Reads a fixed entity, ${n.entity}. Edit it in YAML.`;
   return undefined;
 }
@@ -891,9 +939,12 @@ export function previewWide(design: TileDesign | undefined): boolean {
   return typeof span === 'number' && span >= 2;
 }
 
-/** The preview's caption while it draws the draft wide; undefined otherwise. */
-export function previewSpanNote(design: TileDesign | undefined): string | undefined {
-  return previewWide(design) ? 'The first tile shows the width. The others are one column wide for comparison.' : undefined;
+/** The preview's caption while it draws the draft wide; undefined otherwise.
+ *  `name` is the device whose tile is drawn wide — the first one `previewConfig`
+ *  is given, which the card may draw anywhere in its own order. */
+export function previewSpanNote(design: TileDesign | undefined, name?: string): string | undefined {
+  if (!previewWide(design)) return undefined;
+  return `${name?.trim() || 'One tile'} shows the width. The others are one column wide for comparison.`;
 }
 
 /**

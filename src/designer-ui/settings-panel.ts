@@ -38,9 +38,12 @@
  *   column's.
  * - a part bound to a channel role: Channel — First (unset, which the card reads
  *   as 1) or 1…n, n the most channels a device of the kinds has; inside a
- *   per-channel block "Channel: each", not editable (`channelSetting`). A Reads
+ *   per-channel block "Channel: every channel (from the Per channel block)",
+ *   not editable (`channelSetting`). A Reads
  *   change to a role of the whole device drops the channel (`rolePatch`).
- * - every part: grow
+ * - every part: grow, then **Remove part** (`removal`, the workbench's
+ *   `removeButton`): one `hdd-dz-remove` event — `detail: { path }` — which the
+ *   workbench turns into what Delete does
  * - the look (`colour.ts`): **Colour** on a text, value, icon, Label, bar, switch
  *   and slider, **Background** on a row, column, grid, Per channel block and
  *   Label (`colourTargets`) — not on the tile's own column, whose Background is
@@ -102,6 +105,8 @@ const ORIENTATIONS = [{ value: 'horizontal', label: 'Horizontal' }, { value: 've
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+/** An Align / Justify word as the settings print it (British spelling). */
+const placeWord = (s: string): string => (s === 'center' ? 'Centre' : cap(s));
 /** A part's Colour / Background, or the tile's own Background / Accent. */
 type ColourKey = 'color' | 'background' | 'tile-background' | 'tile-accent';
 /** Writes one colour: a part's style key, or a key of the tile block. */
@@ -139,6 +144,8 @@ export class HddDzSettings extends LitElement {
   @property({ attribute: false }) tile?: DesignTile;
   /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
   @property({ type: Number }) columns = 3;
+  /** The selected part's Remove (`removeButton`): its name, and why not when it cannot. */
+  @property({ attribute: false }) removal?: { name: string; disabled: boolean; reason?: string };
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -214,7 +221,7 @@ export class HddDzSettings extends LitElement {
   private _channel(n: DesignNode, roles: AvailableRoles): TemplateResult | typeof nothing {
     const c = channelSetting(n, this.inEach, roles);
     if (!c) return nothing;
-    if (c.kind === 'each') return html`<p class="note channel-each">Channel: each</p>`;
+    if (c.kind === 'each') return html`<p class="note channel-each">Channel: every channel (from the Per channel block)</p>`;
     return this._select('dz-set-channel', 'Channel', c.value === undefined ? '' : String(c.value),
       [{ value: '', label: 'First' }, ...c.choices.map(ch => ({ value: String(ch), label: String(ch) }))],
       v => this._patch(channelPatch(v ?? '')), false);
@@ -468,10 +475,10 @@ export class HddDzSettings extends LitElement {
             this._style('gap', raw === '' || !Number.isFinite(v) ? undefined : Math.max(0, Math.min(32, Math.round(v))));
           }}>
       </div>
-      ${this._select('dz-set-align', 'Align', n.style?.align, ALIGNS.map(a => ({ value: a, label: cap(a) })),
+      ${this._select('dz-set-align', 'Align', n.style?.align, ALIGNS.map(a => ({ value: a, label: placeWord(a) })),
         v => this._style('align', v as DesignStyle['align']))}
       ${this._select('dz-set-justify', 'Justify', n.style?.justify,
-        JUSTIFIES.map(j => ({ value: j, label: j === 'between' ? 'Space between' : cap(j) })),
+        JUSTIFIES.map(j => ({ value: j, label: j === 'between' ? 'Space between' : placeWord(j) })),
         v => this._style('justify', v as DesignStyle['justify']))}`;
   }
 
@@ -498,7 +505,21 @@ export class HddDzSettings extends LitElement {
         ${this._select('dz-set-grow', 'Grow', n.style?.grow === undefined ? undefined : String(n.style.grow),
           GROWS.map(g => ({ value: String(g), label: g === 0 ? '0 — keep its own size' : `${g}` })),
           v => this._style('grow', v === undefined ? undefined : Number(v)))}
+        ${this._removePart()}
       </form>`;
+  }
+
+  /** "Remove part": what Delete does (`hdd-dz-remove`; the workbench removes
+   *  it). Where that is refused it stays focusable, says why in its description,
+   *  and the workbench says the reason when it is pressed. */
+  private _removePart(): TemplateResult | typeof nothing {
+    const r = this.removal;
+    if (!r) return nothing;
+    return html`
+      <button type="button" class="remove-part" aria-disabled=${r.disabled ? 'true' : nothing}
+        aria-describedby=${r.disabled ? 'dz-set-remove-why' : nothing}
+        @click=${() => this.dispatchEvent(new CustomEvent('hdd-dz-remove', { detail: { path: this.path }, bubbles: true, composed: true }))}>Remove part</button>
+      ${r.disabled ? html`<span class="sr" id="dz-set-remove-why">${r.reason ?? ''}</span>` : nothing}`;
   }
 
   static styles = [controlStyles, settingsStyles];
