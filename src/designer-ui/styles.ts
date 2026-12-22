@@ -173,10 +173,11 @@ export const designerStyles = css`
   dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
 
   /* ── use on ── */
-  .useon-wrap { position: relative; display: flex; align-items: center; gap: 6px; }
-  /* Two short lines beside the button, so the bar keeps its height. */
-  .useon-why { font-size: 11px; line-height: 1.2; max-width: 11em; }
-  dialog.narrow .useon-why { white-space: nowrap; max-width: none; }
+  .useon-wrap { position: relative; }
+  /* Unpublished: still a button (a press says why in the panel), drawn quieter. */
+  .useon-btn[aria-disabled='true'] { color: var(--t2); }
+  .useon .useon-why { margin: 0 0 8px; font-size: 12px; line-height: 1.4; }
+  .useon .useon-publish { width: 100%; }
   .useon {
     position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; width: 300px; max-height: 70vh; overflow: auto;
     background: var(--s1); border: 1px solid var(--border2); border-radius: 4px; padding: 8px;

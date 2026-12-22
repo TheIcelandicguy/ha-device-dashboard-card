@@ -42,11 +42,10 @@ tile two columns wide (`--tile-shot`, its `-wide` file).
 - **The wide tile's caption** names the tile that shows the width — *Eldhús
   relay shows the width…* — where it used to say *The first tile*, which was
   untrue whenever the card drew that device second, as it does here.
-- Not in the shots: a new, unpublished design shows *Publish first to choose
-  where it is used.* beside Use on, in two short lines. That is what moves
-  Use on at 1280 px; at 900 px it wraps the top bar to two lines, and at 720 px
-  Use on joins the second line — the pinned rectangles were re-recorded for it.
-  A published design has no such line and the bar is as before.
+- Not in the shots: on a new, unpublished design **Use on** is greyed out but
+  still a button. Pressing it opens its panel in the usual place with *Publish
+  first to choose where it is used.* and a **Publish** button. The top bar
+  itself measures as before.
 
 | Before | After |
 |---|---|

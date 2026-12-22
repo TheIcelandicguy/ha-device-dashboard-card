@@ -382,11 +382,20 @@ export function removedText(before: TileDesign, path: string): string {
  * drag has none, and reads as up or down within its container, else "into" the
  * container it landed in.
  */
-export function movedText(before: TileDesign, from: string, after: TileDesign, to: string, dir?: MoveDir): string {
+export function movedText(before: TileDesign, from: string, after: TileDesign, to: string, dir?: MoveDir, into?: string): string {
   if (dir === 'up') return 'Moved up';
   if (dir === 'down') return 'Moved down';
   if (dir === 'out') return `Moved out of ${containerName(before, parentOf(from))}`;
-  if (dir === undefined && parentOf(from) === parentOf(to)) return indexOf(to) < indexOf(from) ? 'Moved up' : 'Moved down';
+  if (dir === undefined) {
+    // A drag: the same container or not is decided on the containers in the
+    // design before the edit. Paths cannot tell — a move that empties and
+    // removes its container renumbers the one it lands in.
+    const fromParent = parentOf(from);
+    const same = into !== undefined && fromParent !== undefined
+      ? nodeAt(before, into) === nodeAt(before, fromParent)
+      : fromParent === parentOf(to);
+    if (same) return indexOf(to) < indexOf(from) ? 'Moved up' : 'Moved down';
+  }
   return `Moved into ${containerName(after, parentOf(to))}`;
 }
 

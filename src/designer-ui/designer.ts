@@ -59,7 +59,7 @@ import {
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
-import { DEFAULT_TAB, isNarrow, liveAllowed, moreFade, tabAfter, type DzTab, type TabEvent } from './phone-tabs';
+import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -113,6 +113,8 @@ export class HddDesigner extends LitElement {
   /** The phone bar's second line: 'fade-start' / 'fade-end' where it hides more. */
   @state() private _moreFade = '';
   private _widthWatch?: ResizeObserver;
+  /** The dialog's width and the tallest it has been at that width. */
+  private _seen?: SizeSeen;
   /** The name field's text while it is being typed (until `change`). */
   private _nameDraft?: string;
   /** Whether the last list of private designs included the account's. */
@@ -211,14 +213,13 @@ export class HddDesigner extends LitElement {
     const dlg = this._dialog;
     if (dlg) {
       try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
-      // The dialog's own width decides the phone layout — never the device.
+      // The dialog's own size decides the phone layout — never the device.
       const box = dlg.getBoundingClientRect();
-      this._setNarrow(isNarrow(box.width, box.height));
+      this._onSize(box.width, box.height);
       if (typeof ResizeObserver !== 'undefined') {
         this._widthWatch = new ResizeObserver(entries => {
           const r = entries[entries.length - 1]?.contentRect;
-          if (r) this._setNarrow(isNarrow(r.width, r.height));
-          this._checkMore();
+          if (r) this._onSize(r.width, r.height);
         });
         this._widthWatch.observe(dlg);
       }
@@ -229,7 +230,7 @@ export class HddDesigner extends LitElement {
   }
 
   protected updated(): void {
-    this._checkMore();
+    if (this._narrow) this._checkMore();
     const sel = this._focusAfterRender;
     if (!sel) return;
     this._focusAfterRender = undefined;
@@ -242,6 +243,21 @@ export class HddDesigner extends LitElement {
     const m = this.renderRoot.querySelector<HTMLElement>('.more');
     const next = m ? moreFade(m.scrollLeft, m.clientWidth, m.scrollWidth) : '';
     if (next !== this._moreFade) this._moreFade = next;
+  }
+
+  /** A resize of the dialog: the tallest height at this width, and the layout
+   *  that follows (`narrowAfter`; never narrow on height while typing). */
+  private _onSize(width: number, height: number): void {
+    this._seen = sizeAfter(this._seen, width, height);
+    this._setNarrow(narrowAfter(this._seen, this._narrow, this._typing()));
+    if (this._narrow) this._checkMore();
+  }
+
+  /** True while a field of the designer a user types into has focus. */
+  private _typing(): boolean {
+    if (document.activeElement !== this) return false;
+    const a = deepActiveElement();
+    return !!a && isTypingTarget(a.tagName, a.getAttribute('type'));
   }
 
   private _setNarrow(narrow: boolean): void {
@@ -860,7 +876,7 @@ export class HddDesigner extends LitElement {
               <span class="what">
                 <span class="nm">${r.name}</span>
                 ${this._narrow ? nothing : html`<span class="id">${r.id}</span>`}
-                ${r.hasPrivate ? nothing : html`<span class="chip">no private copy</span>`}
+                ${r.hasPrivate ? nothing : html`<span class="chip">No private copy</span>`}
                 <span class="kinds">${r.kinds}</span>
               </span>
               <span class="acts">
@@ -984,7 +1000,7 @@ export class HddDesigner extends LitElement {
           ${this._nameInput(design)}
           ${this._saveButton()}
         </div>
-        <div class="more ${this._moreFade}" @scroll=${() => this._checkMore()}>
+        <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
           ${this._publishActions(status, pubId)}
           ${this._stateChip(status)}
           ${this._historyButtons()}
@@ -1093,19 +1109,38 @@ export class HddDesigner extends LitElement {
       </div>`;
   }
 
-  /** Use on, and while the design is unpublished the line saying why it cannot
-   *  be pressed yet (visible, and its description). */
+  /** Use on. While the design is unpublished it is marked unavailable
+   *  (`aria-disabled`, never `disabled`, so it keeps focus) and a press opens
+   *  its panel with why, and a Publish button, in place of the choices. Its
+   *  description says why too, in a hidden line that is always there. */
   private _useOnButton(enabled: boolean): TemplateResult {
-    const open = enabled && this._useOnOpen;
-    return html`<button type="button" class="useon-btn" aria-expanded=${open ? 'true' : 'false'} aria-controls="dz-useon"
-          aria-describedby=${enabled ? nothing : 'dz-useon-why'}
-          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : nothing}
-          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>
-        ${enabled ? nothing : html`<span class="note useon-why" id="dz-useon-why">${USE_ON_FIRST}</span>`}`;
+    return html`<button type="button" class="useon-btn" aria-expanded=${this._useOnOpen ? 'true' : 'false'} aria-controls="dz-useon"
+          aria-disabled=${enabled ? nothing : 'true'} aria-describedby=${enabled ? nothing : 'dz-useon-why'}
+          title=${enabled ? 'Where this design is used' : nothing}
+          @click=${() => {
+            this._useOnOpen = !this._useOnOpen;
+            if (this._useOnOpen) this._focusAfterRender = enabled ? '.useon input' : '.useon .useon-publish';
+          }}>Use on ▾</button>
+        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${USE_ON_FIRST}</span>`}`;
+  }
+
+  /** Publish from Use on's panel: what the bar's Publish does, then the panel
+   *  (opened by the first publish) shows its choices, focus on the first. */
+  private async _publishFromUseOn(): Promise<void> {
+    await this._publish(false);
+    if (this._useOnOpen && this._pubId) this._focusAfterRender = '.useon input';
   }
 
   private _useOnPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
-    if (!(enabled && this._useOnOpen)) return nothing;
+    if (!this._useOnOpen) return nothing;
+    if (!enabled) {
+      return html`
+        <div class="useon" id="dz-useon" role="group" aria-label="Use on">
+          <p class="useon-why">${USE_ON_FIRST}</p>
+          <button type="button" class="primary useon-publish" ?disabled=${this._busy}
+            @click=${() => { void this._publishFromUseOn(); }}>Publish</button>
+        </div>`;
+    }
     const box = (c: UseOnChoice) => html`
       <label class="check" data-key=${c.key}>
         <input type="checkbox" .checked=${c.ticked}

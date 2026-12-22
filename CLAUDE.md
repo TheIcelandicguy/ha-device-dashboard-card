@@ -184,16 +184,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   of Row", "Room removed"), Undo and Redo pressed by Enter until each disables
   itself and Publish by Enter (the deep `document.activeElement` still inside the
   designer each time, on Redo, Undo and Unpublish), the first publish opening
-  Use on and its toast, the visible "Publish first…" line, the design list at
+  Use on and its toast (and Update published copy, twice, not), Use on pressed
+  while unpublished (mouse, Enter, and a touch at 412 px: the sentence and a
+  Publish button, which publishes as the bar's does), the design list at
   412, 360 and 320 px (no row wider than its list, both buttons on screen, no
   raw id, the short chips), 40 px outline rows, crumbs and Use on rows on the
   phone, Publish first and on screen in the phone bar with its fade, a 24 px
   Unpin, the wide tile's caption naming the device that is wide, a 915×412 page
-  taking the phone layout, and the
+  taking the phone layout, 1280×800 shrunk to 1280×420 with the name field
+  focused staying wide (focus kept), and the
   1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
   recorded before the phone layout; the settings' height, and what it pushes at
-  900 and 720 px, re-recorded when nothing selected became the Tile settings; and
-  the header's, for the "Publish first…" line beside Use on).
+  900 and 720 px, re-recorded when nothing selected became the Tile settings).
   `--list-shot <png>` saves the design list on a phone.
   Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
@@ -386,7 +388,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   copy, when it was not), `config-ops.ts`
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
   (the phone layout's tab rules: `isNarrow` (width below 700, or height below
-  500), `tabAfter`, `moreFade`, `tabByKey`, `panelShown`,
+  500), `sizeAfter` / `narrowAfter` / `isTypingTarget` (the height read as the
+  tallest seen at this width, and never a switch on height while typing),
+  `tabAfter`, `moreFade`, `tabByKey`, `panelShown`,
   `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
   `pressAfterMove`, `pressBlocksScroll`, `pressRelease`, `paletteClickAdds`) and
   `colour.ts` (the colour control:
@@ -972,11 +976,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
-  500 px of height counts too (a phone on its side). The
-  shell's `ResizeObserver` on the dialog sets `_narrow` (`isNarrow`), never a
+  500 px of height counts too (a phone on its side), read as the tallest height
+  seen at the current width (`sizeAfter`), so a keyboard that shrinks the page
+  does not count; and height alone never switches to narrow while a text, number
+  or search field, a select or a textarea of the designer has focus
+  (`narrowAfter`). The
+  shell's `ResizeObserver` on the dialog sets `_narrow`, never a
   media query or a device check, because the layout changes DOM, not just CSS:
   a two-line top bar (back, name, Save; the rest in `.more`, Publish first,
-  scrolling sideways with a fade at the cut edge (`moreFade`),
+  scrolling sideways with a fade at the cut edge (`moreFade`, measured only while
+  narrow),
   Use on's panel opened under the bar since `.more` would clip it), and the
   workbench (`narrow`, reflected) renders the tile block first, sticky and at
   most `40dvh`, then a tab strip, then one panel. The shell owns the tab

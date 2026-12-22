@@ -84,7 +84,9 @@ or comes from another release, the editor says so under the button and carries o
   where the part goes ("Move Name out of Row"). A button whose move cannot be
   made is greyed out but stays in the Tab order; pressing it says why. A
   container a move leaves empty goes in the same step, and each move is one undo.
-- **On a phone.** Below 700 px wide, or below 500 px tall (a phone on its side),
+- **On a phone.** Below 700 px wide, or below 500 px tall (a phone on its side;
+  a keyboard that shrinks the page does not count, and the layout never switches
+  on height while you type in a field),
   the top bar is two lines (back, the name and Save; then Publish and the rest,
   scrolling sideways, faded at the edge where it is cut), the device picker and the tile stay
   at the top while you scroll, and **Parts · Outline · Settings · Preview** show
@@ -115,8 +117,9 @@ or comes from another release, the editor says so under the button and carries o
   Publish copies it into the card's `designs:` — stored when the dashboard is
   saved — and says "Published. Choose where it is used with Use on, then press
   Save in the card editor."; the first time, Use on opens by itself, and focus
-  moves to Unpublish. Until then a line beside Use on says "Publish first to
-  choose where it is used." **Use on** picks the card, a view, a room (including No room) or a
+  moves to Unpublish. Before that, Use on is greyed out but still opens: its
+  panel says "Publish first to choose where it is used." and has a Publish
+  button of its own. **Use on** picks the card, a view, a room (including No room) or a
   device, adding the design to that layer's list; a tick behind an earlier design
   for the same kinds says **after** *its name*, since the card tries that one
   first. Unpublish takes it off the card and out of every layer; the private copy

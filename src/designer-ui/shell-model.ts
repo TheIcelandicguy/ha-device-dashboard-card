@@ -599,7 +599,8 @@ export function savedAsNewText(where: 'account' | 'browser', why: 'unread' | 'pr
     : why === 'private'
       ? 'Your private copy, which is different, is kept as it was.'
       : 'Another design was already saved in its place, and is kept as it was.';
-  return `Saved ${at} as a new design. ${reason}`;
+  const only = where === 'browser' ? " Other phones and computers won't see it." : '';
+  return `Saved ${at} as a new design.${only} ${reason}`;
 }
 
 /**

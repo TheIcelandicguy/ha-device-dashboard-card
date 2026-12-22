@@ -9,7 +9,10 @@
  *
  * "Narrow" is the designer's own box (its dialog's), not a device check: below
  * 700 px wide, or below 500 px tall — a phone turned on its side is wide enough
- * for the desktop layout but has no room for its columns' height.
+ * for the desktop layout but has no room for its columns' height. The height is
+ * the tallest seen at the current width (`sizeAfter`), so a keyboard that
+ * shrinks the page does not count, and height alone never switches the layout
+ * while a field has focus (`narrowAfter`).
  *
  * Also what a press on a part in Parts is (`partPress`): on a phone a finger
  * swipes the list, taps a part to add it, and holds one before dragging it.
@@ -36,6 +39,42 @@ export const SHORT_BELOW = 500;
  *  not narrow, and a height of 0 or none is not short. */
 export function isNarrow(width: number, height = 0): boolean {
   return width > 0 && (width < NARROW_BELOW || (height > 0 && height < SHORT_BELOW));
+}
+
+/** The designer's size as the layout reads it: its width, and the tallest it
+ *  has been at that width. */
+export interface SizeSeen { width: number; tallest: number }
+
+/** The size after a resize. A new width starts over; at the same width only
+ *  a taller height counts, so a keyboard opening — which shrinks the height
+ *  and leaves the width — never makes the designer "short". */
+export function sizeAfter(prev: SizeSeen | undefined, width: number, height: number): SizeSeen {
+  if (!prev || Math.round(prev.width) !== Math.round(width)) return { width, tallest: height };
+  return height > prev.tallest ? { width, tallest: height } : prev;
+}
+
+/**
+ * Whether the layout is narrow after a resize. Width below 700 px always is.
+ * Height is read as `seen.tallest` (`sizeAfter`), and height alone never
+ * switches a wide layout to narrow while the user is typing in a field of the
+ * designer (`typing`): swapping layouts would take the field away mid-word.
+ */
+export function narrowAfter(seen: SizeSeen, narrow: boolean, typing: boolean): boolean {
+  if (seen.width > 0 && seen.width < NARROW_BELOW) return true;
+  const short = isNarrow(seen.width, seen.tallest);
+  if (short && !narrow && typing) return false;
+  return short;
+}
+
+/** Whether a focused element is one a user types into or picks from: a text,
+ *  number or other typed input (not a checkbox, radio, button, range or colour
+ *  picker), a select or a textarea. */
+export function isTypingTarget(tag: string, type?: string | null): boolean {
+  const t = tag.toLowerCase();
+  if (t === 'textarea' || t === 'select') return true;
+  if (t !== 'input') return false;
+  return !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image', 'hidden']
+    .includes((type ?? 'text').toLowerCase());
 }
 
 /** What happened, as far as the chosen tab is concerned. */

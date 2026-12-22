@@ -740,7 +740,7 @@ export class HddDzWorkbench extends LitElement {
     if (!target) return;   // dropped outside the tile: nothing happens
     const before = this.design;
     if (d.kind === 'new') { if (this._commit(insertPart(before, target.parentPath, target.index, d.item!.node), undefined, added)) this._tabEvent({ kind: 'add' }); }
-    else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!));
+    else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, target.parentPath));
   };
 
   /** Capture lost without a pointerup (the element went away, or the browser

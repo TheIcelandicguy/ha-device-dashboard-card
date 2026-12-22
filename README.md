@@ -974,7 +974,8 @@ something is not saved.
   for as long as it is. It is off again whenever the designer or another design
   is opened.
 - **On a phone** (the designer narrower than 700 px, or shorter than 500 px — a
-  phone on its side) the top bar is two lines — back, the name and Save, then
+  phone on its side; a keyboard opening does not count, and nothing switches
+  while you type) the top bar is two lines — back, the name and Save, then
   Publish and the rest, scrolling sideways and faded where it is cut — and the device
   picker and the tile stay at the top while the rest scrolls. Under them,
   **Parts · Outline · Settings · Preview** show one at a time: adding a part keeps
@@ -1014,8 +1015,9 @@ Assistant user data, or in this browser when that cannot be written — and no
 dashboard sees it. **Publish** copies it into this card's `designs:`; like every
 other edit in the dialog, a published design is **stored when the dashboard is
 saved** — "Published. Choose where it is used with Use on, then press Save in the
-card editor." The first publish opens Use on; until then a line beside it says
-"Publish first to choose where it is used." After that, **Update published copy** sends your later changes, and
+card editor." The first publish opens Use on. Before it, Use on is greyed out
+but still opens: its panel says "Publish first to choose where it is used." and
+has a Publish button of its own. After that, **Update published copy** sends your later changes, and
 **Unpublish** takes it off the card and out of every place it is used (your private
 copy stays). **Delete** removes the private copy only, and only says so when it
 could make sure: when Home Assistant cannot be reached or refuses, the designer says

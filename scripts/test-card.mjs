@@ -4785,7 +4785,7 @@ try {
     eq('savedAsNewText names where and why, in plain words',
       [ush.savedAsNewText('account', 'private'), ush.savedAsNewText('browser', 'unread'), ush.savedAsNewText('account', 'taken')],
       ['Saved to your account as a new design. Your private copy, which is different, is kept as it was.',
-        'Saved in this browser only as a new design. Your designs could not be read from your account, so a private copy kept there is not replaced.',
+        "Saved in this browser only as a new design. Other phones and computers won't see it. Your designs could not be read from your account, so a private copy kept there is not replaced.",
         'Saved to your account as a new design. Another design was already saved in its place, and is kept as it was.']);
     ok('…and never says "id"', !/\bid\b/i.test(['account', 'browser'].flatMap(w => ['unread', 'private', 'taken'].map(y => ush.savedAsNewText(w, y))).join(' ')));
 
@@ -5198,6 +5198,21 @@ try {
       eq('…a drag reads as up or down within its container, else into where it landed',
         [bm.movedText(ind, 'root.children.2', ind, 'root.children.0'), bm.movedText(ind, 'root.children.0', ind, 'root.children.2'),
           bm.movedText(ind, 'root.children.1', mvIn.design, mvIn.path)], ['Moved up', 'Moved down', 'Moved into Row']);
+      {
+        // The only part of the first Row dragged into the second: the first Row
+        // goes, so the second becomes root.children.0 — the same parent path
+        // as where the part came from, but another container.
+        const two = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }, { type: 'row', children: [{ type: 'toggle', role: 'state' }] }] });
+        const drag = bm.movePart(two, 'root.children.0.children.0', 'root.children.1', 1);
+        eq('…a drag that empties and removes its Row lands at a path under the same parent path (the case below)',
+          [drag.ok, drag.path], [true, 'root.children.0.children.1']);
+        eq('…and reads as into the other Row, decided on the containers, not the paths',
+          bm.movedText(two, 'root.children.0.children.0', drag.design, drag.path, undefined, 'root.children.1'), 'Moved into Row');
+        const one = D({ type: 'column', children: [{ type: 'row', children: [text('name'), text('area')] }] });
+        const back = bm.movePart(one, 'root.children.0.children.1', 'root.children.0', 0);
+        eq('…a drag within one Row still reads as up or down',
+          bm.movedText(one, 'root.children.0.children.1', back.design, back.path, undefined, 'root.children.0'), 'Moved up');
+      }
       eq('containerName: the root is "the tile", anything else its outline label',
         [bm.containerName(ind, 'root'), bm.containerName(ind, undefined), bm.containerName(ind, 'root.children.0')], ['the tile', 'the tile', 'Row']);
       eq('…disabled where the move is refused (the last in its row; nothing beside it to go into)', mb.map(b => b.disabled), [false, true, false, true]);
@@ -5710,6 +5725,24 @@ try {
       [412, 699, 699.5, 700, 1280, 0].map(w => pt.isNarrow(w)), [true, true, true, false, false, false]);
     eq('…or below 500 px of its height (a phone on its side); no height, or 0, is not short',
       [[915, 412], [1280, 499], [1280, 500], [1280, 800], [915, 0], [0, 300]].map(([w, h]) => pt.isNarrow(w, h)), [true, true, false, false, false, false]);
+    {
+      const s0 = pt.sizeAfter(undefined, 1280, 800);
+      const s1 = pt.sizeAfter(s0, 1280, 420);
+      const s2 = pt.sizeAfter(s1, 1280, 900);
+      const s3 = pt.sizeAfter(s2, 915, 412);
+      eq('sizeAfter: the tallest height at this width; a new width starts over',
+        [s0, s1, s2, s3], [{ width: 1280, tallest: 800 }, { width: 1280, tallest: 800 }, { width: 1280, tallest: 900 }, { width: 915, tallest: 412 }]);
+      ok('…an unchanged size is the same object', pt.sizeAfter(s0, 1280, 700) === s0);
+      eq('narrowAfter: a keyboard shrinking the page at the same width never makes it narrow, typing or not',
+        [pt.narrowAfter(s1, false, true), pt.narrowAfter(s1, false, false)], [false, false]);
+      eq('…a real short start (915 × 412) is narrow; below 700 px wide is narrow even while typing',
+        [pt.narrowAfter(s3, false, false), pt.narrowAfter({ width: 412, tallest: 915 }, false, true)], [true, true]);
+      eq('…height alone never switches wide to narrow while typing, and an already narrow layout stays narrow',
+        [pt.narrowAfter(s3, false, true), pt.narrowAfter(s3, true, true), pt.narrowAfter({ width: 1280, tallest: 800 }, true, false)], [false, true, false]);
+      eq('isTypingTarget: text-like inputs, number, search, select and textarea; not a checkbox, button, range or colour picker',
+        [['INPUT', null], ['input', 'number'], ['input', 'search'], ['SELECT'], ['textarea'], ['input', 'checkbox'], ['input', 'range'], ['input', 'color'], ['button'], ['input', 'radio']]
+          .map(([t, y]) => pt.isTypingTarget(t, y)), [true, true, true, true, true, false, false, false, false, false]);
+    }
     eq('Remove part in Settings shows the Outline, where its parent is', [pt.tabAfter('settings', { kind: 'removed' })], ['outline']);
     eq('moreFade: the phone bar\'s second line fades the edge that hides more',
       [pt.moreFade(0, 300, 300), pt.moreFade(0, 300, 500), pt.moreFade(100, 300, 500), pt.moreFade(200, 300, 500), pt.moreFade(199.5, 300, 500)],

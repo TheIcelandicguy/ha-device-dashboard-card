@@ -440,16 +440,11 @@ const KEY_RECTS = `(() => { const q = (root, sel) => root?.querySelector(sel);
  *  for the Tile settings, which now fill the settings with nothing selected: the
  *  settings' height, and at 900 and 720 px what that pushes (the workbench, the
  *  side column, the palette and stage at 900, and the preview and its Live
- *  controls below them). Nothing else moved. Re-recorded again for the line
- *  "Publish first to choose where it is used." beside Use on, which a new,
- *  unpublished design shows: Use on moves left at 1280; at 900 the bar wraps
- *  (Save and Close on a second line, everything under it 32 px lower); at 720
- *  Use on joins the second line and everything under it is 1 px lower. A
- *  published design has no such line. */
+ *  controls below them). Nothing else moved. */
 const DESKTOP_RECTS = {
-  1280: {"header":[0,0,1280,48],"name":[95,9,170,29],"undo":[355,9,64,29],"useon":[817,9,72,29],"save":[1165,10,47,28],"close":[1217,10,51,28],"main":[0,48,1280,752],"workbench":[0,48,860,752],"preview":[860,48,420,752],"palette":[0,48,168,752],"firstPart":[12,103,143,28],"stage":[168,48,452,752],"picker":[230,60,164,28],"tile":[180,134,380,90],"side":[620,48,240,752],"outline":[633,81,215,96],"settings":[633,212,215,418],"live":[1183,62,13,13],"tabs":null},
-  900: {"header":[0,0,900,80],"name":[95,8,170,29],"undo":[312,8,64,29],"useon":[546,8,72,29],"save":[12,43,47,28],"close":[65,43,51,28],"main":[0,80,900,720],"workbench":[0,80,900,608],"preview":[0,688,900,327],"palette":[0,80,168,608],"firstPart":[12,135,143,28],"stage":[168,80,492,608],"picker":[230,92,164,28],"tile":[180,166,380,90],"side":[660,80,240,608],"outline":[673,113,215,96],"settings":[673,244,215,418],"live":[803,703,13,13],"tabs":null},
-  720: {"header":[0,0,720,81],"name":[95,8,170,29],"undo":[325,8,64,29],"useon":[12,43,72,29],"save":[360,44,47,28],"close":[413,44,51,28],"main":[0,81,720,719],"workbench":[0,81,720,1304],"preview":[0,1385,720,327],"palette":[0,81,720,560],"firstPart":[12,136,696,28],"stage":[0,641,720,215],"picker":[62,653,164,28],"tile":[12,727,380,90],"side":[0,856,720,529],"outline":[12,890,696,96],"settings":[12,1021,696,338],"live":[623,1399,13,13],"tabs":null},
+  1280: {"header":[0,0,1280,48],"name":[95,9,170,29],"undo":[355,9,64,29],"useon":[944,9,72,29],"save":[1165,10,47,28],"close":[1217,10,51,28],"main":[0,48,1280,752],"workbench":[0,48,860,752],"preview":[860,48,420,752],"palette":[0,48,168,752],"firstPart":[12,103,143,28],"stage":[168,48,452,752],"picker":[230,60,164,28],"tile":[180,134,380,90],"side":[620,48,240,752],"outline":[633,81,215,96],"settings":[633,212,215,418],"live":[1183,62,13,13],"tabs":null},
+  900: {"header":[0,0,900,48],"name":[95,9,170,29],"undo":[312,9,64,29],"useon":[564,9,72,29],"save":[785,10,47,28],"close":[837,10,51,28],"main":[0,48,900,752],"workbench":[0,48,900,608],"preview":[0,656,900,327],"palette":[0,48,168,608],"firstPart":[12,103,143,28],"stage":[168,48,492,608],"picker":[230,60,164,28],"tile":[180,134,380,90],"side":[660,48,240,608],"outline":[673,81,215,96],"settings":[673,212,215,418],"live":[803,671,13,13],"tabs":null},
+  720: {"header":[0,0,720,80],"name":[95,8,170,29],"undo":[325,8,64,29],"useon":[559,8,72,29],"save":[78,43,47,28],"close":[131,43,51,28],"main":[0,80,720,720],"workbench":[0,80,720,1304],"preview":[0,1384,720,327],"palette":[0,80,720,560],"firstPart":[12,135,696,28],"stage":[0,640,720,215],"picker":[62,652,164,28],"tile":[12,726,380,90],"side":[0,855,720,529],"outline":[12,889,696,96],"settings":[12,1020,696,338],"live":[623,1398,13,13],"tabs":null},
 };
 
 /** Real click on the editor's "Design tiles"; waits for the overlay or a message. */
@@ -532,11 +527,31 @@ try {
   await sleep(300); await p.evaluate(settle);
   check('Create opens it: id eldhus_rofi, Private, unsaved, Use on disabled',
     (await text(p, R, 'header .id')) === 'eldhus_rofi' && (await text(p, R, '.state')) === 'Private'
-    && await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved') && ${R}.querySelector('.useon-btn').disabled`));
-  const why = await p.evaluate(`(() => { const b = ${R}.querySelector('.useon-btn'), w = ${R}.querySelector('.useon-why'); const r = w?.getBoundingClientRect();
-    return { text: w?.textContent.trim() ?? null, shown: !!r && r.width > 0 && r.height > 0, desc: b.getAttribute('aria-describedby'), id: w?.id ?? null, title: b.title }; })()`);
-  check('…and a visible line beside Use on says why, named as its description, not only in a title',
-    why.text === 'Publish first to choose where it is used.' && why.shown && why.desc === 'dz-useon-why' && why.id === 'dz-useon-why' && why.title === '', JSON.stringify(why));
+    && await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved') && ${R}.querySelector('.useon-btn').getAttribute('aria-disabled') === 'true'`));
+  const why = await p.evaluate(`(() => { const b = ${R}.querySelector('.useon-btn'); const id = b.getAttribute('aria-describedby');
+    return { native: b.disabled, desc: id ? ${R}.getElementById(id)?.textContent.trim() ?? null : null, title: b.title, panel: !!${R}.querySelector('.useon') }; })()`);
+  check('…Use on is marked unavailable but stays a focusable button, its reason its description, nothing open',
+    !why.native && why.desc === 'Publish first to choose where it is used.' && why.title === '' && !why.panel, JSON.stringify(why));
+  /** Use on's panel while unpublished: the sentence and a Publish button, and where focus is. */
+  const unpubPanel = (pg) => pg.evaluate(`(() => { const u = ${R}.querySelector('.useon'); const a = ${DEEP};
+    return u ? { text: u.querySelector('.useon-why')?.textContent.trim() ?? null, publish: u.querySelector('.useon-publish')?.textContent.trim() ?? null,
+      checks: u.querySelectorAll('.check').length, focus: a?.className ?? null, expanded: ${R}.querySelector('.useon-btn').getAttribute('aria-expanded'), inside: ${FOCUS_IN} } : null; })()`);
+  await p.clickAt(await centre(p, `${R}.querySelector('.useon-btn')`));
+  await p.evaluate(settle);
+  const up1 = await unpubPanel(p);
+  check('a mouse press on Use on while unpublished opens its panel: the sentence and a Publish button, focus on it',
+    up1?.text === 'Publish first to choose where it is used.' && up1.publish === 'Publish' && up1.checks === 0 && /useon-publish/.test(up1.focus ?? '') && up1.expanded === 'true',
+    JSON.stringify(up1));
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('…Escape closes it, focus back on Use on', await p.evaluate(`!${R}.querySelector('.useon') && ${DEEP}?.classList.contains('useon-btn')`));
+  await p.key('Enter', 'Enter', 13);
+  await p.evaluate(settle);
+  const up2 = await unpubPanel(p);
+  check('…Enter on Use on opens the same panel', up2?.text === 'Publish first to choose where it is used.' && up2.inside, JSON.stringify(up2));
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('…(and no config was sent by any of it)', (await p.evaluate('window.__configs.length')) === 0);
 
   section('the workbench');
   check('the workbench and the preview are drawn', await p.evaluate(`!!${WB} && !!${PV}`));
@@ -1017,7 +1032,7 @@ try {
         lf.vw === w && lf.over <= 0 && lf.rows.length === 3 && lf.rows.every(r => r.wide <= 0.5 && r.side <= 1 && r.btns.length === 2 && r.btns.every(Boolean)) && lf.ids === 0,
         JSON.stringify(lf));
     }
-    check('…and its chips are the short words', JSON.stringify((await listFit()).chips) === '["Unpublished changes","no private copy"]', JSON.stringify((await listFit()).chips));
+    check('…and its chips are the short words', JSON.stringify((await listFit()).chips) === '["Unpublished changes","No private copy"]', JSON.stringify((await listFit()).chips));
     await o.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
     await sleep(250); await o.evaluate(settle);
   }
@@ -1261,7 +1276,7 @@ try {
     await click(lc, R, '.mine .row[data-id="lampi"] .open');
     await sleep(200); await lc.evaluate(settle);
     check('opened, the bar agrees: Private, Publish, no Unpublish or Update, Use on disabled',
-      (await text(lc, R, '.state')) === 'Private' && await lc.evaluate(`!!${R}.querySelector('.publish:not(.unpublish)') && !${R}.querySelector('.unpublish') && !${R}.querySelector('.update') && ${R}.querySelector('.useon-btn').disabled`),
+      (await text(lc, R, '.state')) === 'Private' && await lc.evaluate(`!!${R}.querySelector('.publish:not(.unpublish)') && !${R}.querySelector('.unpublish') && !${R}.querySelector('.update') && ${R}.querySelector('.useon-btn').getAttribute('aria-disabled') === 'true'`),
       await text(lc, R, '.state'));
     await click(lc, R, '.publish');
     await sleep(200); await lc.evaluate(settle);
@@ -1383,7 +1398,7 @@ try {
       fresh.length === 1 && fresh[0][1] === 'Önnur ný' && fresh[0][2] === 'onnur' && (readable ? fresh[0][0] === 'onnur_ny' : /^onnur_ny_[a-z0-9]{4}$/.test(fresh[0][0])), JSON.stringify(where));
     check('…and the toast says so', readable
       ? toast === 'Saved to your account as a new design. Your private copy, which is different, is kept as it was.'
-      : toast === 'Saved in this browser only as a new design. Your designs could not be read from your account, so a private copy kept there is not replaced.', toast);
+      : toast === "Saved in this browser only as a new design. Other phones and computers won't see it. Your designs could not be read from your account, so a private copy kept there is not replaced.", toast);
     check('no uncaught exception on the page', us.errors.length === 0, JSON.stringify(us.errors));
     await us.close();
   }
@@ -1834,6 +1849,9 @@ try {
     for (const id of ['outline', 'settings']) {
       await chooseTab(ph, id);
       if (id === 'outline') await ph.touch.tap(await centre(ph, `${WR}.querySelector('.outline [data-path="root.children.0.children.0"]')`));
+      // The pointer away from the controls, so no hover box is left where the
+      // finger last was once the page has moved under it.
+      await ph.mouse.move(2, 900, false);
       await ph.evaluate(settle);
       await ph.shot(PHONE_SHOT.replace(/\.png$/i, '') + `-${id}.png`);
     }
@@ -2433,7 +2451,12 @@ try {
   await openLook(lk);
   await click(lk, WR, `.outline [data-path="${VAL}"]`);
   await sleep(200); await lk.evaluate(settle);
-  if (LOOK_SHOT) { await lk.shot(LOOK_SHOT); console.log(`(look screenshot saved to ${LOOK_SHOT})`); }
+  if (LOOK_SHOT) {
+    // Without the "private copy" toast, which would cover the foot of the settings.
+    await lk.evaluate(`${R}.querySelector('.toast button')?.click()`);
+    await lk.evaluate(settle);
+    await lk.shot(LOOK_SHOT); console.log(`(look screenshot saved to ${LOOK_SHOT})`);
+  }
   {
     const settledL = async () => { await lk.evaluate(settle); await sleep(150); await lk.evaluate(settle); };
     const at = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
@@ -3102,6 +3125,71 @@ try {
     land.vw === 915 && land.vh === 412 && land.narrow && land.tabs === 4 && land.more && land.wbNarrow, JSON.stringify(land));
   check('…and nothing on it made a service call', (await actuations(ls)).length === 0);
   await ls.close();
+
+  section('a keyboard that shrinks the page while a field has focus: the layout stays wide');
+  const kb = await newPage('dist', CONFIG, [1280, 800]);
+  await openDesigner(kb);
+  await click(kb, R, '.new-design');
+  await setInput(kb, R, '#dz-new-name', 'Lyklaborð');
+  await click(kb, R, '.pill[data-kind="relay"]');
+  await click(kb, R, '.create');
+  await sleep(300); await kb.evaluate(settle);
+  await kb.evaluate(`${R}.querySelector('.name-input').focus()`);
+  await kb.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: DPR, mobile: false });
+  await sleep(300); await kb.evaluate(settle);
+  const kbs = await kb.evaluate(`({ vh: innerHeight, narrow: ${R}.querySelector('dialog').classList.contains('narrow'), tabs: !!${WR}.querySelector('[role="tablist"]'),
+    focus: ${DEEP}?.classList.contains('name-input') ?? false, inside: ${FOCUS_IN} })`);
+  check('1280 × 800, the name field focused, the page shrunk to 1280 × 420: still the wide layout, focus still in the field',
+    kbs.vh === 420 && !kbs.narrow && !kbs.tabs && kbs.focus && kbs.inside, JSON.stringify(kbs));
+  await kb.evaluate(`${R}.querySelector('.name-input').blur()`);
+  await kb.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 400, deviceScaleFactor: DPR, mobile: false });
+  await sleep(300); await kb.evaluate(settle);
+  check('…and with nothing focused a shorter height at that width still does not count (the tallest seen does)',
+    !(await kb.evaluate(`${R}.querySelector('dialog').classList.contains('narrow')`)));
+  await kb.close();
+
+  section('phone (412 × 915, touch): Use on before the first publish, its Publish button; Use on opens after the first publish only');
+  const uo = await newPage('dist', CONFIG, [412, 915]);
+  await uo.phone();
+  await openDesigner(uo);
+  await click(uo, R, '.new-design');
+  await setInput(uo, R, '#dz-new-name', 'Notað á');
+  await click(uo, R, '.pill[data-kind="relay"]');
+  await click(uo, R, '.create');
+  await sleep(300); await uo.evaluate(settle);
+  const uid = await text(uo, R, 'header .id');
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.useon-btn')`));
+  await uo.evaluate(settle);
+  const uoP = await uo.evaluate(`(() => { const u = ${R}.querySelector('.useon'); if (!u) return null; const r = u.getBoundingClientRect(); const b = u.querySelector('.useon-publish').getBoundingClientRect();
+    return { text: u.querySelector('.useon-why')?.textContent.trim() ?? null, left: r.left, right: r.right, vw: innerWidth, btnIn: b.left >= 0 && b.right <= innerWidth && b.width > 0 }; })()`);
+  check('a tap on Use on while unpublished opens its panel under the bar, within the screen, with the sentence and Publish',
+    uoP?.text === 'Publish first to choose where it is used.' && uoP.left >= 0 && uoP.right <= uoP.vw + 0.5 && uoP.btnIn, JSON.stringify(uoP));
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.useon .useon-publish')`));
+  await sleep(300); await uo.evaluate(settle);
+  const uoCfg = await lastConfig(uo);
+  const uoAfter = await uo.evaluate(`({ checks: ${R}.querySelectorAll('.useon .check').length, why: !!${R}.querySelector('.useon .useon-why'),
+    unpub: !!${R}.querySelector('.unpublish'), toast: ${R}.querySelector('.toast-text')?.textContent.trim() ?? null, inside: ${FOCUS_IN} })`);
+  check('…its Publish publishes as the bar\'s does: the design in the editor\'s config, Unpublish in the bar, the same toast',
+    !!uid && !!uoCfg?.designs?.[uid] && uoAfter.unpub && uoAfter.toast === 'Published. Choose where it is used with Use on, then press Save in the card editor.',
+    JSON.stringify({ designs: Object.keys(uoCfg?.designs ?? {}), uoAfter }));
+  check('…and the panel then shows its choices (the first publish keeps it open), focus inside the designer',
+    uoAfter.checks >= 4 && !uoAfter.why && uoAfter.inside, JSON.stringify(uoAfter));
+  await uo.key('Escape', 'Escape', 27);
+  await uo.evaluate(settle);
+  await setInput(uo, R, '.name-input', 'Notað á 2', 'change');
+  await uo.evaluate(settle);
+  check('(a rename makes the published copy differ: Update published copy shows)', await uo.evaluate(`!!${R}.querySelector('.update')`));
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.update')`));
+  await sleep(300); await uo.evaluate(settle);
+  check('Update published copy does not open Use on', await uo.evaluate(`!${R}.querySelector('.useon') && ${R}.querySelector('.useon-btn').getAttribute('aria-expanded') === 'false'`)
+    && (await lastConfig(uo))?.designs?.[uid]?.name === 'Notað á 2', JSON.stringify([uid, (await lastConfig(uo))?.designs]));
+  await setInput(uo, R, '.name-input', 'Notað á 3', 'change');
+  await uo.evaluate(settle);
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.update')`));
+  await sleep(300); await uo.evaluate(settle);
+  check('…nor does a later one', await uo.evaluate(`!${R}.querySelector('.useon')`) && (await lastConfig(uo))?.designs?.[uid]?.name === 'Notað á 3');
+  check('…and nothing on this page made a service call', (await actuations(uo)).length === 0);
+  await uo.close();
 } finally {
   browser.close();
   srv.close();

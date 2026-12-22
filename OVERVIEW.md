@@ -482,7 +482,10 @@ src/
   designer-ui/phone-tabs.ts  The phone layout's decisions, pure: DZ_TABS (Parts,
                         Outline, Settings, Preview), isNarrow (< 700 px of the
                         designer's width, or < 500 px of its height: a phone
-                        on its side), tabAfter (a tap selecting a part on the
+                        on its side), sizeAfter / narrowAfter (that height is
+                        the tallest seen at the width, and never switches the
+                        layout while a field has focus), isTypingTarget,
+                        tabAfter (a tap selecting a part on the
                         tile or a breadcrumb shows Settings; adding a part
                         keeps the tab; Remove part in Settings shows Outline;
                         another design starts on Parts; crossing 700 px keeps
