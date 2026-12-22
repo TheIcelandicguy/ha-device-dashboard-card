@@ -39,6 +39,11 @@
  * chosen device lacks a reading a part needs, the card leaves the part out and
  * the line under the tile names the reading and the parts (`missingLine`).
  *
+ * With no part selected the settings are the Tile settings (the design's `tile`
+ * block, `hdd-dz-tile` → `updateTile`, one undo step; a colour picker's draft as
+ * above). The breadcrumb's first crumb, "Tile", clears the selection to show
+ * them; the outline's "Tile" row still selects the tile's own column.
+ *
  * Keyboard (the inert card is invisible to assistive technology, so the outline
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
  * Space on a palette part adds it to the selected container (after a selected
@@ -74,11 +79,11 @@ import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
-import type { DesignNode, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
-import { nodeAt, updateNode, type EditResult } from './model';
+import { nodeAt, updateNode, updateTile, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
@@ -87,7 +92,7 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
-  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
+  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
   DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
@@ -482,6 +487,22 @@ export class HddDzWorkbench extends LitElement {
     this._draft = undefined;
   };
 
+  /** A Tile setting (`hdd-dz-tile`): one `updateTile`, so one undo step; a
+   *  colour picker's draft is drawn and kept out of the history, as a part's is.
+   *  The selection stays none. */
+  private _onTile = (e: Event): void => {
+    const d = (e as CustomEvent<{ patch?: Partial<DesignTile>; draft?: boolean }>).detail;
+    if (!this.design || !d?.patch) return;
+    e.stopPropagation();
+    if (d.draft) {
+      const r = updateTile(this.design, d.patch);
+      if (r.ok) this._draft = r.design;
+      return;
+    }
+    this._draft = undefined;
+    this._commit(updateTile(this.design, d.patch));
+  };
+
   private _onPatch = (e: Event): void => {
     const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
@@ -790,7 +811,7 @@ export class HddDzWorkbench extends LitElement {
           ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
+              @click=${() => { this._selected = i === 0 ? undefined : c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
           : html`<span class="note">Nothing selected</span>`}
         </nav>
         ${hasTile ? html`
@@ -848,7 +869,9 @@ export class HddDzWorkbench extends LitElement {
           ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
-          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} @hdd-dz-patch=${this._onPatch}
+          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
+          .columns=${spanColumns(this.config, this._kindDevices.find(d => d.device_id === this._deviceId)?.area)}
+          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;

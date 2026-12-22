@@ -5355,6 +5355,93 @@ try {
     eq('…and an unrelated edit (a Label\'s Size) adds only the key it set', diff(sized, slice2), ['.root.children.1.children.2.style.size']);
   }
 
+  console.log('\ndesigner look — the tile\'s own settings, a toggle\'s shape, a slider\'s thickness');
+  {
+    const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+    const diff = (a, b, p = '') => a && typeof a === 'object'
+      ? [...new Set([...Object.keys(a), ...Object.keys(b ?? {})])].flatMap(k => diff(a[k], b?.[k], `${p}.${k}`))
+      : (JSON.stringify(a) === JSON.stringify(b) ? [] : [p]);
+    const base = freeze({ name: 'Flís', applies_to: ['relay'], root: { type: 'column', children: [
+      { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] }] } });
+
+    const set1 = um.updateTile(base, { background: 'surface', radius: 12 });
+    eq('updateTile: sets the tile block on a design that had none', set1.ok && set1.design.tile, { background: 'surface', radius: 12 });
+    ok('…without writing the design it was given', !('tile' in base));
+    ok('…and keeps the root\'s identity (only the tile block is new)', set1.ok && set1.design.root === base.root);
+    const set2 = set1.ok && um.updateTile(set1.design, { span: 2, radius: undefined });
+    eq('…merges a patch over what is there; a key set to undefined is removed', set2.ok && set2.design.tile, { background: 'surface', span: 2 });
+    const set3 = set2.ok && um.updateTile(set2.design, { background: undefined, span: undefined });
+    eq('…and the tile block goes when its last key does', set3.ok && 'tile' in set3.design, false);
+    eq('…a design with no tile given an empty patch stays without one', um.updateTile(base, {}).design, base);
+    const bad = um.updateTile(set1.design, { radius: 99 });
+    eq('…a value the validator refuses is refused with its reason, and no design', [bad.ok, typeof bad.reason, 'design' in bad], [false, 'string', false]);
+    eq('…span 5, and a fraction, are refused too', [um.updateTile(base, { span: 5 }).ok, um.updateTile(base, { span: 1.5 }).ok, um.updateTile(base, { background: 'red' }).ok],
+      [false, false, false]);
+    eq('…and the design it was given is unchanged', set1.design.tile, { background: 'surface', radius: 12 });
+    eq('…an unknown key is the validator\'s refusal', um.updateTile(base, { shadow: 3 }).ok, false);
+
+    eq('tileNumberPatch: a number in range is written', ['radius', 'padding', 'min_height', 'span'].map(k => bm.tileNumberPatch(k, '2')),
+      [{ radius: 2 }, { padding: 2 }, { min_height: 2 }, { span: 2 }]);
+    eq('…empty, spaces or unreadable clears it', [bm.tileNumberPatch('radius', ''), bm.tileNumberPatch('padding', '  '), bm.tileNumberPatch('span', 'x')],
+      [{ radius: undefined }, { padding: undefined }, { span: undefined }]);
+    eq('…out of range clamps: radius and padding 0–32, minimum height 0–400, width 1–4',
+      [bm.tileNumberPatch('radius', '40'), bm.tileNumberPatch('radius', '-3'), bm.tileNumberPatch('padding', '33'), bm.tileNumberPatch('min_height', '401'),
+        bm.tileNumberPatch('min_height', '-1'), bm.tileNumberPatch('span', '9'), bm.tileNumberPatch('span', '0')],
+      [{ radius: 32 }, { radius: 0 }, { padding: 32 }, { min_height: 400 }, { min_height: 0 }, { span: 4 }, { span: 1 }]);
+    eq('…a fraction rounds (the Columns rule), edges included', [bm.tileNumberPatch('radius', '7.6'), bm.tileNumberPatch('span', '2.4'),
+      bm.tileNumberPatch('span', '3.5'), bm.tileNumberPatch('min_height', '399.7'), bm.tileNumberPatch('padding', '0.4')],
+      [{ radius: 8 }, { span: 2 }, { span: 4 }, { min_height: 400 }, { padding: 0 }]);
+    ok('…whatever it writes, the validator takes', ['radius', 'padding', 'min_height', 'span'].every(k => ['-9', '0', '1.5', '17', '999', ''].every(raw =>
+      um.updateTile(base, bm.tileNumberPatch(k, raw)).ok)));
+
+    eq('spanNote: says so when the room has fewer columns than the width asks for',
+      [bm.spanNote(4, 3), bm.spanNote(3, 2), bm.spanNote(2, 1)],
+      ['This room has 3 columns, so the tile is 3 wide here.', 'This room has 2 columns, so the tile is 2 wide here.',
+        'This room has 1 column, so the tile is 1 wide here.']);
+    eq('…and nothing when it fits, or no width is set', [bm.spanNote(3, 3), bm.spanNote(2, 4), bm.spanNote(undefined, 3), bm.spanNote(1, 1)],
+      [undefined, undefined, undefined, undefined]);
+    eq('spanColumns: the room\'s own columns, else the card\'s, else 3 (the card\'s default); No room is "No Area"',
+      [bm.spanColumns({ columns: 4, area_styles: { Stofa: { columns: 2 } } }, 'Stofa'), bm.spanColumns({ columns: 4 }, 'Eldhús'), bm.spanColumns({}, 'Eldhús'),
+        bm.spanColumns({ columns: 4, area_styles: { 'No Area': { columns: 1 } } }, ''), bm.spanColumns(undefined, undefined)],
+      [2, 4, 3, 1, 3]);
+
+    eq('shapeChoices: Switch, Round button, Pill', bm.shapeChoices.map(c => [c.value, c.label]), [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']]);
+    eq('shapePatch: Switch is the default and clears the key; the others set it',
+      ['switch', 'button', 'pill', ''].map(bm.shapePatch), [{ shape: undefined }, { shape: 'button' }, { shape: 'pill' }, { shape: undefined }]);
+    eq('thicknessChoices: Thin, Medium, Thick (Default, which clears, is the select\'s own first option)',
+      bm.thicknessChoices.map(c => [c.value, c.label]), [['s', 'Thin'], ['m', 'Medium'], ['l', 'Thick']]);
+    const tog = um.updateNode(base, 'root.children.0.children.1', bm.shapePatch('pill'));
+    eq('a Pill toggle validates', tog.ok && tog.design.root.children[0].children[1], { type: 'toggle', role: 'state', shape: 'pill' });
+    const back = tog.ok && um.updateNode(tog.design, 'root.children.0.children.1', bm.shapePatch('switch'));
+    eq('…and Switch takes the key away again: the design it was', back.ok && JSON.stringify(back.design), JSON.stringify(base));
+    const sl = freeze({ name: 'Dimmir', applies_to: ['dimmer'], root: { type: 'column', children: [{ type: 'slider', role: 'brightness', orientation: 'vertical', min: 5 }] } });
+    const thick = um.updateNode(sl, 'root.children.0', { thickness: 'l' });
+    eq('a Thick slider validates and keeps the YAML-only orientation and its min', thick.ok && thick.design.root.children[0],
+      { type: 'slider', role: 'brightness', orientation: 'vertical', min: 5, thickness: 'l' });
+    const thin = thick.ok && um.updateNode(thick.design, 'root.children.0', { thickness: undefined });
+    eq('…Default takes it away again', thin.ok && JSON.stringify(thin.design), JSON.stringify(sl));
+
+    eq('colourTargets: the tile\'s own column has no Background in the designer (the tile\'s Background is the one); nested containers keep theirs',
+      [uc.colourTargets({ type: 'column' }, 'root'), uc.colourTargets({ type: 'row' }, 'root'), uc.colourTargets({ type: 'column' }, 'root.children.0'),
+        uc.colourTargets({ type: 'column' })],
+      [{ color: false, background: false }, { color: false, background: false }, { color: false, background: true }, { color: false, background: true }]);
+
+    // Review Focus 5: a YAML design with a tile block, and a root background the
+    // designer no longer offers, keeps every key an edit did not name.
+    const yaml = freeze({ name: 'Úr YAML', applies_to: ['relay'], tile: { background: '#123456', accent: 'ok', radius: 8, padding: 6, min_height: 90, span: 2 },
+      states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }],
+      root: { type: 'column', style: { background: 'surface', gap: 4 }, children: [
+        { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state', shape: 'button' }] }] } });
+    const r1 = um.updateTile(yaml, bm.tileNumberPatch('radius', '12'));
+    eq('a YAML design\'s tile: one Corner radius edit changes only tile.radius', r1.ok && diff(r1.design, yaml), ['.tile.radius']);
+    const r2 = um.updateTile(yaml, { accent: undefined });
+    eq('…Accent back to the theme removes only tile.accent', r2.ok && diff(r2.design, yaml), ['.tile.accent']);
+    const r3 = um.updateNode(yaml, 'root.children.0.children.0', bm.stylePatch(yaml.root.children[0].children[0], 'weight', 'bold'));
+    eq('…a part\'s edit leaves the tile, the states and the root\'s background alone', r3.ok && diff(r3.design, yaml), ['.root.children.0.children.0.style.weight']);
+    const r4 = um.updateNode(yaml, 'root', bm.stylePatch(yaml.root, 'gap', 8));
+    eq('…and a Gap edit on the tile\'s own column keeps its YAML background', r4.ok && r4.design.root.style, { background: 'surface', gap: 8 });
+  }
+
   console.log('\nphone-tabs — the designer below 700 px: which panel shows');
   {
     eq('four tabs, in this order, with these names', pt.DZ_TABS.map(t => [t.id, t.label]),

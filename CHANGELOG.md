@@ -46,6 +46,17 @@ or comes from another release, the editor says so under the button and carries o
   recolours the tile as you go and is one undo step when you let go. A text, a
   value and a Label also have **Weight** (Normal, Medium, Bold), and a value
   bound to a reading has **Show icon**, the reading's icon before its number.
+- **The tile's own look, a switch's shape, a slider's thickness.** With no part
+  selected (or after *Tile* in the breadcrumb) the settings are the **Tile
+  settings**: Background and Accent (the same swatches), Corner radius, Padding,
+  Minimum height and Width in columns (1–4). A number out of range is clamped and
+  a fraction rounded; an empty field goes back to the default. A width wider than
+  the room's columns says "This room has 3 columns, so the tile is 3 wide here."
+  The grid's own tile size, columns and gap stay in the editor's Design tab. The
+  tile's own column no longer offers a Background of its own — the tile's is the
+  one; one already written in YAML is kept. A switch has **Shape** (Switch, Round
+  button, Pill) and a slider **Thickness** (Default, Thin, Medium, Thick). Each
+  change is one undo step.
 - **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
   neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
   is in, to just after it, and Alt+→ into the container beside it (the one before

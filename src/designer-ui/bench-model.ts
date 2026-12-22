@@ -28,11 +28,11 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type {
-  ChannelRole, DesignNode, DesignRole, DesignStyle, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
+  ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
-import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -678,6 +678,56 @@ export function iconOffered(node: DesignNode | undefined): boolean {
  *  that never had one gains nothing); never set where it is not offered. */
 export function iconPatch(node: DesignNode | undefined, on: boolean): Partial<DesignNode> {
   return on && iconOffered(node) ? { icon: true } : { icon: undefined };
+}
+
+const SHAPES: ReadonlyArray<{ value: NonNullable<DesignNode['shape']>; label: string }> = [
+  { value: 'switch', label: 'Switch' }, { value: 'button', label: 'Round button' }, { value: 'pill', label: 'Pill' },
+];
+
+/** A toggle's Shape choices. Switch is what a toggle with no `shape` draws. */
+export const shapeChoices = SHAPES;
+
+/** The patch a Shape choice makes: Switch (the default) removes the key, so a
+ *  design that never had one gains nothing; Round button and Pill set it. */
+export function shapePatch(raw: string): Partial<DesignNode> {
+  return { shape: raw === 'button' || raw === 'pill' ? raw : undefined };
+}
+
+/** A slider's Thickness choices. The select's own Default (the browser's track)
+ *  clears the key. */
+export const thicknessChoices: ReadonlyArray<{ value: NonNullable<DesignNode['thickness']>; label: string }> = [
+  { value: 's', label: 'Thin' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Thick' },
+];
+
+/** Each tile number's range: the validator's own. */
+const TILE_RANGES: Record<'radius' | 'padding' | 'min_height' | 'span', [number, number]> = {
+  ...TILE_NUMBERS, span: [1, MAX_TILE_SPAN],
+};
+
+/** The patch a Tile setting's number field makes — the Columns rule: a number is
+ *  rounded and clamped into the field's range (radius and padding 0–32, minimum
+ *  height 0–400, width 1–4); an empty or unreadable field clears it. */
+export function tileNumberPatch(key: 'radius' | 'padding' | 'min_height' | 'span', raw: string): Partial<DesignTile> {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  const [lo, hi] = TILE_RANGES[key];
+  return { [key]: t === '' || !Number.isFinite(v) ? undefined : Math.max(lo, Math.min(hi, Math.round(v))) };
+}
+
+/** How many columns the grid the device's tile sits in has, as the card reads
+ *  the Container cascade with its rooms shown: the room's own (`area_styles`, an
+ *  unassigned device's under 'No Area'), else the card's, else the card's
+ *  default 3. A view's columns are not known here. */
+export function spanColumns(config: Config | undefined, area: string | undefined): number {
+  const room = config?.area_styles?.[area || 'No Area'] as { columns?: number } | undefined;
+  return room?.columns ?? config?.columns ?? 3;
+}
+
+/** The line under Width in columns when the room has fewer columns than it asks
+ *  for (`tileLook` clamps the span to them); undefined when it fits. */
+export function spanNote(span: number | undefined, columns: number): string | undefined {
+  if (span === undefined || !Number.isFinite(columns) || span <= columns) return undefined;
+  return `This room has ${columns} ${columns === 1 ? 'column' : 'columns'}, so the tile is ${columns} wide here.`;
 }
 
 // ── what the chosen device lacks ────────────────────────────────────────────

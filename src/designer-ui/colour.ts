@@ -56,10 +56,13 @@ const COLOUR_ON = new Set(['text', 'value', 'icon', 'badge', 'bar', 'toggle', 's
 const BACKGROUND_ON = new Set(['row', 'column', 'grid', 'each', 'badge']);
 
 /** Which colour settings a part has: Colour on what draws text or a fill,
- *  Background on the containers and a Label. */
-export function colourTargets(node: Pick<DesignNode, 'type'> | undefined): { color: boolean; background: boolean } {
+ *  Background on the containers and a Label — but not on the tile's own column
+ *  (`path` 'root'): the tile's Background (`tile.background`, in the Tile
+ *  settings) is the one the designer offers there. A root background written in
+ *  YAML is kept; it is just not offered. */
+export function colourTargets(node: Pick<DesignNode, 'type'> | undefined, path?: string): { color: boolean; background: boolean } {
   const t = node?.type ?? '';
-  return { color: COLOUR_ON.has(t), background: BACKGROUND_ON.has(t) };
+  return { color: COLOUR_ON.has(t), background: BACKGROUND_ON.has(t) && path !== 'root' };
 }
 
 /** Each token's colour as the card draws it, read through `read` (a computed

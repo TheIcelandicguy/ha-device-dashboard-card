@@ -11,6 +11,40 @@ difference.
 
 ---
 
+## Unreleased — the tile designer's Tile settings, a switch's Shape, a slider's Thickness
+
+The tile designer on a relay design, first with nothing selected, then with
+its switch selected (`npm run check:designer -- --tile-shot <name{v}.png>`;
+1280 × 800, and 412 × 915 with touch on the Settings tab).
+
+**What to look at:**
+
+- **Nothing selected** used to say *Select a part on the tile or in the outline
+  to change it.* It now shows the **Tile** settings: **Background** and
+  **Accent** (the same swatches as a part's Colour), **Corner radius**,
+  **Padding**, **Minimum height** and **Width in columns**, then the line *Tile
+  size, columns and gap are set in the editor's Design tab.* A width wider than
+  the room's columns adds *This room has 3 columns, so the tile is 3 wide here.*
+  under the field (not in the shots).
+- **The breadcrumb's first step, *Tile*,** now clears the selection and so shows
+  these settings; the outline's *Tile* row still selects the tile's own column
+  (Direction, Gap, Align…), which no longer has a Background of its own.
+- **A switch's settings** gain **Shape**, under *Reads*: Switch, Round button,
+  Pill. A slider's gain **Thickness** after Min and Max (Default, Thin, Medium,
+  Thick) — not in the shots, which select a switch.
+- The tile, the parts list and the preview did not move. With nothing selected
+  the settings column is taller, which is the one pinned rectangle that changed
+  (and, at 900 and 720 px, what sits below it).
+
+| Before | After |
+|---|---|
+| ![Nothing selected, before: one line of help](images/editor/unreleased-designer-tile-before.png) | ![Nothing selected: the Tile settings](images/editor/unreleased-designer-tile-after.png) |
+| ![A switch's settings, before](images/editor/unreleased-designer-tile-toggle-before.png) | ![A switch's settings with Shape](images/editor/unreleased-designer-tile-toggle-after.png) |
+| ![Nothing selected on a phone, before](images/editor/unreleased-designer-tile-phone-before.png) | ![The Tile settings on a phone](images/editor/unreleased-designer-tile-phone-after.png) |
+| ![A switch's settings on a phone, before](images/editor/unreleased-designer-tile-phone-toggle-before.png) | ![A switch's settings on a phone with Shape](images/editor/unreleased-designer-tile-phone-toggle-after.png) |
+
+---
+
 ## Unreleased — the tile designer's settings get Colour, Weight and Show icon
 
 The tile designer, a value selected (`npm run check:designer -- --look-shot

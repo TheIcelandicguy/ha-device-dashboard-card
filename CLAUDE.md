@@ -162,7 +162,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   1280 px in place (the same workbench and preview elements, the selection, the
   device, a typed name, Live controls off while hidden), and the
   1280×800, 900 and 720 px layouts (their key rectangles pinned in `DESKTOP_RECTS`,
-  recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
+  recorded before the phone layout; the settings' height, and what it pushes at
+  900 and 720 px, re-recorded when nothing selected became the Tile settings).
+  Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
   the phone's Parts tab (and `<png>-outline/-settings/-preview.png` beside it),
   `--slider-shot <png>` the phone with the dimmer design, `--look-shot <png>` a
@@ -170,7 +172,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   section picks Accent, a custom hex, a half-typed hex (refused, reason shown,
   nothing written), 25 native-picker `input` events and one `change` (one undo
   step), Theme default, Weight Bold (700), Show icon and a Row's Background, all
-  by keyboard, and on the phone checks the swatch row wraps within 412 px. A phone page drops the
+  by keyboard, and on the phone checks the swatch row wraps within 412 px. The
+  tile section (`--tile-shot <name{v}.png>`: nothing selected and a toggle
+  selected, desktop and phone) clears the selection by the breadcrumb's *Tile*,
+  sets each Tile setting and measures it on the workbench tile and every preview
+  tile (the background on the tile's `::after`), a Background picker's draft,
+  a clamped radius, the width note for 4 on 3 columns, Shape (Round button square,
+  Pill with its word, Switch removing the key), undo back through all 12 steps,
+  a Round button on the preview with Live controls off (no call) and on (one),
+  and a slider's Thickness (12 / 18 / 24 px). A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
@@ -285,7 +295,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `styles.ts` its CSS), `workbench.ts` is `hdd-dz-workbench` (palette, an inert
   real card with an overlay for drag and drop, outline, breadcrumb) and
   `settings-panel.ts` is `hdd-dz-settings` (also the look: Colour / Background
-  swatches, Weight, Show icon), `preview-pane.ts` is `hdd-dz-preview`
+  swatches, Weight, Show icon, a toggle's Shape, a slider's Thickness; and with no
+  part selected the Tile settings — the design's `tile` block, sent as
+  `hdd-dz-tile { patch, draft? }`), `preview-pane.ts` is `hdd-dz-preview`
   (the draft on up to four devices of its kind, Pin a device, Live controls) and
   `card-host.ts` mounts the inert card both use and keeps it in step (`mountCard`,
   `NOTICES_OFF`, `syncCard` over a `CardSync`); the
@@ -296,7 +308,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
-  message that names the format), `history.ts` (undo / redo / dirty),
+  message that names the format; and `updateTile`, the one design-level edit:
+  the `tile` block merged, `undefined` keys removed, the block dropped when
+  empty), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
   name, room, values, switch, input button and a slider per slider role
   (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
@@ -323,11 +337,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `pressBlocksScroll`, `pressRelease`) and `colour.ts` (the colour control:
   `COLOUR_TOKENS`, `parseColour` — empty is the theme default, a token, a hex
   with or without `#` through the validator's `HEX_COLOR`, else "Use a theme
-  colour or a hex colour such as #38d9c0." —, `colourKind`, `colourTargets`,
+  colour or a hex colour such as #38d9c0." —, `colourKind`, `colourTargets`
+  (no Background on the `root` path: the tile's Background is `tile.background`;
+  a root background from YAML is kept, just not offered),
   `TOKEN_PROPERTY` / `themeColours` (the swatches' real colours; `TOKEN_PROPERTY`
   is `render.ts`'s `TOKEN_VAR` without `var()`, a test keeps them in step) and
   `pickerHex`); `bench-model.ts` also has `weightChoices` and `iconOffered` /
-  `iconPatch`.
+  `iconPatch`, `shapeChoices` / `shapePatch` (Switch removes `shape`) and
+  `thicknessChoices`, and for the Tile settings `tileNumberPatch` (the Columns
+  rule: rounded, clamped to the validator's ranges, empty clears), `spanColumns`
+  (the device's room's columns, else the card's, else 3) and `spanNote`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -688,7 +707,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   one edit and the one undo step. The picker's value is bound without `live`, or
   a render mid-drag would set it back. The colour swatches show the theme's
   colours as the workbench tile is drawn with them (`themeColours` over the
-  tile's computed style), so a design's own tile accent shows too. Edits are
+  tile's computed style), so a design's own tile accent shows too. A Tile
+  setting (`hdd-dz-tile`) is `updateTile` — one undo step, the same draft rule
+  for its two colours — and leaves the selection empty. **Nothing selected is
+  the Tile settings**; the breadcrumb's first crumb, *Tile*, clears the
+  selection to show them, while the outline's *Tile* row still selects the
+  root column (Direction, Gap…). Edits are
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),
   and the first real part dropped into a fresh Row / Column replaces its spacer.

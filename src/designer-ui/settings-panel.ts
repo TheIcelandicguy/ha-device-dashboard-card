@@ -4,11 +4,20 @@
  *
  * - text: what it shows (name, room, model or its own text) and its size
  * - value: the role it reads (among those the devices have), its unit, its size
- * - toggle: the role it drives
- * - slider: the role it drives (brightness, position, temperature) and its Min
- *   and Max — the format's only slider fields besides orientation. There is no
- *   step: the card uses 1, or a thermostat's own. A field the panel does not show
- *   (orientation) is kept, since a patch names only what it changes.
+ * - nothing selected: the **Tile settings** — the design's `tile` block: Background
+ *   and Accent (the colour control below), Corner radius, Padding, Minimum height
+ *   and Width in columns (`tileNumberPatch`: rounded and clamped, empty clears),
+ *   the line `spanNote` gives when the room has fewer columns than that, and one
+ *   line saying the grid's tile size, columns and gap are the editor's. Each
+ *   change is one `hdd-dz-tile` event — `detail: { patch, draft? }`, a
+ *   `Partial<DesignTile>` — which the workbench turns into one `updateTile`.
+ * - toggle: the role it drives, and its Shape (Switch — no `shape` —, Round
+ *   button, Pill; `shapePatch`)
+ * - slider: the role it drives (brightness, position, temperature), its Min
+ *   and Max and its Thickness (Default — the browser's track, no key —, Thin,
+ *   Medium, Thick). There is no step: the card uses 1, or a thermostat's own. A
+ *   field the panel does not show (orientation) is kept, since a patch names only
+ *   what it changes.
  * - bar: the reading it shows (among those with a natural range the devices
  *   have), Min, Max, Direction (horizontal or vertical — its `orientation`), Size
  * - icon: the role whose state it shows, its size
@@ -31,7 +40,9 @@
  * - every part: grow
  * - the look (`colour.ts`): **Colour** on a text, value, icon, Label, bar, switch
  *   and slider, **Background** on a row, column, grid, Per channel block and
- *   Label (`colourTargets`) — a row of swatches: Theme default (clears the key),
+ *   Label (`colourTargets`) — not on the tile's own column, whose Background is
+ *   the Tile settings' (a root background from YAML is kept, not offered) — a
+ *   row of swatches: Theme default (clears the key),
  *   the six theme colours drawn in the theme's real colours (`theme`, which the
  *   workbench reads from its card), and Custom, which opens the browser's colour
  *   picker and a hex field (the field is what allows alpha). A typed colour goes
@@ -52,7 +63,8 @@
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
  * the design's kinds have), `inEach` (the node is inside a per-channel block),
- * `theme` (each token's colour as the card draws it). Event (bubbling, composed): `hdd-dz-patch` —
+ * `theme` (each token's colour as the card draws it), `tile` (the design's tile
+ * block) and `columns` (the chosen device's room's column count, `spanColumns`). Event (bubbling, composed): `hdd-dz-patch` —
  * `detail: { path, patch, draft? }`, a `Partial<DesignNode>`; a key set to undefined is
  * removed from the node; `draft` marks a colour picker's in-between value.
  *
@@ -64,12 +76,12 @@ import { property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
 import { styleMap } from 'lit/directives/style-map.js';
-import type { DesignColor, DesignNode, DesignRole, DesignStyle, DesignToken } from '../types';
+import type { DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
 import type { AvailableRoles } from './palette';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
-  iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch,
-  textBindingNote, toggleRoles, valueRoles, weightChoices, type Direction,
+  iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
+  sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourTargets, parseColour, pickerHex } from './colour';
 import { controlStyles, settingsStyles } from './styles';
@@ -84,7 +96,17 @@ const ORIENTATIONS = [{ value: 'horizontal', label: 'Horizontal' }, { value: 've
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-type ColourKey = 'color' | 'background';
+/** A part's Colour / Background, or the tile's own Background / Accent. */
+type ColourKey = 'color' | 'background' | 'tile-background' | 'tile-accent';
+/** Writes one colour: a part's style key, or a key of the tile block. */
+type ColourSend = (value: DesignColor | undefined, draft?: boolean) => void;
+type TileNumber = 'radius' | 'padding' | 'min_height' | 'span';
+const TILE_FIELDS: ReadonlyArray<{ key: TileNumber; label: string; hint: string; placeholder: string; min: number; max: number }> = [
+  { key: 'radius', label: 'Corner radius', hint: 'px, 0–32', placeholder: 'Default', min: 0, max: 32 },
+  { key: 'padding', label: 'Padding', hint: 'px, 0–32', placeholder: 'Default', min: 0, max: 32 },
+  { key: 'min_height', label: 'Minimum height', hint: 'px, 0–400', placeholder: 'Default', min: 0, max: 400 },
+  { key: 'span', label: 'Width in columns', hint: '1–4', placeholder: '1', min: 1, max: 4 },
+];
 /** The native picker's start when the part has no custom colour yet. */
 const PICKER_START = '#38d9c0';
 
@@ -96,6 +118,10 @@ export class HddDzSettings extends LitElement {
   @property({ type: Boolean }) inEach = false;
   /** Each theme colour as the card draws it (`themeColours`), for the swatches. */
   @property({ attribute: false }) theme: Partial<Record<DesignToken, string>> = {};
+  /** The design's `tile` block, shown as the Tile settings when no part is selected. */
+  @property({ attribute: false }) tile?: DesignTile;
+  /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
+  @property({ type: Number }) columns = 3;
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -104,12 +130,18 @@ export class HddDzSettings extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('path')) this._custom = new Set();
-    if (changed.has('path') || changed.has('node')) this._colourError = {};
+    if (changed.has('path') || changed.has('node') || changed.has('tile')) this._colourError = {};
   }
 
   private _patch(patch: Partial<DesignNode>, draft = false): void {
     this.dispatchEvent(new CustomEvent('hdd-dz-patch', {
       detail: draft ? { path: this.path, patch, draft } : { path: this.path, patch }, bubbles: true, composed: true,
+    }));
+  }
+
+  private _tilePatch(patch: Partial<DesignTile>, draft = false): void {
+    this.dispatchEvent(new CustomEvent('hdd-dz-tile', {
+      detail: draft ? { patch, draft } : { patch }, bubbles: true, composed: true,
     }));
   }
 
@@ -214,7 +246,42 @@ export class HddDzSettings extends LitElement {
     return html`
       ${this._roleSelect(n, sliderRoles(roles, n.role), 'Drives')}
       ${this._bound(n, 'min', 'Min', sliderBoundDefault(n.role, 'min'), sliderBoundPatch)}
-      ${this._bound(n, 'max', 'Max', sliderBoundDefault(n.role, 'max'), sliderBoundPatch)}`;
+      ${this._bound(n, 'max', 'Max', sliderBoundDefault(n.role, 'max'), sliderBoundPatch)}
+      ${this._select('dz-set-thickness', 'Thickness', n.thickness, thicknessChoices,
+        v => this._patch({ thickness: v as DesignNode['thickness'] }))}`;
+  }
+
+  /** A toggle: what it drives, and its Shape — Switch (no `shape`), Round
+   *  button or Pill (`shapePatch`). */
+  private _toggleBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    return html`
+      ${this._roleSelect(n, toggleRoles(roles, n.role))}
+      ${this._select('dz-set-shape', 'Shape', n.shape ?? 'switch', shapeChoices,
+        v => { const p = shapePatch(v ?? ''); if (p.shape !== n.shape) this._patch(p); }, false)}`;
+  }
+
+  /** The Tile settings, shown when no part is selected: the tile's own look and
+   *  width (the design's `tile` block, `hdd-dz-tile`). Not the grid's tile size,
+   *  columns or gap, which are the editor's. */
+  private _tileSettings(): TemplateResult {
+    const t = this.tile ?? {};
+    const note = spanNote(t.span, this.columns);
+    return html`
+      <form class="settings tile-settings" aria-label="Settings for the tile" @submit=${(e: Event) => e.preventDefault()}>
+        <h4>Tile</h4>
+        ${this._colour('tile-background', 'Background', t.background, (value, draft) => this._tilePatch({ background: value }, draft))}
+        ${this._colour('tile-accent', 'Accent', t.accent, (value, draft) => this._tilePatch({ accent: value }, draft))}
+        ${TILE_FIELDS.map(f => html`
+          <div class="field">
+            <label for="dz-set-tile-${f.key}">${f.label} <span class="hint">${f.hint}</span></label>
+            <input id="dz-set-tile-${f.key}" type="number" min=${f.min} max=${f.max} step="1" placeholder=${f.placeholder}
+              aria-describedby=${f.key === 'span' && note ? 'dz-set-span-note' : nothing}
+              .value=${live(t[f.key] === undefined ? '' : String(t[f.key]))}
+              @change=${(e: Event) => this._tilePatch(tileNumberPatch(f.key, (e.target as HTMLInputElement).value))}>
+          </div>`)}
+        ${note ? html`<p class="note span-note" id="dz-set-span-note">${note}</p>` : nothing}
+        <p class="note tile-editor-note">Tile size, columns and gap are set in the editor's Design tab.</p>
+      </form>`;
   }
 
   /** A number field for one of the node's numbers (a slider's or a bar's Min or
@@ -279,18 +346,18 @@ export class HddDzSettings extends LitElement {
   /** A swatch pick: Theme default or a theme colour. Closes Custom. Always
    *  sent, also when it is the colour already there: the workbench drops a
    *  picker draft on any patch and writes nothing for an unchanged design. */
-  private _pickColour(n: DesignNode, key: ColourKey, value: DesignColor | undefined): void {
+  private _pickColour(key: ColourKey, value: DesignColor | undefined, send: ColourSend): void {
     this._setCustom(key, false);
     this._colourError = { ...this._colourError, [key]: undefined };
-    this._patch(stylePatch(n, key, value));
+    send(value);
   }
 
   /** The hex field: a refused value writes nothing and says why. */
-  private _typedColour(n: DesignNode, key: ColourKey, raw: string): void {
+  private _typedColour(key: ColourKey, raw: string, send: ColourSend): void {
     const r = parseColour(raw);
     if (!r.ok) { this._colourError = { ...this._colourError, [key]: r.reason }; return; }
     this._colourError = { ...this._colourError, [key]: undefined };
-    this._patch(stylePatch(n, key, r.value));
+    send(r.value);
   }
 
   /** The picker lost focus: whatever it drew without a `change` (a cancel, or a
@@ -302,17 +369,22 @@ export class HddDzSettings extends LitElement {
   /** The native picker: every `input` a draft, the `change` the one edit. Its
    *  value is bound without `live`, so a render while it is dragged never sets
    *  it back to the colour last committed. */
-  private _pickedColour(n: DesignNode, key: ColourKey, e: Event, draft: boolean): void {
+  private _pickedColour(key: ColourKey, e: Event, draft: boolean, send: ColourSend): void {
     const r = parseColour((e.target as HTMLInputElement).value);
     if (!r.ok || r.value === undefined) return;
     // Only when there is a reason to clear: a render mid-drag must not happen.
     if (this._colourError[key]) this._colourError = { ...this._colourError, [key]: undefined };
-    this._patch(stylePatch(n, key, r.value), draft);
+    send(r.value, draft);
   }
 
-  /** Colour or Background: Theme default, the six theme colours, Custom. */
-  private _colour(n: DesignNode, key: ColourKey, label: string): TemplateResult {
-    const v = n.style?.[key];
+  /** A part's Colour or Background: one of its style keys. */
+  private _partColour(n: DesignNode, key: 'color' | 'background', label: string): TemplateResult {
+    return this._colour(key, label, n.style?.[key], (value, draft) => this._patch(stylePatch(n, key, value), draft));
+  }
+
+  /** Colour, Background or Accent: Theme default, the six theme colours, Custom.
+   *  `v` is the colour now; `send` writes one (a part's style key, or the tile's). */
+  private _colour(key: ColourKey, label: string, v: DesignColor | undefined, send: ColourSend): TemplateResult {
     const kind = colourKind(v);
     const open = kind === 'custom' || this._custom.has(key);
     const err = this._colourError[key];
@@ -326,21 +398,21 @@ export class HddDzSettings extends LitElement {
         <div class="colour-head"><span class="label" id="dz-set-${key}-l">${label}</span><span class="current">${current}</span></div>
         <div class="swatches">
           <button type="button" class="swatch" data-colour="" aria-pressed=${!open && kind === 'default' ? 'true' : 'false'}
-            aria-label="Theme default" title="Theme default" @click=${() => this._pickColour(n, key, undefined)}>${sw('transparent', 'none')}</button>
+            aria-label="Theme default" title="Theme default" @click=${() => this._pickColour(key, undefined, send)}>${sw('transparent', 'none')}</button>
           ${COLOUR_TOKENS.map(t => html`<button type="button" class="swatch" data-colour=${t.value}
             aria-pressed=${!open && v === t.value ? 'true' : 'false'} aria-label=${t.label} title=${t.label}
-            @click=${() => this._pickColour(n, key, t.value)}>${sw(this.theme[t.value] ?? `var(${TOKEN_PROPERTY[t.value]})`)}</button>`)}
+            @click=${() => this._pickColour(key, t.value, send)}>${sw(this.theme[t.value] ?? `var(${TOKEN_PROPERTY[t.value]})`)}</button>`)}
           <button type="button" class="swatch" data-colour="custom" aria-pressed=${open ? 'true' : 'false'} aria-expanded=${open ? 'true' : 'false'}
             aria-label="Custom" title="Custom" @click=${() => this._setCustom(key, true)}>${kind === 'custom' ? sw(String(v)) : sw('', 'any')}</button>
         </div>
         ${open ? keyed(`${this.path} ${key}`, html`
           <div class="custom">
             <input type="color" id="dz-set-${key}-pick" aria-label="${label}: pick a colour" .value=${start}
-              @input=${(e: Event) => this._pickedColour(n, key, e, true)} @change=${(e: Event) => this._pickedColour(n, key, e, false)}
+              @input=${(e: Event) => this._pickedColour(key, e, true, send)} @change=${(e: Event) => this._pickedColour(key, e, false, send)}
               @blur=${() => this._endDraft()}>
             <input type="text" id="dz-set-${key}-hex" autocomplete="off" spellcheck="false" placeholder="#38d9c0"
               aria-label="${label}: hex colour" aria-invalid=${err ? 'true' : 'false'} aria-describedby=${err ? `dz-set-${key}-err` : nothing}
-              .value=${kind === 'custom' ? String(v) : ''} @change=${(e: Event) => this._typedColour(n, key, (e.target as HTMLInputElement).value)}>
+              .value=${kind === 'custom' ? String(v) : ''} @change=${(e: Event) => this._typedColour(key, (e.target as HTMLInputElement).value, send)}>
           </div>`) : nothing}
         <p class="note warn colour-error" id="dz-set-${key}-err" role="status" ?hidden=${!err}>${err ?? ''}</p>
       </div>`;
@@ -348,11 +420,11 @@ export class HddDzSettings extends LitElement {
 
   /** Colour, Background and Weight, where the part has them. */
   private _look(n: DesignNode): TemplateResult {
-    const t = colourTargets(n);
+    const t = colourTargets(n, this.path);
     const weights = weightChoices(n);
     return html`
-      ${t.color ? this._colour(n, 'color', 'Colour') : nothing}
-      ${t.background ? this._colour(n, 'background', 'Background') : nothing}
+      ${t.color ? this._partColour(n, 'color', 'Colour') : nothing}
+      ${t.background ? this._partColour(n, 'background', 'Background') : nothing}
       ${weights.length ? this._select('dz-set-weight', 'Weight', n.style?.weight, weights,
         v => this._style('weight', v as DesignStyle['weight'])) : nothing}`;
   }
@@ -384,13 +456,13 @@ export class HddDzSettings extends LitElement {
 
   protected render(): TemplateResult {
     const n = this.node;
-    if (!n) return html`<p class="note">Select a part on the tile or in the outline to change it.</p>`;
+    if (!n) return this._tileSettings();
     const roles = this.roles ?? NO_ROLES;
     const isRoot = this.path === 'root';
     let body: TemplateResult | typeof nothing = nothing;
     if (n.type === 'text') body = this._textBody(n);
     else if (n.type === 'value') body = this._valueBody(n, roles);
-    else if (n.type === 'toggle') body = this._roleSelect(n, toggleRoles(roles, n.role));
+    else if (n.type === 'toggle') body = this._toggleBody(n, roles);
     else if (n.type === 'slider') body = this._sliderBody(n, roles);
     else if (n.type === 'bar') body = this._barBody(n, roles);
     else if (n.type === 'icon') body = this._iconBody(n, roles);

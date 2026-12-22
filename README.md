@@ -926,7 +926,7 @@ something is not saved.
   every move is one undo.
 - **The look.** A selected part has a **Colour** — a text, a value, an icon, a
   Label, a bar, a switch or a slider — and a row, column, grid, Per channel
-  block or Label a **Background**: a row of swatches, *Theme default*, the six
+  block or Label inside the tile a **Background**: a row of swatches, *Theme default*, the six
   theme colours (Accent, Text, Muted, Surface, Warning, OK, each drawn in your
   theme's real colour) and *Custom*, which opens the browser's colour picker and
   a hex field. The field takes `#rgb`, `#rrggbb` or `#rrggbbaa` (the last two
@@ -934,7 +934,19 @@ something is not saved.
   nothing and says why. Dragging the colour picker recolours the tile as you go,
   and the whole pick is one undo. A text, a value and a Label have a **Weight**
   (Normal, Medium, Bold), and a value that reads something has **Show icon**: the
-  reading's icon before its number.
+  reading's icon before its number. A switch has a **Shape** — *Switch*, *Round
+  button* or *Pill* (the pill says On or Off) — and a slider a **Thickness** —
+  *Default* (the browser's own track), *Thin*, *Medium* or *Thick*.
+- **The tile's own look.** With no part selected — or after pressing *Tile*,
+  the first step of the breadcrumb above the tile — the settings are the
+  **Tile settings**: the tile's **Background** and **Accent** (the same swatches),
+  **Corner radius** and **Padding** (0–32 px), **Minimum height** (0–400 px) and
+  **Width in columns** (1–4; a tile two wide takes two cells of its room's grid).
+  When the room has fewer columns than the width asks for, the line under it says
+  so ("This room has 3 columns, so the tile is 3 wide here."). The tile size,
+  columns and gap of the grid itself are the editor's Design tab's, not a
+  design's. The *Tile* row of the outline still selects the tile's own column,
+  for its Direction, Gap and alignment.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
