@@ -992,3 +992,139 @@ export function previewConfig(config: Config | undefined, deviceIds: string[], d
     ...(first === undefined ? {} : { device_styles: { ...styles, [first]: { ...objectOr(styles[first]), design: DRAFT_ID } } }),
   } as unknown as Config;
 }
+
+// ── layout view ─────────────────────────────────────────────────────────────
+
+/** The least padding and gap, px, the layout view draws every container with. */
+export const LAYOUT_PAD = 6;
+export const LAYOUT_GAP = 6;
+
+/** The validator's range for a style's `gap` and `padding`. */
+const SPACING_MAX = 32;
+
+/** The thickness, px, of an add-here slot along its container's main axis. */
+const SLOT_SIZE = 24;
+
+const raised = (current: number | undefined, least: number): number =>
+  Math.min(SPACING_MAX, Math.max(current ?? 0, least));
+
+/**
+ * A copy of `design` in which every row, column, grid and Per channel block has
+ * a `padding` and a `gap` of at least `LAYOUT_PAD` / `LAYOUT_GAP` (a larger one
+ * stays), so the boxes inside it show. Same tree shape, so the paths a card
+ * reports for it are the design's own. Only for drawing: never stored.
+ */
+export function layoutDraft(design: TileDesign): TileDesign {
+  const walk = (node: DesignNode): DesignNode => {
+    const out: DesignNode = { ...node };
+    if (isContainer(node)) {
+      out.style = { ...node.style, padding: raised(node.style?.padding, LAYOUT_PAD), gap: raised(node.style?.gap, LAYOUT_GAP) };
+    }
+    if (Array.isArray(node.children)) out.children = node.children.map(walk);
+    return out;
+  };
+  return { ...design, root: walk(design.root) };
+}
+
+/** A container's outline on the layout view. `depth` is how many containers
+ *  deep it sits (the root is 0). */
+export interface LayoutMark { path: string; rect: Rect; label: string; depth: number }
+
+/** A place a part can be added: the container, the gap in it, and where to draw
+ *  it. `each` is true where the part goes into every channel. */
+export interface LayoutSlot { parent: string; index: number; rect: Rect; label: string; each: boolean }
+
+const markLabel = (node: DesignNode): string =>
+  node.type === 'grid' ? `Grid · ${node.columns ?? GRID_COLUMNS_DEFAULT}` : nodeLabel(node);
+
+const depthOf = (path: string): number => (path.split('.').length - 1) / 2;
+
+/** The slot's rect inside a container drawn at `rect`, at the end of its axis. */
+function slotRect(design: TileDesign, path: string, node: DesignNode,
+  rect: Rect, rects: ReadonlyArray<{ path: string; rect: Rect }>, tile?: Rect): Rect {
+  const kids = node.children ?? [];
+  const bottom = rect.y + rect.height;
+  if (path === 'root') {
+    const t = tile ?? rect;
+    const height = Math.min(SLOT_SIZE, t.height);
+    return { x: t.x, y: t.y + t.height - height, width: t.width, height };
+  }
+  switch (axisOf(node)) {
+    case 'row': {
+      const width = Math.min(SLOT_SIZE, rect.width);
+      return { x: rect.x + rect.width - width, y: rect.y, width, height: rect.height };
+    }
+    case 'grid': {
+      const cols = node.columns ?? GRID_COLUMNS_DEFAULT;
+      const open = kids.length % cols;
+      if (open !== 0) {
+        // The last line is not full: the next cell is the one after its last part.
+        const line = rects.filter(r => kids.slice(kids.length - open).some((_, i) =>
+          r.path === child(path, kids.length - open + i)));
+        const cellWidth = rect.width / cols;
+        const y = line.length ? Math.min(...line.map(r => r.rect.y)) : bottom - SLOT_SIZE;
+        const height = line.length ? Math.max(...line.map(r => r.rect.height)) : SLOT_SIZE;
+        return { x: rect.x + open * cellWidth, y, width: cellWidth, height };
+      }
+      const height = Math.min(SLOT_SIZE, rect.height);
+      return { x: rect.x, y: bottom - height, width: rect.width, height };
+    }
+    default: {
+      const height = Math.min(SLOT_SIZE, rect.height);
+      return { x: rect.x, y: bottom - height, width: rect.width, height };
+    }
+  }
+}
+
+/**
+ * The layout view's marks and slots for the drawn rects: one mark for every
+ * container rect and one slot for every container rect, so a Per channel block
+ * drawn three times has three slots, all meaning the same place. A slot sits at
+ * the end of its container's main axis; a container holding only the
+ * placeholder has it over its grown box, at index 0. The root's slot spans the
+ * whole tile, `tile`, at the bottom.
+ */
+export function layoutMarks(design: TileDesign, rects: ReadonlyArray<{ path: string; rect: Rect }>, tile?: Rect):
+  { marks: LayoutMark[]; slots: LayoutSlot[] } {
+  const marks: LayoutMark[] = [];
+  const slots: LayoutSlot[] = [];
+  for (const r of rects ?? []) {
+    const node = nodeAt(design, r.path);
+    if (!node || !isContainer(node)) continue;
+    const label = markLabel(node);
+    const grown = targetRect(node, r.rect);
+    marks.push({ path: r.path, rect: grown, label, depth: depthOf(r.path) });
+    const each = insideEach(design, child(r.path, 0));
+    const text = r.path === 'root' ? 'Add a new line' : `Add at the end of ${label}`;
+    const empty = holdsOnlyPlaceholder(node);
+    slots.push({
+      parent: r.path,
+      index: empty ? 0 : (node.children ?? []).length,
+      rect: empty ? grown : slotRect(design, r.path, node, r.rect, rects, tile),
+      label: each ? `${text}, each channel` : text,
+      each,
+    });
+  }
+  return { marks, slots };
+}
+
+/** True while the slot's container is still a container holding that gap. */
+export function slotStillThere(design: TileDesign | undefined, slot: { parent: string; index: number }): boolean {
+  const node = design ? nodeAt(design, slot.parent) : undefined;
+  return isContainer(node) && slot.index <= (node!.children ?? []).length;
+}
+
+/** The slot for the next part after one was added through `slot`: the same
+ *  container, the gap after the part `insertPart` placed at `addedPath`. */
+export function slotAfterAdd(design: TileDesign, slot: { parent: string; index: number }, addedPath: string):
+  { parent: string; index: number } {
+  const count = (nodeAt(design, slot.parent)?.children ?? []).length;
+  return { parent: slot.parent, index: Math.min(indexOf(addedPath) + 1, count) };
+}
+
+/** Why `node` cannot be added at `slot` — in the designer's words, as for a
+ *  drop — or undefined when it can. */
+export function slotRefusal(design: TileDesign, slot: { parent: string; index: number }, node: DesignNode): string | undefined {
+  const r = insertPart(design, slot.parent, slot.index, node);
+  return r.ok === false ? r.reason : undefined;
+}

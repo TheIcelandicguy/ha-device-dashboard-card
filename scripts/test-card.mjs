@@ -5946,6 +5946,100 @@ try {
     eq('…and every other text colour a rule sets is one of the checked tokens', used.filter(t => !texts.includes(t)), []);
   }
 
+  // ── layout view: marks, slots and the spaced-out draft ────────────────────
+  console.log('\nbench-model — layout view');
+  {
+    const R = (x, y, width, height) => ({ x, y, width, height });
+    const tile = R(0, 0, 300, 200);
+    const d = {
+      root: { type: 'column', children: [
+        { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+        { type: 'grid', columns: 2, children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }, { type: 'value', role: 'humidity' }] },
+        { type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }] },
+        { type: 'row', children: [{ type: 'spacer' }] },
+      ] },
+    };
+    const rects = [
+      { path: 'root', rect: R(0, 0, 300, 150) },
+      { path: 'root.children.0', rect: R(0, 0, 300, 30) },
+      { path: 'root.children.1', rect: R(0, 40, 300, 60) },
+      { path: 'root.children.1.children.0', rect: R(0, 40, 150, 20) },
+      { path: 'root.children.1.children.1', rect: R(150, 40, 150, 20) },
+      { path: 'root.children.1.children.2', rect: R(0, 70, 150, 20) },
+      { path: 'root.children.2', rect: R(0, 100, 100, 40) },
+      { path: 'root.children.2', rect: R(100, 100, 100, 40) },
+      { path: 'root.children.2', rect: R(200, 100, 100, 40) },
+      { path: 'root.children.3', rect: R(10, 145, 0, 0) },
+    ];
+    const { marks, slots } = bm.layoutMarks(d, rects, tile);
+    eq('marks: labels by container, depth by nesting, the root first',
+      marks.map(m => [m.path, m.label, m.depth]), [
+        ['root', 'Column', 0], ['root.children.0', 'Row', 1], ['root.children.1', 'Grid · 2', 1],
+        ['root.children.2', 'Per channel', 1], ['root.children.2', 'Per channel', 1], ['root.children.2', 'Per channel', 1],
+        ['root.children.3', 'Row', 1]]);
+    eq('slots: one per container rect, with parent and the gap at the end',
+      slots.map(sl => [sl.parent, sl.index]), [
+        ['root', 4], ['root.children.0', 2], ['root.children.1', 3],
+        ['root.children.2', 1], ['root.children.2', 1], ['root.children.2', 1], ['root.children.3', 0]]);
+    eq('the root\'s slot spans the tile at the bottom, "Add a new line"', [slots[0].rect, slots[0].label, slots[0].each],
+      [R(0, 176, 300, 24), 'Add a new line', false]);
+    eq('a row\'s slot is at its right end, over its height', [slots[1].rect, slots[1].label], [R(276, 0, 24, 30), 'Add at the end of Row']);
+    eq('a grid with a free cell: the next cell, on the last line', [slots[2].rect, slots[2].label],
+      [R(150, 70, 150, 20), 'Add at the end of Grid · 2']);
+    eq('three repeats: three slots, one meaning, each channel', slots.slice(3, 6).map(sl => [sl.parent, sl.index, sl.each, sl.label]), [
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel'],
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel'],
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel']]);
+    eq('…each along its own repeat\'s bottom', slots.slice(3, 6).map(sl => sl.rect.x), [0, 100, 200]);
+    eq('a container holding only the placeholder: its grown 24 px box, index 0', slots[6].rect, R(-2, 133, 24, 24));
+    const full = { root: { type: 'column', children: [{ type: 'grid', columns: 2, children: [
+      { type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }] } };
+    const g = bm.layoutMarks(full, [{ path: 'root.children.0', rect: R(0, 0, 200, 40) }], tile).slots[0];
+    eq('a grid whose last line is full: the start of a new line', [g.index, g.rect], [2, R(0, 16, 200, 24)]);
+    const col = bm.layoutMarks(d, [{ path: 'root.children.0', rect: R(0, 0, 100, 60) }], tile).slots[0];
+    eq('(a Row\'s slot never reaches past its own rect)', col.rect.x + col.rect.width, 100);
+    eq('a leaf rect gives neither mark nor slot', bm.layoutMarks(d, [{ path: 'root.children.0.children.0', rect: R(0, 0, 10, 10) }], tile),
+      { marks: [], slots: [] });
+
+    // layoutDraft
+    const before = JSON.parse(JSON.stringify(d));
+    const ld = bm.layoutDraft(d);
+    eq('layoutDraft leaves its input as it was', d, before);
+    const shape = (n) => [n.type, (n.children ?? []).map(shape)];
+    eq('…keeps the tree\'s shape (so every path is the same)', shape(ld.root), shape(d.root));
+    ok('…and passes the validator', dv.validateDesign(ld).ok === true, JSON.stringify(dv.validateDesign(ld)));
+    eq('every container has at least the padding and gap; leaves are untouched',
+      [ld.root.style, ld.root.children[2].style, ld.root.children[0].children[0]],
+      [{ padding: 6, gap: 6 }, { padding: 6, gap: 6 }, { type: 'text', source: 'name' }]);
+    const big = bm.layoutDraft({ root: { type: 'column', style: { padding: 12, gap: 2, color: 'teal' }, children: [{ type: 'spacer' }] } });
+    eq('a larger padding stays, a smaller gap is raised, other style is kept', big.root.style, { padding: 12, gap: 6, color: 'teal' });
+    eq('the constants', [bm.LAYOUT_PAD, bm.LAYOUT_GAP], [6, 6]);
+
+    // slotStillThere / slotAfterAdd / slotRefusal
+    ok('slotStillThere: a container and a gap in it', bm.slotStillThere(d, { parent: 'root.children.0', index: 2 })
+      && !bm.slotStillThere(d, { parent: 'root.children.0', index: 3 }));
+    const gone = bm.deletePart(d, 'root.children.0');
+    ok('…not after its container is removed, nor when the path is now a leaf',
+      gone.ok && !bm.slotStillThere(gone.design, { parent: 'root.children.3', index: 1 })
+        && !bm.slotStillThere(d, { parent: 'root.children.0.children.0', index: 0 }));
+    ok('…not for a path that is not there', !bm.slotStillThere(d, { parent: 'root.children.9', index: 0 }));
+    const emptyRow = { root: { type: 'column', children: [{ type: 'row', children: [{ type: 'spacer' }] }] } };
+    const added = bm.insertPart(emptyRow, 'root.children.0', 0, { type: 'value', role: 'power' });
+    eq('into an empty container the part replaces the placeholder', added.ok && added.design.root.children[0].children, [{ type: 'value', role: 'power' }]);
+    eq('slotAfterAdd: the next index is 1', bm.slotAfterAdd(added.design, { parent: 'root.children.0', index: 0 }, added.path),
+      { parent: 'root.children.0', index: 1 });
+    const more = bm.insertPart(added.design, 'root.children.0', 1, { type: 'value', role: 'energy' });
+    eq('…and then 2', bm.slotAfterAdd(more.design, { parent: 'root.children.0', index: 1 }, more.path), { parent: 'root.children.0', index: 2 });
+
+    const block = { type: 'each', of: 'channels', children: [{ type: 'spacer' }] };
+    const inEach = { parent: 'root.children.2', index: 1 };
+    const refusal = 'A Per channel block cannot go inside another Per channel block.';
+    eq('slotRefusal: a Per channel block into a Per channel block', bm.slotRefusal(d, inEach, block), refusal);
+    eq('…a Row holding one', bm.slotRefusal(d, inEach, { type: 'row', children: [block] }), refusal);
+    eq('…a plain value fits', bm.slotRefusal(d, inEach, { type: 'value', role: 'power' }), undefined);
+    eq('…a Per channel block into a Row fits', bm.slotRefusal(d, { parent: 'root.children.0', index: 0 }, block), undefined);
+  }
+
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }
