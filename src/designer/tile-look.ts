@@ -2,7 +2,9 @@
  * A design's `tile` block as the tile element's inline style, and how many grid
  * cells the tile takes.
  *
- * Pure: no DOM, no `hass`, nothing from the card. The card merges `style` into a
+ * No DOM of its own, no `hass`, nothing from the card — but it takes `colorValue`
+ * from `render.ts`, which imports Lit, so importing this module brings Lit with
+ * it. The card merges `style` into a
  * copy of the tile's own style object (after the theme, so the design wins for its
  * tile) and adds `tile-span-N` for a span above 1. Colours go through
  * `colorValue` (a token's variable, or a hex colour checked again and

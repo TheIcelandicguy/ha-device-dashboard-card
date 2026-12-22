@@ -1006,7 +1006,7 @@ async function runOn(b, port) {
   });
   check('tall: the neighbours keep their rects except for row height', dimAt >= 0 && neighbours.every(Boolean), JSON.stringify({ dimAt, bad: neighbours.map((ok, i) => ok ? null : [plain.tiles[i], tall.tiles[i]]).filter(Boolean) }));
 
-  // Review focus 1 again: a background in the text colour does not undo the offline dimming
+  // A background in the text colour does not undo the offline dimming
   const pO = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, design: 'n',
     designs: { n: NAMED, same: { ...NAMED, tile: { background: 'text', accent: 'text' } } }, device_styles: { una: { design: 'same' } } });
   const off = await J(pO, `(async () => {

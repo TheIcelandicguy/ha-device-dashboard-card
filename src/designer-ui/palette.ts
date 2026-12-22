@@ -16,13 +16,12 @@
  * of its own worth the name, so in a row it takes the room the row has spare.
  * A bar and a Space carry it for the same reason.
  *
- * `slice` keeps parts that came later out of reach of what already uses the
- * palette: slice 1 is the row, column, text, values, switch and sliders; slice
- * 2 adds the Grid (two columns, holding a spacer like the Row), the Space, a bar
- * per reading with a natural range, an icon per role an icon can show, and a
- * Label (a badge with its own text), and Per channel (an `each` over the
- * channels, holding a spacer like the Row) when a device of the chosen kinds
- * has more than one channel or any channel role.
+ * The parts: Row, Column, Grid (two columns, holding a spacer like the Row),
+ * Space, and Per channel (an `each` over the channels, holding a spacer like the
+ * Row) when a device of the chosen kinds has more than one channel or any
+ * channel role; the name and room; a value per reading, a bar per reading with
+ * a natural range, an icon per role an icon can show and a Label (a badge with
+ * its own text); the switch, the input button and a slider per slider role.
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -134,23 +133,18 @@ const GAP = 8;
 /** One line of parts, centred across: the Simple start's row and the Row part. */
 const ROW_STYLE = { align: 'center', gap: GAP } as const;
 
-/** The parts a slice offers for these roles. A fresh array of fresh nodes each call. */
-export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
-  const two = slice >= 2;
+/** The parts offered for these roles. A fresh array of fresh nodes each call. */
+export function paletteFor(roles: AvailableRoles): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { ...ROW_STYLE }, children: [{ type: 'spacer' }] } },
     { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+    { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+    { id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode },
   ];
-  if (two) {
-    items.push(
-      { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
-      { id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode },
-    );
-    // A block repeated once per channel: worth offering only when a device has
-    // more than one channel, or a channel role to repeat.
-    if (roles.maxChannels > 1 || roles.channel.length > 0) {
-      items.push({ id: 'each', label: 'Per channel', group: 'layout', node: { type: 'each', of: 'channels', children: [{ type: 'spacer' }] } });
-    }
+  // A block repeated once per channel: worth offering only when a device has
+  // more than one channel, or a channel role to repeat.
+  if (roles.maxChannels > 1 || roles.channel.length > 0) {
+    items.push({ id: 'each', label: 'Per channel', group: 'layout', node: { type: 'each', of: 'channels', children: [{ type: 'spacer' }] } });
   }
   items.push(
     { id: 'name', label: 'Name', group: 'show', node: { type: 'text', source: 'name' } },
@@ -158,7 +152,7 @@ export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
   );
   const bar = (role: DesignRole): void => {
     const b = BARS.find(x => x.role === role);
-    if (two && b && has(roles, role)) items.push({ id: `bar-${role}`, label: b.label, group: 'show', node: barNode(role) });
+    if (b && has(roles, role)) items.push({ id: `bar-${role}`, label: b.label, group: 'show', node: barNode(role) });
   };
   for (const { role, label } of READINGS) {
     if (has(roles, role)) items.push({ id: `value-${role}`, label: `${label} value`, group: 'show', node: { type: 'value', role } });
@@ -166,12 +160,10 @@ export function paletteFor(roles: AvailableRoles, slice: 1 | 2): PaletteItem[] {
   }
   // A cover's position has no value part of its own; its bar follows the readings.
   bar('cover');
-  if (two) {
-    for (const { role, label } of ICONS) {
-      if (has(roles, role)) items.push({ id: `icon-${role}`, label, group: 'show', node: { type: 'icon', role } });
-    }
-    items.push({ id: 'badge', label: 'Label', group: 'show', node: { type: 'badge', text: 'Label' } });
+  for (const { role, label } of ICONS) {
+    if (has(roles, role)) items.push({ id: `icon-${role}`, label, group: 'show', node: { type: 'icon', role } });
   }
+  items.push({ id: 'badge', label: 'Label', group: 'show', node: { type: 'badge', text: 'Label' } });
   if (has(roles, 'state')) items.push({ id: 'switch', label: 'Switch', group: 'control', node: { type: 'toggle', role: 'state' } });
   if (has(roles, 'input')) items.push({ id: 'input', label: 'Input button', group: 'control', node: { type: 'toggle', role: 'input' } });
   for (const { role, label } of SLIDERS) {
@@ -186,19 +178,13 @@ const ALWAYS = new Set(['row', 'column', 'grid', 'space', 'name', 'room', 'badge
 
 /** One line saying why the palette holds only layout and text, or undefined
  *  when it offers more. */
-export function paletteNote(roles: AvailableRoles, slice: 1 | 2 = 1): string | undefined {
-  const two = slice >= 2;
+export function paletteNote(roles: AvailableRoles): string | undefined {
   // Every device has the `online` role, so no device roles means no devices.
   if (roles.device.length === 0 && roles.channel.length === 0) {
-    return two
-      ? 'No device of the chosen types is on this dashboard, so only layout parts, the name and room, and a label are offered.'
-      : 'No device of the chosen types is on this dashboard, so only layout parts and the name and room are offered.';
+    return 'No device of the chosen types is on this dashboard, so only layout parts, the name and room, and a label are offered.';
   }
-  const offersMore = paletteFor(roles, slice).some(i => !ALWAYS.has(i.id));
-  if (offersMore) return undefined;
-  return two
-    ? 'None of the chosen devices has a reading or a switch, so only layout parts, the name and room, the online icon and a label are offered.'
-    : 'None of the chosen devices has a reading or a switch, so only layout parts and the name and room are offered.';
+  if (paletteFor(roles).some(i => !ALWAYS.has(i.id))) return undefined;
+  return 'None of the chosen devices has a reading or a switch, so only layout parts, the name and room, the online icon and a label are offered.';
 }
 
 /** The design a new one starts from: the tile stacks its parts top to bottom (a
@@ -218,14 +204,24 @@ export function simpleDesign(name: string, profiles: DeviceProfile[], roles: Ava
   };
 }
 
+/** The characters of the suffix an id gets while the account is unread. */
+const SUFFIX_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
 /** A `designs` key for a new design: the name as a lower-case slug (accents
  *  folded, þ / ð / æ spelled out), `_2`, `_3`… on a clash, never `none` — that
- *  word turns designs off at a rung. */
-export function newDesignId(name: string, taken: string[]): string {
-  const base = nameWords(String(name ?? ''))
+ *  word turns designs off at a rung. With the account unread (`accountRead`
+ *  false) `taken` may lack ids the account holds, so the slug gets four random
+ *  characters (`_k3qz`, from `random`) and a later save cannot land on one. */
+export function newDesignId(name: string, taken: string[], accountRead = true, random: () => number = Math.random): string {
+  let base = nameWords(String(name ?? ''))
     .map(w => w.word.replace(/[^a-z0-9]+/g, ''))
     .filter(Boolean)
     .join('_') || 'design';
+  if (!accountRead) {
+    let s = '';
+    for (let i = 0; i < 4; i++) s += SUFFIX_CHARS[Math.floor(Math.abs(random()) * SUFFIX_CHARS.length) % SUFFIX_CHARS.length];
+    base += `_${s}`;
+  }
   const used = new Set(taken ?? []);
   if (base !== 'none' && !used.has(base)) return base;
   for (let n = 2; ; n++) {

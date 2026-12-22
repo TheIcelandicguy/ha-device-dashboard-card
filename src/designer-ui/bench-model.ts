@@ -28,11 +28,11 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type {
-  ChannelRole, DesignNode, DesignRole, DesignStyle, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
+  ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
-import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -479,6 +479,16 @@ export function crumbsOf(design: TileDesign | undefined, path: string): Array<{ 
   return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p)) }));
 }
 
+/** The breadcrumb the workbench shows: the selection's crumbs, or — with
+ *  nothing selected, which shows the Tile settings — the one crumb "Tile" with
+ *  no path. Never empty while a design is open, so the crumb a person pressed
+ *  is still there (and keeps focus) after it clears the selection. */
+export function breadcrumb(design: TileDesign | undefined, selected: string | undefined): Array<{ path: string; label: string }> {
+  if (!design) return [];
+  const crumbs = selected ? crumbsOf(design, selected) : [];
+  return crumbs.length ? crumbs : [{ path: '', label: 'Tile' }];
+}
+
 // ── settings ────────────────────────────────────────────────────────────────
 
 const VALUE_ORDER: DesignRole[] = [
@@ -658,6 +668,93 @@ export function stylePatch<K extends keyof DesignStyle>(
   return { style: Object.keys(style).length ? (style as DesignStyle) : undefined };
 }
 
+const WEIGHTS: ReadonlyArray<{ value: NonNullable<DesignStyle['weight']>; label: string }> = [
+  { value: 'normal', label: 'Normal' }, { value: 'medium', label: 'Medium' }, { value: 'bold', label: 'Bold' },
+];
+const WEIGHT_ON = new Set(['text', 'value', 'badge']);
+
+/** The Weight choices a part offers: Normal, Medium, Bold on what draws text
+ *  (a text, a value, a Label); none elsewhere. */
+export function weightChoices(node: Pick<DesignNode, 'type'> | undefined): ReadonlyArray<{ value: NonNullable<DesignStyle['weight']>; label: string }> {
+  return node && WEIGHT_ON.has(node.type) ? WEIGHTS : [];
+}
+
+/** Show icon is offered on a value bound to a role — the icon is the role's. */
+export function iconOffered(node: DesignNode | undefined): boolean {
+  return node?.type === 'value' && node.role !== undefined;
+}
+
+/** Show icon on or off: on sets `icon: true`, off removes the key (so a design
+ *  that never had one gains nothing); never set where it is not offered. */
+export function iconPatch(node: DesignNode | undefined, on: boolean): Partial<DesignNode> {
+  return on && iconOffered(node) ? { icon: true } : { icon: undefined };
+}
+
+const SHAPES: ReadonlyArray<{ value: NonNullable<DesignNode['shape']>; label: string }> = [
+  { value: 'switch', label: 'Switch' }, { value: 'button', label: 'Round button' }, { value: 'pill', label: 'Pill' },
+];
+
+/** A toggle's Shape choices. Switch is what a toggle with no `shape` draws. An
+ *  input (press) toggle is never on, so a Pill would always read "Off": it is
+ *  left out there — unless the toggle already is one (YAML), so the choice
+ *  shows what is set rather than changing it unseen. */
+export function shapeChoices(node: Pick<DesignNode, 'role' | 'shape'> | undefined): ReadonlyArray<{ value: NonNullable<DesignNode['shape']>; label: string }> {
+  return node?.role === 'input' && node.shape !== 'pill' ? SHAPES.filter(s => s.value !== 'pill') : SHAPES;
+}
+
+/** The patch a Shape choice makes: Switch (the default) removes the key, so a
+ *  design that never had one gains nothing; Round button and Pill set it. */
+export function shapePatch(raw: string): Partial<DesignNode> {
+  return { shape: raw === 'button' || raw === 'pill' ? raw : undefined };
+}
+
+/** A slider's Thickness choices. The select's own Default (the browser's track)
+ *  clears the key. */
+export const thicknessChoices: ReadonlyArray<{ value: NonNullable<DesignNode['thickness']>; label: string }> = [
+  { value: 's', label: 'Thin' }, { value: 'm', label: 'Medium' }, { value: 'l', label: 'Thick' },
+];
+
+/** Each tile number's range: the validator's own. */
+const TILE_RANGES: Record<'radius' | 'padding' | 'min_height' | 'span', [number, number]> = {
+  ...TILE_NUMBERS, span: [1, MAX_TILE_SPAN],
+};
+
+/** The patch a Tile setting's number field makes — the Columns rule: a number is
+ *  rounded and clamped into the field's range (radius and padding 0–32, minimum
+ *  height 0–400, width 1–4); an empty or unreadable field clears it. */
+export function tileNumberPatch(key: 'radius' | 'padding' | 'min_height' | 'span', raw: string): Partial<DesignTile> {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  const [lo, hi] = TILE_RANGES[key];
+  return { [key]: t === '' || !Number.isFinite(v) ? undefined : Math.max(lo, Math.min(hi, Math.round(v))) };
+}
+
+/** How many columns the grid the device's tile sits in has, as the card reads
+ *  the Container cascade with its rooms shown: the room's own (`area_styles`, an
+ *  unassigned device's under 'No Area'), else the card's, else the card's
+ *  default 3. A view's columns are not known here. */
+export function spanColumns(config: Config | undefined, area: string | undefined): number {
+  const room = config?.area_styles?.[area || 'No Area'] as { columns?: number } | undefined;
+  return room?.columns ?? config?.columns ?? 3;
+}
+
+/** The line under Width in columns when the room has fewer columns than it asks
+ *  for (`tileLook` clamps the span to them); undefined when it fits. */
+export function spanNote(span: number | undefined, columns: number): string | undefined {
+  if (span === undefined || !Number.isFinite(columns) || span <= columns) return undefined;
+  return `This room has ${columns} ${columns === 1 ? 'column' : 'columns'}, so the tile is ${columns} wide here.`;
+}
+
+/** The line under the workbench tile for a design wider than one column. The
+ *  workbench draws the tile one cell wide (it is for editing the inside); the
+ *  preview draws it across two. `N` is the span after the room's clamp; nothing
+ *  when that leaves one column, or no width is set. */
+export function spanBenchNote(span: number | undefined, columns: number): string | undefined {
+  if (span === undefined || !Number.isFinite(span) || span < 2) return undefined;
+  const n = Math.min(Math.round(span), Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1);
+  return n >= 2 ? `On the dashboard this tile is ${n} columns wide. See Preview.` : undefined;
+}
+
 // ── what the chosen device lacks ────────────────────────────────────────────
 
 const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
@@ -781,6 +878,24 @@ function withoutDesigns(map: unknown): Record<string, unknown> | undefined {
   return out;
 }
 
+/** The preview's columns while the draft is wider than one column. */
+export const PREVIEW_WIDE_COLUMNS = 2;
+/** The draft without its span, which the preview's other devices draw. */
+export const DRAFT_ONE_ID = '__draft_one';
+
+/** True when the preview draws the draft wide (two columns, the first tile
+ *  spanning): its `tile.span` is 2 or more. `previewConfig` and the preview's
+ *  caption both ask this, so they cannot disagree. */
+export function previewWide(design: TileDesign | undefined): boolean {
+  const span = design?.tile?.span;
+  return typeof span === 'number' && span >= 2;
+}
+
+/** The preview's caption while it draws the draft wide; undefined otherwise. */
+export function previewSpanNote(design: TileDesign | undefined): string | undefined {
+  return previewWide(design) ? 'The first tile shows the width. The others are one column wide for comparison.' : undefined;
+}
+
 /**
  * The config of the preview's card: the same narrowing as `benchConfig`, over
  * several devices, with the draft at the card rung. Every `design` a device,
@@ -788,11 +903,32 @@ function withoutDesigns(map: unknown): Record<string, unknown> | undefined {
  * the rest of those blocks (colours, tile styles, input actions) stays. A device
  * the draft does not fit therefore draws its normal tile, as on the dashboard.
  * Never written back anywhere.
+ *
+ * A draft wider than one column (`tile.span` 2 or more) is drawn on a card of
+ * two columns (`PREVIEW_WIDE_COLUMNS`), else one as before. Since every preview
+ * tile draws the draft, a span on all of them would only stack full-width tiles,
+ * so the first device keeps the draft as it is and the others draw it without
+ * its span (`DRAFT_ONE_ID`, through the card rung; the first device's own rung
+ * names the draft): the wide tile among normal ones. A span of 3 or 4 shows as 2,
+ * as the card itself does at that width.
  */
 export function previewConfig(config: Config | undefined, deviceIds: string[], design: TileDesign): Config {
   const c = narrowed(config, deviceIds, design);
   for (const k of ['device_styles', 'profile_styles', 'area_styles']) {
     if (k in c) c[k] = withoutDesigns(c[k]);
   }
-  return { ...c, design: DRAFT_ID } as unknown as Config;
+  if (!previewWide(design)) return { ...c, design: DRAFT_ID } as unknown as Config;
+  const tile: Record<string, unknown> = { ...design.tile };
+  delete tile.span;
+  const one: TileDesign = { ...design };
+  if (Object.keys(tile).length) one.tile = tile as DesignTile; else delete one.tile;
+  const styles = objectOr(c.device_styles);
+  const first = deviceIds[0];
+  return {
+    ...c,
+    columns: PREVIEW_WIDE_COLUMNS,
+    designs: { [DRAFT_ID]: design, [DRAFT_ONE_ID]: one },
+    design: DRAFT_ONE_ID,
+    ...(first === undefined ? {} : { device_styles: { ...styles, [first]: { ...objectOr(styles[first]), design: DRAFT_ID } } }),
+  } as unknown as Config;
 }

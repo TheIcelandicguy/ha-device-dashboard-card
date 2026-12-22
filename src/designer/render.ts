@@ -128,7 +128,7 @@ export function sliderRange(n: Pick<DrawNode, 'role' | 'min' | 'max' | 'reading'
 
 /** A toggle. A `button` shape is the same element with one more class (its glyph is
  *  CSS); a `pill` has its own template, since it holds a word, so a toggle without a
- *  shape keeps its markup exactly. A shaped `input` toggle is momentary: never on. */
+ *  shape keeps its markup exactly. An `input` toggle shaped `button` or `pill` is momentary: never on. */
 function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
   const shape = has(SHAPE_CLASS, n.shape) ? SHAPE_CLASS[n.shape as keyof typeof SHAPE_CLASS] : '';
   const on = n.reading?.on === true && !(shape && n.role === 'input');

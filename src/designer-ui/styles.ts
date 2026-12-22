@@ -335,4 +335,19 @@ export const settingsStyles = css`
   input[type='text'] { width: 100%; font-size: 12px; padding: 4px 6px; }
   /* In the phone layout, below the workbench's sticky tile (unset elsewhere: 0). */
   select, input { scroll-margin-top: var(--dz-stage-h, 0px); }
+  .field.check input { justify-self: start; width: 16px; height: 16px; margin: 0; }
+  /* Colour / Background: the name and the current choice, then swatches that wrap. */
+  .colour { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .colour-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--t2); }
+  .colour-head .current { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+  .swatch { width: 28px; height: 28px; padding: 3px; border-radius: 6px; display: inline-flex; }
+  .swatch[aria-pressed='true'] { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+  .sw { flex: 1; border-radius: 3px; background: var(--sw); border: 1px solid rgba(255, 255, 255, 0.18); }
+  .sw.none { background: linear-gradient(135deg, transparent 44%, var(--t3) 44% 56%, transparent 56%); }
+  .sw.any { background: conic-gradient(#f87171, #fbbf24, #4ade80, #2dd4bf, #60a5fa, #c084fc, #f87171); }
+  @media (pointer: coarse) { .swatch { width: 40px; height: 40px; } }
+  .custom { display: flex; gap: 6px; align-items: center; }
+  .custom input[type='color'] { width: 40px; height: 28px; padding: 0 2px; border: 1px solid var(--border2); border-radius: 4px; background: var(--bg); flex: none; }
+  .custom input[type='text'] { flex: 1; font-family: var(--mono); }
 `;

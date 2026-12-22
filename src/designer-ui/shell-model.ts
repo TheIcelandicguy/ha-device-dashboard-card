@@ -11,9 +11,10 @@
  */
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { HomeAssistant } from 'custom-card-helpers';
-import { ALL_PROFILES, DEVICE_DOMAINS, PROFILE_LABELS, getAllDevices, getDeviceProfile, nameWords } from '../helpers';
+import { ALL_PROFILES, PROFILE_LABELS, getAllDevices, getDeviceProfile, nameWords } from '../helpers';
 import { areaKeyUniverse } from '../room-filter';
 import { NO_AREA } from '../view-filter';
+import { statesReadyCount } from '../states-ready';
 import type { DesignScope } from '../design-scope';
 import { isPlainObject } from '../import-guards';
 import type { States } from '../channels';
@@ -64,36 +65,14 @@ export function discoverDevices(hass: HomeAssistant | undefined, config: Config 
 }
 
 /**
- * Which registry entities have a state, and how many of those carry a
- * `device_class`: the one thing discovery reads from `hass.states` that can
- * change what it finds (universal scope keeps a sensor by its class, and a
- * device whose states have not arrived yet is detected from nothing). The card
- * keys its own device cache on the same count: this must agree with
- * `_statesReadyCount` in `ha-device-dashboard.ts`, which it duplicates because
- * the designer bundle may not import the card.
- */
-function statesReady(hass: HomeAssistant): number {
-  const reg = (hass as unknown as { entities?: Record<string, unknown> }).entities;
-  const states = (hass.states ?? {}) as Record<string, { attributes?: { device_class?: unknown } } | undefined>;
-  if (!reg) return 0;
-  let n = 0, classed = 0;
-  for (const id in reg) {
-    const st = states[id];
-    if (!st || !DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
-    n++;
-    if (st.attributes?.device_class) classed++;
-  }
-  return n * 1_000_000 + classed;
-}
-
-/**
  * The designer's view of the fleet, worked out once per change that can alter
  * it rather than once per `hass` push. Home Assistant hands over a new `hass`
  * (and `hass.states`) on every state change, while `hass.entities`,
  * `hass.devices` and `hass.areas` keep their identity until a registry changes.
  *
  * - `devices`: discovery. Keyed on those three registries, the config object
- *   and `statesReady`, the part of the states discovery depends on. A
+ *   and `statesReadyCount` (`src/states-ready.ts`, the card's own cache key),
+ *   the part of the states discovery depends on. A
  *   discovered device carries a snapshot of its entities' states; nothing in
  *   the designer reads that snapshot where `hass.states` has the entity, so a
  *   stale one changes nothing.
@@ -132,7 +111,7 @@ export function createFleetCache(
   const devices = (hass: HomeAssistant | undefined, config: Config | undefined): HADevice[] => {
     if (!hass) return EMPTY;
     const h = hass as unknown as { entities?: unknown; devices?: unknown; areas?: unknown };
-    const key = [h.entities, h.devices, h.areas, config, statesReady(hass)];
+    const key = [h.entities, h.devices, h.areas, config, statesReadyCount(hass)];
     if (!same(dKey, key)) { dVal = discover(hass, config); dKey = key; }
     return dVal;
   };
@@ -485,17 +464,20 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
  *   anything (`edited` false), else the edits as a new private design under a
  *   fresh id (`newDesignId`, avoiding `taken` and the open id), named
  *   "<name> (unsaved copy)" and not published. After the first Save the design
- *   is the private copy and the ordinary rule applies.
+ *   is the private copy and the ordinary rule applies. With the account unread
+ *   (`accountRead` false) `taken` may lack ids the account holds, so the fresh
+ *   id gets New design's random suffix (`random`, for tests).
  */
 export function forcedCloseCopy(o: {
   dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string;
   overPrivate?: boolean; edited?: boolean; taken?: string[];
+  accountRead?: boolean; random?: () => number;
 }, now: string): PrivateDesign | undefined {
   if (!o.dirty || !o.id || !o.design || typeof o.design !== 'object') return undefined;
   if (o.overPrivate) {
     if (!o.edited) return undefined;
     const name = `${designName(o.design, o.id)} (unsaved copy)`;
-    const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id]);
+    const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id], o.accountRead !== false, o.random);
     return { id, design: { ...o.design, name }, updated: now };
   }
   return { id: o.id, design: o.design, updated: now, ...(o.publishedAs ? { publishedAs: o.publishedAs } : {}) };

@@ -7,7 +7,10 @@
  * distinct number of channels, then an unavailable one. Its config is the user's
  * narrowed to those devices with the draft at the card rung (`previewConfig`), so
  * a device the draft does not fit shows its normal tile — and the pane says so,
- * in one line, rather than leaving the user guessing. It is handed the new
+ * in one line, rather than leaving the user guessing. A draft wider than one
+ * column is drawn on two columns, on the first device only, among the others'
+ * one-column tiles (see `previewConfig`), and a plain caption above the card says
+ * so (`previewSpanNote`). It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *
@@ -42,7 +45,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { previewConfig } from './bench-model';
+import { previewConfig, previewSpanNote } from './bench-model';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { controlStyles, previewStyles } from './styles';
 
@@ -200,6 +203,8 @@ export class HddDzPreview extends LitElement {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
     const names = this._shown.map(d => d.name).join(', ');
     const status = this._status();
+    // Two columns, the first tile wide and the others one column: say so.
+    const wide = previewSpanNote(this.design);
     return html`
       <section class="preview" aria-labelledby="dz-prev-h" @keydown=${this._onKeydown} @hass-more-info=${this._stopMoreInfo}>
         <div class="prev-head">
@@ -217,6 +222,7 @@ export class HddDzPreview extends LitElement {
           : html`
             <p class="sr" id="dz-prev-desc">The design on ${names}.${this._live ? ''
               : ' The preview cannot be read by a screen reader; the outline lists the design\'s parts.'}</p>
+            ${wide ? html`<p class="note prev-wide">${wide}</p>` : nothing}
             <div class="prev-host ${this._live ? 'live' : ''}" aria-describedby="dz-prev-desc"></div>`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;

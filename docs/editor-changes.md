@@ -11,6 +11,82 @@ difference.
 
 ---
 
+## Unreleased — the tile designer's Tile settings, a switch's Shape, a slider's Thickness
+
+The tile designer on a relay design, first with nothing selected, then with
+its switch selected, then at Width 2 (`npm run check:designer -- --tile-shot <name{v}.png>`;
+1280 × 800, and 412 × 915 with touch on the Settings tab).
+
+**What to look at:**
+
+- **Nothing selected** used to say *Select a part on the tile or in the outline
+  to change it.* It now shows the **Tile** settings: **Background** and
+  **Accent** (the same swatches as a part's Colour), **Corner radius**,
+  **Padding**, **Minimum height** and **Width in columns**, then the line *Tile
+  size, columns and gap are set in the editor's Design tab.* A width wider than
+  the room's columns adds *This room has 3 columns, so the tile is 3 wide here.*
+  under the field (not in the shots).
+- **The breadcrumb's first step, *Tile*,** now clears the selection and so shows
+  these settings, and with nothing selected the breadcrumb reads *Tile* (marked
+  current; before, *Nothing selected*); the outline's *Tile* row still selects
+  the tile's own column (Direction, Gap, Align…), which no longer has a
+  Background of its own unless one was written in YAML.
+- **A switch's settings** gain **Shape**, under *Reads*: Switch, Round button,
+  Pill (no Pill on an input button). A slider's gain **Thickness** after Min and Max (Default, Thin, Medium,
+  Thick) — not in the shots, which select a switch.
+- **Width in columns 2 or more** (the last pair, `-wide`: the tile's own
+  settings filled in and Width 2, against the same *nothing selected* before)
+  changes three things. Under the workbench tile, which stays one column wide,
+  is the line *On the dashboard this tile is 2 columns wide. See Preview.*, in
+  the plain note colour, not amber. The
+  preview switches to two columns and its **first tile spans both**, showing the
+  width; the others draw the same design one column wide. Above them a plain
+  caption says *The first tile shows the width. The others are one column wide
+  for comparison.* At Width 1 or empty, none of this shows.
+- Otherwise the tile, the parts list and the preview did not move. With nothing
+  selected the settings column is taller, which is the one pinned rectangle
+  that changed (and, at 900 and 720 px, what sits below it).
+
+| Before | After |
+|---|---|
+| ![Nothing selected, before: one line of help](images/editor/unreleased-designer-tile-before.png) | ![Nothing selected: the Tile settings](images/editor/unreleased-designer-tile-after.png) |
+| ![A switch's settings, before](images/editor/unreleased-designer-tile-toggle-before.png) | ![A switch's settings with Shape](images/editor/unreleased-designer-tile-toggle-after.png) |
+| ![Nothing selected on a phone, before](images/editor/unreleased-designer-tile-phone-before.png) | ![The Tile settings on a phone](images/editor/unreleased-designer-tile-phone-after.png) |
+| ![A switch's settings on a phone, before](images/editor/unreleased-designer-tile-phone-toggle-before.png) | ![A switch's settings on a phone with Shape](images/editor/unreleased-designer-tile-phone-toggle-after.png) |
+| ![Nothing selected, before: one line of help](images/editor/unreleased-designer-tile-before.png) | ![Width 2: the note under the tile, the wide first preview tile and its caption](images/editor/unreleased-designer-tile-wide-after.png) |
+
+---
+
+## Unreleased — the tile designer's settings get Colour, Weight and Show icon
+
+The tile designer, a value selected (`npm run check:designer -- --look-shot
+<png>`; 1280 × 800, and 412 × 915 with touch on the Settings tab).
+
+**What to look at:**
+
+- **Show icon**, a checkbox under *Unit*: only on a value that reads something.
+  Ticked, the reading's icon is drawn before the number.
+- **Colour**, above *Weight*: eight swatches — *Theme default* (struck
+  through, pressed here because the value has no colour), the six theme
+  colours drawn in the colours this tile is drawn with (Accent, Text, Muted,
+  Surface, Warning, OK), and *Custom* (the rainbow). The current choice is named
+  at the right of the heading. Custom opens the browser's colour picker and a
+  hex field under the swatches (not in the shots); a colour the field refuses
+  shows *Use a theme colour or a hex colour such as #38d9c0.* under it.
+- **Weight** (Default, Normal, Medium, Bold) on a text, a value and a Label.
+- **Background** has the same swatches; it shows on a row, column, grid, Per
+  channel block or Label instead of (or, on a Label, as well as) Colour — not in
+  the shots, where a value is selected.
+- On the phone the swatches are 40 px touch targets in one row that wraps.
+- Nothing else moved: the desktop layout's pinned rectangles are unchanged.
+
+| Before | After |
+|---|---|
+| ![A value's settings before](images/editor/unreleased-designer-look-before.png) | ![A value's settings with Show icon, Colour swatches and Weight](images/editor/unreleased-designer-look-after.png) |
+| ![A value's settings on a phone, before](images/editor/unreleased-designer-look-phone-before.png) | ![A value's settings on a phone with the swatches](images/editor/unreleased-designer-look-phone-after.png) |
+
+---
+
 ## Unreleased — a "Design tiles" button on the Design tab
 
 Design → any scope. The tile designer is a separate file loaded on demand, and

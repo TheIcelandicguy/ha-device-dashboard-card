@@ -924,6 +924,39 @@ something is not saved.
   without a keyboard, and to move a Space, which draws nothing in a column.
   A row, column, grid or Per channel block a move leaves empty goes with it, and
   every move is one undo.
+- **The look.** A selected part has a **Colour** — a text, a value, an icon, a
+  Label, a bar, a switch or a slider — and a row, column, grid, Per channel
+  block or Label inside the tile a **Background**: a row of swatches, *Theme default*, the six
+  theme colours (Accent, Text, Muted, Surface, Warning, OK, each drawn in your
+  theme's real colour) and *Custom*, which opens the browser's colour picker and
+  a hex field. The field takes `#rgb`, `#rrggbb` or `#rrggbbaa` (the last two
+  digits are transparency), with or without the `#`; anything else writes
+  nothing and says why. A colour already in a design (written in YAML) that is
+  neither a theme colour nor a hex colour is drawn as none, and its hex field
+  shows the text and why, so you can replace it. Dragging the colour picker recolours the tile as you go,
+  and the whole pick is one undo. A text, a value and a Label have a **Weight**
+  (Normal, Medium, Bold), and a value that reads something has **Show icon**: the
+  reading's icon before its number. A switch has a **Shape** — *Switch*, *Round
+  button* or *Pill* (the pill says On or Off; an input button, which is never
+  on, is not offered *Pill*) — and a slider a **Thickness** —
+  *Default* (the browser's own track), *Thin*, *Medium* or *Thick*.
+- **The tile's own look.** With no part selected — or after pressing *Tile*,
+  the first step of the breadcrumb above the tile, which then reads just *Tile* —
+  the settings are the **Tile settings**: the tile's **Background** and **Accent** (the same swatches),
+  **Corner radius** and **Padding** (0–32 px), **Minimum height** (0–400 px) and
+  **Width in columns** (1–4; a tile two wide takes two cells of its room's grid).
+  When the room has fewer columns than the width asks for, the line under it says
+  so ("This room has 3 columns, so the tile is 3 wide here."). The workbench
+  keeps drawing a wide tile one cell wide, for editing its inside, with a line
+  under it ("On the dashboard this tile is 2 columns wide. See Preview."); the
+  preview draws it across two columns, beside your other devices' tiles at one
+  (a width of 3 or 4 shows as 2 there, as the card does at that width), and a
+  caption above them says which tile shows the width. The tile size,
+  columns and gap of the grid itself are the editor's Design tab's, not a
+  design's. The *Tile* row of the outline still selects the tile's own column,
+  for its Direction, Gap and alignment (and its Background only when it already
+  has one, from YAML, so it can be changed or cleared). A number typed out of
+  range is put back as the number written.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
@@ -962,7 +995,7 @@ channels; a part inside it reads each channel in turn. A part outside it reads
 the first channel unless its **Channel** setting picks another, and a device
 with fewer channels leaves it out and the line under the tile says so ("…has no
 channel 2"). A part moved into the block loses its own channel, and a block
-cannot go inside another. Colours, `states` rules, and starting from one of the
+cannot go inside another. `states` rules, and starting from one of the
 built-in tiles are not in the designer yet: add them in YAML. A design that has
 them still opens, and the designer keeps them.
 
@@ -1079,7 +1112,7 @@ normally. An id listed at two layers is tried once, at the more specific one.
 | `value` | A reading as text, with an optional `unit`; `icon: true` draws the role's icon before it (a `role` only — a fixed `entity` has no role icon) |
 | `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
 | `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline); in a `grid` it keeps its text's width rather than filling the cell |
-| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle with a shape is a momentary button and never shows as on. `size` scales every shape |
+| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle shaped `button` or `pill` is momentary and never shows as on. `size` scales every shape |
 | `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up; `thickness: s`, `m` or `l` draws its own track, 4, 8 or 14 px thick, with a thumb to match, in the slider's colour (without it the browser's own slider) |
 | `spacer` | Flexible empty space |
 
@@ -1197,7 +1230,7 @@ designs:
     root: …
 ```
 
-`background` and `accent` take the same colours as Style below. A 6-digit hex
+`background` and `accent` take the same colours as Style above. A 6-digit hex
 accent also sets the tile's glow. A `device_styles` `color` still draws its border
 over the design's look.
 
@@ -1208,6 +1241,35 @@ the cells left in a row starts the next row, and the tiles keep their order, so 
 row can end with a gap. The `tile` block cannot set the grid's tile size, columns
 or gap, the theme or anything in the room, and a tile whose design is skipped or
 does not fit draws none of it.
+
+### The look, all in one design
+
+Every look setting at once — the same ones the designer's Colour, Weight, Show
+icon, Shape, Thickness and Tile settings write:
+
+```yaml
+designs:
+  badherbergi:
+    name: Baðherbergi
+    applies_to: [dimmer]
+    tile: { background: "#14202b", accent: "#2bb5a0", radius: 20, padding: 14, span: 2 }
+    root:
+      type: column
+      style: { gap: 8 }
+      children:
+        - type: row
+          style: { align: center, gap: 8 }
+          children:
+            - { type: text, source: name, style: { grow: 1, weight: medium } }
+            - { type: toggle, role: state, shape: button }
+        - { type: value, role: power, icon: true, style: { color: "#2bb5a0", weight: bold, size: l } }
+        - { type: slider, role: brightness, thickness: l }
+        - type: grid
+          columns: 2
+          style: { gap: 8 }
+          children:
+            - { type: badge, text: Sturta, style: { background: surface } }
+```
 
 ### Limits, and when a design does not apply
 

@@ -128,6 +128,26 @@ export function partPress(p: { pointerType: string; narrow: boolean; elapsed: nu
   return p.elapsed >= HOLD_MS ? 'held' : 'wait';
 }
 
+/**
+ * A press on a part in Parts after one pointer move: `distance` is how far the
+ * pointer now is from where it went down, `far` the furthest it had been before
+ * this move, `held` whether the hold was already complete. Returns the press's
+ * state and the new `far` and `held`, which the next move passes back.
+ *
+ * - The hold is decided before this move counts: a finger that stayed within
+ *   `HOLD_SLOP` for `HOLD_MS` is held even when the hold timer has not fired yet
+ *   (a busy page runs it late), so the move after it drags rather than scrolls.
+ * - `far` only grows, so a finger that went past `HOLD_SLOP` and came back is
+ *   still scrolling, and its release adds nothing (`pressRelease`).
+ */
+export function pressAfterMove(p: { pointerType: string; narrow: boolean; elapsed: number; far: number; distance: number; held: boolean }):
+  { state: PressState; far: number; held: boolean } {
+  const base = { pointerType: p.pointerType, narrow: p.narrow, elapsed: p.elapsed };
+  const held = p.held || partPress({ ...base, moved: p.far, held: false }) === 'held';
+  const far = Math.max(p.far, p.distance);
+  return { state: partPress({ ...base, moved: far, held }), far, held };
+}
+
 /** Whether the page must not scroll under this press: in the phone layout a
  *  finger scrolls the list until its hold is complete, never after (so a part
  *  can be dragged up onto the sticky tile); every other press blocks it from the
@@ -141,6 +161,15 @@ export function pressBlocksScroll(p: { pointerType: string; narrow: boolean; sta
  *  a drag drops it, a completed hold that never moved does nothing. */
 export function pressRelease(state: PressState): 'add' | 'drop' | 'nothing' {
   return state === 'wait' ? 'add' : state === 'drag' ? 'drop' : 'nothing';
+}
+
+/** Whether a part's click adds it. A press whose release adds nothing (a drag,
+ *  a hold, a scroll) suppresses the click that may follow, however late — a
+ *  finger's click can come a task or more after its pointerup — until the next
+ *  press. A click with `detail` 0 (Enter, Space, or a script) is never a
+ *  pointer's, and always adds. */
+export function paletteClickAdds(suppressed: boolean, detail: number): boolean {
+  return !suppressed || detail === 0;
 }
 
 /** Live controls may stay on only while the preview can be seen: a hidden
