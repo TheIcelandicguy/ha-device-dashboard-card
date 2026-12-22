@@ -433,9 +433,11 @@ export const mainCss = css`
       gap:var(--tile-gap,10px); padding:4px 12px 14px;
     }
 
-    @container ha-dash (max-width:600px) { .device-grid { --cols:2; } }
+    .tile-span-2{grid-column:span 2}.tile-span-3{grid-column:span 3}.tile-span-4{grid-column:span 4}
 
-    @container ha-dash (max-width:380px) { .device-grid { --cols:1; } }
+    @container ha-dash (max-width:600px) { .device-grid { --cols:2; } .tile-span-3,.tile-span-4{grid-column:span 2} }
+
+    @container ha-dash (max-width:380px) { .device-grid { --cols:1; } .device-grid>[class*=tile-span-]{grid-column:auto} }
 
     @container ha-dash (min-width:700px) { .sparkline-svg.exp { height:56px; } }
 

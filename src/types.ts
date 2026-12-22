@@ -1142,13 +1142,21 @@ export interface RoleReading {
 export type DesignNodeType = 'row' | 'column' | 'grid' | 'each'
   | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer';
 
-/** A colour a design may use. Tokens, never raw colours, so a design follows the theme. */
+/** A theme colour a design may use: follows the theme. */
 export type DesignToken = 'accent' | 'text' | 'muted' | 'surface' | 'warn' | 'ok';
+
+/** A design colour: a token, or a custom colour written `#rgb`, `#rrggbb` or
+ *  `#rrggbbaa` (any case) and nothing else — `HEX_COLOR` in validate.ts checks
+ *  it, and render.ts checks it again where it becomes a style. A custom colour
+ *  does not follow the theme. */
+export type DesignColor = DesignToken | `#${string}`;
 
 /** The only styling a node or state may carry. */
 export interface DesignStyle {
-  color?: DesignToken;
-  background?: DesignToken;
+  color?: DesignColor;
+  background?: DesignColor;
+  /** Font weight: 400 / 500 / 700, through the `dz-w-` classes. */
+  weight?: 'normal' | 'medium' | 'bold';
   /** px, 0–32 */
   gap?: number;
   /** px, 0–32 */
@@ -1181,6 +1189,16 @@ export interface DesignNode {
   text?: string;
   /** value */
   unit?: string;
+  /** value, with a `role` only: draw the role's icon before the number. A fixed
+   *  `entity` has no role, so no role icon. */
+  icon?: boolean;
+  /** toggle: `switch` (absent; today's sliding switch), `button` (a round power
+   *  button) or `pill` (the On / Off word in a rounded box). An `input` toggle with
+   *  a shape is momentary and never shows as on. Sized in em, so `style.size` scales it. */
+  shape?: 'switch' | 'button' | 'pill';
+  /** slider: track height 4 / 8 / 14 px (`s` / `m` / `l`) with a thumb to match;
+   *  absent keeps the browser's own slider. */
+  thickness?: 's' | 'm' | 'l';
   /** slider, bar */
   orientation?: 'horizontal' | 'vertical';
   /** bar, slider */
@@ -1195,6 +1213,29 @@ export interface DesignState {
   style: DesignStyle;
 }
 
+/** A design's `tile` block: the tile's own look, and how many grid cells it asks
+ *  for. Drawn on the tile element by `tileLook()` (src/designer/tile-look.ts),
+ *  over the theme, for that tile only. It never sets the grid's tile size,
+ *  columns or gap, and the card's offline dimming, focus ring and tap / hold
+ *  stay the card's. */
+export interface DesignTile {
+  /** The tile's background (`--sc-tile-bg`). */
+  background?: DesignColor;
+  /** The tile's accent: `--sc-accent` and the graph line, which a toggle, bar or
+   *  slider inside follows; a 6-digit hex also sets the glow. */
+  accent?: DesignColor;
+  /** Corner radius, px, 0–32. */
+  radius?: number;
+  /** Inner padding, px, 0–32. */
+  padding?: number;
+  /** Minimum height, px, 0–400. */
+  min_height?: number;
+  /** Grid cells wide, a whole number 1–4; never more than the room's columns, at
+   *  most 2 on a card 600 px wide or less and 1 at 380 px or less. Ignored in the
+   *  Favourites strip. */
+  span?: number;
+}
+
 /** A whole tile design, as written under `designs:`. */
 export interface TileDesign {
   name?: string;
@@ -1202,6 +1243,8 @@ export interface TileDesign {
   applies_to?: DeviceProfile[];
   root: DesignNode;
   states?: DesignState[];
+  /** The tile's own look and width. */
+  tile?: DesignTile;
 }
 
 // ─── Global augmentation ────────────────────────────────────────────────────────

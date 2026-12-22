@@ -116,7 +116,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   fleet includes renamed multi-channel devices, so a channel-order change shows.
   `on`: one design on the same fleet — taps, sliders, colours, accessible names,
   translations, `designRects()` / `data-p`, and that an `inert` card makes no call
-  and opens nothing on real and scripted taps, drags and keys. Not in `npm test` / CI. Run it after touching `_tileShell`,
+  and opens nothing on real and scripted taps, drags and keys; then the look —
+  each toggle shape (click, Space, Enter, momentary input, Icelandic pill words)
+  and each slider thickness (the track's height read from the input's user-agent
+  shadow tree over CDP, a real drag); then the `tile` block — background, accent,
+  radius, padding and min-height measured on the tile, none of it on a tile that
+  falls back, span at 1180 / 560 / 360 px (the width pages define `ha-card` as a
+  block, as HA does: an unknown element is inline and no container query can
+  measure it), order and overflow, Favourites and a glance view unchanged, a
+  400 px compact tile, and the offline dimming under a text-coloured background.
+  Not in `npm test` / CI. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws.
 - `npm run check:designer` — the tile designer end to end in headless Chrome,
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
@@ -250,8 +259,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     every repeat of an `each` shares it, and the index is the source's.
   - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
-    Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    The one value written as it is, a custom colour, goes through `colorValue`,
+    which tests `HEX_COLOR` (validate.ts) again: `#rgb` / `#rrggbb` / `#rrggbbaa`
+    or nothing. A value's `icon` draws through its own template, so a value
+    without one keeps its markup byte for byte. A toggle's `shape` (`SHAPE_CLASS`;
+    `switch` adds nothing) and a slider's `thickness` (`THICK_CLASS`, plus `dz-th`
+    and a `--dz-f` fill it computes) are classes on the same element; only the pill,
+    which holds the On / Off word `expand.ts` puts in `text`, has its own template.
+    A shaped `input` toggle is never on. `src/styles/designer.ts` ships unminified,
+    so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
+  - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
+    element's style (`--sc-tile-bg`; `--sc-accent` + `--sc-graph-line`, and
+    `--sc-accent-glow` for a 6-digit hex only; `--tile-radius`, `padding`,
+    `min-height`) and its `span`, clamped 1–4 and to `columns`. Colours through
+    `colorValue`, numbers clamped again (`TILE_NUMBERS`, `MAX_TILE_SPAN` in
+    validate.ts). The `accent` token never goes to `--sc-accent` (it would name itself).
 - `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
   `designer.ts` is it (lists, New design, the edit bar, the undo history;
   `styles.ts` its CSS), `workbench.ts` is `hdd-dz-workbench` (palette, an inert
@@ -847,8 +870,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   events on the (inert) card.
 - **A design fills the inside of the tile; the shell and the health states are the
   card's.** `_renderDesignedTile` returns the same shell as every other style with
-  `tile--designed` added, so size, theme, accent, tap / long-press, keyboard and the
-  `offline` dimming come from the card and a design cannot change them.
+  `tile--designed` added, so size, tap / long-press, keyboard, the focus ring and the
+  `offline` dimming come from the card and a design cannot change them. The one
+  exception is the design's `tile` block: on the path that draws the design only,
+  `tileLook()` is merged into a *copy* of `tileStyleObj` (after the theme, so it
+  wins there; a `device_styles.color` border still applies), and a span above 1
+  adds `tile-span-N`. A design with no `tile` block passes `tileStyleObj` and the
+  classes untouched, which is what keeps `designs-on-baseline.json` passing. The
+  span's columns are `_spanColumns()`: the Container cascade read as the grid that
+  holds the tile reads it (the room's `columns` with rooms shown, view → card
+  without), and 1 in Favourites (`areaKey` set; its tiles sit in `.fav-tile-wrap`
+  and could not span anyway). A glance view draws no tiles. `main.ts` has the
+  `.tile-span-2…4` rules; inside the `ha-dash` container rules spans above 2
+  become 2 at ≤ 600 px and every span 1 at ≤ 380 px. No `grid-auto-flow: dense`:
+  a wide tile that does not fit starts the next row and leaves the gap. Note the
+  container rules' own `.device-grid { --cols:2 }` / `--cols:1` lose to the inline
+  `--cols` every grid sets, so the grid keeps its column count when narrow; the
+  span rules are what keep a wide tile inside it.
 - **A rung's `design` is one id or a list, and a design that does not fit is
   skipped.** `cascade.designCandidates` lists every id to try (device → type →
   room → view → card, each list in order, an id once, stopping at the first
@@ -898,7 +936,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `expandDesign` as `ExpandOptions`. A design supplies strings and numbers, never
   CSS; a new node field or style key needs a row in the validator (whose key
   tables are typed against the interfaces, and which rejects an unknown key by
-  name), the expander and a lookup table in `render.ts`, or it is dropped. The
+  name), the expander and a lookup table in `render.ts`, or it is dropped — and
+  `check:designs -- on` compares every designed tile of its fixed configs with
+  `scripts/fixtures/designs-on-baseline.json` (markup and each part's size), so a
+  new field must leave designs that do not use it unchanged; re-record it with
+  `--write-baseline` only for a change that is meant to show. The
   `update` and `battery` roles bind what Needs attention reads (no beta unless
   `include_beta_updates`; the lowest battery). A `toggle` with a fixed `entity`
   is limited to `TOGGLE_ENTITY_DOMAINS`, which the card's toggle action also

@@ -174,7 +174,7 @@ try {
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
     'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
-    'src/designer-loader.ts',
+    'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
@@ -201,6 +201,9 @@ try {
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
   const xp  = req(join(process.cwd(), OUT, 'designer', 'expand.js'));
+  // render.ts imports Lit, which is ESM: Node's require(esm) loads its node build.
+  const drn = req(join(process.cwd(), OUT, 'designer', 'render.js'));
+  const tl  = req(join(process.cwd(), OUT, 'designer', 'tile-look.js'));
   const dl  = req(join(process.cwd(), OUT, 'designer-loader.js'));
   const um  = req(join(process.cwd(), OUT, 'designer-ui', 'model.js'));
   const uh  = req(join(process.cwd(), OUT, 'designer-ui', 'history.js'));
@@ -2798,13 +2801,100 @@ try {
     rejects('icon with neither role nor entity', design(row({ type: 'icon' })), 'root.children[0]');
     rejects('text with neither source nor text', design(row({ type: 'text' })), 'root.children[0]');
     rejects('a style key outside DesignStyle', design(row({ type: 'spacer', style: { margin: 4 } })), 'root.children[0].style.margin');
-    rejects('a colour that is not a token', design(row({ type: 'spacer', style: { color: '#ff0000' } })), 'root.children[0].style.color');
+    rejects('a colour that is neither a token nor a hex colour', design(row({ type: 'spacer', style: { color: 'red' } })), 'root.children[0].style.color');
     rejects('a number out of range', design(row({ type: 'spacer', style: { gap: 33 } })), 'root.children[0].style.gap');
     rejects('grow out of range', design(row({ type: 'spacer', style: { grow: 5 } })), 'root.children[0].style.grow');
     rejects('grid columns out of range', design({ type: 'grid', columns: 7, children: [{ type: 'spacer' }] }), 'root.columns');
+    // the tile block: the tile's own look and how many grid cells it asks for
+    accepts('accepts a tile block with every field at its limits',
+      { root: row({ type: 'spacer' }), tile: { background: '#102030', accent: 'warn', radius: 32, padding: 0, min_height: 400, span: 4 } });
+    accepts('accepts a tile block at the other limits', { root: row({ type: 'spacer' }), tile: { background: 'surface', accent: '#38D9C080', radius: 0, padding: 32, min_height: 0, span: 1 } });
+    accepts('accepts an empty tile block', { root: row({ type: 'spacer' }), tile: {} });
+    rejects('a tile block that is not an object', { root: row({ type: 'spacer' }), tile: 'big' }, 'tile');
+    rejects('an unknown tile key', { root: row({ type: 'spacer' }), tile: { columns: 2 } }, 'tile.columns');
+    eq('an unknown tile key is named, with the keys a tile has',
+      (() => { const r = dv.validateDesign({ root: row({ type: 'spacer' }), tile: { gap: 4 } }); return r.ok ? '' : r.errors[0].message; })(),
+      'unknown key "gap" on a tile; expected one of background, accent, radius, padding, min_height, span');
+    rejects('a tile background that is not a colour', { root: row({ type: 'spacer' }), tile: { background: 'url(x)' } }, 'tile.background');
+    rejects('a tile accent that is not a colour', { root: row({ type: 'spacer' }), tile: { accent: 'red' } }, 'tile.accent');
+    for (const [k, bad] of [['radius', 33], ['radius', -1], ['padding', 33], ['min_height', 401], ['min_height', -1], ['radius', '8'], ['padding', NaN]]) {
+      rejects(`tile ${k} ${JSON.stringify(bad)} is out of range`, { root: row({ type: 'spacer' }), tile: { [k]: bad } }, `tile.${k}`);
+    }
+    for (const bad of [0, 5, 1.5, '2', Infinity]) {
+      rejects(`tile span ${String(bad)} is refused`, { root: row({ type: 'spacer' }), tile: { span: bad } }, 'tile.span');
+    }
+
     rejects('applies_to entry not a profile', { root: row({ type: 'spacer' }), applies_to: ['relay', 'dimmer', 'toaster'] }, 'applies_to[2]');
     rejects('a state naming an unknown role', { root: row({ type: 'spacer' }), states: [{ when: { role: 'nope' }, style: {} }] }, 'states[0].when.role');
     rejects('a state with a bad style colour', { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { color: 'red' } }] }, 'states[0].style.color');
+
+    // the look: hex colours, weight, an icon on a value
+    {
+      const colourIn = (key, v) => [design(row({ type: 'text', text: 'x', style: { [key]: v } })),
+        { root: row({ type: 'spacer' }), states: [{ when: { role: 'state' }, style: { [key]: v } }] }];
+      for (const v of ['#38d9c0', '#ABC', '#38d9c080']) {
+        for (const key of ['color', 'background']) {
+          const [onNode, inState] = colourIn(key, v);
+          accepts(`${key}: ${v} validates on a node`, onNode);
+          accepts(`${key}: ${v} validates in states[].style`, inState);
+        }
+      }
+      for (const v of ['#12', '#12345', '#gggggg', 'red', 'rgb(1,2,3)', '#fff; background:url(x)', ' #fff', '38d9c0']) {
+        for (const key of ['color', 'background']) {
+          const [onNode, inState] = colourIn(key, v);
+          const r1 = dv.validateDesign(onNode); const r2 = dv.validateDesign(inState);
+          ok(`${key}: ${JSON.stringify(v)} is one error naming the key, on a node and in a state`,
+            !r1.ok && r1.errors.length === 1 && r1.errors[0].path === `root.children[0].style.${key}`
+            && !r2.ok && r2.errors.length === 1 && r2.errors[0].path === `states[0].style.${key}`,
+            JSON.stringify([r1.errors, r2.errors]));
+        }
+      }
+      const colourMsg = (() => { const r = dv.validateDesign(colourIn('color', 'red')[0]); return r.ok ? '' : r.errors[0].message; })();
+      ok('the colour error names the tokens and a hex colour such as #38d9c0',
+        colourMsg.includes('accent, text, muted, surface, warn, ok') && colourMsg.includes('or a hex colour such as #38d9c0'), colourMsg);
+      ok('HEX_COLOR takes #rgb, #rrggbb and #rrggbbaa, any case, and nothing else',
+        ['#abc', '#ABCDEF', '#38d9c080'].every(v => dv.HEX_COLOR.test(v)) && !['#abcd', '#abcde', 'abc', '#abc ', '#abc\n'].some(v => dv.HEX_COLOR.test(v)));
+      ok('isDesignColor: tokens and hex colours only',
+        dv.isDesignColor('accent') && dv.isDesignColor('#fff') && !dv.isDesignColor('red') && !dv.isDesignColor(3) && !dv.isDesignColor('constructor'));
+      accepts('weight: bold validates', design(row({ type: 'text', text: 'x', style: { weight: 'bold' } })));
+      accepts('weight: normal and medium validate, in a state too',
+        { root: row({ type: 'text', text: 'x', style: { weight: 'normal' } }), states: [{ when: { role: 'state' }, style: { weight: 'medium' } }] });
+      rejects('weight: 900 does not', design(row({ type: 'text', text: 'x', style: { weight: 900 } })), 'root.children[0].style.weight');
+      accepts('icon: true on a value with a role validates', design(row({ type: 'value', role: 'power', icon: true })));
+      accepts('icon: false on a value with a role validates', design(row({ type: 'value', role: 'power', icon: false })));
+      rejects('icon on a text node does not', design(row({ type: 'text', text: 'x', icon: true })), 'root.children[0].icon');
+      rejects('icon on an entity-bound value does not', design(row({ type: 'value', entity: 'sensor.x', icon: true })), 'root.children[0].icon');
+      rejects('icon that is not a boolean does not', design(row({ type: 'value', role: 'power', icon: 'mdi:flash' })), 'root.children[0].icon');
+    }
+
+    // the look: toggle shapes and slider thickness
+    {
+      for (const shape of ['switch', 'button', 'pill']) {
+        accepts(`shape: ${shape} validates on a toggle`, design(row({ type: 'toggle', role: 'state', shape })));
+        for (const other of [{ type: 'slider', role: 'brightness' }, { type: 'value', role: 'power' }, { type: 'text', text: 'x' }, { type: 'badge', text: 'x' }]) {
+          rejects(`shape: ${shape} on a ${other.type} does not`, design(row({ ...other, shape })), 'root.children[0].shape');
+        }
+        rejects(`shape: ${shape} on a row does not`, design({ type: 'row', shape, children: [{ type: 'spacer' }] }), 'root.shape');
+      }
+      for (const thickness of ['s', 'm', 'l']) {
+        accepts(`thickness: ${thickness} validates on a slider`, design(row({ type: 'slider', role: 'brightness', thickness })));
+        accepts(`thickness: ${thickness} validates on a vertical slider`, design(row({ type: 'slider', role: 'cover', orientation: 'vertical', thickness })));
+        for (const other of [{ type: 'toggle', role: 'state' }, { type: 'bar', role: 'power' }, { type: 'value', role: 'power' }]) {
+          rejects(`thickness: ${thickness} on a ${other.type} does not`, design(row({ ...other, thickness })), 'root.children[0].thickness');
+        }
+      }
+      const msg = (n) => { const r = dv.validateDesign(design(row(n))); return r.ok ? '' : r.errors.map(e => `${e.path}: ${e.message}`).join(' | '); };
+      const badShape = msg({ type: 'toggle', role: 'state', shape: 'round' });
+      ok('an unknown shape is one error naming switch, button, pill', /^root\.children\[0\]\.shape: /.test(badShape)
+        && badShape.includes('switch, button, pill') && !badShape.includes(' | '), badShape);
+      const badThick = msg({ type: 'slider', role: 'brightness', thickness: 'xl' });
+      ok('an unknown thickness is one error naming s, m, l', /^root\.children\[0\]\.thickness: /.test(badThick)
+        && badThick.includes('s, m, l') && !badThick.includes(' | '), badThick);
+      ok('a shape that is not text is an error too', /shape/.test(msg({ type: 'toggle', role: 'state', shape: 2 })));
+      ok('a shape on a slider says it is a toggle\'s', /toggle/.test(msg({ type: 'slider', role: 'brightness', shape: 'pill' })));
+      ok('a thickness on a toggle says it is a slider\'s', /slider/.test(msg({ type: 'toggle', role: 'state', thickness: 's' })));
+      accepts('a shape on an entity-bound toggle validates', design(row({ type: 'toggle', entity: 'light.x', shape: 'pill' })));
+    }
 
     // unknown keys are named, wherever they are
     rejects('an unknown key on a node', design(row({ type: 'bar', role: 'power', orientaton: 'vertical' })), 'root.children[0].orientaton');
@@ -2923,6 +3013,51 @@ try {
     ok('an identity hit does not re-serialise', afterFirst === 1 && calls === 1, `calls=${calls}`);
   }
 
+  // ── designer render — colorValue ───────────────────────────────────────────
+  console.log('\ndesigner render — colorValue');
+  {
+    eq('a token is its palette variable', drn.colorValue('accent'), 'var(--sc-accent)');
+    eq('a hex colour is re-checked and lower-cased', drn.colorValue('#ABC'), '#abc');
+    eq('an 8-digit hex keeps its alpha', drn.colorValue('#38D9C080'), '#38d9c080');
+    eq('anything else is undefined', [drn.colorValue('red'), drn.colorValue('#fff; background:url(x)'), drn.colorValue(' #fff'),
+      drn.colorValue('constructor'), drn.colorValue(undefined), drn.colorValue(7)], [undefined, undefined, undefined, undefined, undefined, undefined]);
+    eq('the weight classes', drn.WEIGHT_CLASS, { normal: 'dz-w-normal', medium: 'dz-w-medium', bold: 'dz-w-bold' });
+    eq('the shape classes (a switch is today\'s toggle, no class)', drn.SHAPE_CLASS, { switch: '', button: 'dz-t-button', pill: 'dz-t-pill' });
+    eq('the thickness classes', drn.THICK_CLASS, { s: 'dz-th-s', m: 'dz-th-m', l: 'dz-th-l' });
+  }
+
+  // ── designer tile look — tileLook ──────────────────────────────────────────
+  console.log('\ndesigner tile look — tileLook');
+  {
+    eq('no tile block is no look and one cell', tl.tileLook(undefined, 3), { style: {}, span: 1 });
+    eq('an empty tile block is the same', tl.tileLook({}, 3), { style: {}, span: 1 });
+    eq('background is the tile\'s --sc-tile-bg (hex lower-cased, a token its variable)',
+      [tl.tileLook({ background: '#ABCDEF' }, 3).style, tl.tileLook({ background: 'surface' }, 3).style],
+      [{ '--sc-tile-bg': '#abcdef' }, { '--sc-tile-bg': 'var(--sc-sensor-bg)' }]);
+    eq('a 6-digit accent sets the accent, the graph line and a glow at 59',
+      tl.tileLook({ accent: '#E0A030' }, 3).style,
+      { '--sc-accent': '#e0a030', '--sc-graph-line': '#e0a030', '--sc-accent-glow': '#e0a03059' });
+    eq('an 8-digit or 3-digit accent, or a token, sets no glow',
+      [tl.tileLook({ accent: '#e0a03080' }, 3).style, tl.tileLook({ accent: '#abc' }, 3).style, tl.tileLook({ accent: 'warn' }, 3).style],
+      [{ '--sc-accent': '#e0a03080', '--sc-graph-line': '#e0a03080' }, { '--sc-accent': '#abc', '--sc-graph-line': '#abc' },
+        { '--sc-accent': 'var(--sc-offline-dot)', '--sc-graph-line': 'var(--sc-offline-dot)' }]);
+    eq('the accent token leaves --sc-accent alone (it would name itself) but still sets the graph line',
+      tl.tileLook({ accent: 'accent' }, 3).style, { '--sc-graph-line': 'var(--sc-accent)' });
+    eq('radius, padding and min_height in px',
+      tl.tileLook({ radius: 8, padding: 4, min_height: 120 }, 3).style, { '--tile-radius': '8px', padding: '4px', 'min-height': '120px' });
+    eq('numbers are clamped again where they are drawn',
+      [tl.tileLook({ radius: 99 }, 3).style, tl.tileLook({ padding: -5 }, 3).style, tl.tileLook({ min_height: 9999 }, 3).style],
+      [{ '--tile-radius': '32px' }, { padding: '0px' }, { 'min-height': '400px' }]);
+    eq('a colour or number that skipped the validator is never written',
+      tl.tileLook({ background: 'red; x:y', accent: 'constructor', radius: 'big', padding: NaN, min_height: Infinity }, 3), { style: {}, span: 1 });
+    eq('span 4 asks for 4 cells and gets the grid\'s columns: 3, 2, 1 and 0 columns',
+      [3, 2, 1, 0].map(c => tl.tileLook({ span: 4 }, c).span), [3, 2, 1, 1]);
+    eq('span 2 in a 4-column grid is 2; span is clamped to 1–4 and rounded',
+      [tl.tileLook({ span: 2 }, 4).span, tl.tileLook({ span: 9 }, 6).span, tl.tileLook({ span: -3 }, 3).span, tl.tileLook({ span: 2.6 }, 4).span, tl.tileLook({ span: NaN }, 4).span],
+      [2, 4, 1, 3, 1]);
+    eq('span never adds to the style', tl.tileLook({ span: 2 }, 3).style, {});
+  }
+
   // ── designer expand ─────────────────────────────────────────────────────────
   console.log('\ndesigner expand — expandDesign / shouldFallBack');
   {
@@ -2959,6 +3094,38 @@ try {
       eq('a relay design on a 1PM yields one toggle and one value',
         [x.root?.type, kids.map(k => k.type), kids.map(k => k.entityId), kids[1]?.reading?.value, x.bound],
         ['row', ['toggle', 'value'], ['switch.pm_switch_0', 'sensor.pm_switch_0_power'], 12.5, 2]);
+    }
+
+    {
+      const withIcon = ex({ root: row({ type: 'value', role: 'power', icon: true }, { type: 'value', role: 'power' }) }, pm, pmS()).x;
+      eq('a value\'s icon is carried to its draw node, and absent where it was not set',
+        (withIcon.root?.children ?? []).map(k => k.icon), [true, undefined]);
+      ok('…the key is not present at all without it', !('icon' in (withIcon.root?.children?.[1] ?? { icon: 1 })));
+    }
+
+    {
+      const kids = (design, device, states, opts) => {
+        const c = dc.compileDesign(design);
+        return xp.expandDesign(c, device, rl.resolveRoles(device, states, {}), states, opts).root?.children ?? [];
+      };
+      const shaped = kids({ root: row({ type: 'toggle', role: 'state', shape: 'button' }, { type: 'toggle', role: 'state', shape: 'pill' },
+        { type: 'toggle', role: 'state', shape: 'switch' }, { type: 'toggle', role: 'state' }) }, pm, pmS());
+      eq('a toggle\'s shape is carried to its draw node, and absent where it was not set',
+        shaped.map(k => k.shape), ['button', 'pill', 'switch', undefined]);
+      ok('…the key is not present at all without it', !('shape' in (shaped[3] ?? { shape: 1 })));
+      eq('a pill carries the On / Off word for its reading; the other shapes carry no text',
+        shaped.map(k => k.text), [undefined, 'On', undefined, undefined]);
+      const IS = { on: 'Kveikt', off: 'Slökkt', open: 'Opið', closed: 'Lokað', online: 'Tengt', offline: 'Ótengt', upToDate: 'Nýjasta', update: 'Uppfærsla' };
+      eq('…in the labels the card passes: Kveikt on, Slökkt off',
+        [kids({ root: row({ type: 'toggle', role: 'state', shape: 'pill' }) }, pm, pmS('on'), { labels: IS })[0]?.text,
+          kids({ root: row({ type: 'toggle', role: 'state', shape: 'pill' }) }, pm, pmS('off'), { labels: IS })[0]?.text], ['Kveikt', 'Slökkt']);
+      const i4on = Object.fromEntries([0, 1, 2, 3].map(n => [`binary_sensor.i4_input_${n}`, ON]));
+      eq('an input pill is momentary: it reads Off even while its input is on',
+        kids({ root: row({ type: 'toggle', role: 'input', shape: 'pill' }) }, i4, i4on)[0]?.text, 'Off');
+      const sl = kids({ root: row({ type: 'slider', role: 'brightness', thickness: 'l' }, { type: 'slider', role: 'brightness' }) },
+        dev('dl', [E('light.dl_0')]), { 'light.dl_0': { state: 'on', attributes: { brightness: 128, supported_color_modes: ['brightness'] } } });
+      eq('a slider\'s thickness is carried, and absent where it was not set', sl.map(k => k.thickness), ['l', undefined]);
+      ok('…the key is not present at all without it', sl.length === 2 && !('thickness' in sl[1]), JSON.stringify(sl));
     }
 
     {
@@ -3198,6 +3365,7 @@ try {
         const cases = [
           ['design-light.yaml', 'light_slider', ['dimmer', 'rgb'], lamp, lampS],
           ['design-power-monitor.yaml', 'power_rows', ['relay', 'plug'], p2, p2S],
+          ['design-wide-tile.yaml', 'wide_relay', ['relay', 'plug'], p2, p2S],
         ];
         for (const [file, id, types, device, states] of cases) {
           const doc = yml.load(readFileSync(join('docs', 'examples', file), 'utf8'));
@@ -3209,6 +3377,13 @@ try {
           eq(`${file} expands to a drawn tile with bound roles on its own device type`,
             [x.root !== null, x.bound > 0, raw.applies_to, xp.shouldFallBack(c, x, types[0])], [true, true, types, false]);
         }
+        // The wide-tile example uses every field of the tile block, and they reach tileLook.
+        const wide = yml.load(readFileSync(join('docs', 'examples', 'design-wide-tile.yaml'), 'utf8')).designs.wide_relay;
+        eq('the wide-tile example sets every tile field, and in a 3-column room it is 2 cells with its own look',
+          [Object.keys(wide.tile).sort(), tl.tileLook(wide.tile, 3)],
+          [['accent', 'background', 'min_height', 'padding', 'radius', 'span'], { style: {
+            '--sc-tile-bg': '#1b2a3a', '--sc-accent': '#e0a030', '--sc-graph-line': '#e0a030', '--sc-accent-glow': '#e0a03059',
+            '--tile-radius': '18px', padding: '16px', 'min-height': '120px' }, span: 2 }]);
         // One design covers any channel count: the power rows repeat per channel.
         const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
         const rows = x => x.root?.children?.filter(k => k.type === 'column').length;

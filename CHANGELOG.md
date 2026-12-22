@@ -146,6 +146,30 @@ More of what a design does:
   a larger touch target for wall panels, and the error tile names the device.
   A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
   fills its row instead of keeping the browser's default width.
+- **Custom colours, weight and value icons.** `color` and `background` take a
+  hex colour — `"#38d9c0"`, `"#abc"`, or `"#38d9c080"` with alpha — as well as
+  the theme tokens; anything else (`red`, `rgb(…)`) is an error that names the
+  key. `weight: normal | medium | bold` sets the font weight, and a `value`
+  bound to a role can set `icon: true` to draw that role's icon before the
+  number. A colour cannot hide the focus ring or an offline tile's dimming.
+- **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
+  round power button, filled when on) or `shape: pill` (the On / Off word, in the
+  dashboard's language); `switch`, or no shape, is the switch it has always been.
+  An `input` toggle with a shape is a momentary button that never shows as on. A
+  `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
+  to match, upright too. Both keep the focus ring, the disabled look and the
+  40 px touch target; a shape on anything but a toggle, or a thickness on anything
+  but a slider, is an error that names it.
+- **The tile's own look, and wide tiles.** A design's `tile` block sets that
+  tile's `background` and `accent` (a toggle, bar or slider inside follows the
+  accent), `radius`, `padding` and `min_height`, over the theme, for the tiles
+  that draw the design only. `span: 2` to `4` makes the tile that many grid cells
+  wide — never more than the room's columns, at most 2 on a card 600 px wide or
+  less, 1 at 380 px, and not in Favourites. Tiles keep their order, so a row can
+  end with a gap. Tapping, long-press, the focus ring and an offline tile's
+  dimming stay the card's. `docs/examples/design-wide-tile.yaml` uses all of it.
+- **A Label in a grid** keeps its text's width instead of stretching across
+  its cell.
 - **The Conflicts panel** flags a type or device that picks a design whose
   `applies_to` leaves it out, a missing id inside a list (that id only), a
   card-wide design every view stops before with `none`, and a design called
