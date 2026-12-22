@@ -15,8 +15,10 @@ The build also copies the bundle into a Home Assistant config, but only on
 Windows with that config mapped to `Z:` (it looks for `Z:\configuration.yaml`).
 Everywhere else that step is skipped and writes nothing.
 
-`dist/ha-device-dashboard.js` is **committed** — it is what HACS serves. Build
-and commit it with your change, or CI will fail on a stale bundle.
+`dist/` is **committed** — the card, `ha-device-dashboard.js`, and the tile
+designer it loads on demand, `ha-device-dashboard-designer.js`. A release
+attaches both, and the Marketplace installs both. Build and commit them with
+your change, or CI will fail on a stale bundle.
 
 ## Before opening a PR
 
@@ -28,7 +30,24 @@ npm run check:docs
 python check_docs.py   # CLAUDE.md against the source (standard library only)
 ```
 
-CI runs all of these plus a build and a stale-`dist` check.
+Three more checks run in headless Chrome against a fake `hass` (nothing reaches
+Home Assistant). They take a few minutes, so run them when the change is theirs:
+
+```bash
+npm run check:designs -- off   # after touching the tile shell (_tileShell), channels.ts
+npm run check:designs -- on    #   or anything a design draws
+npm run check:designer         # after touching src/designer-ui/
+```
+
+They find Chrome at its usual Windows path; set `CHROME=<path>` anywhere else.
+`-- off` compares against `master`'s bundle (`--reference <file>` to give one).
+
+CI runs all of these plus a build and a stale-`dist` check, and the three
+headless checks with `--no-pixels`: the recorded part sizes
+(`scripts/fixtures/designs-on-baseline.json`) and the designer's key rectangles
+(`DESKTOP_RECTS`) depend on the machine's fonts, so they are compared only on a
+local run. Everything else in them — markup, service calls, page errors and every
+behaviour — runs in CI as well.
 
 ## The house rules, learned the hard way
 
@@ -98,22 +117,31 @@ Three things worth knowing before you start:
 3. `src/build-tag.ts`: set `BUILD_TAG` to `vX.Y.Z`, then `npm run build`.
    `npm run check:docs` fails if it does not start with `v` + the `package.json`
    version, or if either dist file — the card or the designer — lacks it.
-4. Commit, tag `vX.Y.Z`, push both.
-5. `gh release create vX.Y.Z --notes-file ...`
-6. Nothing — `.github/workflows/release-asset.yml` attaches both bundles, the
+4. Run the headless checks on the release build, without `--no-pixels`:
+   `npm run check:designs -- off`, `npm run check:designs -- on` and
+   `npm run check:designer`. All three must pass.
+5. Commit, tag `vX.Y.Z`, push both.
+6. `gh release create vX.Y.Z --notes-file ...`
+7. Nothing — `.github/workflows/release-asset.yml` attaches both bundles, the
    card and `ha-device-dashboard-designer.js`, when the release is published.
    The designer has to travel with the card: the editor fetches it from the
    card's own folder, and a missing one turns "Design tiles" into an error.
 
-**Why step 6 is automated rather than a checklist item.** HACS downloads a
-release asset whose name equals `hacs.json`'s `filename`; with no asset it falls
-back to the file in the repo tree. The card installs fine either way, so a
-missing asset looks like nothing at all — but GitHub counts only *asset*
-downloads, so the install is never counted and the download badge quietly stops
-moving. A failure with no symptom is a bad fit for a list you read once a
-release. (This is also why several very popular cards report 0 downloads in
-HACS: they ship from the repo root. Download counts are not comparable between
-cards.)
+**Before the first release that carries the designer**, publish a pre-release
+first (`gh release create vX.Y.Z-rc1 --prerelease …`), install it through the
+Marketplace once, and confirm that both files arrive in the card's folder and
+that "Design tiles" opens. Only then publish the release itself.
+
+**Why step 7 is automated rather than a checklist item.** For a release, the
+Marketplace downloads every asset attached to it; with no assets it falls back
+to the files under `dist/` in the repo tree. `hacs.json`'s `filename` does not
+pick an asset: it names the file registered as the dashboard resource. So both
+bundles reach a Marketplace install either way, and a missing asset looks like
+nothing at all — but GitHub counts only *asset* downloads, so the install is
+never counted and the download badge quietly stops moving. A failure with no
+symptom is a bad fit for a list you read once a release. (This is also why
+several very popular cards report 0 downloads in the Marketplace: they ship from
+the repo tree. Download counts are not comparable between cards.)
 
 The workflow checks out **the tag**, not the branch, and rebuilds to prove the
 committed `dist/` really is what that tag's `src/` produces before uploading. If

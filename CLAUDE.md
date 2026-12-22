@@ -29,7 +29,8 @@ The repo went public on 2026-09-07 and HACS installs from its releases, so
   include the rebuilt bundle in the PR, or the "dist is current with src" step
   fails. This catches shipping yesterday's code, so do not work around it.
 - **Every PR must pass** `npm run typecheck`, `npm run lint`, `npm test` and the
-  build. Run them locally first; they are the same four CI runs.
+  build. Run them locally first; CI runs the same four, then the three headless
+  checks with `--no-pixels` (below).
 - **A change to how the editor looks needs a before and an after.** Capture the
   *before* first — after the edit it is gone — same viewport for both, then add
   the pair to `docs/editor-changes.md` with a note on what to look at. The card
@@ -132,8 +133,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   block, as HA does: an unknown element is inline and no container query can
   measure it), order and overflow, Favourites and a glance view unchanged, a
   400 px compact tile, and the offline dimming under a text-coloured background.
-  Not in `npm test` / CI. Run it after touching `_tileShell`,
-  `channels.ts` or anything a design draws.
+  Not in `npm test`. Run it after touching `_tileShell`,
+  `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
+  markup (and which parts there are) but not the part sizes, which depend on the
+  machine's fonts, and says so on that line. CI runs `-- off --no-pixels
+  --reference <file>` (the file from `git show origin/master:dist/…`, written to
+  the runner's temp dir) and `-- on --no-pixels`, with `CHROME` set to the
+  runner's `google-chrome`.
 - `npm run check:designer` — the tile designer end to end in headless Chrome,
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
   names, nothing reaches HA or `Z:`). Mounts the editor, opens the designer by
@@ -231,7 +237,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   request first) must see no request for either, no inline style in the designer
   may hold `url(`, and the hex field shows the text with the reason; and a root
   background from YAML is offered and cleared. A phone page drops the
-  test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
+  test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test`; run it after touching `src/designer-ui/`.
+  `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
+  SKIP and counted in the last line; the "no tab strip" half of each still
+  runs). CI runs it with `--no-pixels`; a local run without it is the full check.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -578,8 +587,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`_globalSectionDescriptors`); Design renders them at Global scope. One editor
   per key — do not add a second front-end for a setting that already has one.
 - **Every cascade lives in `src/cascade.ts`, as pure functions.** The card's
-  `_rawStyle` / `_blockLayout` / `_sensorSelection` / `_showGraphs` / `showEl` /
-  `_energyPeriod` are thin wrappers that add memoisation. They were methods until
+  `_blockLayout` / `_sensorSelection` / `_showGraphs` / `_energyPeriod` are thin
+  wrappers: each builds the input (`_cascade()`) and calls one resolver, and the
+  tile render calls `cascade.rawTileStyle` and `cascade.elementVisible` (its
+  `showEl`) the same way. They were methods until
   the renderer and the editor drifted apart unnoticed; pure functions are testable
   (`npm run test:card`). Each function documents which family it belongs to, and
   the family is the layer set — if you find yourself adding a layer to one option
@@ -730,7 +741,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   classic-script load declares no globals and shares no short minified name
   with another card; its `import(url)` stays a real dynamic import) and then the
   designer (`format: 'es'`, always `import()`ed;
-  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~151 KB,
+  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~179 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(cardUrl())` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -793,7 +804,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   runs; else the last resource-timing entry for that file. Nothing found is "The
   card could not find where it was loaded from." under the button. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
-  the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
+  the last one. In the card bundle all this is the loader (`src/designer-loader.ts`,
+  about 0.9 KB minified on its own), the editor's button and `takeDesignKeys`. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
   sheet — that would pull the card into the second bundle.
 - **The workbench draws on a real card, made inert, and never stores the draft.**
