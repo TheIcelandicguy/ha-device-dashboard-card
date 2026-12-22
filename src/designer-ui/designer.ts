@@ -390,7 +390,8 @@ export class HddDesigner extends LitElement {
     const name = this._newName.trim();
     if (!name || !this._newKinds.length) return;
     const cfg = this._cfg ?? ({} as Config);
-    const id = newDesignId(name, this._takenIds());
+    // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
+    const id = newDesignId(name, this._takenIds(), this._accountRead);
     const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
     let design: TileDesign;
     if (this._newStart === 'simple') {

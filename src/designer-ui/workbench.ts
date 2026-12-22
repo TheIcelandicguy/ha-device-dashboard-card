@@ -98,7 +98,7 @@ import {
   outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
-  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
@@ -565,6 +565,7 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
+    this._suppressClick = false;
     this._press(e, { kind: 'new', item, label: item.label });
     const d = this._drag;
     // In the phone layout a finger scrolls the list, taps a part to add it, and
@@ -629,16 +630,21 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPointerMove = (e: PointerEvent): void => {
-    const d = this._drag;
+    let d = this._drag;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.active) {
       const moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0);
       if (d.kind === 'new') {
-        d.moved = Math.max(d.moved, moved);
-        const state = this._pressState(d);
-        // A swipe: the browser scrolls the list, and this press is over.
-        if (state === 'scroll') { this._endDrag(); return; }
-        if (state !== 'drag') return;
+        // `pressAfterMove` decides the hold before this move counts, so a hold
+        // whose timer has not fired yet still drags.
+        const next = pressAfterMove({ pointerType: d.pointerType, narrow: this.narrow, elapsed: performance.now() - d.t0,
+          far: d.moved, distance: moved, held: d.held });
+        d.moved = next.far;
+        if (next.held && !d.held) this._drag = d = { ...d, held: true };
+        // A swipe: the browser scrolls the list. The press stays until it is
+        // let go, so its release suppresses the click (`pressRelease`).
+        if (next.state === 'scroll') { clearTimeout(this._holdTimer); return; }
+        if (next.state !== 'drag') return;
       } else if (moved < DRAG_START) return;
       // The root cannot be moved, and a press on nothing drags nothing.
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
@@ -665,15 +671,11 @@ export class HddDzWorkbench extends LitElement {
         this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
       } else if (pressRelease(this._pressState(d)) !== 'add') {
         this._suppressClick = true;
-        setTimeout(() => { this._suppressClick = false; }, 0);
       }
       return;
     }
-    if (d.kind === 'new') {
-      // The button's click follows this pointerup; it must not add the part again.
-      this._suppressClick = true;
-      setTimeout(() => { this._suppressClick = false; }, 0);
-    }
+    // The button's click follows this pointerup; it must not add the part again.
+    if (d.kind === 'new') this._suppressClick = true;
     if (!this.design) return;
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
@@ -698,9 +700,12 @@ export class HddDzWorkbench extends LitElement {
     this._overSelf = false;
   }
 
-  private _onPaletteClick(item: PaletteItem): void {
-    if (this._suppressClick) { this._suppressClick = false; return; }
-    this._addFromPalette(item);
+  /** A finger's click can come a task or more after its pointerup, so the flag
+   *  lasts until that click or the next press (`paletteClickAdds`). */
+  private _onPaletteClick(e: MouseEvent, item: PaletteItem): void {
+    const adds = paletteClickAdds(this._suppressClick, e.detail);
+    this._suppressClick = false;
+    if (adds) this._addFromPalette(item);
   }
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -734,8 +739,8 @@ export class HddDzWorkbench extends LitElement {
   // ── render ──────────────────────────────────────────────────────────────
 
   private _renderPalette(): TemplateResult {
-    const items = paletteFor(this._roles, 2);
-    const note = paletteNote(this._roles, 2);
+    const items = paletteFor(this._roles);
+    const note = paletteNote(this._roles);
     return html`
       <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
         id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
@@ -755,7 +760,7 @@ export class HddDzWorkbench extends LitElement {
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
                 @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
-                @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
+                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button></li>`)}</ul>`
             : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
         })}
       </section>`;

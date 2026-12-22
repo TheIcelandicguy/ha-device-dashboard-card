@@ -3658,15 +3658,16 @@ try {
     const dev = (name, entities, model) => ({ device_id: name, name, model, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
     const empty = upl.rolesAvailable([], {}, {});
     eq('rolesAvailable([]) is empty', empty, { device: [], channel: [], maxChannels: 0 });
-    eq('with no device the palette is layout and name / room only',
-      upl.paletteFor(empty, 1).map(p => p.label), ['Row', 'Column', 'Name', 'Room']);
+    eq('paletteFor and paletteNote take the roles alone', [upl.paletteFor.length, upl.paletteNote.length], [1, 1]);
+    eq('with no device the palette is layout, name / room and a Label',
+      upl.paletteFor(empty).map(p => p.label), ['Row', 'Column', 'Grid', 'Space', 'Name', 'Room', 'Label']);
     ok('and says why', /No device/.test(upl.paletteNote(empty)));
 
     // A device with no reading and no switch (only its online role)
     const bare = dev('Geymsla', [E('button.geymsla_reboot')]);
     const bareR = upl.rolesAvailable([bare], { 'button.geymsla_reboot': { state: 'unknown', attributes: {} } }, {});
-    eq('a device with nothing to read offers only layout and text',
-      upl.paletteFor(bareR, 1).map(p => p.id), ['row', 'column', 'name', 'room']);
+    eq('a device with nothing to read offers only layout, text and the online icon',
+      upl.paletteFor(bareR).map(p => p.id), ['row', 'column', 'grid', 'space', 'name', 'room', 'icon-online', 'badge']);
     ok('with a reason of its own', /reading/.test(upl.paletteNote(bareR) ?? ''));
 
     const pm = [E('switch.eldhus_switch_0'), E('sensor.eldhus_power'), E('sensor.eldhus_energy')];
@@ -3683,9 +3684,10 @@ try {
     const roles = upl.rolesAvailable([dev('Eldhús', pm), dev('Stofa', ht), dev('Forstofa', i4)], states, {});
     eq('the union of every device\'s roles', [roles.device, roles.channel, roles.maxChannels],
       [['battery', 'online', 'temperature'], ['state', 'power', 'energy', 'input'], 1]);
-    const pal = upl.paletteFor(roles, 1);
-    eq('one value per role with a reading, then the controls', pal.map(p => p.label),
-      ['Row', 'Column', 'Name', 'Room', 'Power value', 'Energy value', 'Temperature value', 'Battery value', 'Switch', 'Input button']);
+    const pal = upl.paletteFor(roles);
+    eq('layout, then one value (and bar) per role with a reading, the icons and a Label, then the controls', pal.map(p => p.label),
+      ['Row', 'Column', 'Grid', 'Space', 'Per channel', 'Name', 'Room', 'Power value', 'Power bar', 'Energy value', 'Temperature value',
+        'Battery value', 'Battery bar', 'State icon', 'Battery icon', 'Online icon', 'Label', 'Switch', 'Input button']);
     eq('groups', [...new Set(pal.map(p => p.group))], ['layout', 'show', 'control']);
     eq('the switch toggles state, the input button toggles input',
       pal.filter(p => p.group === 'control').map(p => p.node), [{ type: 'toggle', role: 'state' }, { type: 'toggle', role: 'input' }]);
@@ -3738,7 +3740,7 @@ try {
     {
       // Sliders: one per slider role the devices have, each usable where it lands.
       const all = { device: ['online'], channel: ['state', 'brightness', 'cover', 'climate'], maxChannels: 1 };
-      const sl = upl.paletteFor(all, 1).filter(p => p.node.type === 'slider');
+      const sl = upl.paletteFor(all).filter(p => p.node.type === 'slider');
       eq('a slider part for each slider role the devices have, under Control',
         sl.map(p => [p.id, p.label, p.group, p.node.role]),
         [['slider-brightness', 'Brightness slider', 'control', 'brightness'], ['slider-cover', 'Position slider', 'control', 'cover'],
@@ -3761,8 +3763,8 @@ try {
       ok('every slider part passes validateDesign inside a design for a kind that has the role', tried === 4 && badSl.length === 0, badSl.join('; '));
       ok('…and the roles are exactly the ones the validator lets a slider drive', ['power', 'state', 'temperature'].every(r =>
         !dv.validateDesign({ root: { type: 'slider', role: r } }).ok) && upl.SLIDERS.every(x => dv.validateDesign({ root: { type: 'slider', role: x.role } }).ok));
-      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles, 1).some(p => p.node.type === 'slider'), false);
-      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }, 1).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
+      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles).some(p => p.node.type === 'slider'), false);
+      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
       ok('a cover-only fleet gets no "nothing to bind" note', upl.paletteNote({ device: ['online'], channel: ['cover'], maxChannels: 1 }) === undefined);
 
       const dimR = { device: ['online'], channel: ['state', 'brightness'], maxChannels: 1 };
@@ -3778,14 +3780,10 @@ try {
     }
 
     {
-      // Slice 2: Space, bars, icons and a Label.
-      const s1Before = JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
-        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]);
-      eq('paletteFor(roles, 1) is what slice 1 offered: no Space, bar, icon or Label',
-        upl.paletteFor(roles, 1).map(p => p.id), ['row', 'column', 'name', 'room', 'value-power', 'value-energy', 'value-temperature', 'value-battery', 'switch', 'input']);
+      // Grid, Space, Per channel, bars, icons and a Label.
       const rich = { device: ['battery', 'signal', 'online', 'update', 'humidity'], channel: ['state', 'power', 'brightness', 'cover'], maxChannels: 1 };
-      const p2 = upl.paletteFor(rich, 2);
-      eq('slice 2: Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
+      const p2 = upl.paletteFor(rich);
+      eq('Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
         'row', 'column', 'grid', 'space', 'each', 'name', 'room',
         'value-power', 'bar-power', 'value-brightness', 'bar-brightness', 'value-humidity', 'bar-humidity',
         'value-battery', 'bar-battery', 'value-signal', 'bar-signal', 'bar-cover',
@@ -3801,7 +3799,7 @@ try {
       eq('…a signal bar fills over -100 to 0 dBm, or it would always draw empty',
         p2.find(p => p.id === 'bar-signal').node, { type: 'bar', role: 'signal', min: -100, max: 0, style: { grow: 1 } });
       ok('…no energy or temperature bar (no natural range)', !p2.some(p => p.id === 'bar-energy' || p.id === 'bar-temperature'));
-      eq('slice 2 with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty, 2).map(p => p.id),
+      eq('with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty).map(p => p.id),
         ['row', 'column', 'grid', 'space', 'name', 'room', 'badge']);
       eq('the Grid part: two columns, the containers\' gap, one placeholder', p2.find(p => p.id === 'grid'),
         { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: 8 }, children: [{ type: 'spacer' }] } });
@@ -3812,17 +3810,17 @@ try {
       ].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
       ok('…and a fresh Grid holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(p2.find(p => p.id === 'grid').node));
       eq('a relay-only fleet gets no battery bar or icon', upl.paletteFor(roles.device.includes('battery')
-        ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles, 2).filter(p => /battery/.test(p.id)).map(p => p.id), []);
+        ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles).filter(p => /battery/.test(p.id)).map(p => p.id), []);
       {
         const relayR = upl.rolesAvailable([dev('Eldhús', pm)], states, {});
-        const ids = upl.paletteFor(relayR, 2).map(p => p.id);
+        const ids = upl.paletteFor(relayR).map(p => p.id);
         ok('…a real relay fleet: a Power bar, the State and Online icons, and no battery part',
           ids.includes('bar-power') && ids.includes('icon-state') && ids.includes('icon-online') && !ids.some(i => /battery|signal|humidity/.test(i)), ids.join());
       }
-      ok('the slice 2 note still says why for no device, and is quiet with readings',
-        /No device of the chosen types/.test(upl.paletteNote(empty, 2) ?? '') && upl.paletteNote(rich, 2) === undefined
-        && /online icon/.test(upl.paletteNote(bareR, 2) ?? '') && upl.paletteNote(empty) === upl.paletteNote(empty, 1));
-      // Every slice 2 part validates in a design for a kind that has its role, in a row and in a column.
+      ok('the note says why for no device, and is quiet with readings',
+        /No device of the chosen types/.test(upl.paletteNote(empty) ?? '') && upl.paletteNote(rich) === undefined
+        && /online icon/.test(upl.paletteNote(bareR) ?? ''));
+      // Every Space, bar, icon and Label validates in a design for a kind that has its role, in a row and in a column.
       const kindFor = { power: 'relay', brightness: 'dimmer', humidity: 'sensor', battery: 'sensor', signal: 'relay', cover: 'cover',
         state: 'relay', online: 'relay', update: 'relay' };
       const bad2 = [];
@@ -3835,11 +3833,11 @@ try {
           if (!v.ok) bad2.push(`${p.id}: ${v.errors[0].message}`);
         }
       }
-      ok('every slice 2 part passes validateDesign in a row and in a column', bad2.length === 0, bad2.join('; '));
+      ok('every Space, bar, icon and Label passes validateDesign in a row and in a column', bad2.length === 0, bad2.join('; '));
       ok('…and every bar / icon role is one the expander binds (a resolved role)', p2.filter(p => p.node.role).every(p =>
         dv.DEVICE_ROLES.includes(p.node.role) || dv.CHANNEL_ROLES.includes(p.node.role)));
       eq('paletteFor never writes its nodes back: a second call is equal and fresh',
-        [JSON.stringify(upl.paletteFor(rich, 2)) === JSON.stringify(p2), upl.paletteFor(rich, 2)[2].node !== p2[2].node], [true, true]);
+        [JSON.stringify(upl.paletteFor(rich)) === JSON.stringify(p2), upl.paletteFor(rich)[2].node !== p2[2].node], [true, true]);
 
       // The placeholder rules: a user Space is a part, the bare spacer a placeholder.
       const space = p2.find(p => p.id === 'space').node;
@@ -3965,15 +3963,12 @@ try {
         ok('…and a fresh one holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(each.node));
         eq('…the outline calls it "Per channel"', bm.nodeLabel(each.node), 'Per channel');
         eq('…not offered to a fleet with only single-output, no-channel-role devices',
-          [upl.paletteFor(bareR, 2).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }, 2).some(p => p.id === 'each'),
-            upl.paletteFor(empty, 2).some(p => p.id === 'each')], [false, false, false]);
+          [upl.paletteFor(bareR).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }).some(p => p.id === 'each'),
+            upl.paletteFor(empty).some(p => p.id === 'each')], [false, false, false]);
         eq('…offered when a device has more than one channel, or any channel role',
-          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }, 2).some(p => p.id === 'each'),
-            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {}), 2).some(p => p.id === 'each')], [true, true]);
-        ok('…never in slice 1', !upl.paletteFor(rich, 1).some(p => p.id === 'each') && !upl.paletteFor({ ...rich, maxChannels: 4 }, 1).some(p => p.id === 'each'));
+          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }).some(p => p.id === 'each'),
+            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {})).some(p => p.id === 'each')], [true, true]);
       }
-      eq('slice 1 is unchanged by slice 2', JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
-        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]), s1Before);
     }
 
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
@@ -3982,6 +3977,17 @@ try {
     eq('none becomes none_2', upl.newDesignId('none', []), 'none_2');
     eq('Icelandic letters are spelled out', upl.newDesignId('Þvottahús ÆÐ', []), 'thvottahus_aed');
     eq('nothing usable gives design', [upl.newDesignId('', []), upl.newDesignId('!!!', ['design'])], ['design', 'design_2']);
+    {
+      // With the account unread, the ids it holds are unknown: a new id must not take one.
+      const seq = (...xs) => { let i = 0; return () => xs[i++ % xs.length]; };
+      eq('account unread: the id takes a 4-character random suffix (a-z, 0-9)',
+        upl.newDesignId('Stofa', [], false, seq(0, 0.5, 0.99, 0.1)), 'stofa_as9d');
+      eq('…a random() of 1 or more still picks a character', upl.newDesignId('Stofa', [], false, seq(1, 0, 0, 0)), 'stofa_aaaa');
+      ok('…Math.random by default', /^loftljos_[a-z0-9]{4}$/.test(upl.newDesignId('Loftljós', [], false)));
+      eq('…a clash still takes _2', upl.newDesignId('Stofa', ['stofa_as9d'], false, seq(0, 0.5, 0.99, 0.1)), 'stofa_as9d_2');
+      eq('…none gets its suffix too, so it is never none', upl.newDesignId('none', [], false, seq(0)), 'none_aaaa');
+      eq('account read (the default): no suffix', [upl.newDesignId('Stofa', [], true, seq(0.5)), upl.newDesignId('Stofa', [])], ['stofa', 'stofa']);
+    }
   }
 
   console.log('\ndesigner preview — pickPreviewDevices');
@@ -5552,6 +5558,32 @@ try {
       [pt.pressBlocksScroll({ pointerType: 'pen', narrow: true, state: 'wait' }), pt.pressBlocksScroll({ pointerType: 'touch', narrow: false, state: 'wait' })], [true, true]);
     eq('pressRelease: lifted while waiting it is a tap (the part is added), while held nothing, after a drag a drop',
       ['wait', 'held', 'drag', 'scroll'].map(pt.pressRelease), ['add', 'nothing', 'drop', 'nothing']);
+    {
+      // pressAfterMove: one pointer move, as the workbench feeds them in.
+      const walk = (moves, o = {}) => {
+        let s = { far: 0, held: false, state: 'wait' };
+        for (const [elapsed, distance] of moves) {
+          const n = pt.pressAfterMove({ pointerType: 'touch', narrow: true, held: s.held, far: s.far, elapsed, distance, ...o });
+          s = n;
+        }
+        return s;
+      };
+      eq('pressAfterMove: a finger that wanders more than 8 px and comes back is still a scroll, and its release adds nothing',
+        [walk([[40, 3], [80, 12], [120, 5], [160, 0]]).state, pt.pressRelease(walk([[40, 3], [80, 12], [120, 5], [160, 0]]).state),
+          walk([[40, 3], [80, 12], [120, 5]]).far], ['scroll', 'nothing', 12]);
+      eq('…a wobble within 8 px is still a tap', [walk([[40, 3], [80, 8], [120, 2]]).state, pt.pressRelease(walk([[40, 3], [80, 8]]).state)], ['wait', 'add']);
+      eq('…a hold whose timer has not fired yet is a hold: the first move after 350 ms drags, it does not scroll',
+        [walk([[100, 2], [500, 20]]), walk([[500, 40]])], [{ state: 'drag', far: 20, held: true }, { state: 'drag', far: 40, held: true }]);
+      eq('…while a swipe before 350 ms scrolls, and stays a scroll once 350 ms are past',
+        [walk([[100, 20]]).state, walk([[100, 20], [600, 21]]).state, walk([[100, 20], [600, 21]]).held], ['scroll', 'scroll', false]);
+      eq('…a held press that has not moved 4 px is held, then drags',
+        [walk([[500, 3]]).state, walk([[500, 3], [520, 4]]).state], ['held', 'drag']);
+      eq('paletteClickAdds: a pointer click adds unless its press suppressed it; a keyboard click (detail 0) always adds',
+        [pt.paletteClickAdds(false, 1), pt.paletteClickAdds(true, 1), pt.paletteClickAdds(true, 2), pt.paletteClickAdds(true, 0), pt.paletteClickAdds(false, 0)],
+        [true, false, false, true, true]);
+      eq('…a mouse never holds and drags after 4 px', [walk([[500, 3]], { pointerType: 'mouse' }), walk([[500, 3], [510, 4]], { pointerType: 'mouse' }).state],
+        [{ state: 'wait', far: 3, held: false }, 'drag']);
+    }
     eq('Live controls may stay on only while the preview shows',
       [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
   }

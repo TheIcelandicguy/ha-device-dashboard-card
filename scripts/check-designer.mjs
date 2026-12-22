@@ -1338,6 +1338,39 @@ try {
   await ph.evaluate(settle);
   check('a tap on a part in Parts adds it and keeps the user on Parts',
     JSON.stringify(await design(ph)).length > n0 && JSON.stringify((await ph.evaluate(PANELS)).selected) === '["parts"]');
+  // A finger that slides sideways past the 8 px allowance is not a tap, even
+  // where the list cannot scroll that way and the browser still sends a click.
+  {
+    const at = await centre(ph, `${WR}.querySelector('[data-part="room"]')`);
+    const was = JSON.stringify(await design(ph));
+    await ph.touch.drag(at, { x: at.x + 12, y: at.y }, 3);
+    await ph.evaluate(settle);
+    check('a finger that slides 12 px sideways on a part in Parts and lifts adds nothing', JSON.stringify(await design(ph)) === was,
+      JSON.stringify((await design(ph)).root));
+  }
+  // A hold whose timer runs late (a busy page) is still a hold: the drag that
+  // follows adds the part instead of being taken for a scroll.
+  {
+    const at = await centre(ph, `${WR}.querySelector('[data-part="name"]')`);
+    const tileAt = await ph.evaluate(`(() => { const r = ${WR}.querySelector('.tile-wrap').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+    const was = await design(ph);
+    let early = null;
+    // Every 350 ms timer (the hold's) fires a minute late while this runs.
+    await ph.evaluate(`(() => { window.__dzSetTimeout = window.setTimeout;
+      window.setTimeout = (f, ms, ...a) => window.__dzSetTimeout(f, ms === 350 ? 60000 : ms, ...a); return 1; })()`);
+    try {
+      await ph.touch.drag(at, tileAt, 14, { hold: 500,
+        beforeMove: async () => { early = await ph.evaluate(`${WR}.querySelector('[data-part="name"]').classList.contains('held')`); } });
+    } finally {
+      await ph.evaluate(`(() => { window.setTimeout = window.__dzSetTimeout; delete window.__dzSetTimeout; return 1; })()`);
+    }
+    await ph.evaluate(settle);
+    const now = await design(ph);
+    check('(the hold timer had not fired when the finger began to move)', early === false, String(early));
+    check('a finger held 500 ms whose hold timer has not fired, then dragged onto the tile, adds the part there',
+      now.root.children.length === was.root.children.length + 1 && JSON.stringify(now.root.children.at(-1)) === JSON.stringify({ type: 'text', source: 'name' }),
+      JSON.stringify(now.root.children.slice(-2)));
+  }
   const nm = (await rectsOf(ph, 'root.children.0.children.0'))[0];
   await ph.touch.tap({ x: nm.x + nm.w / 2, y: nm.y + nm.h / 2 });
   await ph.evaluate(settle);
