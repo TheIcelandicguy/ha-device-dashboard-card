@@ -20,6 +20,9 @@
  *   delete. When the account is fine but this browser's copy cannot be written,
  *   the answer names the browser. A browser that cannot be read is not where
  *   anything was listed from, so it does not count.
+ * - `create` is `save` that refuses an id either place already holds, decided
+ *   on a fresh read inside the same one-at-a-time chain, so nothing listed or
+ *   not is overwritten by a design new to the store.
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
  *   still listed once Home Assistant answers again. `listAll` also says whether
@@ -64,6 +67,13 @@ export interface DesignStore {
    *  is this browser's alone, and the account may hold designs it lacks. */
   listAll(): Promise<{ designs: PrivateDesign[]; accountRead: boolean }>;
   save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
+  /** `save`, only when neither place holds a design under `d.id` yet; else it
+   *  writes nothing and answers with every id the two places hold, read just
+   *  now (an account that could not be read gives none, and `accountRead`
+   *  false). The first save of a design new to the store goes through here, so
+   *  a list gone stale — another tab saving the same name — never makes it
+   *  write over one. */
+  create(d: PrivateDesign): Promise<CreateResult>;
   /** Gone from every place it could be listed from; or not, with the place that
    *  kept it: `account` when Home Assistant could not be read or refused the
    *  write (nothing is changed then), `browser` when this browser's copy could
@@ -73,6 +83,10 @@ export interface DesignStore {
 
 /** What `remove` did. `where` names the place that kept the design. */
 export type RemoveResult = { gone: true } | { gone: false; where: 'account' | 'browser' };
+
+/** What `create` did: stored, as `save` would say, or refused because the id
+ *  already holds a design. */
+export type CreateResult = { where: 'account' | 'browser' } | { taken: string[]; accountRead: boolean };
 
 type Hass = { callWS(msg: object): Promise<unknown> };
 type BrowserStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -204,23 +218,42 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
     return { designs, accountRead: acc.kind !== 'failed' };
   });
 
+  function entryOf(d: PrivateDesign): PrivateDesign {
+    const entry = privateDesignFrom(d);
+    if (!entry) throw new Error('This design cannot be stored: it needs a usable id, a design and an updated time.');
+    return entry;
+  }
+
+  /** Write `entry` to the account (read as `acc`), else to this browser. */
+  async function put(entry: PrivateDesign, acc: Read): Promise<{ where: 'account' | 'browser' }> {
+    if (acc.kind === 'ok' && await writeAccount(withEntry(acc.raw, entry))) {
+      // The account now holds the newest copy; an older one in this browser
+      // would only shadow it on another clock.
+      dropFromBrowser(entry.id);
+      return { where: 'account' };
+    }
+    const br = readBrowser();
+    if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry))) return { where: 'browser' };
+    throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
+  }
+
   return {
     listAll,
     list: () => listAll().then(r => r.designs),
 
-    save: (d) => run(async (): Promise<{ where: 'account' | 'browser' }> => {
-      const entry = privateDesignFrom(d);
-      if (!entry) throw new Error('This design cannot be stored: it needs a usable id, a design and an updated time.');
+    save: (d) => run(async () => {
+      const entry = entryOf(d);
+      return put(entry, await readAccount());
+    }),
+
+    create: (d) => run(async (): Promise<CreateResult> => {
+      const entry = entryOf(d);
       const acc = await readAccount();
-      if (acc.kind === 'ok' && await writeAccount(withEntry(acc.raw, entry))) {
-        // The account now holds the newest copy; an older one in this browser
-        // would only shadow it on another clock.
-        dropFromBrowser(entry.id);
-        return { where: 'account' };
-      }
       const br = readBrowser();
-      if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry))) return { where: 'browser' };
-      throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
+      const held = [...(acc.kind === 'ok' ? acc.raw : []), ...(br.kind === 'ok' ? br.raw : [])]
+        .map(entryId).filter((id): id is string => typeof id === 'string');
+      if (held.includes(entry.id)) return { taken: [...new Set(held)], accountRead: acc.kind !== 'failed' };
+      return put(entry, acc);
     }),
 
     remove: (id) => run(async (): Promise<RemoveResult> => {
