@@ -86,8 +86,8 @@
  * an outline and a label per container, and a "+" slot button where the next
  * part can go. The stand-ins are never parts: not hit, not selected, not drop
  * boxes. A chosen slot (`_slot`) takes palette adds and moves on after each;
- * selecting a part, Escape, the switch going off or its container changing
- * lets it go, and a palette part it refuses is `aria-disabled` and says why.
+ * selecting a part, Escape, the switch going off or any other change to the
+ * design lets it go, and a palette part it refuses is `aria-disabled` and says why.
  * During any drag the marks show, the switch off or not, and containers that
  * cannot take the part are dimmed. Nothing spaced leaves this element: edits are
  * made from `design`.
