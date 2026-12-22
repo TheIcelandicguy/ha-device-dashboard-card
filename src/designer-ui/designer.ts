@@ -71,6 +71,8 @@ type Prompt =
   | { kind: 'delete'; id: string; name: string; published: boolean }
   | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
+/** A Save that went through: where, and the words when it went under a new id. */
+interface Saved { where: 'account' | 'browser'; note?: string }
 
 /** The element that has focus, looking through open shadow roots. */
 function deepActiveElement(): HTMLElement | null {
@@ -137,6 +139,8 @@ export class HddDesigner extends LitElement {
   private _openFocus: HTMLElement | null = null;
 
   private _returnFocus: HTMLElement | null = null;
+  /** The Save running now, if one is (`_save` is one at a time). */
+  private _saving?: Promise<Saved | undefined>;
   private _closed = false;
   /** The designer itself started the close (`_closeNow`): nothing to save. */
   private _selfClose = false;
@@ -258,10 +262,18 @@ export class HddDesigner extends LitElement {
     this._closeNow();
   }
 
-  /** The best-effort save of a close nobody was asked about (`forcedCloseCopy`). */
+  /** The best-effort save of a close nobody was asked about (`forcedCloseCopy`).
+   *  A Save still running is waited for, and the decision made again from the
+   *  state after it: what it wrote is not written a second time. */
   private _forcedSave(): void {
+    try { this._commitNameDraft(); } catch { /* closing matters more */ }
+    const running = this._saving;
+    if (running) { void running.then(() => this._forcedSaveNow(), () => this._forcedSaveNow()); return; }
+    this._forcedSaveNow();
+  }
+
+  private _forcedSaveNow(): void {
     try {
-      this._commitNameDraft();
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
         overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
@@ -282,10 +294,10 @@ export class HddDesigner extends LitElement {
     else this._onClosed();
   }
 
-  /** The dialog closed. When the designer did not close it — a browser may
-   *  close a modal dialog without a `cancel` it can refuse, such as a second
-   *  Escape or back with no user action between — the unsaved work is saved
-   *  as `close()` saves it. */
+  /** The dialog closed. When the designer did not close it — a close the
+   *  browser does not let the page refuse, such as a phone's back pressed twice
+   *  with no user action between (Escape never gets that far: the designer
+   *  cancels it at keydown) — the unsaved work is saved as `close()` saves it. */
   private _onDialogClose = (): void => {
     if (!this._selfClose && !this._closed) this._forcedSave();
     this._onClosed();
@@ -549,9 +561,21 @@ export class HddDesigner extends LitElement {
     this._rev++;
   }
 
-  /** Write the private copy. Says where it went, or why it did not; true when
-   *  it was saved. */
-  private async _save(opts: { quiet?: boolean } = {}): Promise<'account' | 'browser' | undefined> {
+  /** Write the private copy. Says where it went, or why it did not; resolves
+   *  where it went (and, when it went under a new id, the words for that), or
+   *  undefined when it was not saved. One at a time: a Save pressed while one
+   *  runs gets the running one, so a design new to the store is never stored
+   *  twice. */
+  private _save(opts: { quiet?: boolean } = {}): Promise<Saved | undefined> {
+    if (this._saving) return this._saving;
+    const run = this._saveNow(opts);
+    this._saving = run;
+    const done = () => { if (this._saving === run) this._saving = undefined; };
+    run.then(done, done);
+    return run;
+  }
+
+  private async _saveNow(opts: { quiet?: boolean }): Promise<Saved | undefined> {
     this._commitNameDraft();
     const h = this._history, id = this._id;
     if (!h || !id) return undefined;
@@ -564,7 +588,8 @@ export class HddDesigner extends LitElement {
         ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
       };
       let r: { where: 'account' | 'browser'; id: string };
-      let why: 'unread' | 'private' | 'taken' = 'taken';
+      let why: 'unread' | 'private' | 'taken' | undefined;
+      let tried = id;
       if (kind === 'unread') {
         // The list was made without the account: read it again before
         // writing, and never over a private copy it may hold.
@@ -573,7 +598,8 @@ export class HddDesigner extends LitElement {
           id, publishedAs: this._publishedAs, design, privates: this._privates,
           config: this._cfg ?? ({} as Config), accountRead: this._accountRead, taken: this._takenIds(),
         });
-        if (t.fresh) why = t.fresh;
+        why = t.fresh;
+        tried = t.id;
         r = t.replace
           ? { where: (await this._getStore().save({ ...entry, id: t.id })).where, id: t.id }
           : await this._storeNew({ ...entry, id: t.id });
@@ -589,11 +615,12 @@ export class HddDesigner extends LitElement {
         // Only what was written counts as saved: an edit made meanwhile stays dirty.
         if (h.current() === design) h.markSaved();
       }
-      if (r.id !== id) this._say(savedAsNewText(r.where, why));
-      else if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
+      if (r.id !== tried) why = 'taken';
+      const note = why ? savedAsNewText(r.where, why) : undefined;
+      if (!opts.quiet) this._say(note ?? (r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only'));
       void this._reload();
       this._rev++;
-      return r.where;
+      return { where: r.where, note };
     } catch (e) {
       this._say(`Not saved: ${errText(e)}`, true);
       return undefined;
@@ -606,6 +633,7 @@ export class HddDesigner extends LitElement {
    *  copy". Where it goes is `publishTarget`'s: never over a different design
    *  the dashboard holds. */
   private async _publish(): Promise<void> {
+    if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
     const design = this._design, own = this._id;
     if (!design || !own) return;
@@ -618,12 +646,14 @@ export class HddDesigner extends LitElement {
     if (why) { this._say(`Not published: ${why}`, true); return; }
     const before = this._publishedAs;
     this._publishedAs = id;
-    const where = await this._save({ quiet: true });
-    if (!where) { this._publishedAs = before; return; }
+    const saved = await this._save({ quiet: true });
+    if (!saved) { this._publishedAs = before; return; }
+    const where = saved.where;
     const cfg = this._cfg ?? ({} as Config);
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
-    this._say(`Published, and saved ${where === 'account' ? 'to your account' : 'in this browser only'}. `
+    // A save that went under a new id says so in the same message.
+    this._say(`Published, and ${saved.note ? saved.note.replace(/^Saved/, 'saved') : `saved ${where === 'account' ? 'to your account' : 'in this browser only'}.`} `
       + (t.beside ? `This dashboard's own “${t.beside}” is a different design and is kept as it is. ` : '') + PUBLISH_NOTE);
   }
 
@@ -1077,9 +1107,9 @@ export class HddDesigner extends LitElement {
       title = 'Save your changes?';
       body = html`<p id="dz-prompt-desc">“${designName(this._design, this._id ?? '')}” has changes that are not saved.</p>`;
       acts = html`
-        <button type="button" class="primary save" @click=${() => this._leaveThen(p.then, true)}>Save</button>
-        <button type="button" class="danger discard" @click=${() => this._leaveThen(p.then, false)}>Discard</button>
-        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+        <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, true)}>Save</button>
+        <button type="button" class="danger discard" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, false)}>Discard</button>
+        <button type="button" class="cancel" ?disabled=${this._busy} @click=${() => this._closePrompt()}>Cancel</button>`;
     } else if (p.kind === 'unpublish') {
       title = `Unpublish “${p.name}”?`;
       body = html`

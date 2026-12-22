@@ -4493,8 +4493,15 @@ try {
     eq('privateFromPublished: a copy published under its own id', [copy.id, copy.publishedAs, copy.updated], ['nafnlaus', 'nafnlaus', '2026-12-20T11:00:00Z']);
     ok('…which does not share objects with the config', copy.design !== cfg.designs.nafnlaus && copy.design.root !== cfg.designs.nafnlaus.root);
     eq('privateFromPublished: no such design', ush.privateFromPublished(cfg, 'ekki', 'x'), undefined);
-    eq('privateFor finds by id, then by publish id',
-      [ush.privateFor([{ id: 'a', publishedAs: 'b' }], 'b')?.id, ush.privateFor(priv, 'drog')?.id, ush.privateFor(priv, 'ekki')], ['a', 'drog', undefined]);
+    eq('privateFor: the private design published as it, else an unlinked one under its id that is the same design',
+      [ush.privateFor([{ id: 'a', publishedAs: 'b' }], cfg, 'b')?.id, ush.privateFor(priv, cfg, 'stofa_ljos')?.id,
+        ush.privateFor([{ id: 'hiti', design: cfg.designs.hiti, updated: 'T' }], cfg, 'hiti')?.id, ush.privateFor(priv, cfg, 'ekki')],
+      ['a', 'stofa_ljos', 'hiti', undefined]);
+    eq('…a private design that only shares the id is not its copy: unlinked and different, or linked to another id',
+      [ush.privateFor([{ id: 'hiti', design: D('Annar hiti', ['climate']), updated: 'T' }], cfg, 'hiti'),
+        ush.privateFor([{ id: 'hiti', design: cfg.designs.hiti, updated: 'T', publishedAs: 'hiti_2' }], cfg, 'hiti'),
+        ush.dashboardRows([{ id: 'hiti', design: D('Annar hiti', ['climate']), updated: 'T' }], cfg).find(r => r.id === 'hiti').hasPrivate],
+      [undefined, undefined, false]);
     eq('kindsLabel: generic reads Other, unknown kinds are dropped', [ush.kindsLabel(['generic', 'rgb']), ush.kindsLabel(['bogus']), ush.kindsLabel(undefined)],
       ['Other, RGB', 'Any kind', 'Any kind']);
     eq('designName: name, else id', [ush.designName({ name: '  Ljós ' }, 'a'), ush.designName({ name: ' ' }, 'a'), ush.designName(null, 'b')], ['Ljós', 'a', 'b']);
@@ -4699,8 +4706,11 @@ try {
     const sameNoLink = ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1' }], cfg, 'a', 'T2');
     eq('…a copy with the same design but no link to it is opened as that design (publishedAs set to it)',
       [sameNoLink.kind, sameNoLink.copy?.publishedAs], ['private', 'a']);
-    const ownLink = ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1', publishedAs: 'annad' }], cfg, 'a', 'T2');
-    eq('…and a link it has is kept', ownLink.copy?.publishedAs, 'annad');
+    const otherLink = ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1', publishedAs: 'annad' }], cfg, 'a', 'T2');
+    eq('…a design under the id that is linked to another id is not its copy: a new copy is made', otherLink.kind, 'copy');
+    const beside = [{ id: 'a', design: D('A minn'), updated: 'T1', publishedAs: 'a_minn' }];
+    eq('…nor is one published beside it (a differing design under the same id): no prompt, a new copy',
+      [ush.openChoice(beside, cfg, 'a', 'T2').kind, ush.openChoice([{ id: 'a', design: D('A minn'), updated: 'T1' }], cfg, 'a', 'T2').kind], ['copy', 'copy']);
     eq('no private copy: make one', ush.openChoice(mine, cfg, 'c', 'T2').kind, 'copy');
     const ask = ush.openChoice(mine, cfg, 'b', 'T2');
     eq('a private copy that differs: ask', ask.kind, 'ask');
@@ -4745,7 +4755,11 @@ try {
     eq('…a private copy that is the dashboard\'s design: replaced',
       U([{ id: 'onnur', design: D('Önnur', 'mælaborð'), updated: 'T', publishedAs: 'onnur' }]), { id: 'onnur', replace: true });
     eq('…a private copy that is already this design: replaced (no change)',
-      U([{ id: 'onnur', design: D('Önnur', 'mælaborð breytt'), updated: 'T' }]), { id: 'onnur', replace: true });
+      U([{ id: 'onnur', design: D('Önnur', 'mælaborð breytt'), updated: 'T', publishedAs: 'onnur' }]), { id: 'onnur', replace: true });
+    eq('…a copy linked to it under another id: that copy is the one replaced, no duplicate',
+      U([{ id: 'min_onnur', design: D('Önnur', 'mælaborð'), updated: 'T', publishedAs: 'onnur' }]), { id: 'min_onnur', replace: true });
+    eq('…an unrelated private design that only shares the id is not its copy: create-only under the id (the store refuses, a fresh id follows)',
+      U([{ id: 'onnur', design: D('Önnur', 'allt annað'), updated: 'T' }]), { id: 'onnur', replace: false });
     eq('…a private copy that differs: a fresh id, the copy kept',
       U([{ id: 'onnur', design: D('Önnur', 'mín eigin'), updated: 'T', publishedAs: 'onnur' }]), { id: 'onnur_2', replace: false, fresh: 'private' });
     eq('savedAsNewText names where and why, in plain words',

@@ -318,6 +318,8 @@ const MOUNT = (config, fan = false) => `(async () => {
   const snap = await (await fetch('/fleet.json${fan ? '?fan=1' : ''}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
+  // __hold: writes wait in __held until released, so a test can act while a save runs.
+  window.__hold = false; window.__held = [];
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__docEsc++; });
   window.addEventListener('hdd-editor-goto', (e) => window.__goto.push(e.detail));
   window.addEventListener('hass-more-info', () => window.__moreInfo++);
@@ -331,6 +333,7 @@ const MOUNT = (config, fan = false) => `(async () => {
       }
       if (msg.type === 'frontend/set_user_data') {
         if (window.__refuseSet) return Promise.reject(new Error('refused'));
+        if (window.__hold) return new Promise(res => window.__held.push(() => { window.__userData[msg.key] = msg.value; res(null); }));
         window.__userData[msg.key] = msg.value; return Promise.resolve(null);
       }
       window.__calls.push({ kind: 'ws', msg: m }); return Promise.reject(new Error('fake hass')); },
@@ -1089,12 +1092,17 @@ try {
       await edit();
       await setInput(dd, R, '.name-input', `Hent ${label}`, 'change');
       const before = await stores();
+      await dd.evaluate(`(() => { window.__dz = ${D}; return 1; })()`);
       await click(dd, R, '.close');
       const asked = (await text(dd, R, '#dz-prompt-title')) === 'Save your changes?';
       await click(dd, R, '.prompt .discard');
       await sleep(300);
       const gone = !(await dd.evaluate(`!!${D}`));
       const dropped = await dd.evaluate('window.__ed._designerEl === undefined');
+      // The designer's own guard, without the editor's: close() on the closed element.
+      await dd.evaluate('(() => { window.__dz.close(); return 1; })()');
+      await sleep(300);
+      check(`${label}: close() called on the closed designer itself stores nothing`, (await stores()) === before);
       await dd.evaluate('(() => { window.__ed.remove(); return 1; })()');
       await sleep(400);
       const after = await stores();
@@ -1150,13 +1158,15 @@ try {
     const byKeys = !(await bc.evaluate(`!!${D}`));
     console.log(`  (Escape twice with no input between ${byKeys ? 'closed the dialog: the browser route reproduced' : 'did not close the dialog here; closing it from the page instead, the same close event'})`);
     if (!byKeys) {
+      // The first Escape committed the name; type another, uncommitted, just before the close.
+      await setInput(bc, R, '.name-input', 'Óvænt lokað aftur', 'input');
       await bc.evaluate(`(() => { const d = ${R}.querySelector('dialog'); d.close(); return 1; })()`);
       await sleep(400);
     }
     check('the dialog closing on its own closes the designer', !(await bc.evaluate(`!!${D}`)));
     const saved = await bc.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).map(d => [d.id, d.design.name, 'publishedAs' in d])`);
     check('…and the unsaved work, the typed name included, is saved as a private design, not published',
-      saved.length === 1 && saved[0][1] === 'Óvænt lokað' && saved[0][2] === false && (await bc.evaluate('window.__configs.length')) === bc0, JSON.stringify(saved));
+      saved.length === 1 && saved[0][1] === (byKeys ? 'Óvænt lokað' : 'Óvænt lokað aftur') && saved[0][2] === false && (await bc.evaluate('window.__configs.length')) === bc0, JSON.stringify(saved));
     check('no uncaught exception on the page', bc.errors.length === 0, JSON.stringify(bc.errors));
     await bc.close();
   }
@@ -1187,8 +1197,63 @@ try {
       await text(lc, R, '.toast-text'));
     check('…and the private copy now names where it is published',
       (await lc.evaluate(`window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'lampi')?.publishedAs`)) === keysL[1]);
+    const mineAfter = await lc.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'lampi'))`);
+    await click(lc, R, '.back');
+    check('On this dashboard: the dashboard\'s own "lampi" has no private copy (the private "lampi" is published beside it)',
+      await lc.evaluate(`!!${R}.querySelector('.dash .row[data-id="lampi"] .chip')`));
+    await click(lc, R, '.dash .row[data-id="lampi"] .open');
+    await sleep(300); await lc.evaluate(settle);
+    check('Open on it asks nothing and opens the dashboard\'s design as a copy of its own',
+      !(await lc.evaluate(`!!${R}.querySelector('.prompt')`)) && (await lc.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Lampi'
+      && (await text(lc, R, 'header .id')) !== 'lampi', await text(lc, R, 'header .id'));
+    await setInput(lc, R, '.name-input', 'Lampi mælaborðs', 'change');
+    await click(lc, R, '.save');
+    await sleep(300); await lc.evaluate(settle);
+    const lall = await lc.evaluate(`window.__userData.ha_device_dashboard_designs.designs.map(d => [d.id, d.design.name, d.publishedAs ?? null])`);
+    check('…and saving it leaves the private "lampi" byte for byte as it was',
+      (await lc.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'lampi'))`)) === mineAfter
+      && lall.some(d => d[0] !== 'lampi' && d[1] === 'Lampi mælaborðs' && d[2] === 'lampi'), JSON.stringify(lall));
     check('no uncaught exception on the page', lc.errors.length === 0, JSON.stringify(lc.errors));
     await lc.close();
+  }
+
+  section('a Save pressed twice, and a close, while a first save runs: stored once');
+  {
+    const sf = await newPage('dist');
+    const named = (n) => sf.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).filter(d => d.design.name === ${JSON.stringify(n)}).map(d => d.id)`);
+    const release = () => sf.evaluate('(() => { window.__hold = false; const n = window.__held.length; window.__held.splice(0).forEach(f => f()); return n; })()');
+    const newRelay = async (name) => {
+      await openDesigner(sf);
+      await click(sf, R, '.new-design');
+      await setInput(sf, R, '#dz-new-name', name);
+      await click(sf, R, '.pill[data-kind="relay"]');
+      await click(sf, R, '.create');
+      await sleep(300); await sf.evaluate(settle);
+    };
+    await newRelay('Tvisvar');
+    await click(sf, R, '.close');
+    await sf.evaluate('(() => { window.__hold = true; return 1; })()');
+    await sf.evaluate(`(() => { const b = ${R}.querySelector('.prompt .save'); b.click(); b.click(); return 1; })()`);
+    await sleep(300); await sf.evaluate(settle);
+    check('while the save runs, the prompt\'s Save, Discard and Cancel are disabled',
+      await sf.evaluate(`[...${R}.querySelectorAll('.prompt .acts button')].every(b => b.disabled)`));
+    const writes = await release();
+    await sleep(400); await sf.evaluate(settle);
+    check('the prompt\'s Save pressed twice on a never-saved design: one write, one design stored, then closed',
+      writes === 1 && JSON.stringify(await named('Tvisvar')) === '["tvisvar"]' && !(await sf.evaluate(`!!${D}`)), `${writes} ${JSON.stringify(await named('Tvisvar'))}`);
+    await newRelay('Lokað á meðan');
+    await sf.evaluate('(() => { window.__hold = true; return 1; })()');
+    await sf.evaluate(`(() => { ${R}.querySelector('header .save').click(); return 1; })()`);
+    await sleep(200);
+    await sf.evaluate('(() => { window.__ed.remove(); return 1; })()');
+    await sleep(300);
+    check('(the editor going away closes the designer while its first save is held)', !(await sf.evaluate(`!!${D}`)));
+    await release();
+    await sleep(800);
+    check('a forced close during a first save: it waits, and stores the design once',
+      (await named('Lokað á meðan')).length === 1, JSON.stringify(await named('Lokað á meðan')));
+    check('no uncaught exception on the page', sf.errors.length === 0, JSON.stringify(sf.errors));
+    await sf.close();
   }
 
   section('a new design whose name another tab saved meanwhile: saved beside it');

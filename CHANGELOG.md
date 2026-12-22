@@ -120,9 +120,11 @@ or comes from another release, the editor says so under the button and carries o
   copy, saving the edits as a new design that is still the published one.
 - **Discard means discard.** After Discard, nothing of the discarded edits is
   saved later, when the edit dialog closes. When the browser closes the designer
-  without asking (pressing Escape or back twice), the unsaved work is saved as a
-  private design, as it is when the edit dialog closes. A name still being typed
-  counts as a change: Save keeps it, and closing asks about it.
+  without letting it ask (a phone's back pressed twice), the unsaved work is saved
+  as a private design, as it is when the edit dialog closes. A name still being
+  typed counts as a change: Save keeps it, and closing asks about it. Save runs
+  once at a time, and the Save your changes? buttons wait for it, so a design is
+  never stored twice by pressing Save again or closing while it saves.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.

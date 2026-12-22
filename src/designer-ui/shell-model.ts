@@ -187,6 +187,10 @@ export function designName(design: unknown, id: string): string {
   return typeof n === 'string' && n.trim() ? n.trim() : id;
 }
 
+const sameJson = (a: unknown, b: unknown): boolean => {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+};
+
 /** The card's `designs` map, or an empty one. */
 function designsOf(config: Config): Record<string, unknown> {
   return isPlainObject(config?.designs) ? config.designs : {};
@@ -237,19 +241,17 @@ export interface DashboardRow {
   id: string;
   name: string;
   kinds: string;
-  /** A private copy exists under this id (or was published as it). */
+  /** One of the private designs is this design's copy (`privateFor`). */
   hasPrivate: boolean;
 }
 
 /** "On this dashboard": the keys of the card's `designs`, in config order. */
 export function dashboardRows(privates: readonly PrivateDesign[], config: Config): DashboardRow[] {
-  const mine = new Set<string>();
-  for (const p of privates) { mine.add(p.id); if (p.publishedAs) mine.add(p.publishedAs); }
   return Object.entries(designsOf(config)).map(([id, d]) => ({
     id,
     name: designName(d, id),
     kinds: kindsLabel(isPlainObject(d) ? d.applies_to : undefined),
-    hasPrivate: mine.has(id),
+    hasPrivate: !!privateFor(privates, config, id),
   }));
 }
 
@@ -261,10 +263,19 @@ export function privateFromPublished(config: Config, id: string, now: string): P
   return { id, design: JSON.parse(JSON.stringify(d)) as TileDesign, updated: now, publishedAs: id };
 }
 
-/** The private copy a design id belongs to: the one with that id, or the one
- *  published under it. */
-export function privateFor(privates: readonly PrivateDesign[], id: string): PrivateDesign | undefined {
-  return privates.find(p => p.id === id) ?? privates.find(p => p.publishedAs === id);
+/**
+ * The private copy of dashboard design `id`: the private design published as
+ * it (`publishedAs` is `id`); else one under the id itself that names no
+ * published id and is the same design. A private design that only shares the id
+ * — unlinked and different, or linked to another id — is not its copy: opening
+ * the dashboard's design then makes a new copy, under an id of its own.
+ */
+export function privateFor(privates: readonly PrivateDesign[], config: Config, id: string): PrivateDesign | undefined {
+  const linked = (privates ?? []).find(p => p.publishedAs === id);
+  if (linked) return linked;
+  const designs = designsOf(config);
+  if (!Object.prototype.hasOwnProperty.call(designs, id)) return undefined;
+  return (privates ?? []).find(p => p.id === id && !p.publishedAs && sameJson(p.design, designs[id]));
 }
 
 /**
@@ -295,7 +306,7 @@ export function openChoice(privates: readonly PrivateDesign[], config: Config, i
   accountRead = true): OpenChoice {
   const published = privateFromPublished(config, id, now);
   if (!published) return { kind: 'none' };
-  const mine = privateFor(privates, id);
+  const mine = privateFor(privates, config, id);
   if (!mine) return accountRead ? { kind: 'copy' } : { kind: 'unread', dashboard: published };
   // The same design: it is the one published here, whatever its copy says.
   if (publishedStatus(config, id, mine.design) !== 'differs') return { kind: 'private', copy: { ...mine, publishedAs: mine.publishedAs ?? id } };
@@ -512,18 +523,16 @@ export function idAfterRefusal(name: string, refused: { taken: readonly string[]
   return newDesignId(name, [...(refused.taken ?? []), ...(known ?? []), tried], refused.accountRead !== false, random);
 }
 
-const sameJson = (a: unknown, b: unknown): boolean => {
-  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
-};
-
 /**
  * Where Save puts the dashboard's version opened while the account could not be
  * read (`saveKind` `unread`), decided on a list read again just before:
  * - the account still unread: a fresh id, with the random suffix, since a
  *   private copy may be there under `id` (`fresh: 'unread'`);
- * - no private copy under `id`: `id`, as a new design (`replace` false, so the
- *   store's create-only save still guards it);
- * - one that is the dashboard's design, or already this one: `id`, replacing it;
+ * - no private copy of it (`privateFor`, so a design that only shares the id
+ *   is not one): `id`, as a new design (`replace` false, so the store's
+ *   create-only save still guards it, and gives a fresh id if `id` is taken);
+ * - a copy that is the dashboard's design, or already this one: that copy's
+ *   id, replacing it;
  * - one that differs: a fresh id, so that copy is kept (`fresh: 'private'`).
  * `publishedAs` is kept by the caller either way.
  */
@@ -535,10 +544,11 @@ export function unreadSaveTarget(o: {
     id: newDesignId(designName(o.design, o.id), [...(o.taken ?? []), o.id], o.accountRead, o.random), replace: false, fresh: why,
   });
   if (!o.accountRead) return fresh('unread');
-  const mine = (o.privates ?? []).find(p => p.id === o.id);
+  const at = o.publishedAs ?? o.id;
+  const mine = privateFor(o.privates, o.config, at);
   if (!mine) return { id: o.id, replace: false };
-  if (sameJson(mine.design, o.design) || publishedStatus(o.config, o.publishedAs ?? o.id, mine.design) === 'same') {
-    return { id: o.id, replace: true };
+  if (sameJson(mine.design, o.design) || publishedStatus(o.config, at, mine.design) === 'same') {
+    return { id: mine.id, replace: true };
   }
   return fresh('private');
 }

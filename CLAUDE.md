@@ -159,9 +159,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Discard and then the editor going away saving nothing (a private copy, the
   dashboard's version over one, a never-saved design), the dialog closed by
   the browser rather than the designer saving the unsaved work (a typed,
-  uncommitted name included; it tries Escape twice first, and closes the dialog
-  from the page when headless Chrome does not), a private design sharing its id
-  with a different dashboard design showing Private and publishing beside it, a
+  uncommitted name typed just before the close included; it presses Escape twice
+  first, which the designer cancels at keydown, then closes the dialog from the
+  page), a private design sharing its id with a different dashboard design
+  showing Private, publishing beside it, and the dashboard's design then opened
+  and saved as a copy of its own, the private one byte for byte; the prompt's
+  Save pressed twice and a forced close during a first save, each storing the
+  design once (`window.__hold` holds writes open); `close()` on a closed
+  designer storing nothing; a
   new design whose name another tab saved meanwhile saved beside it, a Save of
   the dashboard's version opened unread (readable again over a differing copy,
   and still unread) saved as a new design,
@@ -716,8 +721,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   itself (`_closeNow` marks its own close — Discard included — so the editor
   going away later cannot bring discarded edits back). A dialog `close` event
   the designer did not start (a browser may close a modal dialog without a
-  `cancel` it can refuse: a second Escape or back with no user action between)
-  runs the same save before closing. Unsaved changes to the open design are saved, best
+  `cancel` it can refuse: a phone's back pressed twice with no user action
+  between; Escape never gets there, the designer cancels it at keydown) runs the
+  same save before closing. `_save` is one at a time: a second caller gets the
+  running save, the leave prompt's buttons are disabled while it runs, and the
+  forced-close save waits for it and decides again from the state after it, so
+  what it wrote is not written twice. Unsaved changes to the open design are saved, best
   effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
   published, no config sent) — to its private copy, except while the dashboard's
   version is open over a differing private copy and not yet saved
@@ -890,8 +899,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing. **A dashboard design is yours only when your copy says so**: the edit
   bar's status, Publish and Use on read `publishedAs` alone, as the list rows do;
   a private design that merely shares its id with a dashboard design is
-  Private. Opening a row of "On this dashboard" whose private copy is the same
-  design links it (`publishedAs` set). Publish goes where `publishTarget` says —
+  Private. A private design is a dashboard design's copy (`privateFor`) only when
+  its `publishedAs` is that id, or it has no `publishedAs`, the same id and the
+  same design (then opening links it); `openChoice`, `dashboardRows`' "no private
+  copy" and `unreadSaveTarget` all use that rule, so one that merely shares the id
+  — unlinked and different, or published beside it — is never asked about or
+  replaced: opening the dashboard's design makes a new copy, create-only, under
+  an id of its own. A Publish whose save went under a new id says both in one
+  message. Publish goes where `publishTarget` says —
   `publishedAs`; else the id, when the dashboard has nothing there or the same
   design (adopted); else a fresh id beside a different one, which stays byte for
   byte. **The dashboard's version opened while the account was unread**

@@ -273,7 +273,10 @@ src/
                         reads published state from publishedAs alone, and
                         Publish never writes over a different dashboard design
                         (publishTarget); the dashboard's version opened unread
-                        reads the list again at Save (unreadSaveTarget). Use on
+                        reads the list again at Save (unreadSaveTarget). A
+                        private design is a dashboard design's copy only by
+                        publishedAs, or by the same id and design with none
+                        (privateFor). Save runs one at a time. Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from
                         a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
