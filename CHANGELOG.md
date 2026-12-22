@@ -15,6 +15,8 @@ grows by only a few kilobytes; a manual install copies both files. If the file i
 or comes from another release, the editor says so under the button and carries on.
 The card finds the designer beside itself whether its resource is a JavaScript
 Module, as the README recommends, or a plain JavaScript file (`type: js`).
+Loaded as a plain JavaScript file the card declares no global names, so it
+cannot collide with another card loaded the same way.
 
 - **Lists and new designs.** *My designs* ("Private to you. A dashboard does
   not use these until you publish.") and *On this dashboard* ("Saved in this

@@ -308,12 +308,24 @@ const srv = createServer((req, res) => {
   if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1'))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   // How the page loads the card: `module` a module script (the default),
-  // `classic` a plain <script src> (a resource registered as JavaScript), and
-  // `import` an import() from an inline module, which is what Home Assistant does.
+  // `classic` a plain <script src> (a resource registered as JavaScript), with
+  // the window's keys recorded just before and just after it; `classic-clash`
+  // the same after another classic script that declares two of the bundle's
+  // short names; `import` an import() from an inline module, which is what Home
+  // Assistant does; `import-nostack` that with every stack trace made to name no
+  // URL while the card first runs, so only resource timing can find it.
   const card = `${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}`;
   const load = u.searchParams.get('load');
-  const tag = load === 'classic' ? `<script src="${card}"></script>`
+  const keys = (name) => `<script>window.${name} = Object.keys(window);</script>`;
+  const tag = load === 'classic' ? `${keys('__keys0')}<script src="${card}"></script>${keys('__keys1')}`
+    : load === 'classic-clash' ? `<script>const e = 1; const Sr = 2;</script><script src="${card}"></script>`
     : load === 'import' ? `<script type="module">import(${JSON.stringify(card)});</script>`
+    : load === 'import-nostack' ? `<script type="module">
+        Error.prepareStackTrace = () => 'Error (no stack)';
+        window.__stackDuring = new Error().stack;
+        await import(${JSON.stringify(card)});
+        delete Error.prepareStackTrace;
+      </script>`
     : `<script type="module" src="${card}"></script>`;
   res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
     <body>${tag}</body></html>`);
@@ -513,15 +525,49 @@ try {
   }
 
   // ── the card's own URL, however the page loaded it ──
+  // currentScript only exists for a classic script. On the module and import
+  // pages the resource timings are cleared before the press, so the designer is
+  // found from the stack trace alone; on import-nostack the stack names no URL,
+  // so it is found from resource timing alone, and with those cleared too the
+  // editor says it could not find the card.
   section('the card loaded as a classic script, a module script and by import(): the designer is found beside it');
-  for (const load of ['classic', 'module', 'import']) {
+  for (const load of ['classic', 'classic-clash', 'module', 'import', 'import-nostack', 'import-nostack-cleared']) {
     const mode = `load-${load}`;
-    const p = await newPage(mode, CONFIG, [1280, 800], false, load);
+    const page = load === 'import-nostack-cleared' ? 'import-nostack' : load;
+    let p;
+    try {
+      p = await newPage(mode, CONFIG, [1280, 800], false, page);
+    } catch (e) {
+      // The editor could not be mounted: the card bundle did not define its elements.
+      check(`${load}: the card defines its element`, false, String(e.message).slice(0, 300));
+      continue;
+    }
     check(`${load}: the card defines its element`, await p.evaluate(`!!customElements.get('ha-device-dashboard') && !!window.__ed?.shadowRoot`));
+    if (load === 'classic') {
+      // What the card and Lit put on window on purpose; nothing else may appear.
+      const allowed = ['customCards', 'litPropertyMetadata', 'reactiveElementVersions', 'litHtmlVersions', 'litElementVersions', '__keys0'];
+      const added = await p.evaluate(`window.__keys1.filter((k) => !window.__keys0.includes(k))`);
+      check('classic: loading the card adds only customCards and Lit\'s own globals to window',
+        added.every((k) => allowed.includes(k)) && added.includes('customCards'), JSON.stringify(added));
+    }
+    if (page.startsWith('import-nostack')) {
+      check(`${load}: the stack trace named no URL while the card first ran`,
+        await p.evaluate(`window.__stackDuring === 'Error (no stack)' && !('prepareStackTrace' in Error)`));
+    }
+    if (load === 'module' || load === 'import' || load === 'import-nostack-cleared') {
+      await p.evaluate(`(performance.clearResourceTimings(), performance.getEntriesByType('resource').length)`);
+    }
     const s = await openDesigner(p);
-    check(`${load}: Design tiles opens the designer`, s.overlay && !s.msg, JSON.stringify(s));
-    check(`${load}: the designer was requested from the card's directory with its query string`,
-      requests.includes(`${DIR}ha-device-dashboard-designer.js?v=${mode}`), JSON.stringify(requests.filter((r) => r.includes(mode))));
+    if (load === 'import-nostack-cleared') {
+      check(`${load}: with no source left the editor says it could not find the card, and opens nothing`,
+        !s.overlay && s.msg === 'The designer could not be loaded (The card could not find where it was loaded from.). Reinstall or update the card, then hard-refresh.',
+        JSON.stringify(s));
+      check(`${load}: no designer was requested`, !requests.some((r) => r.includes(`designer.js?v=${mode}`)));
+    } else {
+      check(`${load}: Design tiles opens the designer`, s.overlay && !s.msg, JSON.stringify(s));
+      check(`${load}: the designer was requested from the card's directory with its query string`,
+        requests.includes(`${DIR}ha-device-dashboard-designer.js?v=${mode}`), JSON.stringify(requests.filter((r) => r.includes(mode))));
+    }
     check(`${load}: no page error`, p.errors.length === 0, JSON.stringify(p.errors));
     await p.close();
   }

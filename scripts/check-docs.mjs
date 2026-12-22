@@ -7,6 +7,7 @@
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { parseAst } from 'rollup/parseAst';
 
 const read = (f) => readFileSync(f, 'utf8');
 const ref = JSON.parse(read('docs/card-reference.json'));
@@ -251,19 +252,61 @@ for (const file of ['dist/ha-device-dashboard.js', 'dist/ha-device-dashboard-des
   }
 }
 
-// ── the card bundle parses as a classic script ──
+// ── the card bundle parses as a classic script, and leaks no names ──
 // A resource registered as plain JavaScript is loaded with <script src>, where
 // `import.meta` or a static import / export is a syntax error and the whole card
 // is gone ("Custom element doesn't exist"). A dynamic import() is allowed there.
+// The bundle is an IIFE: in a classic script every top-level declaration would
+// be a global, and another card declaring one of the same short names would
+// stop one of them loading. So it is run, twice, in a fresh vm context whose
+// browser objects are inert stubs: a second run would throw on a top-level
+// `const` / `let` / `class` ("already been declared"), and the global object
+// may gain only the names the card and Lit set on purpose.
+const CARD_GLOBALS = ['customCards', 'litPropertyMetadata', 'reactiveElementVersions', 'litHtmlVersions', 'litElementVersions'];
 if (existsSync('dist/ha-device-dashboard.js')) {
   const card = read('dist/ha-device-dashboard.js');
   if (card.includes('import.meta')) {
     note('dist', 'dist/ha-device-dashboard.js contains import.meta — a plain JavaScript resource cannot parse it');
   }
+  if (!card.startsWith('!function(){"use strict";') || !/\}\(\);\s*$/.test(card)) {
+    note('dist', 'dist/ha-device-dashboard.js is not wrapped in a strict-mode IIFE — rollup.config.mjs must build the card as format iife');
+  }
   try {
-    new vm.Script(card, { filename: 'ha-device-dashboard.js' });
+    parseAst(card);
+  } catch (e) {
+    note('dist', `dist/ha-device-dashboard.js does not parse as a module: ${e.message}`);
+  }
+  let script;
+  try {
+    script = new vm.Script(card, { filename: 'ha-device-dashboard.js' });
   } catch (e) {
     note('dist', `dist/ha-device-dashboard.js does not compile as a classic script: ${e.message}`);
+  }
+  if (script) {
+    // Anything read off a stub is another stub; calling or constructing one gives one.
+    const stub = () => new Proxy(function () {}, {
+      get: (t, k) => k === Symbol.toPrimitive ? () => '' : k === Symbol.iterator ? function* () {}
+        : k === 'prototype' ? t.prototype : stub(),
+      apply: () => stub(),
+      construct: () => stub(),
+    });
+    const ctx = vm.createContext({});
+    const g = vm.runInContext('globalThis', ctx);
+    for (const k of ['document', 'Document', 'customElements', 'HTMLElement', 'Element', 'Node', 'ShadowRoot', 'CSSStyleSheet',
+      'navigator', 'localStorage', 'location', 'performance', 'matchMedia', 'getComputedStyle',
+      'requestAnimationFrame', 'Event', 'CustomEvent']) g[k] = stub();
+    g.window = g;
+    const before = new Set(Reflect.ownKeys(g));
+    let run = 'first';
+    try {
+      script.runInContext(ctx);
+      run = 'second';
+      script.runInContext(ctx);
+      const added = Reflect.ownKeys(g).filter((k) => !before.has(k) && !CARD_GLOBALS.includes(k)).map(String);
+      if (added.length) note('dist', `dist/ha-device-dashboard.js adds globals when run as a classic script: ${added.slice(0, 20).join(', ')}${added.length > 20 ? ', …' : ''}`);
+    } catch (e) {
+      note('dist', `dist/ha-device-dashboard.js throws on its ${run} run as a classic script${run === 'second' ? ' (a top-level declaration)' : ''}: ${e.message}`);
+    }
   }
 }
 

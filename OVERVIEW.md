@@ -1142,8 +1142,11 @@ ones.
 - **Toolchain:** Rollup (`rollup.config.mjs`) + `@rollup/plugin-typescript` +
   node-resolve + terser. Two outputs: `src/index.ts` → `dist/ha-device-dashboard.js`
   (the card) and `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`
-  (the tile designer, fetched by the editor on first use)
-  (`format: es`, sourcemap only in watch/dev). `tsconfig.json` targets ES2020,
+  (the tile designer, fetched by the editor on first use). The card is
+  `format: iife` with `strict: true`, so loaded as a plain JavaScript resource
+  it declares no globals and runs in strict mode; its `import(url)` of the
+  designer stays a dynamic import. The designer is `format: es`. Sourcemaps
+  only in watch/dev. `tsconfig.json` targets ES2020,
   uses experimental decorators (Lit), strict mode.
 - **Scripts** (`package.json`):
   - `npm run build` — production bundle.

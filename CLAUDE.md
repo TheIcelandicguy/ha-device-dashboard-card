@@ -65,8 +65,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
   defaults, first-run rows, guide freshness, whether `dist` carries the current
   BUILD_TAG, and that every image `docs/editor-changes.md` cites exists and every
-  file in `docs/images/editor/` is cited). Most of `docs/` is hand-synced, so run
-  this before claiming docs are current.
+  file in `docs/images/editor/` is cited). It also guards the card bundle's
+  format: no `import.meta`, a strict-mode IIFE (`!function(){"use strict";` …
+  `}();`), parses as a module (`rollup/parseAst`) and compiles as a classic
+  script (`vm.Script`), and run twice in a fresh `vm` context over inert stubs
+  (`document`, `customElements`, `HTMLElement`, …) it throws nothing — a second
+  run would throw on a top-level declaration — and adds no global but
+  `CARD_GLOBALS` (`customCards` and Lit's `litPropertyMetadata`,
+  `reactiveElementVersions`, `litHtmlVersions`, `litElementVersions`). Most of
+  `docs/` is hand-synced, so run this before claiming docs are current.
 - `npm run docs:guide` — regenerate `docs/GUIDE.md` from `src/help.ts`.
 - `npm run test:builder` — smoke-test `docs/tools/config-builder.html`'s YAML output.
 - `npm run test:palette` — test `src/palette.ts`, including WCAG floors on 300
@@ -719,8 +726,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `dist/ha-device-dashboard.js` is committed. `.gitattributes` keeps it from showing
   as perpetually modified. Don't hand-edit it — it's generated.
 - **The tile designer is a second bundle, loaded on demand.** Rollup builds an
-  array of two configs: the card (`src/index.ts`) and then the designer
-  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~151 KB,
+  array of two configs: the card (`src/index.ts`, `format: 'iife'`, strict — so a
+  classic-script load declares no globals and shares no short minified name
+  with another card; its `import(url)` stays a real dynamic import) and then the
+  designer (`format: 'es'`, always `import()`ed;
+  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~151 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(cardUrl())` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -766,10 +776,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`withNameDraft`). The user's Close and Escape ask Save /
   Discard / Cancel instead, and Discard saves nothing; a Save that fails there
   keeps the design open and puts focus back where the prompt came from. The card
-  bundle has no `import.meta` and no static `import` / `export`, so it parses as a
-  classic script: JavaScript Module is the recommended resource type, and a plain
+  bundle is an IIFE with no `import.meta` and no static `import` / `export`, so it
+  parses as a classic script and as a module: JavaScript Module is the recommended resource type, and a plain
   JavaScript resource (`type: js`) loads it too. `check:docs` fails on `import.meta`
-  in it or when `vm.Script` cannot compile it. It finds its own URL with
+  in it, when it is not wrapped, or when it leaks a global (see `check:docs`);
+  `check:designer` loads it by `<script src>` (window gains only `customCards`
+  and Lit's version / metadata globals, and a classic script declaring
+  `const e`, `const Sr` before it changes nothing), `<script type="module">`,
+  `import()`, and `import()` with every stack trace naming no URL — resource
+  timings cleared before the press on the module and import pages, so each pass
+  proves the source it used. It finds its own URL with
   `cardScriptUrl` (pure, tested): `document.currentScript.src` (classic), else the
   first URL of the card file in an `Error().stack` (a module; Home
   Assistant loads one by `import()`), both taken at the top level of `src/index.ts`
