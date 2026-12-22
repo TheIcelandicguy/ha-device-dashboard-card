@@ -3,6 +3,11 @@
  * tile to drop them on, the outline and breadcrumb that select a part, and the
  * selected part's settings (`hdd-dz-settings`).
  *
+ * A colour picker being dragged sends patches marked `draft`: the tile draws
+ * the draft (`_draft`), nothing is sent, and the picker's `change` sends the one
+ * edit. The settings' swatches show the theme's colours as this tile is drawn
+ * with them (`themeColours`, read from the card's computed style).
+ *
  * The tile is a real `<ha-device-dashboard>` — the element the card bundle
  * already defined on the page; this bundle never imports it — made `inert`, so
  * nothing on it can be pressed and it never reaches a device. Its config is the
@@ -68,7 +73,7 @@ import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
-import type { DesignNode, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DesignNode, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
@@ -77,6 +82,7 @@ import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from '
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { cardDefined, newCardSync, syncCard } from './card-host';
+import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
@@ -166,6 +172,12 @@ export class HddDzWorkbench extends LitElement {
   @state() private _overSelf = false;
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
+  /** A colour picker's value while it is dragged: drawn on the tile, never sent
+   *  as an edit, so it is not an undo step. Dropped when the design or the
+   *  selection changes, and replaced by the one edit the picker's `change` makes. */
+  @state() private _draft?: TileDesign;
+  /** Each theme colour as the tile is drawn with it, for the colour swatches. */
+  @state() private _theme: Partial<Record<DesignToken, string>> = {};
 
   /** The inert card the tile is drawn on (`syncCard`). */
   private _cs = newCardSync();
@@ -238,6 +250,7 @@ export class HddDzWorkbench extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
+    if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -345,17 +358,29 @@ export class HddDzWorkbench extends LitElement {
    *  it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    const design = this.design, id = this._deviceId;
+    const design = this._draft ?? this.design, id = this._deviceId;
     const drawn = await syncCard(design && id ? host : null, this._cs, () => benchConfig(this.config, id, design!),
       { key: [design, this.config, id], hass: this.hass, again: !this._settled });
     if (!drawn) return;
     this._refreshRects();
+    this._readTheme();
     this._settled = true;
     if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; read again after it.
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
     }
+  }
+
+  /** The theme's colours as the tile is drawn with them (its own accent
+   *  included), read from the tile's computed style. Set only when they change. */
+  private _readTheme(): void {
+    const card = this._cs.card;
+    const el = card?.shadowRoot?.querySelector('.tile') ?? card;
+    if (!el?.isConnected) return;
+    const cs = getComputedStyle(el);
+    const t = themeColours(p => cs.getPropertyValue(p));
+    if (JSON.stringify(t) !== JSON.stringify(this._theme)) this._theme = t;
   }
 
   /** The card's drawn nodes in viewport coordinates (for hit-testing). */
@@ -450,9 +475,16 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPatch = (e: Event): void => {
-    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode> }>).detail;
+    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
     e.stopPropagation();
+    // A colour picker being dragged: draw it, keep it out of the history.
+    if (d.draft) {
+      const r = updateNode(this.design, d.path, d.patch);
+      if (r.ok) this._draft = r.design;
+      return;
+    }
+    this._draft = undefined;
     // Direction: a row, column or grid turned into another, children and style kept.
     const keys = Object.keys(d.patch);
     if (keys.length === 1 && keys[0] === 'type') {
@@ -808,7 +840,7 @@ export class HddDzWorkbench extends LitElement {
           ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
-          .inEach=${!!sel && insideEach(this.design, sel)} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
         </div>
       </section>`;
   }

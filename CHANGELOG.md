@@ -35,6 +35,17 @@ or comes from another release, the editor says so under the button and carries o
   Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
+- **Colour, weight and a value's icon.** A selected part has **Colour** (a
+  text, value, icon, Label, bar, switch or slider) and **Background** (a row,
+  column, grid, Per channel block or Label): a row of swatches — Theme default,
+  Accent, Text, Muted, Surface, Warning and OK drawn in your theme's real
+  colours, and Custom, which opens the browser's colour picker and a hex field
+  (`#rgb`, `#rrggbb`, or `#rrggbbaa` for transparency; the `#` is optional). A
+  half-typed or unknown colour writes nothing and says "Use a theme colour or a
+  hex colour such as #38d9c0." under the field. Dragging the colour picker
+  recolours the tile as you go and is one undo step when you let go. A text, a
+  value and a Label also have **Weight** (Normal, Medium, Bold), and a value
+  bound to a reading has **Show icon**, the reading's icon before its number.
 - **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
   neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
   is in, to just after it, and Alt+→ into the container beside it (the one before

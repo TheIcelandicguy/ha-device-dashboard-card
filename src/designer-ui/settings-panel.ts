@@ -29,32 +29,48 @@
  *   per-channel block "Channel: each", not editable (`channelSetting`). A Reads
  *   change to a role of the whole device drops the channel (`rolePatch`).
  * - every part: grow
+ * - the look (`colour.ts`): **Colour** on a text, value, icon, Label, bar, switch
+ *   and slider, **Background** on a row, column, grid, Per channel block and
+ *   Label (`colourTargets`) — a row of swatches: Theme default (clears the key),
+ *   the six theme colours drawn in the theme's real colours (`theme`, which the
+ *   workbench reads from its card), and Custom, which opens the browser's colour
+ *   picker and a hex field (the field is what allows alpha). A typed colour goes
+ *   through `parseColour`: a refused one writes nothing and shows the reason
+ *   under the field. **Weight** (Normal / Medium / Bold) on a text, a value and
+ *   a Label (`weightChoices`); **Show icon** on a value bound to a role
+ *   (`iconPatch`).
  *
- * Colour and the rest of the look come later; this panel offers none. It edits
- * nothing itself: each change is one `hdd-dz-patch` event, which the workbench
+ * It edits nothing itself: each change is one `hdd-dz-patch` event, which the workbench
  * turns into one `updateNode` and so one undo step (a Direction change is a
  * `type` patch, which the workbench sends through `setDirection`, adding or
  * dropping a grid's `columns`). A text field reports on
- * `change` (Enter or leaving it), not on every key.
+ * `change` (Enter or leaving it), not on every key. The colour picker sends
+ * each `input` as a patch marked `draft`: the workbench draws it on the tile and
+ * keeps it out of the history; its `change` sends the one patch that is the
+ * undo step.
  *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
- * the design's kinds have), `inEach` (the node is inside a per-channel block). Event (bubbling, composed): `hdd-dz-patch` —
- * `detail: { path, patch }`, a `Partial<DesignNode>`; a key set to undefined is
- * removed from the node.
+ * the design's kinds have), `inEach` (the node is inside a per-channel block),
+ * `theme` (each token's colour as the card draws it). Event (bubbling, composed): `hdd-dz-patch` —
+ * `detail: { path, patch, draft? }`, a `Partial<DesignNode>`; a key set to undefined is
+ * removed from the node; `draft` marks a colour picker's in-between value.
  *
  * May import pure modules only.
  */
 import { LitElement, html, nothing } from 'lit';
-import type { TemplateResult } from 'lit';
-import { property } from 'lit/decorators.js';
+import type { PropertyValues, TemplateResult } from 'lit';
+import { property, state } from 'lit/decorators.js';
+import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
-import type { DesignNode, DesignRole, DesignStyle } from '../types';
+import { styleMap } from 'lit/directives/style-map.js';
+import type { DesignColor, DesignNode, DesignRole, DesignStyle, DesignToken } from '../types';
 import type { AvailableRoles } from './palette';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
-  isContainer, nodeLabel, rolePatch, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch, textBindingNote,
-  toggleRoles, valueRoles, type Direction,
+  iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, sliderBoundDefault, sliderBoundPatch, sliderRoles, stylePatch,
+  textBindingNote, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
+import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourTargets, parseColour, pickerHex } from './colour';
 import { controlStyles, settingsStyles } from './styles';
 
 const SIZES: ReadonlyArray<NonNullable<DesignStyle['size']>> = ['xs', 's', 'm', 'l', 'xl'];
@@ -67,6 +83,9 @@ const ORIENTATIONS = [{ value: 'horizontal', label: 'Horizontal' }, { value: 've
 const NO_ROLES: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+type ColourKey = 'color' | 'background';
+/** The native picker's start when the part has no custom colour yet. */
+const PICKER_START = '#38d9c0';
 
 export class HddDzSettings extends LitElement {
   @property({ attribute: false }) node?: DesignNode;
@@ -74,10 +93,22 @@ export class HddDzSettings extends LitElement {
   @property({ attribute: false }) roles?: AvailableRoles;
   /** The node sits inside a per-channel block, which supplies its channel. */
   @property({ type: Boolean }) inEach = false;
+  /** Each theme colour as the card draws it (`themeColours`), for the swatches. */
+  @property({ attribute: false }) theme: Partial<Record<DesignToken, string>> = {};
 
-  private _patch(patch: Partial<DesignNode>): void {
+  /** Custom is open for these keys (also shown whenever the colour is custom). */
+  @state() private _custom: ReadonlySet<ColourKey> = new Set();
+  /** Why the hex typed for a key was refused. */
+  @state() private _colourError: Partial<Record<ColourKey, string>> = {};
+
+  protected willUpdate(changed: PropertyValues): void {
+    if (changed.has('path')) this._custom = new Set();
+    if (changed.has('path') || changed.has('node')) this._colourError = {};
+  }
+
+  private _patch(patch: Partial<DesignNode>, draft = false): void {
     this.dispatchEvent(new CustomEvent('hdd-dz-patch', {
-      detail: { path: this.path, patch }, bubbles: true, composed: true,
+      detail: draft ? { path: this.path, patch, draft } : { path: this.path, patch }, bubbles: true, composed: true,
     }));
   }
 
@@ -169,6 +200,12 @@ export class HddDzSettings extends LitElement {
         <input id="dz-set-unit" type="text" autocomplete="off" placeholder="The device's own" .value=${live(n.unit ?? '')}
           @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); this._patch({ unit: v || undefined }); }}>
       </div>
+      ${iconOffered(n) ? html`
+        <div class="field check">
+          <label for="dz-set-icon">Show icon</label>
+          <input id="dz-set-icon" type="checkbox" .checked=${live(n.icon === true)}
+            @change=${(e: Event) => this._patch(iconPatch(n, (e.target as HTMLInputElement).checked))}>
+        </div>` : nothing}
       ${this._size(n)}`;
   }
 
@@ -232,6 +269,84 @@ export class HddDzSettings extends LitElement {
       ${this._size(n)}`;
   }
 
+  private _setCustom(key: ColourKey, open: boolean): void {
+    const next = new Set(this._custom);
+    if (open) next.add(key); else next.delete(key);
+    this._custom = next;
+  }
+
+  /** A swatch pick: Theme default or a theme colour. Closes Custom. */
+  private _pickColour(n: DesignNode, key: ColourKey, value: DesignColor | undefined): void {
+    this._setCustom(key, false);
+    this._colourError = { ...this._colourError, [key]: undefined };
+    if (n.style?.[key] !== value) this._patch(stylePatch(n, key, value));
+  }
+
+  /** The hex field: a refused value writes nothing and says why. */
+  private _typedColour(n: DesignNode, key: ColourKey, raw: string): void {
+    const r = parseColour(raw);
+    if (!r.ok) { this._colourError = { ...this._colourError, [key]: r.reason }; return; }
+    this._colourError = { ...this._colourError, [key]: undefined };
+    if (n.style?.[key] !== r.value) this._patch(stylePatch(n, key, r.value));
+  }
+
+  /** The native picker: every `input` a draft, the `change` the one edit. Its
+   *  value is bound without `live`, so a render while it is dragged never sets
+   *  it back to the colour last committed. */
+  private _pickedColour(n: DesignNode, key: ColourKey, e: Event, draft: boolean): void {
+    const r = parseColour((e.target as HTMLInputElement).value);
+    if (!r.ok || r.value === undefined) return;
+    // Only when there is a reason to clear: a render mid-drag must not happen.
+    if (this._colourError[key]) this._colourError = { ...this._colourError, [key]: undefined };
+    this._patch(stylePatch(n, key, r.value), draft);
+  }
+
+  /** Colour or Background: Theme default, the six theme colours, Custom. */
+  private _colour(n: DesignNode, key: ColourKey, label: string): TemplateResult {
+    const v = n.style?.[key];
+    const kind = colourKind(v);
+    const open = kind === 'custom' || this._custom.has(key);
+    const err = this._colourError[key];
+    const token = COLOUR_TOKENS.find(t => t.value === v);
+    const current = kind === 'default' ? 'Theme default' : token ? token.label : String(v);
+    const start = pickerHex(v) ?? (() => { const t = token ? this.theme[token.value] : undefined; const r = t ? parseColour(t) : undefined;
+      return (r?.ok ? pickerHex(r.value) : undefined) ?? PICKER_START; })();
+    const sw = (value: string, extra = ''): TemplateResult => html`<span class="sw ${extra}" style=${styleMap({ '--sw': value })}></span>`;
+    return html`
+      <div class="colour" role="group" aria-labelledby="dz-set-${key}-l" data-key=${key}>
+        <div class="colour-head"><span class="label" id="dz-set-${key}-l">${label}</span><span class="current">${current}</span></div>
+        <div class="swatches">
+          <button type="button" class="swatch" data-colour="" aria-pressed=${!open && kind === 'default' ? 'true' : 'false'}
+            aria-label="Theme default" title="Theme default" @click=${() => this._pickColour(n, key, undefined)}>${sw('transparent', 'none')}</button>
+          ${COLOUR_TOKENS.map(t => html`<button type="button" class="swatch" data-colour=${t.value}
+            aria-pressed=${!open && v === t.value ? 'true' : 'false'} aria-label=${t.label} title=${t.label}
+            @click=${() => this._pickColour(n, key, t.value)}>${sw(this.theme[t.value] ?? `var(${TOKEN_PROPERTY[t.value]})`)}</button>`)}
+          <button type="button" class="swatch" data-colour="custom" aria-pressed=${open ? 'true' : 'false'} aria-expanded=${open ? 'true' : 'false'}
+            aria-label="Custom" title="Custom" @click=${() => this._setCustom(key, true)}>${kind === 'custom' ? sw(String(v)) : sw('', 'any')}</button>
+        </div>
+        ${open ? keyed(`${this.path} ${key}`, html`
+          <div class="custom">
+            <input type="color" id="dz-set-${key}-pick" aria-label="${label}: pick a colour" .value=${start}
+              @input=${(e: Event) => this._pickedColour(n, key, e, true)} @change=${(e: Event) => this._pickedColour(n, key, e, false)}>
+            <input type="text" id="dz-set-${key}-hex" autocomplete="off" spellcheck="false" placeholder="#38d9c0"
+              aria-label="${label}: hex colour" aria-invalid=${err ? 'true' : 'false'} aria-describedby=${err ? `dz-set-${key}-err` : nothing}
+              .value=${kind === 'custom' ? String(v) : ''} @change=${(e: Event) => this._typedColour(n, key, (e.target as HTMLInputElement).value)}>
+          </div>`) : nothing}
+        <p class="note warn colour-error" id="dz-set-${key}-err" role="status" ?hidden=${!err}>${err ?? ''}</p>
+      </div>`;
+  }
+
+  /** Colour, Background and Weight, where the part has them. */
+  private _look(n: DesignNode): TemplateResult {
+    const t = colourTargets(n);
+    const weights = weightChoices(n);
+    return html`
+      ${t.color ? this._colour(n, 'color', 'Colour') : nothing}
+      ${t.background ? this._colour(n, 'background', 'Background') : nothing}
+      ${weights.length ? this._select('dz-set-weight', 'Weight', n.style?.weight, weights,
+        v => this._style('weight', v as DesignStyle['weight'])) : nothing}`;
+  }
+
   private _containerBody(n: DesignNode): TemplateResult {
     const gap = n.style?.gap;
     const dir = directionOf(n);
@@ -276,6 +391,7 @@ export class HddDzSettings extends LitElement {
         <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n)}</h4>
         ${body}
         ${this._channel(n, roles)}
+        ${this._look(n)}
         ${this._select('dz-set-grow', 'Grow', n.style?.grow === undefined ? undefined : String(n.style.grow),
           GROWS.map(g => ({ value: String(g), label: g === 0 ? '0 — keep its own size' : `${g}` })),
           v => this._style('grow', v === undefined ? undefined : Number(v)))}

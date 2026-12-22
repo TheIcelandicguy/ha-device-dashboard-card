@@ -658,6 +658,28 @@ export function stylePatch<K extends keyof DesignStyle>(
   return { style: Object.keys(style).length ? (style as DesignStyle) : undefined };
 }
 
+const WEIGHTS: ReadonlyArray<{ value: NonNullable<DesignStyle['weight']>; label: string }> = [
+  { value: 'normal', label: 'Normal' }, { value: 'medium', label: 'Medium' }, { value: 'bold', label: 'Bold' },
+];
+const WEIGHT_ON = new Set(['text', 'value', 'badge']);
+
+/** The Weight choices a part offers: Normal, Medium, Bold on what draws text
+ *  (a text, a value, a Label); none elsewhere. */
+export function weightChoices(node: Pick<DesignNode, 'type'> | undefined): ReadonlyArray<{ value: NonNullable<DesignStyle['weight']>; label: string }> {
+  return node && WEIGHT_ON.has(node.type) ? WEIGHTS : [];
+}
+
+/** Show icon is offered on a value bound to a role — the icon is the role's. */
+export function iconOffered(node: DesignNode | undefined): boolean {
+  return node?.type === 'value' && node.role !== undefined;
+}
+
+/** Show icon on or off: on sets `icon: true`, off removes the key (so a design
+ *  that never had one gains nothing); never set where it is not offered. */
+export function iconPatch(node: DesignNode | undefined, on: boolean): Partial<DesignNode> {
+  return on && iconOffered(node) ? { icon: true } : { icon: undefined };
+}
+
 // ── what the chosen device lacks ────────────────────────────────────────────
 
 const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);

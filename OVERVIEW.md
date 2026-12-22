@@ -340,9 +340,27 @@ src/
                         gap / align / justify (a per-channel block has no
                         direction, one line on how it lays out), a channel-role
                         part's Channel (First or 1…n; "Channel: each" inside a
-                        block, channelSetting), and grow. Each
-                        change is one hdd-dz-patch, which the workbench makes
-                        one updateNode (setDirection for a direction).
+                        block, channelSetting), and grow; and the look:
+                        Colour and Background as swatches (Theme default, the
+                        six theme colours in the tile's real colours, Custom:
+                        the browser's colour picker and a hex field, through
+                        colour.ts), Weight on a text, value or Label, Show
+                        icon on a role-bound value. Each change is one
+                        hdd-dz-patch, which the workbench makes one updateNode
+                        (setDirection for a direction); a colour picker's
+                        in-between values are patches marked draft, which the
+                        workbench draws on its tile and never sends.
+  designer-ui/colour.ts  The colour control's decisions, pure: COLOUR_TOKENS
+                        (Accent, Text, Muted, Surface, Warning, OK),
+                        parseColour (empty = theme default, a token, a hex with
+                        or without #, lower-cased; else "Use a theme colour or
+                        a hex colour such as #38d9c0."; validate.ts's
+                        HEX_COLOR, so #rgba is refused), colourKind,
+                        colourTargets (Colour on text, value, icon, Label,
+                        bar, switch, slider; Background on row, column, grid,
+                        Per channel and Label), TOKEN_PROPERTY / themeColours
+                        (the swatches' real colours from the card's computed
+                        style) and pickerHex (the native picker's #rrggbb).
   designer-ui/drop.ts   dropTarget: the innermost container under a point and
                         the gap nearest the pointer along its axis, judged by
                         the children drawn in that box (every repeat of an each
@@ -375,7 +393,9 @@ src/
                         channelSetting / rolePatch, missingFor / missingLine
                         (what the device lacks — a reading, or a fixed channel:
                         "…has no channel 2"), outline and breadcrumb
-                        labels, the settings' role choices, benchConfig (the
+                        labels, the settings' role choices, weightChoices,
+                        iconOffered / iconPatch (off removes the key),
+                        benchConfig (the
                         workbench card's config) and previewConfig (the
                         preview's: several devices, the draft at the card rung,
                         every other rung's design taken out); one narrowing for

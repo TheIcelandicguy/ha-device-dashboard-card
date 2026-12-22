@@ -165,7 +165,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   recorded before the phone layout). Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
   the phone's Parts tab (and `<png>-outline/-settings/-preview.png` beside it),
-  `--slider-shot <png>` the phone with the dimmer design. A phone page drops the
+  `--slider-shot <png>` the phone with the dimmer design, `--look-shot <png>` a
+  value's settings at 1280×800 and on the phone (`<png>-phone.png`). The look
+  section picks Accent, a custom hex, a half-typed hex (refused, reason shown,
+  nothing written), 25 native-picker `input` events and one `change` (one undo
+  step), Theme default, Weight Bold (700), Show icon and a Row's Background, all
+  by keyboard, and on the phone checks the swatch row wraps within 412 px. A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
@@ -279,7 +284,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `designer.ts` is it (lists, New design, the edit bar, the undo history;
   `styles.ts` its CSS), `workbench.ts` is `hdd-dz-workbench` (palette, an inert
   real card with an overlay for drag and drop, outline, breadcrumb) and
-  `settings-panel.ts` is `hdd-dz-settings`, `preview-pane.ts` is `hdd-dz-preview`
+  `settings-panel.ts` is `hdd-dz-settings` (also the look: Colour / Background
+  swatches, Weight, Show icon), `preview-pane.ts` is `hdd-dz-preview`
   (the draft on up to four devices of its kind, Pin a device, Live controls) and
   `card-host.ts` mounts the inert card both use and keeps it in step (`mountCard`,
   `NOTICES_OFF`, `syncCard` over a `CardSync`); the
@@ -314,7 +320,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
   (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
   `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
-  `pressBlocksScroll`, `pressRelease`).
+  `pressBlocksScroll`, `pressRelease`) and `colour.ts` (the colour control:
+  `COLOUR_TOKENS`, `parseColour` — empty is the theme default, a token, a hex
+  with or without `#` through the validator's `HEX_COLOR`, else "Use a theme
+  colour or a hex colour such as #38d9c0." —, `colourKind`, `colourTargets`,
+  `TOKEN_PROPERTY` / `themeColours` (the swatches' real colours; `TOKEN_PROPERTY`
+  is `render.ts`'s `TOKEN_VAR` without `var()`, a test keeps them in step) and
+  `pickerHex`); `bench-model.ts` also has `weightChoices` and `iconOffered` /
+  `iconPatch`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -665,7 +678,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   overlay above the card takes them and hit-tests `designRects()` (viewport
   rects, read fresh per event; paths and child lists come from the design, not
   the DOM). The only thing leaving the workbench is `hdd-dz-edit { design }`;
-  the shell owns the history, so Ctrl+Z is the shell's. Edits are
+  the shell owns the history, so Ctrl+Z is the shell's. The one exception is a
+  colour picker being dragged: the settings send each `input` as a patch marked
+  `draft`, the workbench draws it on its card (`_draft`, dropped when the design
+  or the selection changes) and sends nothing, and the picker's `change` is the
+  one edit and the one undo step. The picker's value is bound without `live`, or
+  a render mid-drag would set it back. The colour swatches show the theme's
+  colours as the workbench tile is drawn with them (`themeColours` over the
+  tile's computed style), so a design's own tile accent shows too. Edits are
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),
   and the first real part dropped into a fresh Row / Column replaces its spacer.

@@ -924,6 +924,17 @@ something is not saved.
   without a keyboard, and to move a Space, which draws nothing in a column.
   A row, column, grid or Per channel block a move leaves empty goes with it, and
   every move is one undo.
+- **The look.** A selected part has a **Colour** — a text, a value, an icon, a
+  Label, a bar, a switch or a slider — and a row, column, grid, Per channel
+  block or Label a **Background**: a row of swatches, *Theme default*, the six
+  theme colours (Accent, Text, Muted, Surface, Warning, OK, each drawn in your
+  theme's real colour) and *Custom*, which opens the browser's colour picker and
+  a hex field. The field takes `#rgb`, `#rrggbb` or `#rrggbbaa` (the last two
+  digits are transparency), with or without the `#`; anything else writes
+  nothing and says why. Dragging the colour picker recolours the tile as you go,
+  and the whole pick is one undo. A text, a value and a Label have a **Weight**
+  (Normal, Medium, Bold), and a value that reads something has **Show icon**: the
+  reading's icon before its number.
 - **The preview** shows the design on a few of your own devices of those kinds —
   one of each channel count, and an unavailable one when there is one — and
   redraws with every change. **Pin a device** to add the one you care about. A
@@ -962,7 +973,7 @@ channels; a part inside it reads each channel in turn. A part outside it reads
 the first channel unless its **Channel** setting picks another, and a device
 with fewer channels leaves it out and the line under the tile says so ("…has no
 channel 2"). A part moved into the block loses its own channel, and a block
-cannot go inside another. Colours, `states` rules, and starting from one of the
+cannot go inside another. `states` rules, and starting from one of the
 built-in tiles are not in the designer yet: add them in YAML. A design that has
 them still opens, and the designer keeps them.
 

@@ -11,6 +11,36 @@ difference.
 
 ---
 
+## Unreleased — the tile designer's settings get Colour, Weight and Show icon
+
+The tile designer, a value selected (`npm run check:designer -- --look-shot
+<png>`; 1280 × 800, and 412 × 915 with touch on the Settings tab).
+
+**What to look at:**
+
+- **Show icon**, a checkbox under *Unit*: only on a value that reads something.
+  Ticked, the reading's icon is drawn before the number.
+- **Colour**, above *Weight*: eight swatches — *Theme default* (struck
+  through, pressed here because the value has no colour), the six theme
+  colours drawn in the colours this tile is drawn with (Accent, Text, Muted,
+  Surface, Warning, OK), and *Custom* (the rainbow). The current choice is named
+  at the right of the heading. Custom opens the browser's colour picker and a
+  hex field under the swatches (not in the shots); a colour the field refuses
+  shows *Use a theme colour or a hex colour such as #38d9c0.* under it.
+- **Weight** (Default, Normal, Medium, Bold) on a text, a value and a Label.
+- **Background** has the same swatches; it shows on a row, column, grid, Per
+  channel block or Label instead of (or, on a Label, as well as) Colour — not in
+  the shots, where a value is selected.
+- On the phone the swatches are 40 px touch targets in one row that wraps.
+- Nothing else moved: the desktop layout's pinned rectangles are unchanged.
+
+| Before | After |
+|---|---|
+| ![A value's settings before](images/editor/unreleased-designer-look-before.png) | ![A value's settings with Show icon, Colour swatches and Weight](images/editor/unreleased-designer-look-after.png) |
+| ![A value's settings on a phone, before](images/editor/unreleased-designer-look-phone-before.png) | ![A value's settings on a phone with the swatches](images/editor/unreleased-designer-look-phone-after.png) |
+
+---
+
 ## Unreleased — a "Design tiles" button on the Design tab
 
 Design → any scope. The tile designer is a separate file loaded on demand, and

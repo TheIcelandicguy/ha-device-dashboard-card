@@ -13,6 +13,10 @@
  *   npm run check:designer -- --phone-shot <file.png>
  *                            also save the designer at 412×915 (a phone, touch
  *                            input) after the phone section's Row and values
+ *   npm run check:designer -- --look-shot <file.png>
+ *                            also save the designer at 1280×800 with a value
+ *                            selected (its settings), and the same on a phone
+ *                            (412×915, the Settings tab) as <file>-phone.png
  *   CHROME=<path>            Chrome's path, when it is not in the default place
  *
  * The page loads the built card bundle from an HA-like path
@@ -66,6 +70,7 @@ const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1
 const SHOT = opt('--shot');
 const PHONE_SHOT = opt('--phone-shot');
 const SLIDER_SHOT = opt('--slider-shot');
+const LOOK_SHOT = opt('--look-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const HTTP_PORT = 8791;
@@ -1998,6 +2003,163 @@ try {
   check('nothing on this page made a service call', (await actuations(v)).length === 0, JSON.stringify(await actuations(v)));
   check('no uncaught exception on the page', v.errors.length === 0, JSON.stringify(v.errors));
   await v.close();
+
+  section('the look: Colour, Background, Weight and Show icon on a value, a text and a Row');
+  const lookCfg = { ...CONFIG, designs: { utlit: { name: 'Útlit', applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+    { type: 'row', children: [{ type: 'value', role: 'power' }, { type: 'text', text: 'Afl' }] }] } } } };
+  const VAL = 'root.children.1.children.0', OWN = 'root.children.1.children.1', ROW = 'root.children.1';
+  const openLook = async (pg) => {
+    await openDesigner(pg);
+    await click(pg, R, '.dash .row[data-id="utlit"] .open');
+    await sleep(300); await pg.evaluate(settle);
+  };
+  const lk = await newPage('dist', lookCfg);
+  await openLook(lk);
+  await click(lk, WR, `.outline [data-path="${VAL}"]`);
+  await sleep(200); await lk.evaluate(settle);
+  if (LOOK_SHOT) { await lk.shot(LOOK_SHOT); console.log(`(look screenshot saved to ${LOOK_SHOT})`); }
+  {
+    const settledL = async () => { await lk.evaluate(settle); await sleep(150); await lk.evaluate(settle); };
+    const at = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
+    const nodeOf = async (path) => at(await design(lk), path);
+    const drawn = (path) => `${BCARD}.shadowRoot.querySelector('[data-p="${path}"]')`;
+    const cssOf = (path, prop) => lk.evaluate(`getComputedStyle(${drawn(path)})[${JSON.stringify(prop)}]`);
+    const sw = (key, c) => `${SET}.querySelector('.colour[data-key="${key}"] [data-colour="${c}"]')`;
+    const swatchColour = (key, c) => lk.evaluate(`getComputedStyle(${sw(key, c)}.querySelector('.sw')).backgroundColor`);
+    /** Focus a control in the settings and press a key on it, as a keyboard user does. */
+    const press = async (expr, k = 'Enter') => {
+      await lk.evaluate(`(() => { const e = ${expr}; if (!e) throw new Error('no control'); e.focus(); return 1; })()`);
+      if (k === ' ') {
+        await lk.S('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+        await lk.S('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+      } else if (k === 'ArrowDown') await lk.key('ArrowDown', 'ArrowDown', 40);
+      else await lk.key('Enter', 'Enter', 13);
+      await settledL();
+    };
+    const sets = await lk.evaluate(`(() => { const s = ${SET};
+      return { colour: [...s.querySelectorAll('.colour[data-key="color"] .swatch')].map(b => [b.dataset.colour, b.getAttribute('aria-label'), b.getAttribute('aria-pressed')]),
+        background: !!s.querySelector('.colour[data-key="background"]'), weight: [...(s.querySelector('#dz-set-weight')?.options ?? [])].map(o => o.textContent.trim()),
+        icon: s.querySelector('#dz-set-icon')?.type ?? null, label: s.querySelector('#dz-set-color-l')?.textContent.trim() ?? null }; })()`);
+    check('a value\'s settings: Colour — Theme default (pressed), the six theme colours and Custom, each a named button',
+      sets.label === 'Colour' && JSON.stringify(sets.colour) === JSON.stringify([['', 'Theme default', 'true'], ['accent', 'Accent', 'false'], ['text', 'Text', 'false'],
+        ['muted', 'Muted', 'false'], ['surface', 'Surface', 'false'], ['warn', 'Warning', 'false'], ['ok', 'OK', 'false'], ['custom', 'Custom', 'false']]), JSON.stringify(sets));
+    check('…Weight (Default, Normal, Medium, Bold) and a Show icon checkbox; no Background on a value',
+      !sets.background && JSON.stringify(sets.weight) === '["Default","Normal","Medium","Bold"]' && sets.icon === 'checkbox', JSON.stringify(sets));
+    const themeAccent = await lk.evaluate(`(() => { const t = ${BCARD}.shadowRoot.querySelector('.tile'); const d = document.createElement('span');
+      d.style.color = getComputedStyle(t).getPropertyValue('--sc-accent'); document.body.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`);
+    const accentSw = await swatchColour('color', 'accent');
+    check('the Accent swatch is drawn in the theme\'s real accent, read from the workbench card', accentSw === themeAccent && accentSw !== 'rgba(0, 0, 0, 0)', `${accentSw} vs ${themeAccent}`);
+    const tabOrder = await lk.evaluate(`(() => { const s = ${SET}; return [...s.querySelectorAll('.colour[data-key="color"] .swatch')].every(b => b.tabIndex === 0 && !b.disabled); })()`);
+    check('every swatch is a keyboard stop', tabOrder);
+    const c0 = await cssOf(VAL, 'color');
+    const calls0 = (await actuations(lk)).length;
+
+    await press(sw('color', 'accent'));
+    check('Accent by keyboard (Enter): written as the token, the tile\'s value turns the accent, the swatch is pressed',
+      (await nodeOf(VAL)).style?.color === 'accent' && (await cssOf(VAL, 'color')) === accentSw
+      && (await lk.evaluate(`${sw('color', 'accent')}.getAttribute('aria-pressed')`)) === 'true', JSON.stringify([await nodeOf(VAL), await cssOf(VAL, 'color')]));
+
+    await press(sw('color', 'custom'));
+    const opened = await lk.evaluate(`(() => { const s = ${SET}; return { pick: s.querySelector('#dz-set-color-pick')?.type ?? null, hex: s.querySelector('#dz-set-color-hex')?.value ?? null,
+      expanded: ${sw('color', 'custom')}.getAttribute('aria-expanded') }; })()`);
+    check('Custom opens the browser\'s colour picker and a hex field, and writes nothing yet',
+      opened.pick === 'color' && opened.hex === '' && opened.expanded === 'true' && (await nodeOf(VAL)).style?.color === 'accent', JSON.stringify(opened));
+    await setInput(lk, SET, '#dz-set-color-hex', '38D9C0', 'change');
+    await settledL();
+    check('a custom hex typed (38D9C0) is written as #38d9c0 and the tile\'s value computes rgb(56, 217, 192)',
+      (await nodeOf(VAL)).style?.color === '#38d9c0' && (await cssOf(VAL, 'color')) === 'rgb(56, 217, 192)', JSON.stringify([await nodeOf(VAL), await cssOf(VAL, 'color')]));
+    const before = JSON.stringify(await design(lk));
+    await setInput(lk, SET, '#dz-set-color-hex', '#12345', 'change');
+    await settledL();
+    const half = await lk.evaluate(`(() => { const s = ${SET}; const e = s.querySelector('#dz-set-color-err');
+      return { text: e?.textContent.trim(), shown: !!e && e.getClientRects().length > 0, invalid: s.querySelector('#dz-set-color-hex').getAttribute('aria-invalid'),
+        typed: s.querySelector('#dz-set-color-hex').value }; })()`);
+    check('a half-typed hex (#12345) writes nothing: the design and the tile\'s colour are as they were',
+      JSON.stringify(await design(lk)) === before && (await cssOf(VAL, 'color')) === 'rgb(56, 217, 192)');
+    check('…and the reason shows under the field, which keeps what was typed',
+      half.shown && half.text === 'Use a theme colour or a hex colour such as #38d9c0.' && half.invalid === 'true' && half.typed === '#12345', JSON.stringify(half));
+
+    const pickedMid = await lk.evaluate(`(async () => { const i = ${SET}.querySelector('#dz-set-color-pick');
+      for (let k = 0; k < 24; k++) { i.value = '#' + (0x102030 + k * 0x050403).toString(16).padStart(6, '0'); i.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 16)); }
+      i.value = '#ff8800'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`).then(async () => {
+      await settledL();
+      return { tile: await cssOf(VAL, 'color'), sent: (await nodeOf(VAL)).style?.color, history: await lk.evaluate(`JSON.stringify(${D}._history.current())`) === before };
+    });
+    check('dragging the native picker: each input redraws the tile (now rgb(255, 136, 0)), nothing is sent and the history is untouched',
+      pickedMid.tile === 'rgb(255, 136, 0)' && pickedMid.sent === '#38d9c0' && pickedMid.history, JSON.stringify(pickedMid));
+    await lk.evaluate(`(() => { const i = ${SET}.querySelector('#dz-set-color-pick'); i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+    await settledL();
+    check('…its change writes #ff8800 once', (await nodeOf(VAL)).style?.color === '#ff8800' && (await cssOf(VAL, 'color')) === 'rgb(255, 136, 0)');
+    await click(lk, R, '.undo'); await settledL();
+    check('one Undo takes the whole pick back to #38d9c0: one pick, one undo step',
+      JSON.stringify(await design(lk)) === before && (await cssOf(VAL, 'color')) === 'rgb(56, 217, 192)', JSON.stringify(await nodeOf(VAL)));
+    await click(lk, R, '.redo'); await settledL();
+    check('…and Redo brings #ff8800 back', (await nodeOf(VAL)).style?.color === '#ff8800');
+
+    await press(sw('color', ''));
+    check('Theme default by keyboard: the colour key is gone (and with it the empty style), the tile\'s value has its colour from before',
+      !('style' in (await nodeOf(VAL))) && (await cssOf(VAL, 'color')) === c0 && !(await lk.evaluate(`!!${SET}.querySelector('#dz-set-color-pick')`)),
+      JSON.stringify([await nodeOf(VAL), await cssOf(VAL, 'color'), c0]));
+
+    const w0 = await cssOf(VAL, 'fontWeight');
+    await press(`${SET}.querySelector('#dz-set-weight')`, 'ArrowDown');
+    await press(`${SET}.querySelector('#dz-set-weight')`, 'ArrowDown');
+    await press(`${SET}.querySelector('#dz-set-weight')`, 'ArrowDown');
+    check('Weight Bold by keyboard: written, and the tile\'s value computes 700',
+      (await nodeOf(VAL)).style?.weight === 'bold' && (await cssOf(VAL, 'fontWeight')) === '700' && w0 !== '700', JSON.stringify([await nodeOf(VAL), w0]));
+
+    await press(`${SET}.querySelector('#dz-set-icon')`, ' ');
+    const iconNow = await lk.evaluate(`(() => { const e = ${drawn(VAL)}; const i = e?.querySelector('ha-icon.dz-value-icon');
+      return { icon: !!i, first: e?.firstElementChild === i, text: e?.textContent.trim() ?? '' }; })()`);
+    check('Show icon by keyboard (Space): icon: true, and the tile\'s value draws the icon before its number',
+      (await nodeOf(VAL)).icon === true && iconNow.icon && iconNow.first && /\d/.test(iconNow.text), JSON.stringify([await nodeOf(VAL), iconNow]));
+    await press(`${SET}.querySelector('#dz-set-icon')`, ' ');
+    check('…and Space again removes the key', !('icon' in (await nodeOf(VAL))));
+
+    await click(lk, WR, `.outline [data-path="${OWN}"]`);
+    const ownSets = await lk.evaluate(`(() => { const s = ${SET}; return { colour: !!s.querySelector('.colour[data-key="color"]'), background: !!s.querySelector('.colour[data-key="background"]'),
+      weight: !!s.querySelector('#dz-set-weight'), icon: !!s.querySelector('#dz-set-icon') }; })()`);
+    check('a text: Colour and Weight, no Background, no Show icon', ownSets.colour && !ownSets.background && ownSets.weight && !ownSets.icon, JSON.stringify(ownSets));
+
+    await click(lk, WR, `.outline [data-path="${ROW}"]`);
+    const rowSets = await lk.evaluate(`(() => { const s = ${SET}; return { colour: !!s.querySelector('.colour[data-key="color"]'), background: s.querySelector('#dz-set-background-l')?.textContent.trim() ?? null,
+      weight: !!s.querySelector('#dz-set-weight') }; })()`);
+    check('a Row: Background only', !rowSets.colour && rowSets.background === 'Background' && !rowSets.weight, JSON.stringify(rowSets));
+    const surfaceSw = await swatchColour('background', 'surface');
+    await press(sw('background', 'surface'));
+    check('Background Surface on the Row: written to its style, and the Row on the tile computes that background',
+      JSON.stringify((await nodeOf(ROW)).style) === '{"background":"surface"}' && (await cssOf(ROW, 'backgroundColor')) === surfaceSw && surfaceSw !== 'rgba(0, 0, 0, 0)',
+      JSON.stringify([(await nodeOf(ROW)).style, await cssOf(ROW, 'backgroundColor'), surfaceSw]));
+    check('the workbench card stayed inert through all of it', await lk.evaluate(`${BCARD}.inert === true`));
+    check('nothing on this page made a service call', (await actuations(lk)).length === calls0 && calls0 === 0, JSON.stringify(await actuations(lk)));
+    check('no uncaught exception on the page', lk.errors.length === 0, JSON.stringify(lk.errors));
+  }
+  await lk.close();
+  {
+    const lp = await newPage('dist', lookCfg, [412, 915]);
+    await lp.phone();
+    await openLook(lp);
+    await click(lp, WR, `.outline [data-path="${VAL}"]`);
+    await chooseTab(lp, 'settings');
+    await sleep(200); await lp.evaluate(settle);
+    if (LOOK_SHOT) { const f = LOOK_SHOT.replace(/\.png$/i, '') + '-phone.png'; await lp.shot(f); console.log(`(phone look screenshot saved to ${f})`); }
+    await lp.touch.tap(await centre(lp, `${SET}.querySelector('.colour[data-key="color"] [data-colour="custom"]')`));
+    await lp.evaluate(settle);
+    const fit = await lp.evaluate(`(() => { const s = ${SET}; const sw = [...s.querySelectorAll('.colour[data-key="color"] .swatch')];
+      const tops = new Set(sw.map(b => Math.round(b.getBoundingClientRect().top)));
+      const all = [...sw, s.querySelector('#dz-set-color-pick'), s.querySelector('#dz-set-color-hex')].filter(Boolean);
+      const host = ${WR}.querySelector('hdd-dz-settings');
+      return { wrap: getComputedStyle(s.querySelector('.swatches')).flexWrap, lines: tops.size, n: all.length,
+        right: Math.max(...all.map(e => e.getBoundingClientRect().right)), vw: innerWidth, hostOver: host.scrollWidth - host.clientWidth,
+        pageOver: document.documentElement.scrollWidth - innerWidth, minSide: Math.min(...sw.map(b => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))) }; })()`);
+    check('phone (412 px): the swatch row wraps and nothing in it, nor the picker and hex field, is wider than the screen',
+      fit.wrap === 'wrap' && fit.n === 10 && fit.right <= fit.vw + 0.5 && fit.hostOver <= 0 && fit.pageOver <= 0, JSON.stringify(fit));
+    check('…a swatch is a 40 px touch target', fit.minSide >= 40, JSON.stringify(fit));
+    check('…and nothing on the phone page made a service call', (await actuations(lp)).length === 0);
+    await lp.close();
+  }
 
   {
   section('crossing 700 px in place: the same workbench and preview, the selection, the device and a typed name kept');

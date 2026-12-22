@@ -177,7 +177,7 @@ try {
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
-    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -215,6 +215,7 @@ try {
   const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
   const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
   const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
+  const uc  = req(join(process.cwd(), OUT, 'designer-ui', 'colour.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -5265,6 +5266,93 @@ try {
       const toBattery = um.updateNode(pd, 'root.children.0.children.1', bm.rolePatch(pd.root.children[0].children[1], 'battery'));
       ok('…so a Reads change to Battery on a part set to channel 2 is accepted', toBattery.ok && !('channel' in toBattery.design.root.children[0].children[1]), toBattery.reason);
     }
+  }
+
+  console.log('\ndesigner look — colour, weight and the value icon');
+  {
+    const REASON = 'Use a theme colour or a hex colour such as #38d9c0.';
+    eq('COLOUR_TOKENS: the six theme colours, in this order, with these names', uc.COLOUR_TOKENS.map(t => [t.value, t.label]),
+      [['accent', 'Accent'], ['text', 'Text'], ['muted', 'Muted'], ['surface', 'Surface'], ['warn', 'Warning'], ['ok', 'OK']]);
+    eq('…every one of them is a colour the validator takes', uc.COLOUR_TOKENS.every(t => dv.isDesignColor(t.value)), true);
+    eq('parseColour: empty, or only spaces, is the theme default (undefined)', [uc.parseColour(''), uc.parseColour('   ')],
+      [{ ok: true, value: undefined }, { ok: true, value: undefined }]);
+    eq('…a token name is the token', uc.COLOUR_TOKENS.map(t => uc.parseColour(t.value)), uc.COLOUR_TOKENS.map(t => ({ ok: true, value: t.value })));
+    eq('…a hex, with or without #, lower-cased and written with #',
+      ['#38d9c0', '38D9C0', '#ABC', 'abc', '#38D9C0FF', '#38d9c0 ', ' 38d9c0\t'].map(uc.parseColour),
+      ['#38d9c0', '#38d9c0', '#abc', '#abc', '#38d9c0ff', '#38d9c0', '#38d9c0'].map(value => ({ ok: true, value })));
+    eq('…a half-typed, pasted or named colour is refused with the reason (Review Focus 4)',
+      ['#1', '#12345', 'rgb(1,2,3)', 'red', '#0000', '##38d9c0', '#38d9c0;', '#38d9c0 x', 'var(--sc-accent)', 'url(x)', '#ggg'].map(uc.parseColour),
+      Array(11).fill({ ok: false, reason: REASON }));
+    eq('…whatever it accepts passes the validator', ['#38d9c0', '38D9C0', 'abc', '#00000000', 'muted'].every(s => dv.isDesignColor(uc.parseColour(s).value)), true);
+    eq('colourKind: unset, a token, a hex', [uc.colourKind(undefined), uc.colourKind('accent'), uc.colourKind('#38d9c0')], ['default', 'token', 'custom']);
+    const types = ['text', 'value', 'icon', 'badge', 'bar', 'toggle', 'slider', 'row', 'column', 'grid', 'each', 'spacer'];
+    eq('colourTargets: Colour on text, value, icon, badge, bar, toggle, slider; Background on row, column, grid, each and badge',
+      Object.fromEntries(types.map(type => [type, uc.colourTargets({ type })])), {
+        text: { color: true, background: false }, value: { color: true, background: false }, icon: { color: true, background: false },
+        badge: { color: true, background: true }, bar: { color: true, background: false }, toggle: { color: true, background: false },
+        slider: { color: true, background: false }, row: { color: false, background: true }, column: { color: false, background: true },
+        grid: { color: false, background: true }, each: { color: false, background: true }, spacer: { color: false, background: false } });
+    eq('…and nothing for no node', uc.colourTargets(undefined), { color: false, background: false });
+    eq('TOKEN_PROPERTY names the variables the card draws a token with (render.ts colorValue)',
+      uc.COLOUR_TOKENS.map(t => `var(${uc.TOKEN_PROPERTY[t.value]})`), uc.COLOUR_TOKENS.map(t => drn.colorValue(t.value)));
+    eq('themeColours: each token\'s variable read and trimmed; one the card does not set is left out',
+      uc.themeColours((p) => ({ '--sc-accent': ' #c98a63', '--sc-text-primary': 'rgb(240, 240, 240) ', '--sc-online-color': '' })[p] ?? ''),
+      { accent: '#c98a63', text: 'rgb(240, 240, 240)' });
+    eq('pickerHex: the native picker\'s #rrggbb for a custom colour (alpha dropped, #rgb spelled out), none for a token or unset',
+      [uc.pickerHex('#38d9c0'), uc.pickerHex('#AbC'), uc.pickerHex('#38d9c080'), uc.pickerHex('accent'), uc.pickerHex(undefined)],
+      ['#38d9c0', '#aabbcc', '#38d9c0', undefined, undefined]);
+
+    eq('weightChoices: Normal, Medium, Bold on a text, a value and a Label; none elsewhere',
+      ['text', 'value', 'badge', 'icon', 'row', 'toggle', 'bar'].map(type => bm.weightChoices({ type }).map(c => c.value + ':' + c.label).join()),
+      ['normal:Normal,medium:Medium,bold:Bold', 'normal:Normal,medium:Medium,bold:Bold', 'normal:Normal,medium:Medium,bold:Bold', '', '', '', '']);
+    eq('iconOffered: only a value bound to a role',
+      [bm.iconOffered({ type: 'value', role: 'power' }), bm.iconOffered({ type: 'value', entity: 'sensor.eldhus_afl' }),
+        bm.iconOffered({ type: 'text', role: 'power' }), bm.iconOffered({ type: 'badge', role: 'power' }), bm.iconOffered(undefined)],
+      [true, false, false, false, false]);
+    eq('iconPatch: on sets icon, off clears it; never set where it is not offered',
+      [bm.iconPatch({ type: 'value', role: 'power' }, true), bm.iconPatch({ type: 'value', role: 'power', icon: true }, false),
+        bm.iconPatch({ type: 'value', entity: 'sensor.eldhus_afl' }, true)],
+      [{ icon: true }, { icon: undefined }, { icon: undefined }]);
+
+    const L3 = (root) => ({ name: 'Útlit', applies_to: ['relay', 'dimmer'], root });
+    const slider = { type: 'slider', role: 'brightness', orientation: 'vertical', thickness: 'l', min: 5, style: { grow: 1, size: 's', weight: 'bold' } };
+    const sd = L3({ type: 'column', children: [slider] });
+    const coloured = um.updateNode(sd, 'root.children.0', bm.stylePatch(slider, 'color', uc.parseColour('38D9C0').value));
+    eq('a colour patch keeps every other style key and the YAML-only fields (orientation, thickness)', coloured.ok && coloured.design.root.children[0],
+      { ...slider, style: { grow: 1, size: 's', weight: 'bold', color: '#38d9c0' } });
+    const onlyColour = { type: 'text', text: 'Afl', style: { color: 'accent' } };
+    const cleared = um.updateNode(L3({ type: 'column', children: [onlyColour] }), 'root.children.0', bm.stylePatch(onlyColour, 'color', undefined));
+    eq('clearing the last style key (Theme default) removes style', cleared.ok && cleared.design.root.children[0], { type: 'text', text: 'Afl' });
+    const row = { type: 'row', children: [{ type: 'value', role: 'power' }] };
+    const bg = um.updateNode(L3({ type: 'column', children: [row] }), 'root.children.0', bm.stylePatch(row, 'background', 'surface'));
+    eq('Background on a Row is written to its style', bg.ok && bg.design.root.children[0].style, { background: 'surface' });
+    const iconOn = um.updateNode(L3({ type: 'column', children: [row] }), 'root.children.0.children.0', bm.iconPatch(row.children[0], true));
+    eq('Show icon on a role-bound value validates', iconOn.ok && iconOn.design.root.children[0].children[0], { type: 'value', role: 'power', icon: true });
+
+    // Review Focus 5: a design saved by slice 2 gains no key from an edit it did not ask for.
+    const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+    const slice2 = freeze(L3({ type: 'column', style: { gap: 8 }, children: [
+      { type: 'row', style: { align: 'center' }, children: [{ type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] },
+      { type: 'row', children: [{ type: 'value', role: 'power', unit: 'W' }, { type: 'bar', role: 'power', style: { grow: 1 } }, { type: 'badge', text: 'Afl' }] }] }));
+    const json2 = JSON.stringify(slice2);
+    const at = (d, path) => um.nodeAt(d, path);
+    const step = (d, path, patch) => { const r = um.updateNode(d, path, patch); return r.ok ? r.design : (() => { throw new Error(r.reason); })(); };
+    let e = slice2;
+    e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', 'accent'));
+    e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', undefined));
+    e = step(e, 'root.children.1', bm.stylePatch(at(e, 'root.children.1'), 'background', '#123456'));
+    e = step(e, 'root.children.1', bm.stylePatch(at(e, 'root.children.1'), 'background', undefined));
+    e = step(e, 'root.children.0.children.0', bm.stylePatch(at(e, 'root.children.0.children.0'), 'weight', 'bold'));
+    e = step(e, 'root.children.0.children.0', bm.stylePatch(at(e, 'root.children.0.children.0'), 'weight', undefined));
+    e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), true));
+    e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), false));
+    eq('a slice-2 design, given a colour, a background, a weight and an icon and each taken away again, is the design it was (Review Focus 5)',
+      JSON.stringify(e), json2);
+    const sized = step(slice2, 'root.children.1.children.2', bm.stylePatch(at(slice2, 'root.children.1.children.2'), 'size', 'l'));
+    const diff = (a, b, p = '') => a && typeof a === 'object'
+      ? [...new Set([...Object.keys(a), ...Object.keys(b ?? {})])].flatMap(k => diff(a[k], b?.[k], `${p}.${k}`))
+      : (JSON.stringify(a) === JSON.stringify(b) ? [] : [p]);
+    eq('…and an unrelated edit (a Label\'s Size) adds only the key it set', diff(sized, slice2), ['.root.children.1.children.2.style.size']);
   }
 
   console.log('\nphone-tabs — the designer below 700 px: which panel shows');
