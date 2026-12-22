@@ -1107,7 +1107,7 @@ normally. An id listed at two layers is tried once, at the more specific one.
 | `value` | A reading as text, with an optional `unit`; `icon: true` draws the role's icon before it (a `role` only — a fixed `entity` has no role icon) |
 | `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
 | `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline); in a `grid` it keeps its text's width rather than filling the cell |
-| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle with a shape is a momentary button and never shows as on. `size` scales every shape |
+| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle shaped `button` or `pill` is momentary and never shows as on. `size` scales every shape |
 | `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up; `thickness: s`, `m` or `l` draws its own track, 4, 8 or 14 px thick, with a thumb to match, in the slider's colour (without it the browser's own slider) |
 | `spacer` | Flexible empty space |
 
@@ -1225,7 +1225,7 @@ designs:
     root: …
 ```
 
-`background` and `accent` take the same colours as Style below. A 6-digit hex
+`background` and `accent` take the same colours as Style above. A 6-digit hex
 accent also sets the tile's glow. A `device_styles` `color` still draws its border
 over the design's look.
 
@@ -1236,6 +1236,35 @@ the cells left in a row starts the next row, and the tiles keep their order, so 
 row can end with a gap. The `tile` block cannot set the grid's tile size, columns
 or gap, the theme or anything in the room, and a tile whose design is skipped or
 does not fit draws none of it.
+
+### The look, all in one design
+
+Every look setting at once — the same ones the designer's Colour, Weight, Show
+icon, Shape, Thickness and Tile settings write:
+
+```yaml
+designs:
+  badherbergi:
+    name: Baðherbergi
+    applies_to: [dimmer]
+    tile: { background: "#14202b", accent: "#2bb5a0", radius: 20, padding: 14, span: 2 }
+    root:
+      type: column
+      style: { gap: 8 }
+      children:
+        - type: row
+          style: { align: center, gap: 8 }
+          children:
+            - { type: text, source: name, style: { grow: 1, weight: medium } }
+            - { type: toggle, role: state, shape: button }
+        - { type: value, role: power, icon: true, style: { color: "#2bb5a0", weight: bold, size: l } }
+        - { type: slider, role: brightness, thickness: l }
+        - type: grid
+          columns: 2
+          style: { gap: 8 }
+          children:
+            - { type: badge, text: Sturta, style: { background: surface } }
+```
 
 ### Limits, and when a design does not apply
 

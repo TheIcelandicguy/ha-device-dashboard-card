@@ -73,7 +73,8 @@ or comes from another release, the editor says so under the button and carries o
   one at a time under them. Adding a part keeps you on Parts; tapping a part of
   the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
   them, a tap adds a part, and a part held for a moment can be dragged up onto
-  the tile. The last control clears the phone's navigation bar, and a settings
+  the tile. A finger that slides off a part before lifting adds nothing, even
+  sideways, and a hold counts on a busy phone that runs late. The last control clears the phone's navigation bar, and a settings
   field is scrolled into view when the keyboard opens. Leaving the Preview tab
   turns Live controls off. Turning the phone, or resizing across 700 px, keeps
   the selected part, the chosen device and the pins.
@@ -100,8 +101,10 @@ or comes from another release, the editor says so under the button and carries o
   copy differs asks which to open: your private copy, or the dashboard's version,
   which replaces the private copy only at your next Save — if the edit dialog
   closes first, the private copy is kept as it was, and any changes are saved as
-  a new private design, "*name* (unsaved copy)". The designer changes no other
-  setting of the card.
+  a new private design, "*name* (unsaved copy)". When the designs in your
+  account cannot be read, a new design's id gets four random characters
+  (`stofa_k3qz`), so a later save cannot take an id the account already holds.
+  The designer changes no other setting of the card.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.
@@ -126,7 +129,7 @@ or comes from another release, the editor says so under the button and carries o
   designer says so in those words). A design with a block opens on the device
   with the most channels, and adding the first block moves the workbench there
   unless you picked the device yourself.
-- **Not in the designer yet:** colours, `states`
+- **Not in the designer yet:** `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.
 
@@ -180,7 +183,7 @@ More of what a design does:
 - **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
   round power button, filled when on) or `shape: pill` (the On / Off word, in the
   dashboard's language); `switch`, or no shape, is the switch it has always been.
-  An `input` toggle with a shape is a momentary button that never shows as on. A
+  An `input` toggle shaped `button` or `pill` is momentary and never shows as on. A
   `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
   to match, upright too. Both keep the focus ring, the disabled look and the
   40 px touch target; a shape on anything but a toggle, or a thickness on anything

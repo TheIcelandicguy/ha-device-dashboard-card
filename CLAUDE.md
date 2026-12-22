@@ -141,7 +141,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing wider than the screen, the Parts hint, a touch swipe on a part scrolling
   Parts and adding nothing, a quick touch drag adding nothing, a held part (its
   held look) dragged from scrolled Parts onto the sticky tile with the page not
-  scrolling, a tile tap opening Settings, focus never under the tile, the last
+  scrolling, a 12 px sideways slide on a part adding nothing, a 500 ms hold whose
+  timer is held back (`setTimeout` patched for 350 ms) still dragging a part onto
+  the tile, a tile tap opening Settings, focus never under the tile, the last
   setting 56 px clear of the bottom, a keyboard-opening resize scrolling the
   focused field back, tabs by arrow keys with Alt+Arrow still moving the part,
   Live controls off on leaving Preview), a dimmer design's
@@ -261,6 +263,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (light / switch / cover / valve / climate; cheap, the render path), `deviceChannels`
   (adds each channel's power and energy sensor and gives input-only hardware its
   inputs; what the designer reads), `primarySwitchId` (what a tap toggles).
+- `src/states-ready.ts` — `statesReadyCount(hass)`: registry entities of
+  `DEVICE_DOMAINS` with a state, and how many of those carry a `device_class`, as
+  one number (`n * 1e6 + classed`). The card's device cache and the designer's
+  fleet cache both key on it. Pure; both bundles import it.
 - `src/designer/` — tile designs (`designs:` / `design:`), pure except `render.ts`.
   Imports nothing from the card, the cascade, views or rooms.
   - `roles.ts` — `resolveRoles` maps a device onto its roles (device roles and
@@ -284,7 +290,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `switch` adds nothing) and a slider's `thickness` (`THICK_CLASS`, plus `dz-th`
     and a `--dz-f` fill it computes) are classes on the same element; only the pill,
     which holds the On / Off word `expand.ts` puts in `text`, has its own template.
-    A shaped `input` toggle is never on. `src/styles/designer.ts` ships unminified,
+    An `input` toggle shaped `button` or `pill` is never on. `src/styles/designer.ts` ships unminified,
     so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
@@ -314,18 +320,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   message that names the format; and `updateTile`, the one design-level edit:
   the `tile` block merged, `undefined` keys removed, the block dropped when
   empty), `history.ts` (undo / redo / dirty),
-  `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
-  name, room, values, switch, input button and a slider per slider role
-  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
-  which the workbench uses, adds a Grid (`{ grid, columns: 2, gap: 8 }` holding the
-  placeholder), a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
-  reading (power, brightness, humidity, battery, signal at -100–0, cover; `grow: 1`),
-  an icon per `ICONS` role (state, battery, signal, online, update), a Label
-  (`{ badge, text: 'Label' }`) and Per channel (`{ each, of: channels }` holding the
-  placeholder; offered when a device has more than one channel or any channel role);
-  `paletteFor(roles, 1)` leaves those out (the first list, kept for its tests;
-  the workbench passes 2) —
-  the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
+  `palette.ts` (what can be dropped for the chosen devices' roles, `paletteFor(roles)`
+  — row, column, a Grid (`{ grid, columns: 2, gap: 8 }` holding the placeholder), a
+  Space (`{ spacer, grow: 1 }`), Per channel (`{ each, of: channels }` holding the
+  placeholder; offered when a device has more than one channel or any channel role),
+  name, room, values, a bar per `BARS` reading (power, brightness, humidity,
+  battery, signal at -100–0, cover; `grow: 1`), an icon per `ICONS` role (state,
+  battery, signal, online, update), a Label (`{ badge, text: 'Label' }`), switch,
+  input button and a slider per slider role (`SLIDERS`: brightness, cover, climate,
+  each with `grow: 1`) —, `paletteNote(roles)`, the starter design, and
+  `newDesignId` — never `none`; with `accountRead` false four random characters
+  after the slug (`_k3qz`, `random` injectable), since the ids to avoid then lack
+  the account's), `preview-pick.ts` (which devices to
   preview on; `pickBenchDevice`, the workbench's device — the most channels
   for a design with a per-channel block — and `benchNeedsPick`, when it picks again:
   the device left, or the design gained its first block while the device is still
@@ -337,7 +343,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
   (the phone layout's tab rules: `isNarrow`, `tabAfter`, `tabByKey`, `panelShown`,
   `liveAllowed`, `fieldScrollDelta`; and a press on a part in Parts: `partPress`,
-  `pressBlocksScroll`, `pressRelease`) and `colour.ts` (the colour control:
+  `pressAfterMove`, `pressBlocksScroll`, `pressRelease`, `paletteClickAdds`) and
+  `colour.ts` (the colour control:
   `COLOUR_TOKENS`, `parseColour` — empty is the theme default, a token, a hex
   with or without `#` through the validator's `HEX_COLOR`, else "Use a theme
   colour or a hex colour such as #38d9c0." —, `colourKind`, `colourTargets`
@@ -807,11 +814,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **The designer's derived data is cached per registry, not per push.** Each of
   the shell, the workbench and the preview has a `createFleetCache()`: discovery
   is keyed on `hass.entities` / `hass.devices` / `hass.areas`, the config object
-  and the count of registry entities with a state (and with a `device_class`) —
-  the card's own device-cache key — so ten state pushes run it once.
-  `statesReady` in `shell-model.ts` duplicates the card's `_statesReadyCount`
-  (`ha-device-dashboard.ts`), since the designer may not import the card: change
-  one and the other must agree. `roles`
+  and `statesReadyCount` (`src/states-ready.ts`) — the card's own device-cache
+  key, one function both bundles import — so ten state pushes run it once. `roles`
   reads `hass.states` (a reading's `device_class`, whether a light dims, the
   update entity) and is worked out per new `states`, returning the previous object
   while equal. The preview's device pick (online status) and the workbench's
@@ -877,7 +881,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   and it drags only after `HOLD_MS` (350 ms) within `HOLD_SLOP` (8 px):
   `partPress` decides, the button turns `held`, and a non-passive `touchmove`
   listener then stops the scroll (`pressBlocksScroll`), so the part can be
-  dragged up onto the sticky tile. A mouse, a pen, and the wide layout drag after
+  dragged up onto the sticky tile. Each move goes through `pressAfterMove`, which
+  decides the hold from where the finger was *before* the move, so a hold whose
+  timer fires late (a busy page) still drags rather than reading as a scroll; and
+  its furthest distance only grows, so a press that went past 8 px stays a scroll
+  until it is let go. The press is not ended at the scroll: its release marks the
+  click suppressed, and the mark lasts until that click or the next press
+  (`paletteClickAdds`) — a finger's click can come a task after its pointerup, and
+  a short sideways slide, which the list cannot scroll, still gets one. A click
+  with `detail` 0 (keyboard) always adds. A mouse, a pen, and the wide layout drag after
   4 px as before; a narrow-only line in Parts says "Tap a part to add it, or hold
   and drag it onto the tile." `--dz-stage-h` (the tile
   block's height, measured) is the panels' and settings fields' `scroll-margin-top`,
@@ -949,6 +961,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container rules' own `.device-grid { --cols:2 }` / `--cols:1` lose to the inline
   `--cols` every grid sets, so the grid keeps its column count when narrow; the
   span rules are what keep a wide tile inside it.
+- **A custom colour is checked twice.** The validator accepts a hex colour only
+  as `HEX_COLOR` (`#rgb`, `#rrggbb`, `#rrggbbaa`; `#rgba` is refused) wherever a
+  token is allowed, and the place that turns it into a style checks it again:
+  `colorValue` in `render.ts`, which `tileLook` also uses, writes a value that
+  fails as nothing. A design reaching the renderer some way other than
+  `compiledFor` still cannot put text into a style. The designer's hex field
+  (`parseColour`) uses the same `HEX_COLOR`, so it can never write what the card
+  would refuse.
 - **A rung's `design` is one id or a list, and a design that does not fit is
   skipped.** `cascade.designCandidates` lists every id to try (device → type →
   room → view → card, each list in order, an id once, stopping at the first

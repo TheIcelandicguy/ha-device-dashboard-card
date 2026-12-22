@@ -297,14 +297,19 @@ src/
                         columns, where a finger swipe scrolls, a tap adds and a
                         part drags only after a 350 ms hold (partPress; a
                         non-passive touchmove then stops the scroll, so it can
-                        go up onto the sticky tile); --dz-stage-h, the tile block's height, is
+                        go up onto the sticky tile; pressAfterMove decides a
+                        hold whose timer runs late, and a press past 8 px stays
+                        a scroll to its release, whose click paletteClickAdds
+                        suppresses); --dz-stage-h, the tile block's height, is
                         every panel control's scroll margin, so focus never
                         lands under the tile; a visualViewport resize scrolls
                         the focused settings field between tile and keyboard.
                         Its devices and roles come from createFleetCache, and
                         the missing-reading line is kept until the design, the
                         device, the config or the states change; the card is
-                        kept in step by syncCard.
+                        kept in step by syncCard. A tile whose design asks for
+                        a span of 2 or more is drawn one cell wide here, with
+                        spanBenchNote's line under it.
                         Sends hdd-dz-edit { design } and hdd-dz-tab { event }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
@@ -316,7 +321,11 @@ src/
                         controls — inert off on this card only, with "Controls
                         now switch real devices." shown while on; off again for
                         every design opened, and whenever `shown` goes false
-                        (the phone layout hid it). Escape closes the card's detail
+                        (the phone layout hid it). While the draft's span is 2
+                        or more (previewWide) the card has two columns, the
+                        first device draws the whole draft and the others the
+                        draft without its span, under previewSpanNote's
+                        caption. Escape closes the card's detail
                         sheet here; a more-info request is stopped at the pane.
                         Its card is kept in step by syncCard; `inert` is set
                         here, by Live controls, never by syncCard.
@@ -345,7 +354,12 @@ src/
                         six theme colours in the tile's real colours, Custom:
                         the browser's colour picker and a hex field, through
                         colour.ts), Weight on a text, value or Label, Show
-                        icon on a role-bound value. Each change is one
+                        icon on a role-bound value, a switch's Shape, a
+                        slider's Thickness; and with nothing selected the Tile
+                        settings (the tile's Background and Accent, Corner
+                        radius, Padding, Minimum height and Width in columns,
+                        tileNumberPatch, with spanNote when the room has fewer
+                        columns). Each change is one
                         hdd-dz-patch, which the workbench makes one updateNode
                         (setDirection for a direction); a colour picker's
                         in-between values are patches marked draft, which the
@@ -358,7 +372,9 @@ src/
                         HEX_COLOR, so #rgba is refused), colourKind,
                         colourTargets (Colour on text, value, icon, Label,
                         bar, switch, slider; Background on row, column, grid,
-                        Per channel and Label), TOKEN_PROPERTY / themeColours
+                        Per channel and Label, but not on the root, whose
+                        background the Tile settings' Background is),
+                        TOKEN_PROPERTY / themeColours
                         (the swatches' real colours from the card's computed
                         style) and pickerHex (the native picker's #rrggbb).
   designer-ui/drop.ts   dropTarget: the innermost container under a point and
@@ -413,8 +429,8 @@ src/
                         card's discovery with the config's settings), fleetOf
                         (each device's kind, the editor's override first),
                         devicesOfKinds, createFleetCache (discovery keyed on
-                        hass.entities / devices / areas, the config and which
-                        entities have a state — not on each hass push; roles
+                        hass.entities / devices / areas, the config and
+                        statesReadyCount — not on each hass push; roles
                         worked out per hass.states, the same object back while
                         equal), the two list rows, openChoice (which copy Open
                         opens, or ask), blankDesign, useOnChoices (views, rooms
@@ -434,17 +450,17 @@ src/
                         dirty() against the design last marked saved.
   designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
                         chosen devices), paletteFor / paletteNote (the parts
-                        that can be dropped — row, column, name, room, values,
-                        switch, input button, and a brightness / position /
-                        temperature slider where the devices have that role;
-                        with 2 as its second argument, as the workbench calls
-                        it, also a Grid, a Space, a bar per reading with a range,
-                        an icon per state role, a Label, and Per channel (an
-                        each over the channels) when a device has more than one
-                        channel or any channel role —
-                        or why only layout and text), simpleDesign (the
-                        starter; a brightness slider line for dimmable
-                        devices) and newDesignId. Pure.
+                        that can be dropped — row, column, Grid, Space, Per
+                        channel (an each over the channels) when a device has
+                        more than one channel or any channel role, name, room,
+                        a value per reading, a bar per reading with a range,
+                        an icon per state role, a Label, switch, input button,
+                        and a brightness / position / temperature slider where
+                        the devices have that role — or why only layout and
+                        text), simpleDesign (the starter; a brightness slider
+                        line for dimmable devices) and newDesignId (a slug; with
+                        the account unread, four random characters after it,
+                        the randomness injected). Pure.
   designer-ui/phone-tabs.ts  The phone layout's decisions, pure: DZ_TABS (Parts,
                         Outline, Settings, Preview), isNarrow (< 700 px of the
                         designer's width), tabAfter (a tap selecting a part on
@@ -457,7 +473,13 @@ src/
                         Parts is: partPress (a finger in the phone layout
                         scrolls, taps, or drags after a 350 ms hold; a mouse,
                         a pen or the wide layout drags after 4 px),
-                        pressBlocksScroll and pressRelease.
+                        pressAfterMove (one move: the hold is decided from where
+                        the finger was before it, so a late hold timer still
+                        holds, and the furthest distance only grows, so a press
+                        past 8 px is a scroll to the end), pressBlocksScroll,
+                        pressRelease and paletteClickAdds (a click its press
+                        suppressed adds nothing, however late it comes; a
+                        keyboard click always adds).
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one; and
                         pickBenchDevice, the workbench's first device (the most
@@ -525,6 +547,12 @@ src/
                         `layout: glance`: the Needs attention count (same
                         items and muting as the full view) and lights on per
                         room. Pure; the card only draws it.
+  states-ready.ts       statesReadyCount() — how many registry entities of
+                        discovered domains have a state, and how many of those
+                        a device_class, as one number: the key the card's device
+                        cache and the designer's fleet cache both use, so they
+                        rebuild on the same state arrivals. Pure; both bundles
+                        import it.
   channels.ts           deviceChannels() — a device's switchable / dimmable /
                         driven channels in one fixed order (rank, then
                         registry order — never the entity id), each with its
