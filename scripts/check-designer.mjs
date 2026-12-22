@@ -27,6 +27,11 @@
  *   npm run check:designer -- --list-shot <file.png>
  *                            also save the design list at 412×915 (a phone),
  *                            with two published designs and a private copy
+ *   npm run check:designer -- --layout-shot <name{v}.png>
+ *                            also save, with the layout view on, a new relay
+ *                            design at 1280×800 after Power value was added to
+ *                            its line ({v} ''), and on a phone (412×915) after
+ *                            Row, Power value and Energy value ({v} '-phone')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -70,7 +75,14 @@
  * one measured on the workbench tile and every preview tile, a picker's draft,
  * the width note, undo through every step), a toggle's Shape (and a Round button
  * on the preview with Live controls off and on) and a slider's Thickness; the
- * layout at 1280 and 900 px;
+ * layout at 1280 and 900 px; the layout view (every section above runs with
+ * it remembered off, at the tile's real spacing): on with nothing remembered,
+ * its outlines, labels and slots, slots chosen by click, Tab and Enter, let go
+ * by Escape, a selection and an undo, a Per channel slot refusing Per channel,
+ * a picker's draft, a drag showing it with the switch off, a drop on a slot,
+ * the remembered choice, a phone's 24 px slots that overlap neither each other
+ * nor a nested design's values, and that Save, Publish and a
+ * forced close store the same JSON as the same design made with the view off;
  * and that the whole session makes no service call while Live controls is off.
  *
  * Safety: callService / callApi are spies; callWS keeps the designer's user data
@@ -93,6 +105,7 @@ const SLIDER_SHOT = opt('--slider-shot');
 const LOOK_SHOT = opt('--look-shot');
 const TILE_SHOT = opt('--tile-shot');
 const LIST_SHOT = opt('--list-shot');
+const LAYOUT_SHOT = opt('--layout-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -372,8 +385,14 @@ await new Promise((r) => srv.listen(HTTP_PORT, '127.0.0.1', r));
 const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_style: 'default',
   views: [{ id: 'allt', name: 'Allt' }], header_cards: [{ type: 'markdown', content: 'x' }] };
 
-/** The fake hass (spies, user data in memory) and the editor, on its Design tab. */
-const MOUNT = (config, fan = false) => `(async () => {
+/** Where the designer remembers the layout view's switch (bench-model.ts). */
+const LAYOUT_KEY = 'ha_device_dashboard_layout_view';
+
+/** The fake hass (spies, user data in memory) and the editor, on its Design tab.
+ *  `layout`: the layout view's remembered choice — 'off' (every section measured
+ *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'. */
+const MOUNT = (config, fan = false, layout = 'off') => `(async () => {
+  ${layout === 'off' ? `try { localStorage.setItem('${LAYOUT_KEY}', '0'); } catch {}` : layout === 'unset' ? `try { localStorage.removeItem('${LAYOUT_KEY}'); } catch {}` : ''}
   const snap = await (await fetch('/fleet.json${fan ? '?fan=1' : ''}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
@@ -516,11 +535,11 @@ async function openDesigner(p) {
   return s;
 }
 
-async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false, load = 'module') {
+async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false, load = 'module', layout = 'off') {
   const p = await browser.page(...size);
   await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}&load=${load}` });
   await sleep(700);
-  await p.evaluate(MOUNT(config, fan));
+  await p.evaluate(MOUNT(config, fan, layout));
   return p;
 }
 
@@ -3290,6 +3309,380 @@ try {
   check('…nor does a later one', await uo.evaluate(`!${R}.querySelector('.useon')`) && (await lastConfig(uo))?.designs?.[uid]?.name === 'Notað á 3');
   check('…and nothing on this page made a service call', (await actuations(uo)).length === 0);
   await uo.close();
+
+  {
+  // ── the layout view ──
+  // Every page above remembered the switch as off, so their tiles were measured
+  // at the real spacing. Here the same design is made twice — with the view off
+  // (the outline selects where parts go) and with it on (slots do) — and what
+  // is saved, published and saved by a forced close must be the same JSON.
+  section('layout view: the stored design never carries its spacing (made with the view off, then on)');
+  const lvDesign = { name: 'Uppsetning', applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+    { type: 'grid', columns: 2, children: [{ type: 'value', role: 'power' }] },
+    { type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] }] } };
+  const lvCfg = { ...CONFIG, designs: { uppsetning: lvDesign } };
+  const LROW = 'root.children.0', LGRID = 'root.children.1', LEACH = 'root.children.2';
+  const storedOf = (pg) => pg.evaluate(`(() => { const d = (window.__userData.ha_device_dashboard_designs?.designs ?? []).find(x => x.id === 'uppsetning');
+    return d ? JSON.stringify(d.design) : null; })()`);
+  const publishedOf = async (pg) => JSON.stringify((await lastConfig(pg))?.designs?.uppsetning ?? null);
+  const openLv = async (pg, where = '.dash') => { await click(pg, R, `${where} .row[data-id="uppsetning"] .open`); await sleep(300); await pg.evaluate(settle); await sleep(200); await pg.evaluate(settle); };
+  const clickPart = async (pg, id) => { await pg.clickAt(await centre(pg, `${WR}.querySelector('[data-part="${id}"]')`)); await pg.evaluate(settle); await sleep(100); await pg.evaluate(settle); };
+  const reopen = async (pg) => {
+    await pg.evaluate(`(async () => { const ed = window.__ed; document.body.appendChild(ed); await ed.updateComplete;
+      ed._tab = 'design'; ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+    return openDesigner(pg);
+  };
+
+  // With the view off: the outline picks the place.
+  const lo = await newPage('dist', lvCfg);
+  await openDesigner(lo);
+  await openLv(lo);
+  check('(with the switch remembered off: no outlines, no slots, no layout line, and the tile draws the design as it is)',
+    await lo.evaluate(`!${WR}.querySelector('#dz-layout').checked && !${WR}.querySelector('.lm, .slot, .layout-note')
+      && JSON.stringify(${BCARD}._config.designs.__draft) === JSON.stringify(${WB}.design)`));
+  await click(lo, WR, `.outline [data-path="${LROW}"]`);
+  await clickPart(lo, 'room');
+  await clickPart(lo, 'value-power');
+  await click(lo, R, '.save'); await lo.evaluate(settle);
+  const off1 = await storedOf(lo);
+  // Already on the dashboard, so its new version is published by Update published copy.
+  await click(lo, R, '.update'); await sleep(200); await lo.evaluate(settle);
+  const off2 = await publishedOf(lo);
+  await click(lo, WR, '.outline [data-path="root"]');
+  await clickPart(lo, 'name');
+  await lo.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  const off3 = await storedOf(lo);
+  check('(view off: saved, published and force-closed copies were stored)', !!off1 && off2 === off1 && !!off3 && off1 !== off3, JSON.stringify([off1, off2, off3]));
+  check('(view off: nothing on this page made a service call)', (await actuations(lo)).length === 0);
+  await lo.close();
+
+  // With the view on: nothing remembered, so the switch is on.
+  const lv = await newPage('dist', lvCfg, [1280, 800], false, 'module', 'unset');
+  await openDesigner(lv);
+  await openLv(lv);
+  const lvState = await lv.evaluate(`(() => { const draft = JSON.stringify(${BCARD}._config.designs.__draft); const real = JSON.stringify(${WB}.design);
+    return { on: ${WR}.querySelector('#dz-layout').checked, label: ${WR}.querySelector('.layout-switch')?.textContent.trim(),
+      inPicker: !!${WR}.querySelector('.picker #dz-layout'), note: ${WR}.querySelector('.layout-note')?.textContent.trim() ?? null,
+      standIns: (draft.match(/"text":"\\+"/g) ?? []).length, realStandIns: (real.match(/"text":"\\+"/g) ?? []).length,
+      rowPad: ${BCARD}._config.designs.__draft.root.children[0].style?.padding ?? null, realRowStyle: ${WB}.design.root.children[0].style ?? null,
+      device: ${BCARD}._config.devices.join() }; })()`);
+  check('with no choice remembered, "Show layout" (beside the device picker) is on', lvState.on && lvState.label === 'Show layout' && lvState.inPicker, JSON.stringify(lvState));
+  check('…the line under the tile says what it does', lvState.note === 'Layout view adds space between parts. Preview shows the real tile.', JSON.stringify(lvState.note));
+  check('…the tile draws a spaced-out copy (a stand-in at the end of each of the four containers, padding 6) and the design itself has neither',
+    lvState.standIns === 4 && lvState.realStandIns === 0 && lvState.rowPad === 6 && lvState.realRowStyle === null && lvState.device === 'pm3', JSON.stringify(lvState));
+  const lvMarks = await lv.evaluate(`[...${WR}.querySelectorAll('.overlay .lm')].map(m => [m.dataset.path, m.textContent.trim(), m.getAttribute('aria-hidden')])`);
+  check('outlines with labels: Column (the tile), Row, Grid · 2, and Per channel once per repeat (two on the 2PM), hidden from screen readers',
+    JSON.stringify(lvMarks.map(m => m[1]).sort()) === JSON.stringify(['Column', 'Grid · 2', 'Per channel', 'Per channel', 'Row'])
+    && lvMarks.every(m => m[2] === 'true'), JSON.stringify(lvMarks));
+  const lvSlots = () => lv.evaluate(`[...${WR}.querySelectorAll('.overlay .slot')].map(b => { const r = b.getBoundingClientRect();
+    return { parent: b.dataset.parent, index: Number(b.dataset.index), name: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), x: r.x, y: r.y, w: r.width, h: r.height }; })`);
+  const s0 = await lvSlots();
+  check('a slot per container drawn, named for its place: a new line, the end of the Row, of the Grid, and of each channel\'s repeat',
+    JSON.stringify(s0.map(s => s.name).sort()) === JSON.stringify(['Add a new line', 'Add at the end of Grid · 2', 'Add at the end of Per channel, each channel',
+      'Add at the end of Per channel, each channel', 'Add at the end of Row'])
+    && s0.every(s => s.w >= 24 && s.h >= 24 && s.pressed === 'false'), JSON.stringify(s0));
+  const rowSlot0 = s0.find(s => s.parent === LROW);
+  const swR = (await rectsOf(lv, `${LROW}.children.1`))[0];
+  check('…the Row\'s slot is at its right end, after the switch, at the end of its children (index 2)',
+    !!rowSlot0 && !!swR && rowSlot0.x >= swR.x + swR.w - 0.5 && rowSlot0.index === 2, JSON.stringify({ rowSlot0, swR }));
+  const rootSlot0 = s0.find(s => s.parent === 'root');
+  const tileR = await centre(lv, `${WR}.querySelector('.tile-wrap')`);
+  const eachBottom = Math.max(...(await rectsOf(lv, LEACH)).map(r => r.y + r.h));
+  const rootR = (await rectsOf(lv, 'root'))[0];
+  check('…the new line\'s slot spans the tile\'s own column, under everything in it', !!rootSlot0 && !!rootR && Math.abs(rootSlot0.w - rootR.w) <= 1
+    && Math.abs(rootSlot0.x - rootR.x) <= 1 && rootSlot0.y + rootSlot0.h <= tileR.b + 0.5 && rootSlot0.y >= eachBottom - 0.5, JSON.stringify({ rootSlot0, rootR, tileR, eachBottom }));
+  const standInsDrawn = await lv.evaluate(`${BCARD}.designRects().filter(r => r.path === '${LROW}.children.2').length`);
+  await lv.clickAt({ x: rowSlot0.x + rowSlot0.w / 2, y: rowSlot0.y + rowSlot0.h / 2 });
+  await lv.evaluate(settle);
+  const s1 = await lvSlots();
+  check('a click on the Row\'s slot chooses it (pressed), and selects nothing', standInsDrawn === 1
+    && s1.find(s => s.parent === LROW)?.pressed === 'true' && s1.filter(s => s.pressed === 'true').length === 1
+    && !(await lv.evaluate(`${WR}.querySelector('.overlay .sel')`)), JSON.stringify(s1));
+  await clickPart(lv, 'room');
+  await clickPart(lv, 'value-power');
+  const lvD1 = await design(lv);
+  check('two palette taps fill the Row in order: Room, then Power value after it', JSON.stringify(kinds({ root: lvD1.root.children[0] })) === '["text:name","toggle:state","text:area","value:power"]',
+    JSON.stringify(lvD1.root.children[0]));
+  check('…the slot stays chosen, moved along to the Row\'s new end', (await lvSlots()).some(s => s.parent === LROW && s.index === 4 && s.pressed === 'true'), JSON.stringify(await lvSlots()));
+  await click(lv, R, '.save'); await lv.evaluate(settle);
+  const on1 = await storedOf(lv);
+  check('Save with the view on stores the same JSON as with it off', on1 === off1 && !on1.includes('"text":"+"'), JSON.stringify([on1, off1]));
+  await click(lv, R, '.update'); await sleep(200); await lv.evaluate(settle);
+  const on2 = await publishedOf(lv);
+  check('Publish (Update published copy) with the view on puts the same JSON in the editor\'s config', on2 === off2 && on2 !== 'null', JSON.stringify([on2, off2]));
+
+  section('layout view: a Per channel slot refuses Per channel; Tab, Enter and Escape');
+  const eachSlot = (await lvSlots()).find(s => s.parent === LEACH);
+  const lvBefore = JSON.stringify(await design(lv));
+  await lv.clickAt({ x: eachSlot.x + eachSlot.w / 2, y: eachSlot.y + eachSlot.h / 2 });
+  await lv.evaluate(settle);
+  check('a Per channel repeat\'s slot chosen: both repeats\' slots are pressed, they mean one place',
+    (await lvSlots()).filter(s => s.parent === LEACH).every(s => s.pressed === 'true') && (await lvSlots()).filter(s => s.pressed === 'true').length === 2, JSON.stringify(await lvSlots()));
+  const eachPart = await lv.evaluate(`(() => { const b = ${WR}.querySelector('[data-part="each"]'); const ids = (b.getAttribute('aria-describedby') ?? '').split(' ');
+    return { dis: b.getAttribute('aria-disabled'), native: b.disabled, why: ids.map(id => ${WR}.getElementById(id)?.textContent.trim()).filter(Boolean),
+      row: ${WR}.querySelector('[data-part="row"]').getAttribute('aria-disabled') }; })()`);
+  check('…the Per channel part is marked unavailable but stays a focusable button, its reason in its description; a Row is still offered',
+    eachPart.dis === 'true' && !eachPart.native && eachPart.why.includes('A Per channel block cannot go inside another Per channel block.') && eachPart.row === null, JSON.stringify(eachPart));
+  await clickPart(lv, 'each');
+  check('…pressed, it says why under the tile and adds nothing', (await text(lv, WR, '.refusal')) === 'A Per channel block cannot go inside another Per channel block.'
+    && JSON.stringify(await design(lv)) === lvBefore, await text(lv, WR, '.refusal'));
+  await clickPart(lv, 'room');
+  const lvD2 = await design(lv);
+  check('…while a Room added there goes into the block, once, without a channel',
+    JSON.stringify(kinds({ root: lvD2.root.children[2] })) === '["toggle:state","text:area"]' && lvD2.root.children[2].children.every(n => !('channel' in n)), JSON.stringify(lvD2.root.children[2]));
+  await click(lv, R, '.undo');
+  await lv.evaluate(`(() => { ${WR}.querySelector('.overlay').focus(); return 1; })()`);
+  await lv.key('Tab', 'Tab', 9);
+  await lv.evaluate(settle);
+  const tabbed = await lv.evaluate(`(() => { const a = ${DEEP}; return { slot: a?.classList.contains('slot') ?? false, name: a?.getAttribute('aria-label') ?? null }; })()`);
+  check('Tab from the tile reaches a slot, a button named for its place', tabbed.slot && tabbed.name === 'Add a new line', JSON.stringify(tabbed));
+  await lv.key('Enter', 'Enter', 13);
+  await lv.evaluate(settle);
+  check('…Enter chooses it', (await lvSlots()).find(s => s.parent === 'root')?.pressed === 'true', JSON.stringify(await lvSlots()));
+  const esc0 = await lv.evaluate('window.__docEsc');
+  await lv.key('Escape', 'Escape', 27);
+  await lv.evaluate(settle);
+  check('…Escape lets go of it, and the designer stays open with no prompt', (await lvSlots()).every(s => s.pressed === 'false')
+    && await lv.evaluate(`!!${D} && !${R}.querySelector('.prompt')`) && (await lv.evaluate('window.__docEsc')) === esc0, JSON.stringify(await lvSlots()));
+
+  section('layout view: a slot let go when its container changes; selecting a part lets go too');
+  await lv.clickAt(await (async () => { const s = (await lvSlots()).find(x => x.parent === LROW); return { x: s.x + s.w / 2, y: s.y + s.h / 2 }; })());
+  await lv.evaluate(settle);
+  await clickPart(lv, 'badge');
+  check('(a Label added at the Row\'s slot)', (await design(lv)).root.children[0].children.at(-1)?.type === 'badge');
+  await click(lv, R, '.undo');
+  await lv.evaluate(settle);
+  check('Undo takes the Label back out of the Row: the slot is let go', (await lvSlots()).every(s => s.pressed === 'false'), JSON.stringify(await lvSlots()));
+  await clickPart(lv, 'badge');
+  const lvD3 = await design(lv);
+  check('…and the next palette tap adds at the usual place (the end of the tile), not in the Row',
+    lvD3.root.children.at(-1)?.type === 'badge' && lvD3.root.children[0].children.length === 4, JSON.stringify(lvD3.root));
+  await click(lv, R, '.undo');
+  await lv.clickAt(await (async () => { const s = (await lvSlots()).find(x => x.parent === LGRID); return { x: s.x + s.w / 2, y: s.y + s.h / 2 }; })());
+  await lv.evaluate(settle);
+  await click(lv, WR, `.outline [data-path="${LROW}.children.0"]`);
+  check('selecting a part in the outline lets go of a chosen slot', (await lvSlots()).every(s => s.pressed === 'false'));
+
+  section('layout view: a colour picker dragged keeps the spacing; its change is one undo step with none in it');
+  await click(lv, WR, `.outline [data-path="${LROW}.children.3"]`);
+  const lvCol0 = JSON.stringify(await design(lv));
+  await lv.evaluate(`${SET}.querySelector('.colour[data-key="color"] [data-colour="custom"]').click()`);
+  await lv.evaluate(settle);
+  await lv.evaluate(`(async () => { const i = ${SET}.querySelector('#dz-set-color-pick');
+    for (let k = 0; k < 12; k++) { i.value = '#' + (0x203040 + k * 0x040302).toString(16).padStart(6, '0'); i.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 16)); }
+    i.value = '#ff8800'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await lv.evaluate(settle); await sleep(150); await lv.evaluate(settle);
+  const mid = await lv.evaluate(`(() => { const d = ${BCARD}._config.designs.__draft;
+    return { colour: d.root.children[0].children[3].style?.color ?? null, standIns: (JSON.stringify(d).match(/"text":"\\+"/g) ?? []).length, pad: d.root.children[0].style?.padding ?? null,
+      same: JSON.stringify(${D}._history.current()) === ${JSON.stringify(lvCol0)}, marks: ${WR}.querySelectorAll('.overlay .lm').length }; })()`);
+  check('mid-drag the tile draws the picked colour with the layout spacing and its marks, and nothing is in the history',
+    mid.colour === '#ff8800' && mid.standIns === 4 && mid.pad === 6 && mid.same && mid.marks === 5, JSON.stringify(mid));
+  await lv.evaluate(`(() => { ${SET}.querySelector('#dz-set-color-pick').dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await lv.evaluate(settle);
+  const lvCol1 = await design(lv);
+  check('…its change writes the colour once, with no spacing and no stand-in in the design',
+    lvCol1.root.children[0].children[3].style?.color === '#ff8800' && !('style' in lvCol1.root.children[0]) && !JSON.stringify(lvCol1).includes('"text":"+"'), JSON.stringify(lvCol1.root.children[0]));
+  await click(lv, R, '.undo');
+  check('…and one Undo takes it back', JSON.stringify(await design(lv)) === lvCol0);
+
+  section('layout view: a drag shows what fits, and a drop on a slot lands there');
+  const tileC = await centre(lv, `${WR}.querySelector('.tile-wrap')`);
+  let dragSaw = {};
+  const offTile = { x: tileC.l + tileC.w / 2, y: tileC.b + 120 };
+  await lv.drag(await centre(lv, `${WR}.querySelector('[data-part="each"]')`), offTile, { steps: 10, beforeRelease: async () => {
+    await lv.evaluate(settle);
+    dragSaw = await lv.evaluate(`({ each: [...${WR}.querySelectorAll('.lm[data-path="${LEACH}"]')].map(m => m.classList.contains('refuses')),
+      row: ${WR}.querySelector('.lm[data-path="${LROW}"]').classList.contains('refuses') })`);
+  } });
+  await lv.evaluate(settle);
+  check('dragging Per channel dims both repeats of the Per channel block (it cannot go there) and not the Row',
+    JSON.stringify(dragSaw.each) === '[true,true]' && dragSaw.row === false, JSON.stringify(dragSaw));
+  const gridSlot = (await lvSlots()).find(s => s.parent === LGRID);
+  let stack = {};
+  await lv.drag(await centre(lv, `${WR}.querySelector('[data-part="room"]')`), { x: gridSlot.x + gridSlot.w / 2, y: gridSlot.y + gridSlot.h / 2 }, { steps: 12, beforeRelease: async () => {
+    await lv.evaluate(settle);
+    // The marker takes no pointer, so elementsFromPoint skips it: let it take
+    // one for the read, then put it back. What is painted on top comes first.
+    stack = await lv.evaluate(`(() => { const w = ${WR}; const m = w.querySelector('.overlay .marker'); if (!m) return { marker: false };
+      const r = m.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      m.style.pointerEvents = 'auto'; const at = w.elementsFromPoint(x, y); m.style.pointerEvents = '';
+      const slot = at.findIndex(e => e.classList?.contains('slot')); return { marker: true, mi: at.indexOf(m), slot,
+        slotParent: slot >= 0 ? at[slot].dataset.parent : null }; })()`);
+  } });
+  await lv.evaluate(settle);
+  check('the amber drop marker on the Grid\'s slot draws above that slot, not under it',
+    stack.marker && stack.slot >= 0 && stack.slotParent === LGRID && stack.mi >= 0 && stack.mi < stack.slot, JSON.stringify(stack));
+  check('a Room dropped on the Grid\'s slot lands at the Grid\'s end', JSON.stringify(kinds({ root: (await design(lv)).root.children[1] })) === '["value:power","text:area"]',
+    JSON.stringify((await design(lv)).root.children[1]));
+  await click(lv, R, '.undo');
+  await lv.evaluate(`${WR}.querySelector('#dz-layout').click()`);
+  await lv.evaluate(settle); await sleep(150); await lv.evaluate(settle);
+  const offNow = await lv.evaluate(`({ lm: ${WR}.querySelectorAll('.lm, .slot').length, note: !!${WR}.querySelector('.layout-note'),
+    same: JSON.stringify(${BCARD}._config.designs.__draft) === JSON.stringify(${WB}.design), stored: localStorage.getItem('${LAYOUT_KEY}') })`);
+  check('the switch turned off: no marks, no line, the tile draws the design as it is, and the choice is remembered',
+    offNow.lm === 0 && !offNow.note && offNow.same && offNow.stored === '0', JSON.stringify(offNow));
+  let offDrag = {};
+  await lv.drag(await centre(lv, `${WR}.querySelector('[data-part="name"]')`), offTile, { steps: 10, beforeRelease: async () => {
+    await lv.evaluate(settle);
+    offDrag = await lv.evaluate(`({ lm: ${WR}.querySelectorAll('.overlay .lm').length, slots: ${WR}.querySelectorAll('.overlay .slot').length,
+      same: JSON.stringify(${BCARD}._config.designs.__draft) === JSON.stringify(${WB}.design) })`);
+  } });
+  await lv.evaluate(settle);
+  check('…but during a drag the outlines and slots show, with no spacing added', offDrag.lm === 5 && offDrag.slots === 5 && offDrag.same, JSON.stringify(offDrag));
+  check('…and go again when it ends', (await lv.evaluate(`${WR}.querySelectorAll('.lm, .slot').length`)) === 0);
+
+  section('layout view: the choice survives closing and reopening; a forced close stores no spacing');
+  await click(lv, R, '.close');
+  if (await lv.evaluate(`!!${D}?.shadowRoot.querySelector('.prompt')`)) await click(lv, R, '.prompt .discard');
+  await lv.evaluate(settle);
+  await openDesigner(lv);
+  await openLv(lv, '.mine');
+  check('reopened, "Show layout" is still off', await lv.evaluate(`!${WR}.querySelector('#dz-layout').checked && !${WR}.querySelector('.lm, .slot')`));
+  await lv.evaluate(`${WR}.querySelector('#dz-layout').click()`);
+  await lv.evaluate(settle); await sleep(150); await lv.evaluate(settle);
+  check('…turned on again, it is remembered on', await lv.evaluate(`${WR}.querySelector('#dz-layout').checked && localStorage.getItem('${LAYOUT_KEY}') === '1'
+    && ${WR}.querySelectorAll('.overlay .slot').length === 5`));
+  check('(the reopened design is the one saved with the view on)', JSON.stringify(await design(lv)) === on1);
+  const rootSlot = (await lvSlots()).find(s => s.parent === 'root');
+  await lv.clickAt({ x: rootSlot.x + rootSlot.w / 2, y: rootSlot.y + rootSlot.h / 2 });
+  await lv.evaluate(settle);
+  await clickPart(lv, 'name');
+  await lv.evaluate('(() => { window.__ed.remove(); return 1; })()');
+  await sleep(400);
+  const on3 = await storedOf(lv);
+  check('a forced close with the view on stores the same JSON as with it off', on3 === off3 && !on3.includes('"text":"+"'), JSON.stringify([on3, off3]));
+  check('nothing on this page made a service call', (await actuations(lv)).length === 0, JSON.stringify(await actuations(lv)));
+  check('no uncaught exception on the page', lv.errors.length === 0, JSON.stringify(lv.errors));
+  await lv.close();
+
+  section('layout view on a new design at 1280 × 800, as a person first sees it');
+  const ld = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'unset');
+  await openDesigner(ld);
+  await click(ld, R, '.new-design');
+  await setInput(ld, R, '#dz-new-name', 'Eldhús rofi');
+  await click(ld, R, '.pill[data-kind="relay"]');
+  await click(ld, R, '.create');
+  await sleep(300); await ld.evaluate(settle);
+  await click(ld, WR, `.outline [data-path="${L}"]`);
+  await ld.clickAt(await centre(ld, `${WR}.querySelector('[data-part="value-power"]')`));
+  await ld.evaluate(settle); await sleep(200); await ld.evaluate(settle);
+  const ldS = await ld.evaluate(`(() => { const w = ${WR}; const st = w.querySelector('.stage');
+    return { on: w.querySelector('#dz-layout').checked, marks: [...w.querySelectorAll('.lm')].map(m => m.textContent.trim()), slots: w.querySelectorAll('.slot').length,
+      over: st.scrollWidth - st.clientWidth, line: JSON.stringify(${WB}.design.root.children[0].children.map(c => c.type)) }; })()`);
+  check('a new design opens with the layout view on: the tile\'s Column and the line\'s Row outlined, a slot for each, nothing scrolls sideways',
+    ldS.on && JSON.stringify(ldS.marks) === '["Column","Row"]' && ldS.slots === 2 && ldS.over <= 0 && ldS.line === '["text","toggle","value"]', JSON.stringify(ldS));
+  if (LAYOUT_SHOT) { await ld.evaluate(settle); await ld.shot(LAYOUT_SHOT.replace('{v}', '')); console.log(`(layout screenshot saved to ${LAYOUT_SHOT.replace('{v}', '')})`); }
+
+  section('layout view: a fresh Row filled through its slot; a slot let go by an undo that brings back another Row at its path');
+  const ldPart = async (id) => { await ld.clickAt(await centre(ld, `${WR}.querySelector('[data-part="${id}"]')`)); await ld.evaluate(settle); await sleep(100); await ld.evaluate(settle); };
+  const ldSlot = async (parent) => { await ld.clickAt(await centre(ld, `${WR}.querySelector('.slot[data-parent="${parent}"]')`)); await ld.evaluate(settle); };
+  const pressedSlots = () => ld.evaluate(`[...${WR}.querySelectorAll('.overlay .slot[aria-pressed="true"]')].map(b => b.dataset.parent + '@' + b.dataset.index)`);
+  await click(ld, WR, '.outline [data-path="root"]');
+  await ldPart('row');
+  check('(a fresh Row at the end of the tile, holding only the placeholder)', JSON.stringify((await design(ld)).root.children[1]?.children) === '[{"type":"spacer"}]',
+    JSON.stringify((await design(ld)).root));
+  await ldSlot('root.children.1');
+  await ldPart('value-energy');
+  const fr1 = await design(ld);
+  check('its slot tapped, then one part: the Row holds that part, the placeholder gone',
+    JSON.stringify(kinds({ root: fr1.root.children[1] })) === '["value:energy"]', JSON.stringify(fr1.root.children[1]));
+  check('…the slot is still chosen, now after it', JSON.stringify(await pressedSlots()) === '["root.children.1@1"]', JSON.stringify(await pressedSlots()));
+  await ldPart('room');
+  check('…and a second tap lands after the first', JSON.stringify(kinds({ root: (await design(ld)).root.children[1] })) === '["value:energy","text:area"]',
+    JSON.stringify((await design(ld)).root.children[1]));
+  await ldPart('badge');
+  const two = await design(ld);
+  check('(two Rows of three parts each)', two.root.children.length === 2 && two.root.children.every(c => c.type === 'row' && c.children.length === 3), JSON.stringify(two.root));
+  await click(ld, WR, '.outline [data-path="root.children.0"]');
+  await click(ld, WR, '.outline .moves [data-dir="remove"]');
+  await ld.evaluate(settle);
+  check('(the first Row removed: the second is now at its path)', JSON.stringify(kinds({ root: (await design(ld)).root.children[0] })) === '["value:energy","text:area","badge"]',
+    JSON.stringify((await design(ld)).root));
+  await ldSlot('root.children.0');
+  check('(its slot chosen)', JSON.stringify(await pressedSlots()) === '["root.children.0@3"]', JSON.stringify(await pressedSlots()));
+  await click(ld, R, '.undo');
+  await ld.evaluate(settle);
+  check('Undo brings the first Row back at that path, the same size: the slot is let go', (await pressedSlots()).length === 0
+    && JSON.stringify(kinds({ root: (await design(ld)).root.children[0] })) === '["text:name","toggle:state","value:power"]', JSON.stringify(await pressedSlots()));
+  await ldPart('name');
+  const after = await design(ld);
+  check('…and the next palette tap goes where it goes with no slot (the end of the tile), not into the first Row',
+    after.root.children.length === 3 && after.root.children[2]?.type === 'text' && after.root.children[2]?.source === 'name'
+    && after.root.children[0].children.length === 3 && after.root.children[1].children.length === 3,
+    JSON.stringify(after.root));
+  check('nothing on this page made a service call', (await actuations(ld)).length === 0);
+  await ld.close();
+
+  section('layout view on a phone (412 × 915, touch): 24 px slots, within the screen, none over another, and a tapped slot');
+  const lp2 = await newPage('dist', CONFIG, [412, 915], false, 'module', 'unset');
+  await lp2.phone();
+  await openDesigner(lp2);
+  await click(lp2, R, '.new-design');
+  await setInput(lp2, R, '#dz-new-name', 'Rofi');
+  await click(lp2, R, '.pill[data-kind="relay"]');
+  await click(lp2, R, '.create');
+  await sleep(300); await lp2.evaluate(settle);
+  const tap2 = async (id) => { await lp2.touch.tap(await centre(lp2, `${WR}.querySelector('[data-part="${id}"]')`)); await lp2.evaluate(settle); };
+  await tap2('row');
+  await tap2('value-power');
+  await tap2('value-energy');
+  await sleep(200); await lp2.evaluate(settle);
+  const ph = await lp2.evaluate(`(() => { const w = ${WR}; const st = w.querySelector('.stage');
+    const slots = [...w.querySelectorAll('.slot')].map(b => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, p: b.dataset.parent }; });
+    const pk = w.querySelector('.picker').getBoundingClientRect(); const sw = w.querySelector('.layout-switch').getBoundingClientRect();
+    return { on: w.querySelector('#dz-layout').checked, slots, vw: innerWidth, doc: document.documentElement.scrollWidth, stage: st.scrollWidth - st.clientWidth,
+      wbRight: ${WB}.getBoundingClientRect().right, tileRight: w.querySelector('.tile-wrap').getBoundingClientRect().right,
+      switchIn: sw.right <= innerWidth && sw.width > 0, pickerRight: pk.right,
+      pad: [${BCARD}._config.designs.__draft.root.style?.padding, ${BCARD}._config.designs.__draft.root.children[1].style?.padding] }; })()`);
+  check('the switch is on and fits the picker line within the screen', ph.on && ph.switchIn && ph.pickerRight <= ph.vw + 0.5, JSON.stringify(ph));
+  check('the phone\'s drawing copy pads its containers by 4 px, not 6', JSON.stringify(ph.pad) === '[4,4]', JSON.stringify(ph.pad));
+  check('every slot is 24 px across (its short side), and within the screen', ph.slots.length === 3
+    && ph.slots.every(s => s.w >= 24 && s.h >= 24 && Math.min(s.w, s.h) <= 24.5 && s.l >= 0 && s.r <= ph.vw + 0.5), JSON.stringify(ph.slots));
+  const cross = (a, b) => Math.min(Math.min(a.r, b.r) - Math.max(a.l, b.l), Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  const slotPairs = ph.slots.flatMap((a, i) => ph.slots.slice(i + 1).map(b => cross(a, b)));
+  check('…and no two slots overlap', slotPairs.every(o => o <= 0), JSON.stringify({ slotPairs, slots: ph.slots }));
+  check('…and nothing is wider than the screen', ph.doc <= ph.vw && ph.stage <= 0 && ph.wbRight <= ph.vw + 0.5 && ph.tileRight <= ph.vw + 0.5, JSON.stringify(ph));
+  if (LAYOUT_SHOT) { await lp2.evaluate(settle); await lp2.shot(LAYOUT_SHOT.replace('{v}', '-phone')); console.log(`(phone layout screenshot saved to ${LAYOUT_SHOT.replace('{v}', '-phone')})`); }
+  const row2 = await centre(lp2, `${WR}.querySelector('.slot[data-parent="root.children.1"]')`);
+  await lp2.touch.tap(row2);
+  await lp2.evaluate(settle);
+  check('a tap on the Row\'s slot chooses it, and Parts stays shown', await lp2.evaluate(`${WR}.querySelector('.slot[data-parent="root.children.1"]').getAttribute('aria-pressed') === 'true'
+    && ${WR}.querySelector('.palette').getClientRects().length > 0`));
+  await tap2('room');
+  check('…then a tap on Room adds it at the end of that Row', JSON.stringify(kinds({ root: (await design(lp2)).root.children[1] })) === '["value:power","value:energy","text:area"]',
+    JSON.stringify((await design(lp2)).root.children[1]));
+  check('nothing on this page made a service call', (await actuations(lp2)).length === 0);
+  check('no uncaught exception on the page', lp2.errors.length === 0, JSON.stringify(lp2.errors));
+  await lp2.close();
+
+  section('layout view on a phone, a nested design (Row > Column > Row of two values): the slots leave the values clear');
+  const nest = { name: 'Hreiður', applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', children: [{ type: 'text', source: 'name' },
+      { type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }] },
+      { type: 'toggle', role: 'state' }] }] } };
+  const ln = await newPage('dist', { ...CONFIG, designs: { hreidur: nest } }, [412, 915], false, 'module', 'unset');
+  await ln.phone();
+  await openDesigner(ln);
+  await click(ln, R, '.dash .row[data-id="hreidur"] .open'); await sleep(300); await ln.evaluate(settle); await sleep(200); await ln.evaluate(settle);
+  const nm = await ln.evaluate(`(() => { const w = ${WR}; const d = ${WB}.design;
+    const at = (p) => p.split('.').reduce((n, k) => n?.[k], { root: d.root });
+    const box = (r) => ({ l: r.x, r: r.x + r.width, t: r.y, b: r.y + r.height });
+    const values = ${BCARD}.designRects().filter(x => at(x.path)?.type === 'value').map(x => ({ p: x.path, ...box(x.rect) }));
+    const slots = [...w.querySelectorAll('.slot')].map(b => { const r = b.getBoundingClientRect(); return { p: b.dataset.parent, l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+    return { values, slots, vw: innerWidth }; })()`);
+  const over = nm.slots.flatMap(sl => nm.values.map(v => ({ slot: sl.p, value: v.p, by: Math.round(cross(sl, v) * 10) / 10 })));
+  check('(a slot for each of the four containers, both values drawn)', nm.slots.length === 4 && nm.values.length === 2, JSON.stringify(nm));
+  check('no slot covers a value by more than 2 px', over.every(o => o.by <= 2), JSON.stringify(over.filter(o => o.by > 0)));
+  const nPairs = nm.slots.flatMap((a, i) => nm.slots.slice(i + 1).map(b => cross(a, b)));
+  check('…none overlaps another, and all are within the screen', nPairs.every(o => o <= 0) && nm.slots.every(s => s.l >= 0 && s.r <= nm.vw + 0.5),
+    JSON.stringify({ nPairs, slots: nm.slots }));
+  check('nothing on this page made a service call', (await actuations(ln)).length === 0);
+  check('no uncaught exception on the page', ln.errors.length === 0, JSON.stringify(ln.errors));
+  await ln.close();
+  }
 } finally {
   browser.close();
   srv.close();

@@ -84,6 +84,24 @@ cannot collide with another card loaded the same way.
   where the part goes ("Move Name out of Row"). A button whose move cannot be
   made is greyed out but stays in the Tab order; pressing it says why. A
   container a move leaves empty goes in the same step, and each move is one undo.
+- **Show layout.** A checkbox beside the workbench's device picker, on unless
+  this browser remembers it off. It outlines every Row, Column, Grid and Per
+  channel block on the workbench tile, labelled on its edge (*Row*, *Column*,
+  *Grid · 2*, *Per channel*), and puts a dashed **+** where the next part can
+  go: the end of a Row, the bottom of a Column, the next cell of a Grid, a new
+  line at the bottom of the tile, and in each channel of a Per channel block,
+  named for its place ("Add at the end of Row", "Add a new line", "…, each
+  channel"). The workbench draws the parts a little apart to make room, and
+  says so: "Layout view adds space between parts. Preview shows the real tile."
+  Only the workbench's drawing is spaced: the design, its undo steps, Save,
+  Publish and a forced close never carry it. A **+** pressed, or reached with
+  Tab after the tile and chosen with Enter, takes the parts tapped in Parts next,
+  in order; a part it cannot take (Per channel inside a Per channel block) is
+  greyed out, stays in the Tab order and says why when pressed. Selecting a
+  part, Escape, or a change to that container (an undo, a remove, a move) lets
+  go of it. A part dragged onto a **+** lands there. During a drag the outlines
+  and **+** show even with the checkbox off, and a container that cannot take
+  the part is dimmed. On a phone each **+** is at least 40 px.
 - **On a phone.** Below 700 px wide, or below 500 px tall (a phone on its side;
   a keyboard that shrinks the page does not count, and the layout never switches
   on height while you type in a field),

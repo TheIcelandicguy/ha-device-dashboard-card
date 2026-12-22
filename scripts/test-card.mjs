@@ -5946,6 +5946,165 @@ try {
     eq('…and every other text colour a rule sets is one of the checked tokens', used.filter(t => !texts.includes(t)), []);
   }
 
+  // ── layout view: marks, slots and the spaced-out draft ────────────────────
+  console.log('\nbench-model — layout view');
+  {
+    const R = (x, y, width, height) => ({ x, y, width, height });
+    const tile = R(0, 0, 300, 200);
+    const d = {
+      root: { type: 'column', children: [
+        { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+        { type: 'grid', columns: 2, children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }, { type: 'value', role: 'humidity' }] },
+        { type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }] },
+        { type: 'row', children: [{ type: 'spacer' }] },
+      ] },
+    };
+    const rects = [
+      { path: 'root', rect: R(0, 0, 300, 150) },
+      { path: 'root.children.0', rect: R(0, 0, 300, 30) },
+      { path: 'root.children.1', rect: R(0, 40, 300, 60) },
+      { path: 'root.children.1.children.0', rect: R(0, 40, 150, 20) },
+      { path: 'root.children.1.children.1', rect: R(150, 40, 150, 20) },
+      { path: 'root.children.1.children.2', rect: R(0, 70, 150, 20) },
+      { path: 'root.children.2', rect: R(0, 100, 100, 40) },
+      { path: 'root.children.2', rect: R(100, 100, 100, 40) },
+      { path: 'root.children.2', rect: R(200, 100, 100, 40) },
+      { path: 'root.children.3', rect: R(10, 145, 0, 0) },
+    ];
+    const { marks, slots } = bm.layoutMarks(d, rects, tile);
+    eq('marks: labels by container, depth by nesting, the root first',
+      marks.map(m => [m.path, m.label, m.depth]), [
+        ['root', 'Column', 0], ['root.children.0', 'Row', 1], ['root.children.1', 'Grid · 2', 1],
+        ['root.children.2', 'Per channel', 1], ['root.children.2', 'Per channel', 1], ['root.children.2', 'Per channel', 1],
+        ['root.children.3', 'Row', 1]]);
+    eq('slots: one per container rect, with parent and the gap at the end',
+      slots.map(sl => [sl.parent, sl.index]), [
+        ['root', 4], ['root.children.0', 2], ['root.children.1', 3],
+        ['root.children.2', 1], ['root.children.2', 1], ['root.children.2', 1], ['root.children.3', 0]]);
+    eq('the root\'s slot spans the tile at the bottom, "Add a new line"', [slots[0].rect, slots[0].label, slots[0].each],
+      [R(0, 176, 300, 24), 'Add a new line', false]);
+    eq('a row\'s slot is at its right end, over its height', [slots[1].rect, slots[1].label], [R(276, 0, 24, 30), 'Add at the end of Row']);
+    eq('a grid with a free cell: the next cell, on the last line', [slots[2].rect, slots[2].label],
+      [R(150, 70, 150, 20), 'Add at the end of Grid · 2']);
+    eq('three repeats: three slots, one meaning, each channel', slots.slice(3, 6).map(sl => [sl.parent, sl.index, sl.each, sl.label]), [
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel'],
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel'],
+      ['root.children.2', 1, true, 'Add at the end of Per channel, each channel']]);
+    eq('…each along its own repeat\'s bottom', slots.slice(3, 6).map(sl => sl.rect.x), [0, 100, 200]);
+    eq('a container holding only the placeholder: its grown 24 px box, index 0', slots[6].rect, R(-2, 133, 24, 24));
+    const full = { root: { type: 'column', children: [{ type: 'grid', columns: 2, children: [
+      { type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }] } };
+    const g = bm.layoutMarks(full, [{ path: 'root.children.0', rect: R(0, 0, 200, 40) }], tile).slots[0];
+    eq('a grid whose last line is full: the start of a new line', [g.index, g.rect], [2, R(0, 16, 200, 24)]);
+    const col = bm.layoutMarks(d, [{ path: 'root.children.0', rect: R(0, 0, 100, 60) }], tile).slots[0];
+    eq('(a Row\'s slot never reaches past its own rect)', col.rect.x + col.rect.width, 100);
+    {
+      // The card lays the slot out: rects under each stand-in's path.
+      const withIn = [...rects.filter(r => r.path !== 'root.children.3'), { path: 'root.children.3', rect: R(10, 145, 14, 14) },
+        { path: 'root.children.4', rect: R(0, 130, 40, 10) },
+        { path: 'root.children.0.children.2', rect: R(250, 4, 40, 22) },
+        { path: 'root.children.2.children.1', rect: R(5, 125, 30, 12) },
+        { path: 'root.children.2.children.1', rect: R(105, 125, 30, 12) },
+        { path: 'root.children.2.children.1', rect: R(205, 125, 30, 12) },
+        { path: 'root.children.3.children.1', rect: R(12, 146, 10, 10) }];
+      const r2 = bm.layoutMarks(d, withIn, tile);
+      eq('a slot is its stand-in\'s rect: the root\'s widened to the tile, a row\'s as drawn, a short one grown to 24 px',
+        [r2.slots[0].rect, r2.slots[1].rect], [R(0, 123, 300, 24), R(250, 3, 40, 24)]);
+      eq('three repeats: each takes the stand-in rect inside its own repeat', r2.slots.slice(3, 6).map(sl => sl.rect.x), [5, 105, 205]);
+      eq('…and the empty container: stand-in rect grown, index still 0', [r2.slots[6].rect, r2.slots[6].index], [R(5, 139, 24, 24), 0]);
+      eq('a stand-in\'s own rect gives neither mark nor slot', r2.marks.length + r2.slots.length, 14);
+      // The same rects with the stand-ins taken out: the slots go back to the
+      // geometry ones (`slots`, from `rects`), but for the empty Row, whose own
+      // rect was drawn 14 px here instead of 0.
+      const bare = bm.layoutMarks(d, withIn.filter(r => !bm.isSlotStandIn(d, r.path)), tile);
+      eq('without the stand-in rects the slots are the geometry ones again', bare.slots.slice(0, 6), slots.slice(0, 6));
+      eq('…and the empty Row\'s is its own rect grown, as with no stand-in', [bare.slots[6].index, bare.slots[6].rect], [0, R(5, 140, 24, 24)]);
+    }
+    eq('a leaf rect gives neither mark nor slot', bm.layoutMarks(d, [{ path: 'root.children.0.children.0', rect: R(0, 0, 10, 10) }], tile),
+      { marks: [], slots: [] });
+
+    // layoutDraft
+    const before = JSON.parse(JSON.stringify(d));
+    const ld = bm.layoutDraft(d);
+    ok('…which passes the validator', dv.validateDesign(ld).ok);
+    eq('layoutDraft leaves its input as it was', d, before);
+    const stand = bm.SLOT_STAND_IN;
+    const shape = (n) => [n.type, (n.children ?? []).map(shape)];
+    const strip = (n) => ({ ...n, ...(n.children ? { children: n.children.filter(c => c !== undefined && !(c.type === 'badge' && c.text === '+')).map(strip) } : {}) });
+    eq('…keeps the tree\'s shape, plus a stand-in at the end of every container', shape(ld.root), [
+      'column', [['row', [['text', []], ['toggle', []], ['badge', []]]],
+        ['grid', [['value', []], ['value', []], ['value', []], ['badge', []]]],
+        ['each', [['value', []], ['badge', []]]],
+        ['row', [['spacer', []], ['badge', []]]], ['badge', []]]]);
+    eq('the stand-in is a "+" badge, with no channel', [stand, ld.root.children[2].children[1]], [{ type: 'badge', text: '+' }, { type: 'badge', text: '+' }]);
+    eq('real nodes keep their indices: the real paths hold the same parts', ld.root.children[1].children.slice(0, 3), d.root.children[1].children);
+    eq('(taking the stand-ins off gives the design, spaced out)', strip(bm.layoutDraft(d).root).children[2].children, d.root.children[2].children);
+    ok('(a stand-in alone validates in a row, a grid, an each and the root)',
+      dv.validateDesign({ root: { type: 'column', children: [{ type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }, stand] },
+        { type: 'grid', columns: 2, children: [stand] }, { type: 'row', children: [{ type: 'spacer' }, stand] }, stand] } }).ok);
+    const flat = (n) => ({ root: { type: 'column', children: Array.from({ length: n }, () => ({ type: 'spacer', style: { grow: 1 } })) } });
+    let most = 1; while (dv.validateDesign(flat(most + 1)).ok) most++;
+    const cap = flat(most);
+    ok('(the cap design itself validates)', dv.validateDesign(cap).ok);
+    const capDraft = bm.layoutDraft(cap);
+    eq('over the node cap with stand-ins: the padded copy without them', [capDraft.root.children.length, capDraft.root.style], [most, { padding: 6, gap: 6 }]);
+    ok('…and that validates', dv.validateDesign(capDraft).ok);
+    ok('draftHasStandIns: yes for the draft, no at the cap, no for the design itself',
+      bm.draftHasStandIns(d, ld) && !bm.draftHasStandIns(cap, capDraft) && !bm.draftHasStandIns(d, d));
+    ok('a design that is already invalid comes back as it is', (() => { const bad = { root: { type: 'nope' } }; return bm.layoutDraft(bad) === bad; })());
+    ok('isSlotStandIn: the gap at the end of a container only', bm.isSlotStandIn(d, 'root.children.4') && bm.isSlotStandIn(d, 'root.children.0.children.2')
+      && !bm.isSlotStandIn(d, 'root.children.0') && !bm.isSlotStandIn(d, 'root.children.5') && !bm.isSlotStandIn(d, 'root.children.0.children.0.children.0')
+      && !bm.isSlotStandIn(d, 'root') && !bm.isSlotStandIn(undefined, 'root.children.4'));
+    eq('every container has at least the padding and gap; leaves are untouched',
+      [ld.root.style, ld.root.children[2].style, ld.root.children[0].children[0]],
+      [{ padding: 6, gap: 6 }, { padding: 6, gap: 6 }, { type: 'text', source: 'name' }]);
+    const big = bm.layoutDraft({ root: { type: 'column', style: { padding: 12, gap: 2, color: 'accent' }, children: [{ type: 'spacer' }] } });
+    eq('a larger padding stays, a smaller gap is raised, other style is kept', big.root.style, { padding: 12, gap: 6, color: 'accent' });
+    eq('the constants: 6 px, and 4 px on the phone layout', [bm.LAYOUT_PAD, bm.LAYOUT_GAP, bm.LAYOUT_PAD_NARROW, bm.LAYOUT_GAP_NARROW], [6, 6, 4, 4]);
+    const nd = bm.layoutDraft(d, bm.LAYOUT_PAD_NARROW, bm.LAYOUT_GAP_NARROW);
+    eq('given 4 and 4, every container is spaced by 4, with the same stand-ins', [nd.root.style, nd.root.children[1].style, shape(nd.root)],
+      [{ padding: 4, gap: 4 }, { padding: 4, gap: 4 }, shape(ld.root)]);
+    eq('…and a larger spacing of its own still stays', bm.layoutDraft({ root: { type: 'column', style: { padding: 5, gap: 2 }, children: [{ type: 'spacer' }] } }, 4, 4).root.style,
+      { padding: 5, gap: 4 });
+
+    // slotStillThere / slotAfterAdd / slotRefusal
+    ok('slotStillThere: a container and a gap in it', bm.slotStillThere(d, { parent: 'root.children.0', index: 2 })
+      && !bm.slotStillThere(d, { parent: 'root.children.0', index: 3 }));
+    const gone = bm.deletePart(d, 'root.children.0');
+    ok('…not after its container is removed, nor when the path is now a leaf',
+      gone.ok && !bm.slotStillThere(gone.design, { parent: 'root.children.3', index: 1 })
+        && !bm.slotStillThere(d, { parent: 'root.children.0.children.0', index: 0 }));
+    ok('…not for a path that is not there', !bm.slotStillThere(d, { parent: 'root.children.9', index: 0 }));
+    const emptyRow = { root: { type: 'column', children: [{ type: 'row', children: [{ type: 'spacer' }] }] } };
+    const added = bm.insertPart(emptyRow, 'root.children.0', 0, { type: 'value', role: 'power' });
+    eq('into an empty container the part replaces the placeholder', added.ok && added.design.root.children[0].children, [{ type: 'value', role: 'power' }]);
+    eq('slotAfterAdd: the next index is 1', bm.slotAfterAdd(added.design, { parent: 'root.children.0', index: 0 }, added.path),
+      { parent: 'root.children.0', index: 1 });
+    const more = bm.insertPart(added.design, 'root.children.0', 1, { type: 'value', role: 'energy' });
+    eq('…and then 2', bm.slotAfterAdd(more.design, { parent: 'root.children.0', index: 1 }, more.path), { parent: 'root.children.0', index: 2 });
+
+    const block = { type: 'each', of: 'channels', children: [{ type: 'spacer' }] };
+    const inEach = { parent: 'root.children.2', index: 1 };
+    const refusal = 'A Per channel block cannot go inside another Per channel block.';
+    eq('slotRefusal: a Per channel block into a Per channel block', bm.slotRefusal(d, inEach, block), refusal);
+    eq('…a Row holding one', bm.slotRefusal(d, inEach, { type: 'row', children: [block] }), refusal);
+    eq('…a plain value fits', bm.slotRefusal(d, inEach, { type: 'value', role: 'power' }), undefined);
+    eq('…a Per channel block into a Row fits', bm.slotRefusal(d, { parent: 'root.children.0', index: 0 }, block), undefined);
+
+    // readLayoutView / writeLayoutView: the switch remembered in this browser
+    const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), m }; };
+    const st = mem();
+    ok('nothing remembered: on', bm.readLayoutView(st) === true);
+    bm.writeLayoutView(st, false);
+    ok('turned off: remembered off, under its key', bm.readLayoutView(st) === false && st.m.get(bm.LAYOUT_VIEW_KEY) === '0');
+    bm.writeLayoutView(st, true);
+    ok('turned on again: remembered on', bm.readLayoutView(st) === true && st.m.get(bm.LAYOUT_VIEW_KEY) === '1');
+    const broken = { getItem: () => { throw new Error('no storage'); }, setItem: () => { throw new Error('no storage'); } };
+    ok('a storage that cannot be read: on, and no error', bm.readLayoutView(broken) === true);
+    ok('…nor written: no error', (() => { bm.writeLayoutView(broken, false); return true; })());
+    ok('no storage at all: on', bm.readLayoutView(undefined) === true);
+  }
+
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

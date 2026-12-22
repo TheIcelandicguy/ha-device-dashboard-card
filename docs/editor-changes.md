@@ -11,6 +11,48 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: Show layout
+
+Two pairs from `npm run check:designer`, same viewport and the same design in
+each pair: a new relay design with Power value added to its line at
+1280 × 800 (before: `--shot`; after: `--layout-shot`, `{v}` empty), and on a
+phone (412 × 915) a Simple design given a Row, Power value and Energy value
+(before: `--phone-shot`; after: `--layout-shot`'s `-phone` file). The befores
+were captured before the change.
+
+**What to look at:**
+
+- **The switch.** *Show layout*, a checkbox after the device picker, on. The
+  picker itself and the tile have not moved.
+- **The outlines.** A dashed outline round the tile's own column (*Column*) and
+  each Row, each with its name in a small box on its top edge — on the left for
+  the tile's column, on the right for a container inside it, so nested names do
+  not sit on each other. A deeper container gets another shade.
+- **The slots.** A dashed **+** at the end of each Row and a full-width one at
+  the bottom of the tile (*Add a new line*). The parts are drawn a little apart
+  to make room: the tile is taller than before, and the line under it says so
+  ("Layout view adds space between parts. Preview shows the real tile.").
+  The preview is unchanged — compare its tiles with the workbench's.
+- **What sits under a slot.** The card draws a small "+" label where each slot
+  goes, which is what makes it take up room. The slot button is opaque and
+  covers it, so only the button's own **+** shows.
+- **On the phone** each slot is 24 px, as on a computer, and grows into the
+  room after the last part rather than over it, so the first line's **+** sits
+  just past the switch, still on the tile. The parts are spaced by 4 px there
+  instead of 6. (Slots were 40 px at first; on a nested design they covered
+  the values beside them and each other.)
+- Not in the shots: a pressed **+** turns teal and solid, and Parts then adds
+  there; the Per channel part goes grey while a slot inside a Per channel block
+  is chosen. During a drag the outlines show even with the checkbox off, and a
+  container that cannot take the part is darkened.
+
+| Before | After |
+|---|---|
+| ![The workbench at 1280, before](images/editor/unreleased-designer-layout-view-before.png) | ![The workbench with Show layout on: outlines, labels and + slots](images/editor/unreleased-designer-layout-view-after.png) |
+| ![The phone's tile, before](images/editor/unreleased-designer-layout-view-phone-before.png) | ![The phone's tile with Show layout on: 24 px slots](images/editor/unreleased-designer-layout-view-phone-after.png) |
+
+---
+
 ## Unreleased — the tile designer: Remove without a keyboard, a list that fits a phone, a caption that names its tile
 
 Four pairs from `npm run check:designer`: the design list on a phone

@@ -32,7 +32,7 @@ import type {
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
-import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -991,4 +991,225 @@ export function previewConfig(config: Config | undefined, deviceIds: string[], d
     design: DRAFT_ONE_ID,
     ...(first === undefined ? {} : { device_styles: { ...styles, [first]: { ...objectOr(styles[first]), design: DRAFT_ID } } }),
   } as unknown as Config;
+}
+
+// ── layout view ─────────────────────────────────────────────────────────────
+
+/** The least padding and gap, px, the layout view draws every container with. */
+export const LAYOUT_PAD = 6;
+export const LAYOUT_GAP = 6;
+/** …and on the phone layout, where a 412 px tile has less room to give. */
+export const LAYOUT_PAD_NARROW = 4;
+export const LAYOUT_GAP_NARROW = 4;
+
+/** The validator's range for a style's `gap` and `padding`. */
+const SPACING_MAX = 32;
+
+/** The thickness, px, of an add-here slot along its container's main axis. */
+const SLOT_SIZE = 24;
+
+const raised = (current: number | undefined, least: number): number =>
+  Math.min(SPACING_MAX, Math.max(current ?? 0, least));
+
+/** What the layout view's draft appends to every container, so the card lays
+ *  out the add-here slot where the next part would really be drawn. */
+export const SLOT_STAND_IN: DesignNode = { type: 'badge', text: '+' };
+
+/**
+ * A copy of `design` for drawing the layout view: every row, column, grid and
+ * Per channel block has a `padding` and a `gap` of at least `pad` / `gap`
+ * (`LAYOUT_PAD` / `LAYOUT_GAP` unless given; a larger one stays) and ends with one `SLOT_STAND_IN`. Existing
+ * children keep their indices, so every real path is unchanged; the stand-in's
+ * is the container's path with its own child count. Should the result not
+ * validate (the node cap), the padded copy alone is returned, and if that does
+ * not either, the design itself. Only for drawing: never stored.
+ */
+export function layoutDraft(design: TileDesign, pad = LAYOUT_PAD, gap = LAYOUT_GAP): TileDesign {
+  const build = (standIn: boolean): TileDesign => {
+    const walk = (node: DesignNode): DesignNode => {
+      const out: DesignNode = { ...node };
+      if (isContainer(node)) {
+        out.style = { ...node.style, padding: raised(node.style?.padding, pad), gap: raised(node.style?.gap, gap) };
+      }
+      if (Array.isArray(node.children)) {
+        out.children = node.children.map(walk);
+        if (standIn && isContainer(node)) out.children.push({ ...SLOT_STAND_IN });
+      }
+      return out;
+    };
+    return { ...design, root: walk(design.root) };
+  };
+  for (const standIn of [true, false]) {
+    const d = build(standIn);
+    if (validateDesign(d).ok) return d;
+  }
+  return design;
+}
+
+/** True when `drawn` (what `layoutDraft(design)` gave) carries the stand-ins —
+ *  not so at the node cap, where it is the padded copy alone or the design. */
+export function draftHasStandIns(design: TileDesign, drawn: TileDesign): boolean {
+  return drawn !== design && isContainer(design.root)
+    && (drawn.root.children ?? []).length > (design.root.children ?? []).length;
+}
+
+/** True for a path that holds no part of `design` but is the gap at the end of
+ *  a container: where the layout view's stand-in is drawn. */
+export function isSlotStandIn(design: TileDesign | undefined, path: string): boolean {
+  if (!design || nodeAt(design, path)) return false;
+  const parent = parentOf(path);
+  const node = parent === undefined ? undefined : nodeAt(design, parent);
+  return isContainer(node) && indexOf(path) === (node!.children ?? []).length;
+}
+
+/** A container's outline on the layout view. `depth` is how many containers
+ *  deep it sits (the root is 0). */
+export interface LayoutMark { path: string; rect: Rect; label: string; depth: number }
+
+/** A place a part can be added: the container, the gap in it, and where to draw
+ *  it. `each` is true where the part goes into every channel. */
+export interface LayoutSlot { parent: string; index: number; rect: Rect; label: string; each: boolean }
+
+const markLabel = (node: DesignNode): string =>
+  node.type === 'grid' ? `Grid · ${node.columns ?? GRID_COLUMNS_DEFAULT}` : nodeLabel(node);
+
+const depthOf = (path: string): number => (path.split('.').length - 1) / 2;
+
+/** The slot's rect inside a container drawn at `rect`, at the end of its axis. */
+function slotRect(design: TileDesign, path: string, node: DesignNode,
+  rect: Rect, rects: ReadonlyArray<{ path: string; rect: Rect }>, tile?: Rect): Rect {
+  const kids = node.children ?? [];
+  const bottom = rect.y + rect.height;
+  if (path === 'root') {
+    const t = tile ?? rect;
+    const height = Math.min(SLOT_SIZE, t.height);
+    return { x: t.x, y: t.y + t.height - height, width: t.width, height };
+  }
+  switch (axisOf(node)) {
+    case 'row': {
+      const width = Math.min(SLOT_SIZE, rect.width);
+      return { x: rect.x + rect.width - width, y: rect.y, width, height: rect.height };
+    }
+    case 'grid': {
+      const cols = node.columns ?? GRID_COLUMNS_DEFAULT;
+      const open = kids.length % cols;
+      if (open !== 0) {
+        // The last line is not full: the next cell is the one after its last part.
+        const line = rects.filter(r => kids.slice(kids.length - open).some((_, i) =>
+          r.path === child(path, kids.length - open + i)));
+        const cellWidth = rect.width / cols;
+        const y = line.length ? Math.min(...line.map(r => r.rect.y)) : bottom - SLOT_SIZE;
+        const height = line.length ? Math.max(...line.map(r => r.rect.height)) : SLOT_SIZE;
+        return { x: rect.x + open * cellWidth, y, width: cellWidth, height };
+      }
+      const height = Math.min(SLOT_SIZE, rect.height);
+      return { x: rect.x, y: bottom - height, width: rect.width, height };
+    }
+    default: {
+      const height = Math.min(SLOT_SIZE, rect.height);
+      return { x: rect.x, y: bottom - height, width: rect.width, height };
+    }
+  }
+}
+
+/** `rect` grown to at least `SLOT_SIZE` each way, around its centre. */
+function growRect(rect: Rect): Rect {
+  const width = Math.max(rect.width, SLOT_SIZE), height = Math.max(rect.height, SLOT_SIZE);
+  return { x: rect.x - (width - rect.width) / 2, y: rect.y - (height - rect.height) / 2, width, height };
+}
+
+/** The stand-in's rect for the container drawn at `rect`: the first one under
+ *  the stand-in's path whose centre lies inside it (a Per channel block has one
+ *  per repeat). */
+function standInRect(path: string, count: number, rect: Rect, rects: ReadonlyArray<{ path: string; rect: Rect }>): Rect | undefined {
+  const want = child(path, count);
+  const eps = 0.5;
+  return rects.find(r => {
+    if (r.path !== want) return false;
+    const cx = r.rect.x + r.rect.width / 2, cy = r.rect.y + r.rect.height / 2;
+    return cx >= rect.x - eps && cx <= rect.x + rect.width + eps && cy >= rect.y - eps && cy <= rect.y + rect.height + eps;
+  })?.rect;
+}
+
+/**
+ * The layout view's marks and slots for the drawn rects: one mark for every
+ * container rect and one slot for every container rect, so a Per channel block
+ * drawn three times has three slots, all meaning the same place. A slot is the
+ * rect the card drew for that container's stand-in (`layoutDraft`), grown to
+ * 24 px; without one it sits at the end of the container's main axis; a container holding only the
+ * placeholder has it over its grown box, at index 0. The root's slot spans the
+ * whole tile, `tile`, at the bottom.
+ */
+export function layoutMarks(design: TileDesign, rects: ReadonlyArray<{ path: string; rect: Rect }>, tile?: Rect):
+  { marks: LayoutMark[]; slots: LayoutSlot[] } {
+  const marks: LayoutMark[] = [];
+  const slots: LayoutSlot[] = [];
+  for (const r of rects ?? []) {
+    const node = nodeAt(design, r.path);
+    if (!node || !isContainer(node)) continue;
+    const label = markLabel(node);
+    const grown = targetRect(node, r.rect);
+    marks.push({ path: r.path, rect: grown, label, depth: depthOf(r.path) });
+    const each = insideEach(design, child(r.path, 0));
+    const text = r.path === 'root' ? 'Add a new line' : `Add at the end of ${label}`;
+    const empty = holdsOnlyPlaceholder(node);
+    const mine = standInRect(r.path, (node.children ?? []).length, r.rect, rects);
+    let rect: Rect;
+    if (mine) {
+      rect = growRect(mine);
+      if (r.path === 'root' && tile) rect = { ...rect, x: tile.x, width: tile.width };
+    } else {
+      rect = empty ? grown : slotRect(design, r.path, node, r.rect, rects, tile);
+    }
+    slots.push({
+      parent: r.path,
+      index: empty ? 0 : (node.children ?? []).length,
+      rect,
+      label: each ? `${text}, each channel` : text,
+      each,
+    });
+  }
+  return { marks, slots };
+}
+
+/** True while the slot's container is still a container holding that gap. */
+export function slotStillThere(design: TileDesign | undefined, slot: { parent: string; index: number }): boolean {
+  const node = design ? nodeAt(design, slot.parent) : undefined;
+  return isContainer(node) && slot.index <= (node!.children ?? []).length;
+}
+
+/** The slot for the next part after one was added through `slot`: the same
+ *  container, the gap after the part `insertPart` placed at `addedPath`. */
+export function slotAfterAdd(design: TileDesign, slot: { parent: string; index: number }, addedPath: string):
+  { parent: string; index: number } {
+  const count = (nodeAt(design, slot.parent)?.children ?? []).length;
+  return { parent: slot.parent, index: Math.min(indexOf(addedPath) + 1, count) };
+}
+
+/** Where this browser remembers whether the layout view is on. */
+export const LAYOUT_VIEW_KEY = 'ha_device_dashboard_layout_view';
+
+/** Whether the layout view is on: what this browser remembered, else on. A
+ *  browser whose storage cannot be read gets on, and no error. */
+export function readLayoutView(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(LAYOUT_VIEW_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** Remember the layout view's switch in this browser; a storage that refuses
+ *  the write keeps nothing, and says nothing. */
+export function writeLayoutView(storage: Pick<Storage, 'setItem'> | undefined, on: boolean): void {
+  try {
+    storage?.setItem(LAYOUT_VIEW_KEY, on ? '1' : '0');
+  } catch { /* not remembered */ }
+}
+
+/** Why `node` cannot be added at `slot` — in the designer's words, as for a
+ *  drop — or undefined when it can. */
+export function slotRefusal(design: TileDesign, slot: { parent: string; index: number }, node: DesignNode): string | undefined {
+  const r = insertPart(design, slot.parent, slot.index, node);
+  return r.ok === false ? r.reason : undefined;
 }
