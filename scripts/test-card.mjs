@@ -5998,21 +5998,62 @@ try {
     eq('a grid whose last line is full: the start of a new line', [g.index, g.rect], [2, R(0, 16, 200, 24)]);
     const col = bm.layoutMarks(d, [{ path: 'root.children.0', rect: R(0, 0, 100, 60) }], tile).slots[0];
     eq('(a Row\'s slot never reaches past its own rect)', col.rect.x + col.rect.width, 100);
+    {
+      // The card lays the slot out: rects under each stand-in's path.
+      const withIn = [...rects.filter(r => r.path !== 'root.children.3'), { path: 'root.children.3', rect: R(10, 145, 14, 14) },
+        { path: 'root.children.4', rect: R(0, 130, 40, 10) },
+        { path: 'root.children.0.children.2', rect: R(250, 4, 40, 22) },
+        { path: 'root.children.2.children.1', rect: R(5, 125, 30, 12) },
+        { path: 'root.children.2.children.1', rect: R(105, 125, 30, 12) },
+        { path: 'root.children.2.children.1', rect: R(205, 125, 30, 12) },
+        { path: 'root.children.3.children.1', rect: R(12, 146, 10, 10) }];
+      const r2 = bm.layoutMarks(d, withIn, tile);
+      eq('a slot is its stand-in\'s rect: the root\'s widened to the tile, a row\'s as drawn, a short one grown to 24 px',
+        [r2.slots[0].rect, r2.slots[1].rect], [R(0, 123, 300, 24), R(250, 3, 40, 24)]);
+      eq('three repeats: each takes the stand-in rect inside its own repeat', r2.slots.slice(3, 6).map(sl => sl.rect.x), [5, 105, 205]);
+      eq('…and the empty container: stand-in rect grown, index still 0', [r2.slots[6].rect, r2.slots[6].index], [R(5, 139, 24, 24), 0]);
+      eq('a stand-in\'s own rect gives neither mark nor slot', r2.marks.length + r2.slots.length, 14);
+      eq('without any stand-in rects the slots are as before', slots.map(sl => sl.rect.x), r2.slots.map((_, i) => slots[i].rect.x));
+    }
     eq('a leaf rect gives neither mark nor slot', bm.layoutMarks(d, [{ path: 'root.children.0.children.0', rect: R(0, 0, 10, 10) }], tile),
       { marks: [], slots: [] });
 
     // layoutDraft
     const before = JSON.parse(JSON.stringify(d));
     const ld = bm.layoutDraft(d);
+    ok('…which passes the validator', dv.validateDesign(ld).ok);
     eq('layoutDraft leaves its input as it was', d, before);
+    const stand = bm.SLOT_STAND_IN;
     const shape = (n) => [n.type, (n.children ?? []).map(shape)];
-    eq('…keeps the tree\'s shape (so every path is the same)', shape(ld.root), shape(d.root));
+    const strip = (n) => ({ ...n, ...(n.children ? { children: n.children.filter(c => c !== undefined && !(c.type === 'badge' && c.text === '+')).map(strip) } : {}) });
+    eq('…keeps the tree\'s shape, plus a stand-in at the end of every container', shape(ld.root), [
+      'column', [['row', [['text', []], ['toggle', []], ['badge', []]]],
+        ['grid', [['value', []], ['value', []], ['value', []], ['badge', []]]],
+        ['each', [['value', []], ['badge', []]]],
+        ['row', [['spacer', []], ['badge', []]]], ['badge', []]]]);
+    eq('the stand-in is a "+" badge, with no channel', [stand, ld.root.children[2].children[1]], [{ type: 'badge', text: '+' }, { type: 'badge', text: '+' }]);
+    eq('real nodes keep their indices: the real paths hold the same parts', ld.root.children[1].children.slice(0, 3), d.root.children[1].children);
+    eq('(taking the stand-ins off gives the design, spaced out)', strip(bm.layoutDraft(d).root).children[2].children, d.root.children[2].children);
+    ok('(a stand-in alone validates in a row, a grid, an each and the root)',
+      dv.validateDesign({ root: { type: 'column', children: [{ type: 'each', of: 'channels', children: [{ type: 'value', role: 'power' }, stand] },
+        { type: 'grid', columns: 2, children: [stand] }, { type: 'row', children: [{ type: 'spacer' }, stand] }, stand] } }).ok);
+    const flat = (n) => ({ root: { type: 'column', children: Array.from({ length: n }, () => ({ type: 'spacer', style: { grow: 1 } })) } });
+    let most = 1; while (dv.validateDesign(flat(most + 1)).ok) most++;
+    const cap = flat(most);
+    ok('(the cap design itself validates)', dv.validateDesign(cap).ok);
+    const capDraft = bm.layoutDraft(cap);
+    eq('over the node cap with stand-ins: the padded copy without them', [capDraft.root.children.length, capDraft.root.style], [most, { padding: 6, gap: 6 }]);
+    ok('…and that validates', dv.validateDesign(capDraft).ok);
+    ok('a design that is already invalid comes back as it is', (() => { const bad = { root: { type: 'nope' } }; return bm.layoutDraft(bad) === bad; })());
+    ok('isSlotStandIn: the gap at the end of a container only', bm.isSlotStandIn(d, 'root.children.4') && bm.isSlotStandIn(d, 'root.children.0.children.2')
+      && !bm.isSlotStandIn(d, 'root.children.0') && !bm.isSlotStandIn(d, 'root.children.5') && !bm.isSlotStandIn(d, 'root.children.0.children.0.children.0')
+      && !bm.isSlotStandIn(d, 'root') && !bm.isSlotStandIn(undefined, 'root.children.4'));
     ok('…and passes the validator', dv.validateDesign(ld).ok === true, JSON.stringify(dv.validateDesign(ld)));
     eq('every container has at least the padding and gap; leaves are untouched',
       [ld.root.style, ld.root.children[2].style, ld.root.children[0].children[0]],
       [{ padding: 6, gap: 6 }, { padding: 6, gap: 6 }, { type: 'text', source: 'name' }]);
-    const big = bm.layoutDraft({ root: { type: 'column', style: { padding: 12, gap: 2, color: 'teal' }, children: [{ type: 'spacer' }] } });
-    eq('a larger padding stays, a smaller gap is raised, other style is kept', big.root.style, { padding: 12, gap: 6, color: 'teal' });
+    const big = bm.layoutDraft({ root: { type: 'column', style: { padding: 12, gap: 2, color: 'accent' }, children: [{ type: 'spacer' }] } });
+    eq('a larger padding stays, a smaller gap is raised, other style is kept', big.root.style, { padding: 12, gap: 6, color: 'accent' });
     eq('the constants', [bm.LAYOUT_PAD, bm.LAYOUT_GAP], [6, 6]);
 
     // slotStillThere / slotAfterAdd / slotRefusal

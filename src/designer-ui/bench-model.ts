@@ -32,7 +32,7 @@ import type {
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
-import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
@@ -1008,22 +1008,48 @@ const SLOT_SIZE = 24;
 const raised = (current: number | undefined, least: number): number =>
   Math.min(SPACING_MAX, Math.max(current ?? 0, least));
 
+/** What the layout view's draft appends to every container, so the card lays
+ *  out the add-here slot where the next part would really be drawn. */
+export const SLOT_STAND_IN: DesignNode = { type: 'badge', text: '+' };
+
 /**
- * A copy of `design` in which every row, column, grid and Per channel block has
- * a `padding` and a `gap` of at least `LAYOUT_PAD` / `LAYOUT_GAP` (a larger one
- * stays), so the boxes inside it show. Same tree shape, so the paths a card
- * reports for it are the design's own. Only for drawing: never stored.
+ * A copy of `design` for drawing the layout view: every row, column, grid and
+ * Per channel block has a `padding` and a `gap` of at least `LAYOUT_PAD` /
+ * `LAYOUT_GAP` (a larger one stays) and ends with one `SLOT_STAND_IN`. Existing
+ * children keep their indices, so every real path is unchanged; the stand-in's
+ * is the container's path with its own child count. Should the result not
+ * validate (the node cap), the padded copy alone is returned, and if that does
+ * not either, the design itself. Only for drawing: never stored.
  */
 export function layoutDraft(design: TileDesign): TileDesign {
-  const walk = (node: DesignNode): DesignNode => {
-    const out: DesignNode = { ...node };
-    if (isContainer(node)) {
-      out.style = { ...node.style, padding: raised(node.style?.padding, LAYOUT_PAD), gap: raised(node.style?.gap, LAYOUT_GAP) };
-    }
-    if (Array.isArray(node.children)) out.children = node.children.map(walk);
-    return out;
+  const build = (standIn: boolean): TileDesign => {
+    const walk = (node: DesignNode): DesignNode => {
+      const out: DesignNode = { ...node };
+      if (isContainer(node)) {
+        out.style = { ...node.style, padding: raised(node.style?.padding, LAYOUT_PAD), gap: raised(node.style?.gap, LAYOUT_GAP) };
+      }
+      if (Array.isArray(node.children)) {
+        out.children = node.children.map(walk);
+        if (standIn && isContainer(node)) out.children.push({ ...SLOT_STAND_IN });
+      }
+      return out;
+    };
+    return { ...design, root: walk(design.root) };
   };
-  return { ...design, root: walk(design.root) };
+  for (const standIn of [true, false]) {
+    const d = build(standIn);
+    if (validateDesign(d).ok) return d;
+  }
+  return design;
+}
+
+/** True for a path that holds no part of `design` but is the gap at the end of
+ *  a container: where the layout view's stand-in is drawn. */
+export function isSlotStandIn(design: TileDesign | undefined, path: string): boolean {
+  if (!design || nodeAt(design, path)) return false;
+  const parent = parentOf(path);
+  const node = parent === undefined ? undefined : nodeAt(design, parent);
+  return isContainer(node) && indexOf(path) === (node!.children ?? []).length;
 }
 
 /** A container's outline on the layout view. `depth` is how many containers
@@ -1076,11 +1102,31 @@ function slotRect(design: TileDesign, path: string, node: DesignNode,
   }
 }
 
+/** `rect` grown to at least `SLOT_SIZE` each way, around its centre. */
+function growRect(rect: Rect): Rect {
+  const width = Math.max(rect.width, SLOT_SIZE), height = Math.max(rect.height, SLOT_SIZE);
+  return { x: rect.x - (width - rect.width) / 2, y: rect.y - (height - rect.height) / 2, width, height };
+}
+
+/** The stand-in's rect for the container drawn at `rect`: the first one under
+ *  the stand-in's path whose centre lies inside it (a Per channel block has one
+ *  per repeat). */
+function standInRect(path: string, count: number, rect: Rect, rects: ReadonlyArray<{ path: string; rect: Rect }>): Rect | undefined {
+  const want = child(path, count);
+  const eps = 0.5;
+  return rects.find(r => {
+    if (r.path !== want) return false;
+    const cx = r.rect.x + r.rect.width / 2, cy = r.rect.y + r.rect.height / 2;
+    return cx >= rect.x - eps && cx <= rect.x + rect.width + eps && cy >= rect.y - eps && cy <= rect.y + rect.height + eps;
+  })?.rect;
+}
+
 /**
  * The layout view's marks and slots for the drawn rects: one mark for every
  * container rect and one slot for every container rect, so a Per channel block
- * drawn three times has three slots, all meaning the same place. A slot sits at
- * the end of its container's main axis; a container holding only the
+ * drawn three times has three slots, all meaning the same place. A slot is the
+ * rect the card drew for that container's stand-in (`layoutDraft`), grown to
+ * 24 px; without one it sits at the end of the container's main axis; a container holding only the
  * placeholder has it over its grown box, at index 0. The root's slot spans the
  * whole tile, `tile`, at the bottom.
  */
@@ -1097,10 +1143,18 @@ export function layoutMarks(design: TileDesign, rects: ReadonlyArray<{ path: str
     const each = insideEach(design, child(r.path, 0));
     const text = r.path === 'root' ? 'Add a new line' : `Add at the end of ${label}`;
     const empty = holdsOnlyPlaceholder(node);
+    const mine = standInRect(r.path, (node.children ?? []).length, r.rect, rects);
+    let rect: Rect;
+    if (mine) {
+      rect = growRect(mine);
+      if (r.path === 'root' && tile) rect = { ...rect, x: tile.x, width: tile.width };
+    } else {
+      rect = empty ? grown : slotRect(design, r.path, node, r.rect, rects, tile);
+    }
     slots.push({
       parent: r.path,
       index: empty ? 0 : (node.children ?? []).length,
-      rect: empty ? grown : slotRect(design, r.path, node, r.rect, rects, tile),
+      rect,
       label: each ? `${text}, each channel` : text,
       each,
     });
