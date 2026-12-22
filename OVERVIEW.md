@@ -227,9 +227,14 @@ src/
                         prints a BUILD_TAG marker to the console.
   build-tag.ts          BUILD_TAG, the release tag — its one home, shared by
                         the card bundle and the designer bundle.
-  designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
-                        the designer bundle from beside the card on first use,
-                        refuse one whose build tag differs; never throws.
+  designer-loader.ts    designerUrl() and cardScriptUrl() (pure, tested) and
+                        loadDesigner(): fetch the designer bundle from beside
+                        the card on first use, refuse one whose build tag
+                        differs; never throws. The card's own URL comes from
+                        document.currentScript or a stack trace, noted at the
+                        top level of index.ts (noteCardScript), then resource
+                        timing: no import.meta, so the bundle also loads as a
+                        plain JavaScript resource.
   designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>,
                         <hdd-dz-workbench>, <hdd-dz-settings> and
                         <hdd-dz-preview>. Imports pure modules only.

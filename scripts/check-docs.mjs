@@ -6,6 +6,7 @@
  * Run with `npm run check:docs`.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 const read = (f) => readFileSync(f, 'utf8');
 const ref = JSON.parse(read('docs/card-reference.json'));
@@ -247,6 +248,22 @@ for (const file of ['dist/ha-device-dashboard.js', 'dist/ha-device-dashboard-des
   if (!existsSync(file)) note('dist', `${file} is missing — run npm run build`);
   else if (tag && !read(file).includes(tag)) {
     note('dist', `${file} does not contain BUILD_TAG "${tag}" — dist is stale, run npm run build`);
+  }
+}
+
+// ── the card bundle parses as a classic script ──
+// A resource registered as plain JavaScript is loaded with <script src>, where
+// `import.meta` or a static import / export is a syntax error and the whole card
+// is gone ("Custom element doesn't exist"). A dynamic import() is allowed there.
+if (existsSync('dist/ha-device-dashboard.js')) {
+  const card = read('dist/ha-device-dashboard.js');
+  if (card.includes('import.meta')) {
+    note('dist', 'dist/ha-device-dashboard.js contains import.meta — a plain JavaScript resource cannot parse it');
+  }
+  try {
+    new vm.Script(card, { filename: 'ha-device-dashboard.js' });
+  } catch (e) {
+    note('dist', `dist/ha-device-dashboard.js does not compile as a classic script: ${e.message}`);
   }
 }
 

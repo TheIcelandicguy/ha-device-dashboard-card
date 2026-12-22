@@ -722,7 +722,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   array of two configs: the card (`src/index.ts`) and then the designer
   (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~151 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
-  tab, every scope) calls `loadDesigner(import.meta.url)` in
+  tab, every scope) calls `loadDesigner(cardUrl())` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
   directory and query string as the card, so `/hacsfiles/…` and `/local/…` both
   work and the card's `?v=` busts the designer's cache too. It never throws: a
@@ -765,8 +765,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   for Save, the leave prompt, the forced close and the *unsaved* chip
   (`withNameDraft`). The user's Close and Escape ask Save /
   Discard / Cancel instead, and Discard saves nothing; a Save that fails there
-  keeps the design open and puts focus back where the prompt came from. `import.meta.url` makes the card
-  bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
+  keeps the design open and puts focus back where the prompt came from. The card
+  bundle has no `import.meta` and no static `import` / `export`, so it parses as a
+  classic script: JavaScript Module is the recommended resource type, and a plain
+  JavaScript resource (`type: js`) loads it too. `check:docs` fails on `import.meta`
+  in it or when `vm.Script` cannot compile it. It finds its own URL with
+  `cardScriptUrl` (pure, tested): `document.currentScript.src` (classic), else the
+  first URL of the card file in an `Error().stack` (a module; Home
+  Assistant loads one by `import()`), both taken at the top level of `src/index.ts`
+  by `noteCardScript`, since `currentScript` is only set while the script first
+  runs; else the last resource-timing entry for that file. Nothing found is "The
+  card could not find where it was loaded from." under the button. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail

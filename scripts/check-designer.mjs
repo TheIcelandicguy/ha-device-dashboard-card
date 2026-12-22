@@ -307,8 +307,16 @@ const srv = createServer((req, res) => {
   }
   if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1'))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  // How the page loads the card: `module` a module script (the default),
+  // `classic` a plain <script src> (a resource registered as JavaScript), and
+  // `import` an import() from an inline module, which is what Home Assistant does.
+  const card = `${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}`;
+  const load = u.searchParams.get('load');
+  const tag = load === 'classic' ? `<script src="${card}"></script>`
+    : load === 'import' ? `<script type="module">import(${JSON.stringify(card)});</script>`
+    : `<script type="module" src="${card}"></script>`;
   res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;background:#111;padding:16px;width:460px}</style></head>
-    <body><script type="module" src="${DIR}ha-device-dashboard.js?v=${encodeURIComponent(u.searchParams.get('mode') ?? 'dist')}"></script></body></html>`);
+    <body>${tag}</body></html>`);
 });
 await new Promise((r) => srv.listen(HTTP_PORT, '127.0.0.1', r));
 
@@ -461,9 +469,9 @@ async function openDesigner(p) {
   return s;
 }
 
-async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false) {
+async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false, load = 'module') {
   const p = await browser.page(...size);
-  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}` });
+  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}&load=${load}` });
   await sleep(700);
   await p.evaluate(MOUNT(config, fan));
   return p;
@@ -501,6 +509,20 @@ try {
     await p.evaluate(`(async () => { window.__ed._tab = 'views'; window.__ed.requestUpdate(); await window.__ed.updateComplete; return 1; })()`);
     check(`${mode}: the editor still renders another tab`, await p.evaluate(`(window.__ed.shadowRoot.querySelector('.tab-body')?.textContent.length ?? 0) > 20`));
     check(`${mode}: no page error`, p.errors.length === 0, JSON.stringify(p.errors));
+    await p.close();
+  }
+
+  // ── the card's own URL, however the page loaded it ──
+  section('the card loaded as a classic script, a module script and by import(): the designer is found beside it');
+  for (const load of ['classic', 'module', 'import']) {
+    const mode = `load-${load}`;
+    const p = await newPage(mode, CONFIG, [1280, 800], false, load);
+    check(`${load}: the card defines its element`, await p.evaluate(`!!customElements.get('ha-device-dashboard') && !!window.__ed?.shadowRoot`));
+    const s = await openDesigner(p);
+    check(`${load}: Design tiles opens the designer`, s.overlay && !s.msg, JSON.stringify(s));
+    check(`${load}: the designer was requested from the card's directory with its query string`,
+      requests.includes(`${DIR}ha-device-dashboard-designer.js?v=${mode}`), JSON.stringify(requests.filter((r) => r.includes(mode))));
+    check(`${load}: no page error`, p.errors.length === 0, JSON.stringify(p.errors));
     await p.close();
   }
 
