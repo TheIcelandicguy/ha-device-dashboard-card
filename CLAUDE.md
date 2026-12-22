@@ -244,9 +244,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   labels and slots, a slot by click and by Tab + Enter, Escape, two taps filling
   the Row, Per channel refused in a Per channel slot, a slot let go by an undo
   and by a selection, a picker's draft keeping the spacing and committing one
-  step, a drag dimming the block and dropping on the Grid's slot, the marks
-  during a drag with the switch off, the choice kept across a reopen, and on a
-  phone 40 px slots within the screen. `--layout-shot <name{v}.png>` saves a new
+  step, a drag dimming the block and dropping on the Grid's slot (the amber
+  marker drawn above that slot), the marks during a drag with the switch off, the choice kept across a reopen, a fresh Row
+  filled through its slot, a slot let go by an undo that brings another Row
+  back at its path, and on a phone 40 px slots within the screen. `--layout-shot <name{v}.png>` saves a new
   relay design with the view on at 1280×800 (`{v}` '') and on a phone
   (`-phone`). A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test`; run it after touching `src/designer-ui/`.
@@ -443,7 +444,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `spanBenchNote` (the line under the workbench tile for a width of 2 or more),
   and for the outline's buttons and announcements `removeButton`, `containerName`,
   `addedText`, `movedText` and `removedText`; and the layout view's
-  `layoutDraft`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
+  `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
   `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
@@ -947,16 +948,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   24 px, 40 px narrow or coarse, grown from the stand-in's start and kept on the
   tile, `_placeSlot`). A stand-in's rect is never a part: `isSlotStandIn` keeps
   it out of hit-testing (`_partRects`), and `boxesFor` drops it. A chosen slot
-  (`_slot`, with its container's child count) takes palette adds and moves on
-  by `slotAfterAdd`; it is let go by selecting a part (`_pick`, from the tile,
-  outline or breadcrumb), Escape, the switch going off, or the container's count
-  changing (undo, redo, a remove, a move). A palette part `slotRefusal` refuses
+  (`_slot`, with the design object it was chosen on) takes palette adds and
+  moves on by `slotAfterAdd`, remembering the design its add made (the shell
+  hands that same object back as `design`); it is let go by selecting a part
+  (`_pick`, from the tile, outline or breadcrumb), Escape, the switch going off,
+  or any other design arriving (undo, redo, a remove, a move, a setting) — a
+  path alone could name another container after an undo. A palette part `slotRefusal` refuses
   there is `aria-disabled` and says the reason, as the move buttons do. During a
   drag the marks show with the switch off too (no stand-ins, so `layoutMarks`
   places slots by geometry), and containers that would refuse the part are
-  dimmed (`_refusedByDrag`); a drop lands on a slot only with the switch on,
-  where each slot is its stand-in's own room (`_slotAt`), so a drag with it off
-  goes where `dropTarget` says, as before. Every `check:designer` section but the
+  dimmed (`_refusedByDrag`); a drop lands on a slot only with the switch on and
+  stand-ins drawn (`draftHasStandIns`; at the node cap there are none), where
+  each slot is its stand-in's own room (`_slotAt`), so otherwise a drag goes
+  where `dropTarget` says, as before. The drop marker and the selection outline
+  are above the slots (z-index 2 over 1). Every `check:designer` section but the
   layout view's mounts with the switch remembered off (`MOUNT`'s `layout`), so
   `DESKTOP_RECTS` and the other measurements are of the real spacing.
 - **Drop targets in a grid and in a Per channel block are not a row's.** A grid

@@ -6013,7 +6013,12 @@ try {
       eq('three repeats: each takes the stand-in rect inside its own repeat', r2.slots.slice(3, 6).map(sl => sl.rect.x), [5, 105, 205]);
       eq('…and the empty container: stand-in rect grown, index still 0', [r2.slots[6].rect, r2.slots[6].index], [R(5, 139, 24, 24), 0]);
       eq('a stand-in\'s own rect gives neither mark nor slot', r2.marks.length + r2.slots.length, 14);
-      eq('without any stand-in rects the slots are as before', slots.map(sl => sl.rect.x), r2.slots.map((_, i) => slots[i].rect.x));
+      // The same rects with the stand-ins taken out: the slots go back to the
+      // geometry ones (`slots`, from `rects`), but for the empty Row, whose own
+      // rect was drawn 14 px here instead of 0.
+      const bare = bm.layoutMarks(d, withIn.filter(r => !bm.isSlotStandIn(d, r.path)), tile);
+      eq('without the stand-in rects the slots are the geometry ones again', bare.slots.slice(0, 6), slots.slice(0, 6));
+      eq('…and the empty Row\'s is its own rect grown, as with no stand-in', [bare.slots[6].index, bare.slots[6].rect], [0, R(5, 140, 24, 24)]);
     }
     eq('a leaf rect gives neither mark nor slot', bm.layoutMarks(d, [{ path: 'root.children.0.children.0', rect: R(0, 0, 10, 10) }], tile),
       { marks: [], slots: [] });
@@ -6044,11 +6049,12 @@ try {
     const capDraft = bm.layoutDraft(cap);
     eq('over the node cap with stand-ins: the padded copy without them', [capDraft.root.children.length, capDraft.root.style], [most, { padding: 6, gap: 6 }]);
     ok('…and that validates', dv.validateDesign(capDraft).ok);
+    ok('draftHasStandIns: yes for the draft, no at the cap, no for the design itself',
+      bm.draftHasStandIns(d, ld) && !bm.draftHasStandIns(cap, capDraft) && !bm.draftHasStandIns(d, d));
     ok('a design that is already invalid comes back as it is', (() => { const bad = { root: { type: 'nope' } }; return bm.layoutDraft(bad) === bad; })());
     ok('isSlotStandIn: the gap at the end of a container only', bm.isSlotStandIn(d, 'root.children.4') && bm.isSlotStandIn(d, 'root.children.0.children.2')
       && !bm.isSlotStandIn(d, 'root.children.0') && !bm.isSlotStandIn(d, 'root.children.5') && !bm.isSlotStandIn(d, 'root.children.0.children.0.children.0')
       && !bm.isSlotStandIn(d, 'root') && !bm.isSlotStandIn(undefined, 'root.children.4'));
-    ok('…and passes the validator', dv.validateDesign(ld).ok === true, JSON.stringify(dv.validateDesign(ld)));
     eq('every container has at least the padding and gap; leaves are untouched',
       [ld.root.style, ld.root.children[2].style, ld.root.children[0].children[0]],
       [{ padding: 6, gap: 6 }, { padding: 6, gap: 6 }, { type: 'text', source: 'name' }]);

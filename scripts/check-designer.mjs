@@ -3500,8 +3500,20 @@ try {
   check('dragging Per channel dims both repeats of the Per channel block (it cannot go there) and not the Row',
     JSON.stringify(dragSaw.each) === '[true,true]' && dragSaw.row === false, JSON.stringify(dragSaw));
   const gridSlot = (await lvSlots()).find(s => s.parent === LGRID);
-  await lv.drag(await centre(lv, `${WR}.querySelector('[data-part="room"]')`), { x: gridSlot.x + gridSlot.w / 2, y: gridSlot.y + gridSlot.h / 2 }, { steps: 12 });
+  let stack = {};
+  await lv.drag(await centre(lv, `${WR}.querySelector('[data-part="room"]')`), { x: gridSlot.x + gridSlot.w / 2, y: gridSlot.y + gridSlot.h / 2 }, { steps: 12, beforeRelease: async () => {
+    await lv.evaluate(settle);
+    // The marker takes no pointer, so elementsFromPoint skips it: let it take
+    // one for the read, then put it back. What is painted on top comes first.
+    stack = await lv.evaluate(`(() => { const w = ${WR}; const m = w.querySelector('.overlay .marker'); if (!m) return { marker: false };
+      const r = m.getBoundingClientRect(); const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      m.style.pointerEvents = 'auto'; const at = w.elementsFromPoint(x, y); m.style.pointerEvents = '';
+      const slot = at.findIndex(e => e.classList?.contains('slot')); return { marker: true, mi: at.indexOf(m), slot,
+        slotParent: slot >= 0 ? at[slot].dataset.parent : null }; })()`);
+  } });
   await lv.evaluate(settle);
+  check('the amber drop marker on the Grid\'s slot draws above that slot, not under it',
+    stack.marker && stack.slot >= 0 && stack.slotParent === LGRID && stack.mi >= 0 && stack.mi < stack.slot, JSON.stringify(stack));
   check('a Room dropped on the Grid\'s slot lands at the Grid\'s end', JSON.stringify(kinds({ root: (await design(lv)).root.children[1] })) === '["value:power","text:area"]',
     JSON.stringify((await design(lv)).root.children[1]));
   await click(lv, R, '.undo');
@@ -3562,6 +3574,44 @@ try {
   check('a new design opens with the layout view on: the tile\'s Column and the line\'s Row outlined, a slot for each, nothing scrolls sideways',
     ldS.on && JSON.stringify(ldS.marks) === '["Column","Row"]' && ldS.slots === 2 && ldS.over <= 0 && ldS.line === '["text","toggle","value"]', JSON.stringify(ldS));
   if (LAYOUT_SHOT) { await ld.evaluate(settle); await ld.shot(LAYOUT_SHOT.replace('{v}', '')); console.log(`(layout screenshot saved to ${LAYOUT_SHOT.replace('{v}', '')})`); }
+
+  section('layout view: a fresh Row filled through its slot; a slot let go by an undo that brings back another Row at its path');
+  const ldPart = async (id) => { await ld.clickAt(await centre(ld, `${WR}.querySelector('[data-part="${id}"]')`)); await ld.evaluate(settle); await sleep(100); await ld.evaluate(settle); };
+  const ldSlot = async (parent) => { await ld.clickAt(await centre(ld, `${WR}.querySelector('.slot[data-parent="${parent}"]')`)); await ld.evaluate(settle); };
+  const pressedSlots = () => ld.evaluate(`[...${WR}.querySelectorAll('.overlay .slot[aria-pressed="true"]')].map(b => b.dataset.parent + '@' + b.dataset.index)`);
+  await click(ld, WR, '.outline [data-path="root"]');
+  await ldPart('row');
+  check('(a fresh Row at the end of the tile, holding only the placeholder)', JSON.stringify((await design(ld)).root.children[1]?.children) === '[{"type":"spacer"}]',
+    JSON.stringify((await design(ld)).root));
+  await ldSlot('root.children.1');
+  await ldPart('value-energy');
+  const fr1 = await design(ld);
+  check('its slot tapped, then one part: the Row holds that part, the placeholder gone',
+    JSON.stringify(kinds({ root: fr1.root.children[1] })) === '["value:energy"]', JSON.stringify(fr1.root.children[1]));
+  check('…the slot is still chosen, now after it', JSON.stringify(await pressedSlots()) === '["root.children.1@1"]', JSON.stringify(await pressedSlots()));
+  await ldPart('room');
+  check('…and a second tap lands after the first', JSON.stringify(kinds({ root: (await design(ld)).root.children[1] })) === '["value:energy","text:area"]',
+    JSON.stringify((await design(ld)).root.children[1]));
+  await ldPart('badge');
+  const two = await design(ld);
+  check('(two Rows of three parts each)', two.root.children.length === 2 && two.root.children.every(c => c.type === 'row' && c.children.length === 3), JSON.stringify(two.root));
+  await click(ld, WR, '.outline [data-path="root.children.0"]');
+  await click(ld, WR, '.outline .moves [data-dir="remove"]');
+  await ld.evaluate(settle);
+  check('(the first Row removed: the second is now at its path)', JSON.stringify(kinds({ root: (await design(ld)).root.children[0] })) === '["value:energy","text:area","badge"]',
+    JSON.stringify((await design(ld)).root));
+  await ldSlot('root.children.0');
+  check('(its slot chosen)', JSON.stringify(await pressedSlots()) === '["root.children.0@3"]', JSON.stringify(await pressedSlots()));
+  await click(ld, R, '.undo');
+  await ld.evaluate(settle);
+  check('Undo brings the first Row back at that path, the same size: the slot is let go', (await pressedSlots()).length === 0
+    && JSON.stringify(kinds({ root: (await design(ld)).root.children[0] })) === '["text:name","toggle:state","value:power"]', JSON.stringify(await pressedSlots()));
+  await ldPart('name');
+  const after = await design(ld);
+  check('…and the next palette tap goes where it goes with no slot (the end of the tile), not into the first Row',
+    after.root.children.length === 3 && after.root.children[2]?.type === 'text' && after.root.children[2]?.source === 'name'
+    && after.root.children[0].children.length === 3 && after.root.children[1].children.length === 3,
+    JSON.stringify(after.root));
   check('nothing on this page made a service call', (await actuations(ld)).length === 0);
   await ld.close();
 

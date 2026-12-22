@@ -312,8 +312,8 @@ src/
                         overlay draws layoutMarks — container outlines with
                         their names, and a "+" slot button per container. A
                         chosen slot takes the next palette taps (slotAfterAdd);
-                        selecting a part, Escape or a change to its container
-                        lets it go; a part it refuses (slotRefusal) is
+                        selecting a part, Escape or any other edit to the
+                        design lets it go; a part it refuses (slotRefusal) is
                         aria-disabled and says why. The marks show during any
                         drag, dimming containers that would refuse the part.
                         Only the card sees the spaced copy: edits, the history

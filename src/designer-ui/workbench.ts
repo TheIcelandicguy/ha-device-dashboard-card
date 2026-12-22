@@ -116,7 +116,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, layoutDraft,
+  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -193,10 +193,11 @@ function scrollParent(el: Element): HTMLElement | null {
 const contains = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
 
-/** A chosen add-here slot: the container, the gap, and the container's child
- *  count when it was chosen (or last added to) — a different count means the
- *  container changed under it (undo, redo, a remove or a move), and it is let go. */
-interface ChosenSlot { parent: string; index: number; count: number }
+/** A chosen add-here slot: the container, the gap, and the design object it was
+ *  chosen on (or that its last add made). Any other design arriving — undo,
+ *  redo, a remove, a move, a setting — lets it go: a path alone can name a
+ *  different container after an undo. */
+interface ChosenSlot { parent: string; index: number; on: TileDesign }
 
 /** This browser's storage, or none where it cannot be reached. */
 function browserStorage(): Storage | undefined {
@@ -330,8 +331,8 @@ export class HddDzWorkbench extends LitElement {
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
     if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
-    // A chosen slot whose container went, or changed under it, is let go.
-    if (this._slot && changed.has('design') && !this._slotHolds(this.design, this._slot)) this._slot = undefined;
+    // A chosen slot holds only on the design it was chosen on, or its own add's.
+    if (this._slot && changed.has('design') && this._slot.on !== this.design) this._slot = undefined;
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -532,11 +533,6 @@ export class HddDzWorkbench extends LitElement {
     return isContainer(n) ? (n!.children ?? []).length : -1;
   }
 
-  /** True while the chosen slot's container is there and unchanged in size. */
-  private _slotHolds(d: TileDesign | undefined, s: ChosenSlot): boolean {
-    return slotStillThere(d, s) && this._countAt(d, s.parent) === s.count;
-  }
-
   private _onLayoutSwitch = (e: Event): void => {
     this._layout = (e.target as HTMLInputElement).checked;
     writeLayoutView(browserStorage(), this._layout);
@@ -545,7 +541,7 @@ export class HddDzWorkbench extends LitElement {
 
   /** A slot pressed (tap, click or Enter): the next palette part goes there. */
   private _chooseSlot(s: LayoutSlot): void {
-    this._slot = { parent: s.parent, index: s.index, count: this._countAt(this.design, s.parent) };
+    if (this.design) this._slot = { parent: s.parent, index: s.index, on: this.design };
   }
 
   /** Select a part from the tile, the outline or the breadcrumb: a chosen slot is let go. */
@@ -636,20 +632,21 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     // A chosen slot takes it over the usual place; one that refuses it says why.
-    if (this._slot && !this._slotHolds(this.design, this._slot)) this._slot = undefined;
+    if (this._slot && (this._slot.on !== this.design || !slotStillThere(this.design, this._slot))) this._slot = undefined;
     const t = this._slot ?? this._addTarget();
     this._addAt(t.parent, t.index, item.node);
   }
 
   /** Add a part at a gap; when that gap is the chosen slot's, the slot moves on
-   *  to the gap after it (`slotAfterAdd`), so the next tap goes after this part. */
+   *  to the gap after it (`slotAfterAdd`), so the next tap goes after this part.
+   *  It remembers the design the add made, which the shell hands back as
+   *  `design`; any other is let go of in `willUpdate`. */
   private _addAt(parent: string, index: number, node: DesignNode): void {
     const d = this.design!, s = this._slot;
     const r = insertPart(d, parent, index, node);
     if (!this._commit(r, undefined, added)) return;
     if (r.ok && r.path !== undefined && s && s.parent === parent && s.index === index) {
-      const next = slotAfterAdd(r.design, s, r.path);
-      this._slot = { ...next, count: this._countAt(r.design, parent) };
+      this._slot = { ...slotAfterAdd(r.design, s, r.path), on: r.design };
     }
     this._tabEvent({ kind: 'add' });
   }
@@ -850,13 +847,18 @@ export class HddDzWorkbench extends LitElement {
   /** The add-here slot under a viewport point, as a drop. Only with the layout
    *  view on: then each slot is the room the card gave its stand-in, beside the
    *  parts; during a drag with the switch off the slots are drawn over the
-   *  parts' edges and a drop there goes where `dropTarget` says, as before. */
+   *  parts' edges and a drop there goes where `dropTarget` says, as before —
+   *  which is also so with it on when the draft has no stand-ins (the node cap),
+   *  since the slots are then placed by geometry too. */
   private _slotAt(x: number, y: number): DropResult | null {
-    if (!this._layout || !this.design) return null;
+    const base = this._draft ?? this.design;
+    const drawn = this._drawnDesign();
+    if (!this._layout || !this.design || !base || !drawn || !draftHasStandIns(base, drawn)) return null;
     const vr = this._viewportRects();
     const o = this._overlay?.getBoundingClientRect();
     const box = o ? { x: o.x, y: o.y, width: o.width, height: o.height } : undefined;
-    const s = layoutMarks(this.design, vr, this._rootBox(vr)).slots.find(sl => contains(this._placeSlot(sl, box), x, y));
+    const least = this._slotMin();
+    const s = layoutMarks(this.design, vr, this._rootBox(vr)).slots.find(sl => contains(this._placeSlot(sl, least, box), x, y));
     if (!s) return null;
     const r = s.rect;
     // A bar across a row's or a grid's gap; a line along the root's or a column's.
@@ -1107,16 +1109,21 @@ export class HddDzWorkbench extends LitElement {
       </section>`;
   }
 
+  /** A slot's least size: 24 px, or 40 px on a phone or a coarse pointer. Read
+   *  once per render or pointer move, not per slot. */
+  private _slotMin(): number {
+    const touch = this.narrow || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    return touch ? SLOT_MIN_TOUCH : SLOT_MIN;
+  }
+
   /**
-   * Where a slot's button is drawn and hit: its rect, grown to 24 px (40 px for
-   * a finger). It grows from the stand-in's start — along a row or a grid from
+   * Where a slot's button is drawn and hit: its rect, grown to `least` (24 px,
+   * 40 px for a finger). It grows from the stand-in's start — along a row or a grid from
    * its left edge, down a column from its top — into the room after the last
    * part, rather than over it, and stays inside `box` (the overlay, in the same
    * coordinates), so the page never scrolls sideways.
    */
-  private _placeSlot(s: LayoutSlot, box?: Rect): Rect {
-    const touch = this.narrow || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-    const least = touch ? SLOT_MIN_TOUCH : SLOT_MIN;
+  private _placeSlot(s: LayoutSlot, least: number, box?: Rect): Rect {
     const r = s.rect;
     const width = Math.max(r.width, least), height = Math.max(r.height, least);
     const axis = s.parent === 'root' ? 'column' : axisOf(this.design ? nodeAt(this.design, s.parent) : undefined);
@@ -1142,7 +1149,8 @@ export class HddDzWorkbench extends LitElement {
     const refused = this._refusedByDrag();
     const chosen = this._slot;
     const box = this._tileBox && { ...this._tileBox };
-    const place = (s: LayoutSlot): Rect => this._placeSlot(s, box);
+    const least = this._slotMin();
+    const place = (s: LayoutSlot): Rect => this._placeSlot(s, least, box);
     return html`
       ${marks.map(m => html`<div class="lm d${Math.min(m.depth, 3)} ${m.depth % 2 ? 'odd' : ''} ${refused.has(m.path) ? 'refuses' : ''}" aria-hidden="true"
         data-path=${m.path} style="left:${m.rect.x}px;top:${m.rect.y}px;width:${m.rect.width}px;height:${m.rect.height}px"><span class="lm-label">${m.label}</span></div>`)}

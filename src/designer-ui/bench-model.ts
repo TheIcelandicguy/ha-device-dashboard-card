@@ -1043,6 +1043,13 @@ export function layoutDraft(design: TileDesign): TileDesign {
   return design;
 }
 
+/** True when `drawn` (what `layoutDraft(design)` gave) carries the stand-ins —
+ *  not so at the node cap, where it is the padded copy alone or the design. */
+export function draftHasStandIns(design: TileDesign, drawn: TileDesign): boolean {
+  return drawn !== design && isContainer(design.root)
+    && (drawn.root.children ?? []).length > (design.root.children ?? []).length;
+}
+
 /** True for a path that holds no part of `design` but is the gap at the end of
  *  a container: where the layout view's stand-in is drawn. */
 export function isSlotStandIn(design: TileDesign | undefined, path: string): boolean {
