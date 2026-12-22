@@ -19,7 +19,7 @@ depth; this file is the fast orientation. Contributor workflow is in
 
 ## Working on it now it is public
 
-The repo went public on 2026-09-07 and HACS installs from its releases, so
+The repo went public on 2026-09-07 and the Marketplace installs from its releases, so
 `master` is what other people's dashboards load. That changes the workflow:
 
 - **Branch and open a PR. Do not push to `master`.** Even for a one-line fix —

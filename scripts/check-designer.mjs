@@ -33,6 +33,7 @@
  *                            depend on the machine's fonts (CI runs on Linux);
  *                            each is printed as SKIP and counted
  *   CHROME=<path>            Chrome's path, when it is not in the default place
+ *   CHROME_NO_SANDBOX=1      add --no-sandbox --disable-dev-shm-usage (CI on Linux)
  *
  * The page loads the built card bundle from an HA-like path
  * (`/local/community/ha-device-dashboard/ha-device-dashboard.js?v=…`), mounts the
@@ -196,17 +197,33 @@ function fakeFleet(fan = false) {
 
 // ── Chrome over raw CDP ──────────────────────────────────────────────────────
 
+/** Chrome's extra flags. `CHROME_NO_SANDBOX=1` (CI on Linux) adds the two a
+ *  container needs; a local run leaves it unset and launches as before. */
+const NO_SANDBOX = process.env.CHROME_NO_SANDBOX === '1';
+const SANDBOX_ARGS = NO_SANDBOX ? ['--no-sandbox', '--disable-dev-shm-usage'] : [];
+/** Keep the last lines Chrome writes to stderr, to print if it does not start. */
+function stderrTail(chrome) {
+  let tail = '';
+  chrome.stderr?.on('data', (d) => { tail = (tail + d.toString()).split('\n').slice(-40).join('\n'); });
+  let spawnError = '';
+  chrome.on('error', (e) => { spawnError = e.message; });
+  return () => [spawnError, tail.trim()].filter(Boolean).join('\n') || '(nothing on stderr)';
+}
+const notStarted = (why) => new Error(`Chrome did not start from ${CHROME} (flags: ${NO_SANDBOX ? 'CHROME_NO_SANDBOX=1, --no-sandbox --disable-dev-shm-usage' : 'no sandbox flags'}). `
+  + 'Set CHROME to its path if it is elsewhere; on Linux CI, CHROME_NO_SANDBOX=1 may be needed.\nChrome said:\n' + why);
+
 async function launch() {
   const profile = join(tmpdir(), `hdd-check-designer-${CDP_PORT}`);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
-  const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-    `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', ...SANDBOX_ARGS,
+    `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const said = stderrTail(chrome);
   let version;
   for (let i = 0; i < 60 && !version; i++) {
     try { version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json(); } catch { await sleep(250); }
   }
-  if (!version) { chrome.kill(); throw new Error('Chrome did not start — set CHROME to its path.'); }
+  if (!version) { chrome.kill(); throw notStarted(said()); }
   const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   let msgId = 0;

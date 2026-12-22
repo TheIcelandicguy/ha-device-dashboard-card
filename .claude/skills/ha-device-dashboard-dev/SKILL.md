@@ -12,7 +12,7 @@ object (entity/device/area registries plus live state), auto-discovers devices
 — Shelly/BTHome by default, every HA device in universal mode — and renders a
 device-centric fleet dashboard: tiles grouped by room, a needs-attention
 summary, filtered views, sparkline graphs, a detail sheet, and a full GUI
-editor. Public since 2026-09-07; HACS installs from its releases.
+editor. Public since 2026-09-07; the Marketplace installs from its releases.
 
 ## Three names for one thing
 

@@ -42,6 +42,13 @@ npm run check:designer         # after touching src/designer-ui/
 They find Chrome at its usual Windows path; set `CHROME=<path>` anywhere else.
 `-- off` compares against `master`'s bundle (`--reference <file>` to give one).
 
+A PR that changes the tile shell on purpose fails `-- off` by design, since it
+no longer draws what `master` draws. Say in the PR description what is meant to
+differ and why; the check goes green again once the change is on `master`. For
+`-- on`, re-record the baseline with `--write-baseline` only when the change is
+meant to show on designs that already exist, and say so in the PR — never to
+make an unexplained difference go away.
+
 CI runs all of these plus a build and a stale-`dist` check, and the three
 headless checks with `--no-pixels`: the recorded part sizes
 (`scripts/fixtures/designs-on-baseline.json`) and the designer's key rectangles
