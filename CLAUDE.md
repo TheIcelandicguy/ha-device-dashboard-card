@@ -151,9 +151,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   on a Simple design, a touch drag into a fresh Row, the outline's four move
   buttons — 40 px each, out of a Row that then goes, up, down, in), the phone
   layout (a two-line top bar, the sticky tile, each tab showing only its panel,
-  the handle over the tab strip — tapped, dragged 10 / 30 px down and 30 px up,
-  Enter, focus from Settings, Live controls going off, a tile tap staying
-  collapsed, none at 1280 px, open again after 412 → 1280 → 412 —,
+  the handle over the tab strip — tapped, dragged 10 / 30 px down and 30 px up
+  by touch and by mouse (a right-button drag doing nothing), Enter and Space,
+  focus from Settings, focus reached by Shift+Tab not under the tile, the
+  collapsed strip clear of the navigation-bar reserve, Live controls going off
+  with the preview card inert again and a scripted toggle calling nothing, a
+  tile tap staying collapsed, none at 1280 px, open again after 412 → 1280 →
+  412 —,
   nothing wider than the screen, the Parts hint, a touch swipe on a part scrolling
   Parts and adding nothing, a quick touch drag adding nothing, a held part (its
   held look) dragged from scrolled Parts onto the sticky tile with the page not
@@ -1095,9 +1099,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   beside the tab (`_sheet`, `sheetAfter`, the same `hdd-dz-tab` events) and
   passes `collapsed`: every panel `hidden` (`panelShown(…, collapsed)`), the
   preview not `shown` (`liveAllowed(…, collapsed)`, so Live controls goes off),
-  the shell's `.workbench.collapsed` not scrolling, and the bench a flex column
-  in which the tile block, neither sticky nor capped, takes the height above the
-  strip. A tab pressed opens it on that tab; a tile tap picks Settings and stays
+  the shell's `.workbench.collapsed` not scrolling but keeping its bottom
+  padding (the navigation-bar reserve, max(16 px, safe area) + 56 px: Home
+  Assistant's app can draw under a phone's 3-button bar with no inset), and the
+  bench a flex column in which the tile block, neither sticky nor capped, takes
+  the height above the strip. Only the primary button of the primary pointer
+  presses the handle; it has the panels' `scroll-margin-top`, so focus on it
+  never lands under the sticky tile. A tab pressed opens it on that tab; a tile tap picks Settings and stays
   collapsed; another design, or leaving the narrow layout, opens it — it is
   never remembered. Collapsing with focus in a panel (the preview included)
   puts focus on the handle (`_focusInPanel`, read in `willUpdate` before the

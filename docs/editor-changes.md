@@ -26,10 +26,13 @@ collapsed (`-collapsed`). The before was captured before the change.
   device picker, the tile and the line under it — has not moved; the tabs and
   Parts start 20 px lower.
 - **Collapsed.** A tap on it, or a drag down, hides the panels: the tab strip
-  with its handle sits at the bottom of the screen and the tile block above has
-  the rest of the height (here mostly empty, since the tile is short; a taller
-  tile scrolls inside it). A tap on the handle, a drag up or a tab brings the
-  panels back.
+  with its handle sits near the bottom of the screen — above the same 72 px kept
+  clear for a phone's navigation bar as when the panels are open — and the tile
+  block above has the rest of the height (here mostly empty, since the tile is
+  short). A tile taller than that room makes the block scroll, by a finger on
+  the picker or the lines around the tile, not on the tile itself, which takes
+  presses for selecting parts. A tap on the handle, a drag up or a tab brings
+  the panels back.
 - Not in the shots: the handle's focus ring (a teal outline inside its band,
   from the keyboard), and that Live controls turns off while the panels are
   hidden.

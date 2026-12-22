@@ -1248,6 +1248,9 @@ export class HddDzWorkbench extends LitElement {
   // The handle over the tab strip: a tap (or Enter / Space, a click) toggles
   // the panels; a drag says how far it went and `sheetAfter` decides.
   private _onHandleDown = (e: PointerEvent): void => {
+    // The primary button of the primary pointer only: a right-button drag or
+    // a second finger does nothing.
+    if (e.button !== 0 || !e.isPrimary) return;
     this._handleDragged = false;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     this._handlePress = { id: e.pointerId, x0: e.clientX, y0: e.clientY, far: 0 };
