@@ -247,7 +247,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   step, a drag dimming the block and dropping on the Grid's slot (the amber
   marker drawn above that slot), the marks during a drag with the switch off, the choice kept across a reopen, a fresh Row
   filled through its slot, a slot let go by an undo that brings another Row
-  back at its path, and on a phone 40 px slots within the screen. `--layout-shot <name{v}.png>` saves a new
+  back at its path, on a phone 24 px slots within the screen, none over
+  another, the drawing copy padded by 4 px, and a nested design (Row > Column >
+  Row of two values) whose slots cover no value by more than 2 px. `--layout-shot <name{v}.png>` saves a new
   relay design with the view on at 1280×800 (`{v}` '') and on a phone
   (`-phone`). A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test`; run it after touching `src/designer-ui/`.
@@ -936,8 +938,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   remembers it off (`LAYOUT_VIEW_KEY`, `readLayoutView` / `writeLayoutView` in
   `bench-model.ts`; no storage reads as on). While on, the workbench card draws
   `layoutDraft(design)` — every container's padding and gap raised to
-  `LAYOUT_PAD` / `LAYOUT_GAP` and one `SLOT_STAND_IN` badge appended to it, real
-  paths unchanged — made once per design object (`_drawnDesign`, the colour
+  `LAYOUT_PAD` / `LAYOUT_GAP` (6; on the phone layout `LAYOUT_PAD_NARROW` /
+  `LAYOUT_GAP_NARROW`, 4, passed to `layoutDraft`) and one `SLOT_STAND_IN` badge
+  appended to it, real paths unchanged — made once per design object and width
+  (`_drawnDesign`, the colour
   picker's `_draft` included). Only `benchConfig` sees it: `hdd-dz-edit`, the
   history, Save, Publish and a forced close are made from `design`, and
   `check:designer` compares their stored JSON with the same design made with
@@ -945,8 +949,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   outline per container rect (`.lm`, shaded by depth, aria-hidden, the label on
   the top edge, left at even depths and right at odd), and a slot button per
   container rect (`.slot`, named by its label, after the tile in the tab order;
-  24 px, 40 px narrow or coarse, grown from the stand-in's start and kept on the
-  tile, `_placeSlot`). A stand-in's rect is never a part: `isSlotStandIn` keeps
+  24 px on every screen — 40 px on a phone covered the values beside it and the
+  next slot —, grown from the stand-in's start and kept on the tile,
+  `_placeSlot`). A stand-in's rect is never a part: `isSlotStandIn` keeps
   it out of hit-testing (`_partRects`), and `boxesFor` drops it. A chosen slot
   (`_slot`, with the design object it was chosen on) takes palette adds and
   moves on by `slotAfterAdd`, remembering the design its add made (the shell

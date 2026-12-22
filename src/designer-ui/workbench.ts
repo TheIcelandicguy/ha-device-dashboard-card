@@ -116,7 +116,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, layoutDraft,
+  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -204,9 +204,9 @@ function browserStorage(): Storage | undefined {
   try { return window.localStorage; } catch { return undefined; }
 }
 
-/** The least size, px, of an add-here slot's button: 24, or 40 for a finger. */
+/** The least size, px, of an add-here slot's button, on every screen: a 40 px
+ *  slot on a phone covered the parts beside it and the slots next to it. */
 const SLOT_MIN = 24;
-const SLOT_MIN_TOUCH = 40;
 
 export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) design?: TileDesign;
@@ -251,7 +251,7 @@ export class HddDzWorkbench extends LitElement {
   /** The overlay's own area, from its corner: the slots are kept inside it. */
   @state() private _tileBox?: Rect;
   /** The spaced-out copy the card draws, for the design it was made from. */
-  private _spaced?: { from: TileDesign; out: TileDesign };
+  private _spaced?: { from: TileDesign; narrow: boolean; out: TileDesign };
   /** The layout view's marks, for the design and rects they were made from. */
   private _marks?: { design: TileDesign; rects: unknown; tile: unknown; out: { marks: LayoutMark[]; slots: LayoutSlot[] } };
   /** Why each palette part cannot go at the chosen slot, for the design and slot. */
@@ -456,12 +456,15 @@ export class HddDzWorkbench extends LitElement {
 
   /** What the tile draws: the design, or a colour picker's draft of it, and with
    *  the layout view on a spaced-out copy of that (`layoutDraft`, made once per
-   *  design). Only the card sees it: edits, the history and every save are made
+   *  design and width: the phone layout spaces it by 4 px, not 6). Only the card sees it: edits, the history and every save are made
    *  from `design`. */
   private _drawnDesign(): TileDesign | undefined {
     const d = this._draft ?? this.design;
     if (!d || !this._layout) return d;
-    if (this._spaced?.from !== d) this._spaced = { from: d, out: layoutDraft(d) };
+    const narrow = !!this.narrow;
+    if (this._spaced?.from !== d || this._spaced.narrow !== narrow) {
+      this._spaced = { from: d, narrow, out: narrow ? layoutDraft(d, LAYOUT_PAD_NARROW, LAYOUT_GAP_NARROW) : layoutDraft(d) };
+    }
     return this._spaced.out;
   }
 
@@ -857,8 +860,7 @@ export class HddDzWorkbench extends LitElement {
     const vr = this._viewportRects();
     const o = this._overlay?.getBoundingClientRect();
     const box = o ? { x: o.x, y: o.y, width: o.width, height: o.height } : undefined;
-    const least = this._slotMin();
-    const s = layoutMarks(this.design, vr, this._rootBox(vr)).slots.find(sl => contains(this._placeSlot(sl, least, box), x, y));
+    const s = layoutMarks(this.design, vr, this._rootBox(vr)).slots.find(sl => contains(this._placeSlot(sl, box), x, y));
     if (!s) return null;
     const r = s.rect;
     // A bar across a row's or a grid's gap; a line along the root's or a column's.
@@ -1109,21 +1111,14 @@ export class HddDzWorkbench extends LitElement {
       </section>`;
   }
 
-  /** A slot's least size: 24 px, or 40 px on a phone or a coarse pointer. Read
-   *  once per render or pointer move, not per slot. */
-  private _slotMin(): number {
-    const touch = this.narrow || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-    return touch ? SLOT_MIN_TOUCH : SLOT_MIN;
-  }
-
   /**
-   * Where a slot's button is drawn and hit: its rect, grown to `least` (24 px,
-   * 40 px for a finger). It grows from the stand-in's start — along a row or a grid from
+   * Where a slot's button is drawn and hit: its rect, grown to `SLOT_MIN`. It grows from the stand-in's start — along a row or a grid from
    * its left edge, down a column from its top — into the room after the last
    * part, rather than over it, and stays inside `box` (the overlay, in the same
    * coordinates), so the page never scrolls sideways.
    */
-  private _placeSlot(s: LayoutSlot, least: number, box?: Rect): Rect {
+  private _placeSlot(s: LayoutSlot, box?: Rect): Rect {
+    const least = SLOT_MIN;
     const r = s.rect;
     const width = Math.max(r.width, least), height = Math.max(r.height, least);
     const axis = s.parent === 'root' ? 'column' : axisOf(this.design ? nodeAt(this.design, s.parent) : undefined);
@@ -1149,8 +1144,7 @@ export class HddDzWorkbench extends LitElement {
     const refused = this._refusedByDrag();
     const chosen = this._slot;
     const box = this._tileBox && { ...this._tileBox };
-    const least = this._slotMin();
-    const place = (s: LayoutSlot): Rect => this._placeSlot(s, least, box);
+    const place = (s: LayoutSlot): Rect => this._placeSlot(s, box);
     return html`
       ${marks.map(m => html`<div class="lm d${Math.min(m.depth, 3)} ${m.depth % 2 ? 'odd' : ''} ${refused.has(m.path) ? 'refuses' : ''}" aria-hidden="true"
         data-path=${m.path} style="left:${m.rect.x}px;top:${m.rect.y}px;width:${m.rect.width}px;height:${m.rect.height}px"><span class="lm-label">${m.label}</span></div>`)}

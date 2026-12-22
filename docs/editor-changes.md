@@ -36,9 +36,11 @@ were captured before the change.
 - **What sits under a slot.** The card draws a small "+" label where each slot
   goes, which is what makes it take up room. The slot button is opaque and
   covers it, so only the button's own **+** shows.
-- **On the phone** each slot is at least 40 px square and grows into the room
-  after the last part rather than over it, so the first line's **+** sits just
-  past the switch, still on the tile.
+- **On the phone** each slot is 24 px, as on a computer, and grows into the
+  room after the last part rather than over it, so the first line's **+** sits
+  just past the switch, still on the tile. The parts are spaced by 4 px there
+  instead of 6. (Slots were 40 px at first; on a nested design they covered
+  the values beside them and each other.)
 - Not in the shots: a pressed **+** turns teal and solid, and Parts then adds
   there; the Per channel part goes grey while a slot inside a Per channel block
   is chosen. During a drag the outlines show even with the checkbox off, and a
@@ -47,7 +49,7 @@ were captured before the change.
 | Before | After |
 |---|---|
 | ![The workbench at 1280, before](images/editor/unreleased-designer-layout-view-before.png) | ![The workbench with Show layout on: outlines, labels and + slots](images/editor/unreleased-designer-layout-view-after.png) |
-| ![The phone's tile, before](images/editor/unreleased-designer-layout-view-phone-before.png) | ![The phone's tile with Show layout on: 40 px slots](images/editor/unreleased-designer-layout-view-phone-after.png) |
+| ![The phone's tile, before](images/editor/unreleased-designer-layout-view-phone-before.png) | ![The phone's tile with Show layout on: 24 px slots](images/editor/unreleased-designer-layout-view-phone-after.png) |
 
 ---
 

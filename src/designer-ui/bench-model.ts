@@ -998,6 +998,9 @@ export function previewConfig(config: Config | undefined, deviceIds: string[], d
 /** The least padding and gap, px, the layout view draws every container with. */
 export const LAYOUT_PAD = 6;
 export const LAYOUT_GAP = 6;
+/** …and on the phone layout, where a 412 px tile has less room to give. */
+export const LAYOUT_PAD_NARROW = 4;
+export const LAYOUT_GAP_NARROW = 4;
 
 /** The validator's range for a style's `gap` and `padding`. */
 const SPACING_MAX = 32;
@@ -1014,19 +1017,19 @@ export const SLOT_STAND_IN: DesignNode = { type: 'badge', text: '+' };
 
 /**
  * A copy of `design` for drawing the layout view: every row, column, grid and
- * Per channel block has a `padding` and a `gap` of at least `LAYOUT_PAD` /
- * `LAYOUT_GAP` (a larger one stays) and ends with one `SLOT_STAND_IN`. Existing
+ * Per channel block has a `padding` and a `gap` of at least `pad` / `gap`
+ * (`LAYOUT_PAD` / `LAYOUT_GAP` unless given; a larger one stays) and ends with one `SLOT_STAND_IN`. Existing
  * children keep their indices, so every real path is unchanged; the stand-in's
  * is the container's path with its own child count. Should the result not
  * validate (the node cap), the padded copy alone is returned, and if that does
  * not either, the design itself. Only for drawing: never stored.
  */
-export function layoutDraft(design: TileDesign): TileDesign {
+export function layoutDraft(design: TileDesign, pad = LAYOUT_PAD, gap = LAYOUT_GAP): TileDesign {
   const build = (standIn: boolean): TileDesign => {
     const walk = (node: DesignNode): DesignNode => {
       const out: DesignNode = { ...node };
       if (isContainer(node)) {
-        out.style = { ...node.style, padding: raised(node.style?.padding, LAYOUT_PAD), gap: raised(node.style?.gap, LAYOUT_GAP) };
+        out.style = { ...node.style, padding: raised(node.style?.padding, pad), gap: raised(node.style?.gap, gap) };
       }
       if (Array.isArray(node.children)) {
         out.children = node.children.map(walk);

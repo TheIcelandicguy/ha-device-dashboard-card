@@ -80,7 +80,8 @@
  * its outlines, labels and slots, slots chosen by click, Tab and Enter, let go
  * by Escape, a selection and an undo, a Per channel slot refusing Per channel,
  * a picker's draft, a drag showing it with the switch off, a drop on a slot,
- * the remembered choice, a phone's 40 px slots, and that Save, Publish and a
+ * the remembered choice, a phone's 24 px slots that overlap neither each other
+ * nor a nested design's values, and that Save, Publish and a
  * forced close store the same JSON as the same design made with the view off;
  * and that the whole session makes no service call while Live controls is off.
  *
@@ -3615,7 +3616,7 @@ try {
   check('nothing on this page made a service call', (await actuations(ld)).length === 0);
   await ld.close();
 
-  section('layout view on a phone (412 × 915, touch): slots of 40 px, within the screen, and a tapped slot');
+  section('layout view on a phone (412 × 915, touch): 24 px slots, within the screen, none over another, and a tapped slot');
   const lp2 = await newPage('dist', CONFIG, [412, 915], false, 'module', 'unset');
   await lp2.phone();
   await openDesigner(lp2);
@@ -3630,13 +3631,19 @@ try {
   await tap2('value-energy');
   await sleep(200); await lp2.evaluate(settle);
   const ph = await lp2.evaluate(`(() => { const w = ${WR}; const st = w.querySelector('.stage');
-    const slots = [...w.querySelectorAll('.slot')].map(b => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height, p: b.dataset.parent }; });
+    const slots = [...w.querySelectorAll('.slot')].map(b => { const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, p: b.dataset.parent }; });
     const pk = w.querySelector('.picker').getBoundingClientRect(); const sw = w.querySelector('.layout-switch').getBoundingClientRect();
     return { on: w.querySelector('#dz-layout').checked, slots, vw: innerWidth, doc: document.documentElement.scrollWidth, stage: st.scrollWidth - st.clientWidth,
       wbRight: ${WB}.getBoundingClientRect().right, tileRight: w.querySelector('.tile-wrap').getBoundingClientRect().right,
-      switchIn: sw.right <= innerWidth && sw.width > 0, pickerRight: pk.right }; })()`);
+      switchIn: sw.right <= innerWidth && sw.width > 0, pickerRight: pk.right,
+      pad: [${BCARD}._config.designs.__draft.root.style?.padding, ${BCARD}._config.designs.__draft.root.children[1].style?.padding] }; })()`);
   check('the switch is on and fits the picker line within the screen', ph.on && ph.switchIn && ph.pickerRight <= ph.vw + 0.5, JSON.stringify(ph));
-  check('every slot is at least 40 × 40 px and within the screen', ph.slots.length === 3 && ph.slots.every(s => s.w >= 40 && s.h >= 40 && s.l >= 0 && s.r <= ph.vw + 0.5), JSON.stringify(ph.slots));
+  check('the phone\'s drawing copy pads its containers by 4 px, not 6', JSON.stringify(ph.pad) === '[4,4]', JSON.stringify(ph.pad));
+  check('every slot is 24 px across (its short side), and within the screen', ph.slots.length === 3
+    && ph.slots.every(s => s.w >= 24 && s.h >= 24 && Math.min(s.w, s.h) <= 24.5 && s.l >= 0 && s.r <= ph.vw + 0.5), JSON.stringify(ph.slots));
+  const cross = (a, b) => Math.min(Math.min(a.r, b.r) - Math.max(a.l, b.l), Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  const slotPairs = ph.slots.flatMap((a, i) => ph.slots.slice(i + 1).map(b => cross(a, b)));
+  check('…and no two slots overlap', slotPairs.every(o => o <= 0), JSON.stringify({ slotPairs, slots: ph.slots }));
   check('…and nothing is wider than the screen', ph.doc <= ph.vw && ph.stage <= 0 && ph.wbRight <= ph.vw + 0.5 && ph.tileRight <= ph.vw + 0.5, JSON.stringify(ph));
   if (LAYOUT_SHOT) { await lp2.evaluate(settle); await lp2.shot(LAYOUT_SHOT.replace('{v}', '-phone')); console.log(`(phone layout screenshot saved to ${LAYOUT_SHOT.replace('{v}', '-phone')})`); }
   const row2 = await centre(lp2, `${WR}.querySelector('.slot[data-parent="root.children.1"]')`);
@@ -3650,6 +3657,31 @@ try {
   check('nothing on this page made a service call', (await actuations(lp2)).length === 0);
   check('no uncaught exception on the page', lp2.errors.length === 0, JSON.stringify(lp2.errors));
   await lp2.close();
+
+  section('layout view on a phone, a nested design (Row > Column > Row of two values): the slots leave the values clear');
+  const nest = { name: 'Hreiður', applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', children: [{ type: 'text', source: 'name' },
+      { type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }] },
+      { type: 'toggle', role: 'state' }] }] } };
+  const ln = await newPage('dist', { ...CONFIG, designs: { hreidur: nest } }, [412, 915], false, 'module', 'unset');
+  await ln.phone();
+  await openDesigner(ln);
+  await click(ln, R, '.dash .row[data-id="hreidur"] .open'); await sleep(300); await ln.evaluate(settle); await sleep(200); await ln.evaluate(settle);
+  const nm = await ln.evaluate(`(() => { const w = ${WR}; const d = ${WB}.design;
+    const at = (p) => p.split('.').reduce((n, k) => n?.[k], { root: d.root });
+    const box = (r) => ({ l: r.x, r: r.x + r.width, t: r.y, b: r.y + r.height });
+    const values = ${BCARD}.designRects().filter(x => at(x.path)?.type === 'value').map(x => ({ p: x.path, ...box(x.rect) }));
+    const slots = [...w.querySelectorAll('.slot')].map(b => { const r = b.getBoundingClientRect(); return { p: b.dataset.parent, l: r.left, r: r.right, t: r.top, b: r.bottom }; });
+    return { values, slots, vw: innerWidth }; })()`);
+  const over = nm.slots.flatMap(sl => nm.values.map(v => ({ slot: sl.p, value: v.p, by: Math.round(cross(sl, v) * 10) / 10 })));
+  check('(a slot for each of the four containers, both values drawn)', nm.slots.length === 4 && nm.values.length === 2, JSON.stringify(nm));
+  check('no slot covers a value by more than 2 px', over.every(o => o.by <= 2), JSON.stringify(over.filter(o => o.by > 0)));
+  const nPairs = nm.slots.flatMap((a, i) => nm.slots.slice(i + 1).map(b => cross(a, b)));
+  check('…none overlaps another, and all are within the screen', nPairs.every(o => o <= 0) && nm.slots.every(s => s.l >= 0 && s.r <= nm.vw + 0.5),
+    JSON.stringify({ nPairs, slots: nm.slots }));
+  check('nothing on this page made a service call', (await actuations(ln)).length === 0);
+  check('no uncaught exception on the page', ln.errors.length === 0, JSON.stringify(ln.errors));
+  await ln.close();
   }
 } finally {
   browser.close();

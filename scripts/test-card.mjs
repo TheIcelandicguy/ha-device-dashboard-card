@@ -6060,7 +6060,12 @@ try {
       [{ padding: 6, gap: 6 }, { padding: 6, gap: 6 }, { type: 'text', source: 'name' }]);
     const big = bm.layoutDraft({ root: { type: 'column', style: { padding: 12, gap: 2, color: 'accent' }, children: [{ type: 'spacer' }] } });
     eq('a larger padding stays, a smaller gap is raised, other style is kept', big.root.style, { padding: 12, gap: 6, color: 'accent' });
-    eq('the constants', [bm.LAYOUT_PAD, bm.LAYOUT_GAP], [6, 6]);
+    eq('the constants: 6 px, and 4 px on the phone layout', [bm.LAYOUT_PAD, bm.LAYOUT_GAP, bm.LAYOUT_PAD_NARROW, bm.LAYOUT_GAP_NARROW], [6, 6, 4, 4]);
+    const nd = bm.layoutDraft(d, bm.LAYOUT_PAD_NARROW, bm.LAYOUT_GAP_NARROW);
+    eq('given 4 and 4, every container is spaced by 4, with the same stand-ins', [nd.root.style, nd.root.children[1].style, shape(nd.root)],
+      [{ padding: 4, gap: 4 }, { padding: 4, gap: 4 }, shape(ld.root)]);
+    eq('…and a larger spacing of its own still stays', bm.layoutDraft({ root: { type: 'column', style: { padding: 5, gap: 2 }, children: [{ type: 'spacer' }] } }, 4, 4).root.style,
+      { padding: 5, gap: 4 });
 
     // slotStillThere / slotAfterAdd / slotRefusal
     ok('slotStillThere: a container and a gap in it', bm.slotStillThere(d, { parent: 'root.children.0', index: 2 })
