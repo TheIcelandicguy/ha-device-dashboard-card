@@ -5422,6 +5422,15 @@ try {
       [p2.design, p2.device_styles.pm1, p2.designs.__draft.tile, p2.designs.__draft_one.tile, 'tile' in p4.designs.__draft_one],
       ['__draft_one', { color: '#123456', design: '__draft' }, { span: 2, radius: 8 }, { radius: 8 }, false]);
     eq('…and the draft itself is not written', [JSON.stringify(p2.designs.__draft.root) === JSON.stringify(base.root), p2.designs.__draft_one.root === base.root], [true, true]);
+    const CAPTION = 'The first tile shows the width. The others are one column wide for comparison.';
+    const withSpan = (span) => ({ ...base, ...(span === undefined ? {} : { tile: { span } }) });
+    eq('previewSpanNote: the preview\'s caption with a width of 2 or more, nothing below',
+      [undefined, 1, 2, 4].map(s => bm.previewSpanNote(withSpan(s))).concat(bm.previewSpanNote(undefined)),
+      [undefined, undefined, CAPTION, CAPTION, undefined]);
+    eq('…shown exactly when previewConfig draws two columns (previewWide, one rule for both)',
+      [undefined, 1, 2, 3, 4].map(s => [bm.previewWide(withSpan(s)), bm.previewSpanNote(withSpan(s)) !== undefined,
+        bm.previewConfig({}, ['pm1', 'pm3'], withSpan(s)).columns === 2]),
+      [[false, false, false], [false, false, false], [true, true, true], [true, true, true], [true, true, true]]);
     eq('shapeChoices: Switch, Round button, Pill', bm.shapeChoices.map(c => [c.value, c.label]), [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']]);
     eq('shapePatch: Switch is the default and clears the key; the others set it',
       ['switch', 'button', 'pill', ''].map(bm.shapePatch), [{ shape: undefined }, { shape: 'button' }, { shape: 'pill' }, { shape: undefined }]);

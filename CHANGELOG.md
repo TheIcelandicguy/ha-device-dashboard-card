@@ -53,7 +53,8 @@ or comes from another release, the editor says so under the button and carries o
   a fraction rounded; an empty field goes back to the default. A width wider than
   the room's columns says "This room has 3 columns, so the tile is 3 wide here."
   The workbench keeps a wide tile one cell wide and says how wide it is on the
-  dashboard; the preview shows it across two columns among normal tiles.
+  dashboard; the preview shows it across two columns among normal tiles, with a
+  caption saying the first tile shows the width.
   The grid's own tile size, columns and gap stay in the editor's Design tab. The
   tile's own column no longer offers a Background of its own — the tile's is the
   one; one already written in YAML is kept. A switch has **Shape** (Switch, Round

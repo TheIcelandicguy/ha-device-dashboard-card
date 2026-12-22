@@ -21,7 +21,8 @@
  *                            also save the designer with nothing selected and
  *                            with a toggle selected, at 1280×800 and on a phone
  *                            (412×915, the Settings tab): {v} is replaced by '',
- *                            '-toggle', '-phone' and '-phone-toggle'
+ *                            '-toggle', '-phone' and '-phone-toggle'; and
+ *                            '-wide', at 1280×800 with Width in columns 2
  *   CHROME=<path>            Chrome's path, when it is not in the default place
  *
  * The page loads the built card bundle from an HA-like path
@@ -2329,12 +2330,20 @@ try {
       const ratio = W2.w.pm1 / Math.min(W2.w.pm3, W2.w.una);
       check('…in the preview (two columns) the draft tile is about twice as wide as the others, and nothing scrolls sideways',
         W2.cols === 2 && ratio > 1.9 && ratio < 2.2 && Math.abs(W2.w.pm3 - W2.w.una) < 1 && W2.over <= 0 && W2.cardRight <= W2.pvRight + 0.5, JSON.stringify(W2));
+      const caption = () => tk.evaluate(`(() => { const n = ${PR}.querySelector('.prev-wide'); return n ? { text: n.textContent.trim(), cls: n.className,
+        shown: n.getClientRects().length > 0, aboveCard: n.getBoundingClientRect().bottom <= ${PCARD}.getBoundingClientRect().top + 0.5 } : null; })()`);
+      const cap2 = await caption();
+      check('…and a plain caption above the preview says so (not the amber warning style)',
+        cap2?.text === 'The first tile shows the width. The others are one column wide for comparison.' && cap2.shown && cap2.aboveCard
+        && cap2.cls === 'note prev-wide', JSON.stringify(cap2));
+      if (TILE_SHOT) { await sleep(200); await tk.shot(shotName('-wide')); console.log(`(wide tile screenshot saved to ${shotName('-wide')})`); }
       await setInput(tk, SET, '#dz-set-tile-span', '1', 'change');
       await step();
       const W1 = await widths();
       check('Width back to 1: no line under the tile, and the preview tiles are one width again',
         (await design(tk)).tile?.span === 1 && (await benchNote()) === null && W1.cols === 1
         && Math.max(...Object.values(W1.w)) - Math.min(...Object.values(W1.w)) < 1, JSON.stringify([await benchNote(), W1]));
+      check('…and the preview\'s caption is gone', (await caption()) === null, JSON.stringify(await caption()));
 
       // Shape: the toggle as a round button, a pill, and a switch again.
       await click(tk, WR, `.outline [data-path="${TOG}"]`);
@@ -2458,6 +2467,13 @@ try {
       return { text: n.textContent.trim(), left: r.left, right: r.right, w: r.width, vw: innerWidth, pageOver: document.documentElement.scrollWidth - innerWidth }; })()`);
     check('phone: Width 2 puts the line under the tile, within the screen',
       pnote?.text === 'On the dashboard this tile is 2 columns wide. See Preview.' && pnote.w > 0 && pnote.left >= 0 && pnote.right <= pnote.vw + 0.5 && pnote.pageOver <= 0, JSON.stringify(pnote));
+    await chooseTab(tp, 'preview');
+    await sleep(200); await tp.evaluate(settle);
+    const pcap = await tp.evaluate(`(() => { const n = ${PR}.querySelector('.prev-wide'); if (!n) return null; const r = n.getBoundingClientRect();
+      return { text: n.textContent.trim(), left: r.left, right: r.right, w: r.width, vw: innerWidth, pageOver: document.documentElement.scrollWidth - innerWidth }; })()`);
+    check('phone: on the Preview tab the caption is shown within the screen',
+      pcap?.text === 'The first tile shows the width. The others are one column wide for comparison.' && pcap.w > 0 && pcap.left >= 0
+      && pcap.right <= pcap.vw + 0.5 && pcap.pageOver <= 0, JSON.stringify(pcap));
     check('…and nothing on the phone page made a service call', (await actuations(tp)).length === 0);
     await tp.close();
   }

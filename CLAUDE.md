@@ -174,12 +174,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   step), Theme default, Weight Bold (700), Show icon and a Row's Background, all
   by keyboard, and on the phone checks the swatch row wraps within 412 px. The
   tile section (`--tile-shot <name{v}.png>`: nothing selected and a toggle
-  selected, desktop and phone) clears the selection by the breadcrumb's *Tile*,
+  selected, desktop and phone, and `-wide` at Width 2) clears the selection by the breadcrumb's *Tile*,
   sets each Tile setting and measures it on the workbench tile and every preview
   tile (the background on the tile's `::after`), a Background picker's draft,
   a clamped radius, the width note for 4 on 3 columns, Width 2 (the workbench
   tile's width unchanged with its line, the preview's draft tile about twice the
-  others, no sideways scroll) and back to 1, Shape (Round button square,
+  others, no sideways scroll, the preview's plain caption above the card; gone
+  at 1, within the screen on the phone) and back to 1, Shape (Round button square,
   Pill with its word, Switch removing the key), undo back through all 13 steps,
   a Round button on the preview with Live controls off (no call) and on (one),
   and a slider's Thickness (12 / 18 / 24 px). A phone page drops the
@@ -723,6 +724,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   gives the preview card two columns (`PREVIEW_WIDE_COLUMNS`) and, since every
   preview tile draws the draft, the first device the draft and the others
   `__draft_one`, the draft without its span: the wide tile among normal ones.
+  While it does (`previewWide`), a plain `.note.prev-wide` caption above the
+  preview card says so (`previewSpanNote`: "The first tile shows the width.
+  The others are one column wide for comparison.").
   Edits are
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),

@@ -947,7 +947,8 @@ something is not saved.
   keeps drawing a wide tile one cell wide, for editing its inside, with a line
   under it ("On the dashboard this tile is 2 columns wide. See Preview."); the
   preview draws it across two columns, beside your other devices' tiles at one
-  (a width of 3 or 4 shows as 2 there, as the card does at that width). The tile size,
+  (a width of 3 or 4 shows as 2 there, as the card does at that width), and a
+  caption above them says which tile shows the width. The tile size,
   columns and gap of the grid itself are the editor's Design tab's, not a
   design's. The *Tile* row of the outline still selects the tile's own column,
   for its Direction, Gap and alignment.

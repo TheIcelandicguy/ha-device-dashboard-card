@@ -868,6 +868,19 @@ export const PREVIEW_WIDE_COLUMNS = 2;
 /** The draft without its span, which the preview's other devices draw. */
 export const DRAFT_ONE_ID = '__draft_one';
 
+/** True when the preview draws the draft wide (two columns, the first tile
+ *  spanning): its `tile.span` is 2 or more. `previewConfig` and the preview's
+ *  caption both ask this, so they cannot disagree. */
+export function previewWide(design: TileDesign | undefined): boolean {
+  const span = design?.tile?.span;
+  return typeof span === 'number' && span >= 2;
+}
+
+/** The preview's caption while it draws the draft wide; undefined otherwise. */
+export function previewSpanNote(design: TileDesign | undefined): string | undefined {
+  return previewWide(design) ? 'The first tile shows the width. The others are one column wide for comparison.' : undefined;
+}
+
 /**
  * The config of the preview's card: the same narrowing as `benchConfig`, over
  * several devices, with the draft at the card rung. Every `design` a device,
@@ -889,8 +902,7 @@ export function previewConfig(config: Config | undefined, deviceIds: string[], d
   for (const k of ['device_styles', 'profile_styles', 'area_styles']) {
     if (k in c) c[k] = withoutDesigns(c[k]);
   }
-  const span = design?.tile?.span;
-  if (typeof span !== 'number' || span < 2) return { ...c, design: DRAFT_ID } as unknown as Config;
+  if (!previewWide(design)) return { ...c, design: DRAFT_ID } as unknown as Config;
   const tile: Record<string, unknown> = { ...design.tile };
   delete tile.span;
   const one: TileDesign = { ...design };
