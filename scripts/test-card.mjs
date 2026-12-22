@@ -19,10 +19,52 @@ import { join } from 'node:path';
 
 const OUT = '.tmp-cardtest';
 let failures = 0;
+/** Where `a` and `b` first differ, as a path (`''` is the top), or null when
+ *  they are deeply equal. Own enumerable keys are compared as sets, so a key
+ *  set to `undefined` is not a missing key; arrays by length and element;
+ *  dates by time, maps and sets by their entries in order; everything else with
+ *  `===`, except that NaN equals NaN. */
+function firstDiff(a, b, path = '') {
+  if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return null;
+  const isObj = (v) => v !== null && typeof v === 'object';
+  if (!isObj(a) || !isObj(b)) return { path, why: 'values differ' };
+  if (a instanceof Date || b instanceof Date) {
+    return a instanceof Date && b instanceof Date && a.getTime() === b.getTime() ? null : { path, why: 'dates differ' };
+  }
+  for (const C of [Map, Set]) {
+    if (a instanceof C || b instanceof C) {
+      if (!(a instanceof C && b instanceof C)) return { path, why: `a ${C.name} and a non-${C.name}` };
+      return firstDiff([...a], [...b], `${path}<${C.name}>`);
+    }
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return { path, why: 'an array and a non-array' };
+  if (Array.isArray(a)) {
+    if (a.length !== b.length) return { path, why: `length ${a.length} vs ${b.length}` };
+    for (let i = 0; i < a.length; i++) {
+      const d = firstDiff(a[i], b[i], `${path}[${i}]`);
+      if (d) return d;
+    }
+    return null;
+  }
+  const ka = Object.keys(a), kb = Object.keys(b);
+  const onlyA = ka.filter(k => !Object.prototype.hasOwnProperty.call(b, k));
+  const onlyB = kb.filter(k => !Object.prototype.hasOwnProperty.call(a, k));
+  if (onlyA.length || onlyB.length) {
+    return { path, why: [onlyA.length && `only in got: ${onlyA.join(', ')}`, onlyB.length && `only in want: ${onlyB.join(', ')}`].filter(Boolean).join('; ') };
+  }
+  for (const k of ka) {
+    const d = firstDiff(a[k], b[k], `${path}.${k}`);
+    if (d) return d;
+  }
+  return null;
+}
+/** JSON for the failure line, with `undefined` spelled out (JSON drops it). */
+const show = (v) => v === undefined ? 'undefined'
+  : JSON.stringify(v, (_k, x) => x === undefined ? '«undefined»' : x)?.replace(/"«undefined»"/g, 'undefined');
 const eq = (name, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (ok) console.log('  ✓ ' + name);
-  else { failures++; console.log(`  ✗ ${name}\n      got  ${JSON.stringify(got)}\n      want ${JSON.stringify(want)}`); }
+  const d = firstDiff(got, want);
+  if (!d) console.log('  ✓ ' + name);
+  else { failures++; console.log(`  ✗ ${name}\n      got  ${show(got)}\n      want ${show(want)}\n      at   ${d.path || '(top)'}: ${d.why}`); }
 };
 const ok = (name, cond, detail = '') => {
   if (cond) console.log('  ✓ ' + name);
@@ -1117,9 +1159,12 @@ try {
         3: { id: 'three', name: 'no numeric id' }, 4: null, 5: 'junk' },
       { a: { id: 'aabbcc000001', name: ['x'], image: 5, type: 'SNSW-001P16EU', room_id: '1' },
         b: { name: 'no id' }, c: 3 });
+    // Every field is present on every row; a bad or absent one is `undefined`.
     eq('rooms keep their good fields, lose the bad ones, and rows without an id go',
-      lists.rooms, [{ id: 1, name: 'Stofa', image: 'images/room_def/a_m.jpg', floor: 0 }, { id: 2, name: '' }]);
-    eq('devices likewise', lists.devices, [{ id: 'aabbcc000001', type: 'SNSW-001P16EU' }]);
+      lists.rooms, [{ id: 1, name: 'Stofa', image: 'images/room_def/a_m.jpg', floor: 0, position: undefined },
+        { id: 2, name: '', image: undefined, floor: undefined, position: undefined }]);
+    eq('devices likewise', lists.devices,
+      [{ id: 'aabbcc000001', name: undefined, type: 'SNSW-001P16EU', image: undefined, room_id: undefined, category: undefined }]);
     eq('lists that are not objects come back empty', sci.sanitizeCloudLists(null, 'x'), { rooms: [], devices: [] });
     eq('matching survives a room with no usable name',
       [...sci.matchCloudRooms(lists.rooms, ['Stofa', 'Eldhús'])], [[1, 'Stofa'], [2, undefined]]);
@@ -3355,7 +3400,7 @@ try {
         [['pm', 'Eldhús', 'Shelly Plus 1PM', 'On', 'New'], ['ht', 'New']]);
     }
 
-    // The two example files under docs/examples are what users paste, so they
+    // The three example files under docs/examples are what users paste, so they
     // must stay valid and must draw something on a device they were written for.
     {
       let yml = null;
@@ -4274,7 +4319,7 @@ try {
       eq('list returns it', ids(await store.list()), ['ljos']);
     }
     {
-      // Review focus 3: Home Assistant refuses the write.
+      // Home Assistant refuses the write.
       const h = fakeHass({ version: 1, designs: [P('eldra', '2026-12-19T09:00:00Z')] }, { failSet: true });
       const s = fakeStorage(null);
       const store = ust.createUserStore(h, s);
@@ -4410,7 +4455,7 @@ try {
       eq('deleteFailedText: this browser could not let it go', ush.deleteFailedText('browser'), 'Could not delete it. Try again.');
     }
     {
-      // Review focus 4: publish, then cancel the dashboard's edit dialog.
+      // Publish, then cancel the dashboard's edit dialog.
       const h = fakeHass(null), s = fakeStorage(null);
       const store = ust.createUserStore(h, s);
       const mine = { ...P('ljos', '2026-12-20T10:00:00Z'), publishedAs: 'ljos' };

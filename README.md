@@ -102,13 +102,13 @@ rather than Shelly and BTHome alone:
 Developed and tested against HA 2026.8; if you hit trouble on an older
 version, please say which version in the issue.
 
-### HACS
+### The Marketplace
 
-1. HACS → **Custom repositories**
+1. The Marketplace → **Custom repositories**
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card` — category **Dashboard**
 3. Install **HA Device Dashboard**, then hard-refresh the browser
 
-HACS registers the resource for you. If you need it by hand, it is:
+The Marketplace registers the resource for you. If you need it by hand, it is:
 
 - URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
 - Type **JavaScript Module**
@@ -424,7 +424,7 @@ opening that device's detail sheet. It renders only when something qualifies.
 `attention_muted_integrations` stops an integration being *counted* without
 hiding it. Universal mode surfaces things that are technically true and
 practically noise — a Music Assistant speaker that is not currently reachable, a
-HACS repository with an update. On one 176-device instance those two accounted
+Marketplace repository with an update (integration `hacs`). On one 176-device instance those two accounted
 for 33 of 53 rows, burying the three Shellys that were genuinely offline.
 
 ```yaml

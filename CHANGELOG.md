@@ -1,7 +1,7 @@
 # Changelog
 
-All notable changes to HA Device Dashboard. Versions are git tags; HACS
-installs from them.
+All notable changes to HA Device Dashboard. Versions are git tags; the
+Marketplace installs from them.
 
 ## Unreleased
 
@@ -11,7 +11,8 @@ Build a design by dragging parts onto a real tile instead of writing YAML. The
 editor's Design tab has a **◇ Design tiles** button that opens the designer over
 the whole screen. It is a second file, `ha-device-dashboard-designer.js`, fetched
 from beside the card the first time the button is pressed, so the card itself
-grows by only a few kilobytes; a manual install copies both files. If the file is missing,
+grows by only a few kilobytes. The Marketplace installs both files; a manual
+install copies both. If the file is missing,
 or comes from another release, the editor says so under the button and carries on.
 The card finds the designer beside itself whether its resource is a JavaScript
 Module, as the README recommends, or a plain JavaScript file (`type: js`).
@@ -70,7 +71,7 @@ cannot collide with another card loaded the same way.
   caption naming the device that shows the width ("Eldhús relay shows the width.
   The others are one column wide for comparison.").
   The grid's own tile size, columns and gap stay in the editor's Design tab. The
-  tile's own column no longer offers a Background of its own — the tile's is the
+  tile's own column has no Background of its own — the tile's is the
   one; one already written in YAML is kept and offered, so it can be changed or
   cleared. A switch has **Shape** (Switch, Round button, Pill — no Pill on an input
   button, which is never on, unless it already is one) and a slider **Thickness** (Default, Thin, Medium, Thick). Each
@@ -109,8 +110,7 @@ cannot collide with another card loaded the same way.
 - **Nothing switches by accident.** Both of the designer's cards are inert: no tap
   reaches a device. The preview's **Live controls** makes its controls work, says
   "Controls now switch real devices." while it is on, and is off again for every
-  design opened. With it on, the preview's tiles keep their width (they used to
-  shrink to a sliver).
+  design opened. With it on, the preview's tiles keep their full width.
 - **Private, then published.** Save keeps a design in your Home Assistant user
   data (or this browser when that cannot be written), where no dashboard sees it.
   Publish copies it into the card's `designs:` — stored when the dashboard is
@@ -163,7 +163,7 @@ cannot collide with another card loaded the same way.
   that takes the room its line has spare. Each is offered only when the devices
   have what it reads. When the device on the workbench lacks a reading a part
   needs, a line under the tile names it and the parts the card leaves out. A
-  vertical bar now stays thin in a row even when it is set to grow.
+  vertical bar stays thin in a row even when it is set to grow.
 - **Per channel.** A block the card draws once for every channel of the device,
   so one design shows a 2PM's two switches and their power and a 1PM's one;
   offered when the devices have channels. A part outside it reads the first
@@ -226,7 +226,7 @@ More of what a design does:
   number. A colour cannot hide the focus ring or an offline tile's dimming.
 - **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
   round power button, filled when on) or `shape: pill` (the On / Off word, in the
-  dashboard's language); `switch`, or no shape, is the switch it has always been.
+  dashboard's language); `switch`, or no shape, draws a switch.
   An `input` toggle shaped `button` or `pill` is momentary and never shows as on. A
   `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
   to match, upright too. Both keep the focus ring, the disabled look and the
