@@ -102,11 +102,16 @@ export const designerStyles = css`
     letter-spacing: 0.08em; color: var(--t2);
   }
   .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 4px; max-width: 760px; }
-  .row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
+  /* A row wraps rather than grow past the list: what it is (name, chips,
+     kinds), then its buttons as one group, pushed to the end of their line. */
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
   .row:first-child { border-top: 0; }
   .row:hover { background: var(--s1); }
-  .row .nm { font-weight: 600; }
+  .row .what { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .row .acts { flex: 0 0 auto; margin-left: auto; display: flex; gap: 8px; }
+  .row .nm { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
   .row .kinds { color: var(--t2); font-size: 12px; }
+  .list-note { margin: -2px 0 8px; max-width: 760px; }
   .empty { padding: 10px; color: var(--t2); font-size: 12px; }
   .list-actions { margin: 0 0 16px; display: flex; gap: 8px; }
 
@@ -149,6 +154,13 @@ export const designerStyles = css`
   .more::-webkit-scrollbar { display: none; }
   .more > * { flex: 0 0 auto; }
   .useon-under { height: 0; z-index: 6; }
+  /* The second line hides more past an edge: that edge fades (moreFade). */
+  .more.fade-end { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .more.fade-start { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+  .more.fade-start.fade-end {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  }
   .useon-under .useon { top: 4px; left: 8px; right: 8px; width: auto; max-height: 70dvh; }
   /* One scrolling column: the workbench (its tile sticky at the top), then the
      preview when its tab is chosen. The bottom padding clears a phone's
@@ -162,12 +174,16 @@ export const designerStyles = css`
 
   /* ── use on ── */
   .useon-wrap { position: relative; }
+  /* Unpublished: still a button (a press says why in the panel), drawn quieter. */
+  .useon-btn[aria-disabled='true'] { color: var(--t2); }
+  .useon .useon-why { margin: 0 0 8px; font-size: 12px; line-height: 1.4; }
+  .useon .useon-publish { width: 100%; }
   .useon {
     position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; width: 300px; max-height: 70vh; overflow: auto;
     background: var(--s1); border: 1px solid var(--border2); border-radius: 4px; padding: 8px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   }
-  .useon h4 { margin: 8px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t3); }
+  .useon h4 { margin: 8px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
   .useon h4:first-child { margin-top: 0; }
   .check { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 3px; cursor: pointer; font-size: 12px; }
   .check:hover { background: var(--s2); }
@@ -181,6 +197,7 @@ export const designerStyles = css`
   }
   .useon input[type='search'] { width: 100%; margin: 2px 0 4px; }
   .useon .done { margin-top: 8px; width: 100%; }
+  dialog.narrow .check { min-height: 40px; }
 
   /* ── toast and prompt ── */
   .toast {
@@ -213,7 +230,7 @@ export const workbenchStyles = css`
   .side { border-left: 1px solid var(--border2); background: var(--s1); }
   h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
   .side h3 + * { margin-bottom: 14px; }
-  h4 { margin: 10px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t3); }
+  h4 { margin: 10px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
   ul { list-style: none; margin: 0; padding: 0; }
   .palette li + li { margin-top: 4px; }
   .part { width: 100%; text-align: left; touch-action: none; cursor: grab; user-select: none; }
@@ -255,8 +272,15 @@ export const workbenchStyles = css`
   .outline .node.box { color: var(--t2); }
   .outline .node[aria-current='true'] { background: var(--tealbg); color: var(--teal); }
   /* Only the selected row has them, so the other rows keep their height. */
-  .outline .moves { display: flex; gap: 4px; padding: 4px 0 6px; }
+  /* Wraps: in the desktop side column, Remove goes under the four arrows. */
+  .outline .moves { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0 6px; }
   .outline .move { min-width: 40px; min-height: 40px; padding: 0; font-size: 16px; line-height: 1; }
+  .outline .move.remove { padding: 0 10px; font-size: 12px; color: var(--red); }
+  /* A move or Remove that cannot act stays focusable (aria-disabled), so its
+     reason can be heard and read; pressing it says why. */
+  .outline .move[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+  .outline .move[aria-disabled='true']:hover { background: var(--s3); }
+  .refusal.said { color: var(--t2); }
 
   @media (max-width: 760px) {
     .bench { grid-template-columns: minmax(0, 1fr); }
@@ -283,6 +307,9 @@ export const workbenchStyles = css`
      hold (partPress), when the workbench stops the scroll itself. */
   :host([narrow]) .part { min-height: 40px; overflow: hidden; text-overflow: ellipsis; touch-action: pan-y; -webkit-touch-callout: none; }
   :host([narrow]) .parts-hint { margin: 0 0 6px; }
+  /* Fingers: outline rows and breadcrumb steps at least 40 px tall. */
+  :host([narrow]) .outline .node { min-height: 40px; }
+  :host([narrow]) .crumb { min-height: 40px; }
   .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
   .tabs [role='tab'] {
     flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 13px;
@@ -315,7 +342,7 @@ export const previewStyles = css`
   }
   .pins { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .pins .chip { font-family: inherit; padding: 2px 2px 2px 7px; }
-  .unpin { padding: 0 5px; font-size: 13px; line-height: 1.2; }
+  .unpin { padding: 0 5px; font-size: 13px; line-height: 1.2; min-width: 24px; min-height: 24px; }
   .prev-host { width: 380px; max-width: 100%; border-radius: 4px; }
   .prev-host.live { outline: 1px dashed rgba(251, 191, 36, 0.6); outline-offset: 4px; }
   .prev-fit { max-width: 380px; }
@@ -328,7 +355,9 @@ export const settingsStyles = css`
   h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
   .field { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; }
   label { font-size: 12px; color: var(--t2); }
-  .hint { display: block; font-size: 10px; color: var(--t3); }
+  .hint { display: block; font-size: 10px; color: var(--t2); }
+  .remove-part { margin-top: 6px; align-self: flex-start; color: var(--red); }
+  .remove-part[aria-disabled='true'] { opacity: 0.45; cursor: default; }
   select, input[type='number'] {
     background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px; min-width: 0; width: 100%;
   }

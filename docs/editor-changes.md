@@ -11,6 +11,51 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: Remove without a keyboard, a list that fits a phone, a caption that names its tile
+
+Four pairs from `npm run check:designer`: the design list on a phone
+(`--list-shot`, 412 × 915, two published designs and a private copy of one),
+the phone's Outline tab with a part selected (`--phone-shot`, its `-outline`
+file), a value's settings at 1280 × 800 (`--look-shot`) and the preview of a
+tile two columns wide (`--tile-shot`, its `-wide` file).
+
+**What to look at:**
+
+- **The list on a phone.** Each list has a line under its heading saying what
+  it holds (*Private to you. A dashboard does not use these until you
+  publish.* / *Saved in this card's settings. These can be used on tiles.*).
+  A row wraps: the name, its chip and the kinds first, then Open and Delete or
+  Unpublish on their own line at the right, so a long name no longer pushes the
+  buttons off the screen. The chip is the short word (*Unpublished changes*,
+  *Published*); the sentence about when it is stored stays in the edit bar. The
+  design id is not shown below 700 px.
+- **The outline's selected row on a phone.** A fifth button, **Remove**, after
+  the four arrows. The rows and the breadcrumb buttons are 40 px tall at this
+  width (only here). A greyed arrow can still be reached with Tab and says why
+  when pressed. In the top bar's second line **Publish** comes first, and the
+  line fades at the edge where it is cut, so it reads as one that scrolls.
+- **A part's settings at 1280.** They end with **Remove part**. In the outline
+  the Remove button goes under the four arrows, since the side column has no
+  room for five in a line. The range hints under number fields, the parts
+  list's group headings and Use on's headings are the brighter secondary grey
+  (at least 4.5:1 on their panel).
+- **The wide tile's caption** names the tile that shows the width — *Eldhús
+  relay shows the width…* — where it used to say *The first tile*, which was
+  untrue whenever the card drew that device second, as it does here.
+- Not in the shots: on a new, unpublished design **Use on** is greyed out but
+  still a button. Pressing it opens its panel in the usual place with *Publish
+  first to choose where it is used.* and a **Publish** button. The top bar
+  itself measures as before.
+
+| Before | After |
+|---|---|
+| ![The design list on a phone, before](images/editor/unreleased-designer-phone-list-before.png) | ![The design list on a phone: rows wrap, buttons on their own line](images/editor/unreleased-designer-phone-list-after.png) |
+| ![The phone's outline with a part selected, before](images/editor/unreleased-designer-phone-outline-before.png) | ![The phone's outline: Remove after the arrows, 40 px rows, Publish first](images/editor/unreleased-designer-phone-outline-after.png) |
+| ![A value's settings at 1280, before](images/editor/unreleased-designer-part-settings-before.png) | ![A value's settings ending with Remove part](images/editor/unreleased-designer-part-settings-after.png) |
+| ![The wide tile's caption, before: "The first tile"](images/editor/unreleased-designer-wide-caption-before.png) | ![The wide tile's caption names Eldhús relay](images/editor/unreleased-designer-wide-caption-after.png) |
+
+---
+
 ## Unreleased — the tile designer's Tile settings, a switch's Shape, a slider's Thickness
 
 The tile designer on a relay design, first with nothing selected, then with
@@ -39,10 +84,10 @@ its switch selected, then at Width 2 (`npm run check:designer -- --tile-shot <na
   changes three things. Under the workbench tile, which stays one column wide,
   is the line *On the dashboard this tile is 2 columns wide. See Preview.*, in
   the plain note colour, not amber. The
-  preview switches to two columns and its **first tile spans both**, showing the
+  preview switches to two columns and **one tile spans both**, showing the
   width; the others draw the same design one column wide. Above them a plain
-  caption says *The first tile shows the width. The others are one column wide
-  for comparison.* At Width 1 or empty, none of this shows.
+  caption names it: *Eldhús relay shows the width. The others are one column
+  wide for comparison.* At Width 1 or empty, none of this shows.
 - Otherwise the tile, the parts list and the preview did not move. With nothing
   selected the settings column is taller, which is the one pinned rectangle
   that changed (and, at 900 and 720 px, what sits below it).

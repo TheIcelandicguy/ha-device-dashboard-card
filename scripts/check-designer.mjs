@@ -23,6 +23,9 @@
  *                            (412×915, the Settings tab): {v} is replaced by '',
  *                            '-toggle', '-phone' and '-phone-toggle'; and
  *                            '-wide', at 1280×800 with Width in columns 2
+ *   npm run check:designer -- --list-shot <file.png>
+ *                            also save the design list at 412×915 (a phone),
+ *                            with two published designs and a private copy
  *   CHROME=<path>            Chrome's path, when it is not in the default place
  *
  * The page loads the built card bundle from an HA-like path
@@ -82,6 +85,7 @@ const PHONE_SHOT = opt('--phone-shot');
 const SLIDER_SHOT = opt('--slider-shot');
 const LOOK_SHOT = opt('--look-shot');
 const TILE_SHOT = opt('--tile-shot');
+const LIST_SHOT = opt('--list-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const HTTP_PORT = 8791;
@@ -364,6 +368,10 @@ const PV = `${R}.querySelector('hdd-dz-preview')`;
 const PR = `${PV}.shadowRoot`;
 const PCARD = `${PR}.querySelector('ha-device-dashboard')`;
 const SET = `${WR}.querySelector('hdd-dz-settings').shadowRoot`;
+/** The element keyboard focus is really on, through every shadow root. */
+const DEEP = `(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; })()`;
+/** True while that element is inside the designer, not the page or the designer's host. */
+const FOCUS_IN = `(() => { const a = ${DEEP}; return document.activeElement === ${D} && !!a && a !== ${D}; })()`;
 
 const settle = `(async () => { await new Promise(r => setTimeout(r, 150));
   const d = ${D}; if (d) await d.updateComplete;
@@ -519,7 +527,31 @@ try {
   await sleep(300); await p.evaluate(settle);
   check('Create opens it: id eldhus_rofi, Private, unsaved, Use on disabled',
     (await text(p, R, 'header .id')) === 'eldhus_rofi' && (await text(p, R, '.state')) === 'Private'
-    && await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved') && ${R}.querySelector('.useon-btn').disabled`));
+    && await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved') && ${R}.querySelector('.useon-btn').getAttribute('aria-disabled') === 'true'`));
+  const why = await p.evaluate(`(() => { const b = ${R}.querySelector('.useon-btn'); const id = b.getAttribute('aria-describedby');
+    return { native: b.disabled, desc: id ? ${R}.getElementById(id)?.textContent.trim() ?? null : null, title: b.title, panel: !!${R}.querySelector('.useon') }; })()`);
+  check('…Use on is marked unavailable but stays a focusable button, its reason its description, nothing open',
+    !why.native && why.desc === 'Publish first to choose where it is used.' && why.title === '' && !why.panel, JSON.stringify(why));
+  /** Use on's panel while unpublished: the sentence and a Publish button, and where focus is. */
+  const unpubPanel = (pg) => pg.evaluate(`(() => { const u = ${R}.querySelector('.useon'); const a = ${DEEP};
+    return u ? { text: u.querySelector('.useon-why')?.textContent.trim() ?? null, publish: u.querySelector('.useon-publish')?.textContent.trim() ?? null,
+      checks: u.querySelectorAll('.check').length, focus: a?.className ?? null, expanded: ${R}.querySelector('.useon-btn').getAttribute('aria-expanded'), inside: ${FOCUS_IN} } : null; })()`);
+  await p.clickAt(await centre(p, `${R}.querySelector('.useon-btn')`));
+  await p.evaluate(settle);
+  const up1 = await unpubPanel(p);
+  check('a mouse press on Use on while unpublished opens its panel: the sentence and a Publish button, focus on it',
+    up1?.text === 'Publish first to choose where it is used.' && up1.publish === 'Publish' && up1.checks === 0 && /useon-publish/.test(up1.focus ?? '') && up1.expanded === 'true',
+    JSON.stringify(up1));
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('…Escape closes it, focus back on Use on', await p.evaluate(`!${R}.querySelector('.useon') && ${DEEP}?.classList.contains('useon-btn')`));
+  await p.key('Enter', 'Enter', 13);
+  await p.evaluate(settle);
+  const up2 = await unpubPanel(p);
+  check('…Enter on Use on opens the same panel', up2?.text === 'Publish first to choose where it is used.' && up2.inside, JSON.stringify(up2));
+  await p.key('Escape', 'Escape', 27);
+  await p.evaluate(settle);
+  check('…(and no config was sent by any of it)', (await p.evaluate('window.__configs.length')) === 0);
 
   section('the workbench');
   check('the workbench and the preview are drawn', await p.evaluate(`!!${WB} && !!${PV}`));
@@ -614,6 +646,26 @@ try {
   check('Ctrl+Shift+Z redoes the delete', JSON.stringify(lineKinds(await design(p))) === '["text:name","toggle:state"]');
   await p.key('z', 'KeyZ', 90, 2);
   await p.evaluate(settle);
+
+  section('Undo and Redo pressed until they disable themselves: focus stays in the designer');
+  {
+    const at = () => p.evaluate(`(() => { const a = ${DEEP}; return { cls: a?.className ?? null, inside: ${FOCUS_IN},
+      undo: ${R}.querySelector('.undo').disabled, redo: ${R}.querySelector('.redo').disabled }; })()`);
+    const keep = JSON.stringify(await design(p));
+    await p.evaluate(`${R}.querySelector('.undo').focus()`);
+    let n = 0, f = await at();
+    while (!f.undo && n < 40) { await p.key('Enter', 'Enter', 13); await p.evaluate(settle); f = await at(); n++; }
+    check('Undo by Enter until nothing is left: it disables itself and focus moves to Redo',
+      n > 0 && f.undo && /\bredo\b/.test(f.cls ?? '') && f.inside, JSON.stringify({ n, f }));
+    let m = 0;
+    while (!f.redo && m < 40) { await p.key('Enter', 'Enter', 13); await p.evaluate(settle); f = await at(); m++; }
+    // One more step than Undo took: the Delete undone just before is redone too.
+    check('…Redo by Enter to the end: it disables itself and focus moves to Undo',
+      m === n + 1 && f.redo && /\bundo\b/.test(f.cls ?? '') && f.inside, JSON.stringify({ n, m, f }));
+    await p.key('z', 'KeyZ', 90, 2);
+    await p.evaluate(settle);
+    check('…and one Ctrl+Z puts the design back as it was', JSON.stringify(await design(p)) === keep);
+  }
 
   section('keyboard: the outline, Enter on a part, Alt+Arrow');
   await click(p, WR, `.outline [data-path="${L}"]`);
@@ -717,6 +769,9 @@ try {
   check('the pinned device comes first, and the others still show one per channel count',
     JSON.stringify(await previewIds()) === '["pm2","pm3","una"]', JSON.stringify(await previewIds()));
   check('it is listed as pinned, with an Unpin button', await p.evaluate(`!!${PR}.querySelector('.pins [data-id="pm2"] .unpin')`));
+  const unpin = await p.evaluate(`(() => { const r = ${PR}.querySelector('.pins [data-id="pm2"] .unpin').getBoundingClientRect(); return [r.width, r.height]; })()`);
+  check('…at least 24 × 24 px', unpin[0] >= 24 && unpin[1] >= 24, JSON.stringify(unpin));
+  check('the preview\'s tiles are a named group', await p.evaluate(`(() => { const h = ${PR}.querySelector('.prev-host'); return h.getAttribute('role') === 'group' && h.getAttribute('aria-label') === 'Preview tiles'; })()`));
   check('the pin picker no longer offers it', await p.evaluate(`![...${PR}.querySelectorAll('#dz-pin option')].some(o => o.value === 'pm2')`));
   await click(p, PR, '.pins [data-id="pm2"] .unpin');
   check('Unpin puts the choice back', JSON.stringify(await previewIds()) === '["pm1","pm3","una"]', JSON.stringify(await previewIds()));
@@ -733,13 +788,19 @@ try {
   check('Save says where: your account', (await text(p, R, '.toast-text')) === 'Saved to your account', await text(p, R, '.toast-text'));
   check('…the account holds it', await p.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).some(d => d.id === 'eldhus_rofi')`));
   check('…and a save sends no config to the editor', (await p.evaluate('window.__configs.length')) === 0);
-  await click(p, R, '.publish');
+  // By keyboard: the button pressed goes away, and focus must not go with it.
+  await p.evaluate(`${R}.querySelector('.publish').focus()`);
+  await p.key('Enter', 'Enter', 13);
   await sleep(200); await p.evaluate(settle);
   const pub = await lastConfig(p);
   check('Publish puts designs.eldhus_rofi in the editor\'s config', !!pub?.designs?.eldhus_rofi && JSON.stringify(pub.designs.eldhus_rofi.applies_to) === '["relay"]', JSON.stringify(pub?.designs));
   check('…the bar says it is stored when the dashboard is saved', (await text(p, R, '.state')) === 'Published · stored when the dashboard is saved', await text(p, R, '.state'));
-  check('…and the toast carries the note', /A published design is stored when the dashboard is saved\./.test(await text(p, R, '.toast-text') ?? ''), await text(p, R, '.toast-text'));
-  await click(p, R, '.useon-btn');
+  check('…and the toast says what comes next', (await text(p, R, '.toast-text')) === 'Published. Choose where it is used with Use on, then press Save in the card editor.', await text(p, R, '.toast-text'));
+  const afterPub = await p.evaluate(`(() => { const a = ${DEEP}; return { open: !!${R}.querySelector('.useon'), unpub: a?.classList.contains('unpublish') ?? false, inside: ${FOCUS_IN} }; })()`);
+  check('a first publish opens Use on, and focus is on the Unpublish button that took Publish\'s place', afterPub.open && afterPub.unpub && afterPub.inside, JSON.stringify(afterPub));
+  check('…Use on names its panel and claims no popup', await p.evaluate(`(() => { const b = ${R}.querySelector('.useon-btn');
+    return !b.hasAttribute('aria-haspopup') && b.getAttribute('aria-controls') === 'dz-useon' && b.getAttribute('aria-expanded') === 'true' && !!${R}.querySelector('#dz-useon'); })()`));
+  check('…its note says to save in the card editor', (await text(p, R, '.use-on-note')) === 'Press Save in the card editor to keep these.', await text(p, R, '.use-on-note'));
   const keys = await p.evaluate(`[...${R}.querySelectorAll('.useon .check')].map(l => l.dataset.key)`);
   check('Use on lists the card, the view, every room and No room', ['everywhere', 'view:allt', 'room:Eldhús', 'room:Stofa', 'room:'].every(k => keys.includes(k)), JSON.stringify(keys));
   await click(p, R, '.useon .check[data-key="room:Stofa"] input');
@@ -811,7 +872,10 @@ try {
   check('Design tiles opens it again', s1.overlay);
   await p.evaluate(settle); await sleep(200);
   const chip = await text(p, R, '.mine .row[data-id="eldhus_rofi"] .chip');
-  check('reopened, the list says the published design is stored when the dashboard is saved', chip === 'published · stored when the dashboard is saved', chip);
+  check('reopened, the list\'s chip is the short word (the sentence is the edit bar\'s)', chip === 'Published', chip);
+  const notes = await p.evaluate(`[...${R}.querySelectorAll('.list-note')].map(n => n.textContent.trim())`);
+  check('…and each list says what it holds', JSON.stringify(notes) === JSON.stringify(['Private to you. A dashboard does not use these until you publish.',
+    'Saved in this card\'s settings. These can be used on tiles.']), JSON.stringify(notes));
   const dashBtn = await p.evaluate(`(() => { const b = ${R}.querySelector('.dash .row[data-id="eldhus_rofi"] .delete'); return b ? [b.textContent.trim(), b.getAttribute('aria-label')] : null; })()`);
   check('On this dashboard: the button says Unpublish, as its accessible name does',
     JSON.stringify(dashBtn) === '["Unpublish","Unpublish Eldhús rofi"]', JSON.stringify(dashBtn));
@@ -863,8 +927,11 @@ try {
   check('the palette offers layout parts, name, room and a label, and says why', JSON.stringify(parts2) === '["row","column","grid","space","name","room","badge"]'
     && /No device of the chosen types/.test(await text(q, WR, '.palette-note') ?? ''), JSON.stringify(parts2));
   check('the tile area says so, with no card and the device picker disabled',
-    /no device of this kind/.test(await text(q, WR, '.tile-status') ?? '') && !(await q.evaluate(`!!${BCARD}`)) && await q.evaluate(`${WR}.querySelector('#dz-device').disabled`));
-  check('the preview says "No devices of this kind" and draws no card', (await text(q, PR, '.prev-empty')) === 'No devices of this kind' && !(await q.evaluate(`!!${PCARD}`)));
+    /no device of this kind/.test(await text(q, WR, '.tile-status') ?? '') && !(await q.evaluate(`!!${BCARD}`)) && await q.evaluate(`${WR}.querySelector('#dz-device').disabled`)
+    && (await q.evaluate(`${WR}.querySelector('.tile-status').getAttribute('role')`)) === 'status');
+  check('…and the empty Control group says why', /These devices have nothing to switch or slide\./.test(await text(q, WR, '.palette') ?? ''), await text(q, WR, '.palette'));
+  check('the preview says no device of this kind is on this dashboard, and draws no card',
+    (await text(q, PR, '.prev-empty')) === 'No device of this kind is on this dashboard.' && !(await q.evaluate(`!!${PCARD}`)));
   await click(q, WR, '.outline [data-path="root"]');
   await q.evaluate(`${WR}.querySelector('[data-part="room"]').focus()`);
   await q.key('Enter', 'Enter', 13);
@@ -946,6 +1013,29 @@ try {
     { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] }; return 1; })()`);
   await openDesigner(o);
   await o.evaluate(settle); await sleep(200);
+  if (LIST_SHOT) { await o.shot(LIST_SHOT); console.log(`(list screenshot saved to ${LIST_SHOT})`); }
+  {
+    /** Each list row against its list and the screen: its width, and where its buttons are. */
+    const listFit = () => o.evaluate(`(() => { const out = { vw: innerWidth, over: document.documentElement.scrollWidth - innerWidth, rows: [], ids: 0, chips: [] };
+      for (const ul of ${R}.querySelectorAll('.list')) { const lr = ul.getBoundingClientRect();
+        for (const li of ul.querySelectorAll('.row')) { const r = li.getBoundingClientRect();
+          const btns = [...li.querySelectorAll('.acts button')].map(b => { const x = b.getBoundingClientRect(); return x.left >= 0 && x.right <= innerWidth + 0.5 && x.width > 0; });
+          out.rows.push({ id: li.dataset.id, wide: r.right - lr.right, side: li.scrollWidth - li.clientWidth, btns }); } }
+      out.ids = ${R}.querySelectorAll('.list .id').length;
+      out.chips = [...${R}.querySelectorAll('.list .chip')].map(c => c.textContent.trim());
+      return out; })()`);
+    for (const [w, h] of [[412, 915], [360, 780], [320, 640]]) {
+      await o.S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: DPR, mobile: true });
+      await sleep(250); await o.evaluate(settle);
+      const lf = await listFit();
+      check(`the design list at ${w} px: no row wider than its list, Open and Delete / Unpublish on screen, no raw id`,
+        lf.vw === w && lf.over <= 0 && lf.rows.length === 3 && lf.rows.every(r => r.wide <= 0.5 && r.side <= 1 && r.btns.length === 2 && r.btns.every(Boolean)) && lf.ids === 0,
+        JSON.stringify(lf));
+    }
+    check('…and its chips are the short words', JSON.stringify((await listFit()).chips) === '["Unpublished changes","No private copy"]', JSON.stringify((await listFit()).chips));
+    await o.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+    await sleep(250); await o.evaluate(settle);
+  }
   await click(o, R, '.dash .row[data-id="onnur"] .open');
   const ask = await o.evaluate(`(() => { const p = ${R}.querySelector('.prompt'); if (!p) return null;
     return { title: p.querySelector('#dz-prompt-title').textContent.trim(), acts: [...p.querySelectorAll('.acts button')].map(b => b.textContent.trim()),
@@ -959,7 +1049,9 @@ try {
     (await o.evaluate(`${R}.querySelector('.name-input')?.value`)) === 'Önnur breytt'
     && !(await o.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)));
   await click(o, R, '.useon-btn');
-  const afters = await o.evaluate(`Object.fromEntries([...${R}.querySelectorAll('.useon .check')].map(l => [l.dataset.key, [l.querySelector('input').checked, l.querySelector('.after')?.textContent.trim() ?? null]]))`);
+  const checkH = await o.evaluate(`[...${R}.querySelectorAll('.useon .check')].map(l => Math.round(l.getBoundingClientRect().height))`);
+  check('on the phone every Use on row is at least 40 px tall', checkH.length >= 4 && checkH.every(x => x >= 40), JSON.stringify(checkH));
+  const afters =await o.evaluate(`Object.fromEntries([...${R}.querySelectorAll('.useon .check')].map(l => [l.dataset.key, [l.querySelector('input').checked, l.querySelector('.after')?.textContent.trim() ?? null]]))`);
   check('Use on: the card rung, where the long-named design comes first for relays, says "after <its name>" beside its tick',
     JSON.stringify(afters.everywhere) === JSON.stringify([true, `after ${LONG_NAME}`]), JSON.stringify(afters));
   const afterFit = await o.evaluate(`(() => { const p = ${R}.querySelector('.useon'); const l = p.querySelector('.check[data-key="everywhere"]'); const a = l.querySelector('.after');
@@ -1184,7 +1276,7 @@ try {
     await click(lc, R, '.mine .row[data-id="lampi"] .open');
     await sleep(200); await lc.evaluate(settle);
     check('opened, the bar agrees: Private, Publish, no Unpublish or Update, Use on disabled',
-      (await text(lc, R, '.state')) === 'Private' && await lc.evaluate(`!!${R}.querySelector('.publish:not(.unpublish)') && !${R}.querySelector('.unpublish') && !${R}.querySelector('.update') && ${R}.querySelector('.useon-btn').disabled`),
+      (await text(lc, R, '.state')) === 'Private' && await lc.evaluate(`!!${R}.querySelector('.publish:not(.unpublish)') && !${R}.querySelector('.unpublish') && !${R}.querySelector('.update') && ${R}.querySelector('.useon-btn').getAttribute('aria-disabled') === 'true'`),
       await text(lc, R, '.state'));
     await click(lc, R, '.publish');
     await sleep(200); await lc.evaluate(settle);
@@ -1306,7 +1398,7 @@ try {
       fresh.length === 1 && fresh[0][1] === 'Önnur ný' && fresh[0][2] === 'onnur' && (readable ? fresh[0][0] === 'onnur_ny' : /^onnur_ny_[a-z0-9]{4}$/.test(fresh[0][0])), JSON.stringify(where));
     check('…and the toast says so', readable
       ? toast === 'Saved to your account as a new design. Your private copy, which is different, is kept as it was.'
-      : toast === 'Saved in this browser only as a new design. Your designs could not be read from your account, so a private copy kept there is not replaced.', toast);
+      : toast === "Saved in this browser only as a new design. Other phones and computers won't see it. Your designs could not be read from your account, so a private copy kept there is not replaced.", toast);
     check('no uncaught exception on the page', us.errors.length === 0, JSON.stringify(us.errors));
     await us.close();
   }
@@ -1405,17 +1497,24 @@ try {
   const td2 = await design(t);
   check('a touch drag onto it puts the part in it, replacing its placeholder',
     JSON.stringify(td2.root.children[2]?.children) === '[{"type":"text","source":"area"}]', JSON.stringify(td2.root));
+  const saidAdd = await t.evaluate(`(() => { const p = ${WR}.querySelector('.refusal'); return { text: p.textContent.trim(), role: p.getAttribute('role'), live: p.getAttribute('aria-live') }; })()`);
+  check('…and "Room added to Row" is said in the polite status under the tile',
+    saidAdd.text === 'Room added to Row' && saidAdd.role === 'status' && saidAdd.live === 'polite', JSON.stringify(saidAdd));
   const prd = (await rectsOf(t, 'root.children.1'))[0];
   const fr2 = (await rectsOf(t, 'root.children.2'))[0];
   check('…drawn under the Row before it', !!prd && !!fr2 && fr2.y >= prd.y + prd.h - 0.5, JSON.stringify({ prd, fr2 }));
 
-  section('phone, touch: the selected outline row\'s four move buttons');
+  section('phone, touch: the selected outline row\'s four move buttons and Remove');
   const rowHeights = () => t.evaluate(`[...${WR}.querySelectorAll('.outline > li')].filter(li => !li.querySelector('[aria-current="true"]')).map(li => li.getBoundingClientRect().height)`);
   await chooseTab(t, 'outline');
   const h0 = await rowHeights();
+  const targets = await t.evaluate(`(() => { const h = (els) => [...els].map(e => Math.round(e.getBoundingClientRect().height));
+    return { rows: h(${WR}.querySelectorAll('.outline .node')), crumbs: h(${WR}.querySelectorAll('.crumb')) }; })()`);
+  check('on the phone every outline row and breadcrumb button is at least 40 px tall',
+    targets.rows.length > 2 && targets.rows.every(x => x >= 40) && targets.crumbs.length >= 1 && targets.crumbs.every(x => x >= 40), JSON.stringify(targets));
   const tapRow = async (path) => { await t.touch.tap(await centre(t, `${WR}.querySelector('.outline [data-path="${path}"]')`)); await t.evaluate(settle); };
   const moves = () => t.evaluate(`[...${WR}.querySelectorAll('.outline .moves .move')].map(b => { const r = b.getBoundingClientRect();
-    return { dir: b.dataset.dir, name: b.getAttribute('aria-label'), disabled: b.disabled, type: b.type, w: r.width, h: r.height }; })`);
+    return { dir: b.dataset.dir, name: b.getAttribute('aria-label'), disabled: b.getAttribute('aria-disabled') === 'true', native: b.disabled, type: b.type, w: r.width, h: r.height }; })`);
   const tapMove = async (dir) => { await t.touch.tap(await centre(t, `${WR}.querySelector('.outline .moves [data-dir="${dir}"]')`)); await t.evaluate(settle); };
   const tw = () => t.evaluate(`(() => { const set = ${WR}.querySelector('hdd-dz-settings');
     return { current: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null,
@@ -1425,11 +1524,19 @@ try {
   const undoSteps = () => t.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } while (h.canRedo()) h.redo(); return n; })()`);
   await tapRow('root.children.2.children.0');
   const m0 = await moves();
-  check('a tapped outline row shows four buttons, named for the part, each at least 40 × 40 px',
-    m0.length === 4 && JSON.stringify(m0.map(b => b.name)) === '["Move Room up","Move Room down","Move Room out","Move Room in"]'
+  check('a tapped outline row shows four move buttons and Remove, named for the part and where it goes, each at least 40 × 40 px',
+    m0.length === 5 && JSON.stringify(m0.map(b => b.name)) === '["Move Room up","Move Room down","Move Room out of Row","Move Room in","Remove Room"]'
     && m0.every(b => b.w >= 40 && b.h >= 40 && b.type === 'button'), JSON.stringify(m0));
-  check('…disabled where the move is refused: alone in its Row, only Out can go', JSON.stringify(m0.map(b => b.disabled)) === '[true,true,false,true]', JSON.stringify(m0));
-  check('…and the other rows are no taller than before', JSON.stringify(await rowHeights()) === JSON.stringify(h0) && h0.every(h => h < 40), JSON.stringify({ h0, now: await rowHeights() }));
+  check('…marked unavailable where the move is refused, still focusable: alone in its Row, only Out (and Remove) can act',
+    JSON.stringify(m0.map(b => b.disabled)) === '[true,true,false,true,false]' && m0.every(b => !b.native), JSON.stringify(m0));
+  check('…and the other rows are no taller than before', JSON.stringify(await rowHeights()) === JSON.stringify(h0), JSON.stringify({ h0, now: await rowHeights() }));
+  const why0 = await t.evaluate(`(() => { const b = ${WR}.querySelector('.outline .moves [data-dir="up"]'); const id = b.getAttribute('aria-describedby');
+    return { id, reason: id ? ${WR}.getElementById(id)?.textContent.trim() ?? null : null, native: b.disabled }; })()`);
+  check('…an unavailable button names its reason as its description', !!why0.reason && why0.native === false, JSON.stringify(why0));
+  const dUp0 = JSON.stringify(await design(t));
+  await tapMove('up');
+  check('…and a tap on it says that reason under the tile and changes nothing',
+    (await text(t, WR, '.refusal')) === why0.reason && JSON.stringify(await design(t)) === dUp0, JSON.stringify([await text(t, WR, '.refusal'), why0]));
   const u0 = await undoSteps();
   await tapMove('out');
   const dOut = await design(t);
@@ -1454,6 +1561,24 @@ try {
   check('Out again: back to the top level, after that Row', JSON.stringify(kinds(await design(t))) === '["row","row","text:area"]'
     && (await tw()).current === 'root.children.2', JSON.stringify((await design(t)).root));
   check('…five taps, five undo steps', (await undoSteps()) === u0 + 5);
+  check('…and the last move was said in the status under the tile', (await text(t, WR, '.refusal')) === 'Moved out of Row', await text(t, WR, '.refusal'));
+  await tapMove('remove');
+  const rm = await t.evaluate(`({ focus: ${WR}.activeElement?.dataset.path ?? null, current: ${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path ?? null, inside: ${FOCUS_IN} })`);
+  check('Remove, by touch: the Room goes, one undo step', JSON.stringify(kinds(await design(t))) === '["row","row"]' && (await undoSteps()) === u0 + 6, JSON.stringify((await design(t)).root));
+  check('…focus on its parent\'s outline row (the tile), which is selected', rm.focus === 'root' && rm.current === 'root' && rm.inside, JSON.stringify(rm));
+  check('…and "Room removed" is said', (await text(t, WR, '.refusal')) === 'Room removed', await text(t, WR, '.refusal'));
+  await tapRow('root.children.0.children.0');
+  await chooseTab(t, 'settings');
+  const rmBtn = await centre(t, `${SET}.querySelector('.remove-part')`);
+  check('Settings for the name end with Remove part', !!rmBtn && (await text(t, SET, '.remove-part')) === 'Remove part', JSON.stringify(rmBtn));
+  await t.touch.tap(rmBtn);
+  await t.evaluate(settle);
+  const rs = await t.evaluate(`({ tab: [...${WR}.querySelectorAll('[role="tab"][aria-selected="true"]')].map(b => b.dataset.tab),
+    focus: ${WR}.activeElement?.dataset.path ?? null, inside: ${FOCUS_IN} })`);
+  check('Remove part: the name goes, the Outline tab shows and focus is on its Row\'s outline row',
+    JSON.stringify(lineKinds(await design(t))) === '["toggle:state"]' && JSON.stringify(rs.tab) === '["outline"]' && rs.focus === 'root.children.0' && rs.inside,
+    JSON.stringify({ rs, line: lineKinds(await design(t)) }));
+  check('…said as "Name removed"', (await text(t, WR, '.refusal')) === 'Name removed', await text(t, WR, '.refusal'));
   check('no service call on the phone', (await actuations(t)).length === 0, JSON.stringify(await actuations(t)));
   check('no uncaught exception on the phone', t.errors.length === 0, JSON.stringify(t.errors));
   await t.close();
@@ -1481,6 +1606,19 @@ try {
     bar.lines <= 2 && Math.abs(bar.back - bar.name) <= 4 && bar.save !== null && Math.abs(bar.save - bar.name) <= 4 && bar.nameRight <= bar.saveLeft, JSON.stringify(bar));
   check('…id, Undo, Publish and Close on the second, which scrolls sideways and is no wider than the screen',
     bar.close > bar.save + 10 && Math.abs(bar.undo - bar.close) <= 4 && Math.abs(bar.publish - bar.close) <= 4 && bar.moreScrolls === 'auto' && bar.moreRight <= bar.vw + 0.5, JSON.stringify(bar));
+  const moreLine = async () => ph.evaluate(`(() => { const m = ${R}.querySelector('header .more'); const first = [...m.querySelectorAll('button, input, .chip')].find(e => e.getClientRects().length);
+    const p = m.querySelector('.publish').getBoundingClientRect();
+    return { first: first?.className ?? null, pubL: p.left, pubR: p.right, vw: innerWidth, cls: [...m.classList].filter(c => c.startsWith('fade')),
+      cut: m.scrollWidth - m.clientWidth, at: m.scrollLeft }; })()`);
+  const ml = await moreLine();
+  check('…Publish first on that line, within the screen at 412 px', /\bpublish\b/.test(ml.first ?? '') && ml.pubL >= 0 && ml.pubR <= ml.vw + 0.5, JSON.stringify(ml));
+  check('…and the line shows it scrolls: a fade at the edge it is cut at', ml.cut > 0 && JSON.stringify(ml.cls) === '["fade-end"]', JSON.stringify(ml));
+  await ph.evaluate(`(() => { const m = ${R}.querySelector('header .more'); m.scrollLeft = m.scrollWidth; m.dispatchEvent(new Event('scroll')); return 1; })()`);
+  await ph.evaluate(settle);
+  const ml2 = await moreLine();
+  check('…scrolled to its end, the fade moves to the start', ml2.at > 0 && JSON.stringify(ml2.cls) === '["fade-start"]', JSON.stringify(ml2));
+  await ph.evaluate(`(() => { const m = ${R}.querySelector('header .more'); m.scrollLeft = 0; m.dispatchEvent(new Event('scroll')); return 1; })()`);
+  await ph.evaluate(settle);
   const tabs = await ph.evaluate(`[...${WR}.querySelectorAll('[role="tablist"] [role="tab"]')].map(b => [b.dataset.tab, b.textContent.trim(), b.getAttribute('aria-selected'), b.tabIndex])`);
   check('a tab strip: Parts · Outline · Settings · Preview, Parts selected, one tab stop',
     JSON.stringify(tabs) === '[["parts","Parts","true",0],["outline","Outline","false",-1],["settings","Settings","false",-1],["preview","Preview","false",-1]]', JSON.stringify(tabs));
@@ -1711,6 +1849,9 @@ try {
     for (const id of ['outline', 'settings']) {
       await chooseTab(ph, id);
       if (id === 'outline') await ph.touch.tap(await centre(ph, `${WR}.querySelector('.outline [data-path="root.children.0.children.0"]')`));
+      // The pointer away from the controls, so no hover box is left where the
+      // finger last was once the page has moved under it.
+      await ph.mouse.move(2, 900, false);
       await ph.evaluate(settle);
       await ph.shot(PHONE_SHOT.replace(/\.png$/i, '') + `-${id}.png`);
     }
@@ -2026,7 +2167,7 @@ try {
     && (await b.evaluate(`${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path`)) === 'root.children.1', JSON.stringify(spOut.root.children.map(c => c.type)));
   check('…where it draws no height', ((await rectsOf(b, 'root.children.1'))[0]?.h ?? 0) < 1, JSON.stringify(await rectsOf(b, 'root.children.1')));
   check('…its In button is enabled there (the line is before it), Out is not (top level)',
-    await b.evaluate(`!${WR}.querySelector('.outline .moves [data-dir="in"]').disabled && ${WR}.querySelector('.outline .moves [data-dir="out"]').disabled`));
+    await b.evaluate(`${WR}.querySelector('.outline .moves [data-dir="in"]').getAttribute('aria-disabled') !== 'true' && ${WR}.querySelector('.outline .moves [data-dir="out"]').getAttribute('aria-disabled') === 'true'`));
   await click(b, WR, '.outline .moves [data-dir="in"]');
   check('…In puts it back at the end of the line', JSON.stringify((await design(b)).root.children[0].children.at(-1)) === '{"type":"spacer","style":{"grow":1}}'
     && (await design(b)).root.children.length === JSON.parse(inLine).root.children.length, JSON.stringify((await design(b)).root.children[0]));
@@ -2212,7 +2353,7 @@ try {
   const sb = await selBoxes();
   check('the selected Switch is outlined on both repeats', sb.length === 2 && swRects.length === 2
     && sb.every((b, i) => Math.abs(b.x - swRects[i].x) <= 1 && Math.abs(b.y - swRects[i].y) <= 1), JSON.stringify({ sb, swRects }));
-  check('…its settings read "Channel: each" and offer no channel to pick', (await text(c, SET, '.channel-each')) === 'Channel: each'
+  check('…its settings read "Channel: every channel (from the Per channel block)" and offer no channel to pick', (await text(c, SET, '.channel-each')) === 'Channel: every channel (from the Per channel block)'
     && !(await c.evaluate(`!!${SET}.querySelector('#dz-set-channel')`)), await text(c, SET, '.channel-each'));
   await pickC('pm1');
   check('on a 1-channel relay the block shows once', (await drawnIn(`.dz-toggle[data-p="${E}.children.0"]`)).length === 1
@@ -2310,7 +2451,12 @@ try {
   await openLook(lk);
   await click(lk, WR, `.outline [data-path="${VAL}"]`);
   await sleep(200); await lk.evaluate(settle);
-  if (LOOK_SHOT) { await lk.shot(LOOK_SHOT); console.log(`(look screenshot saved to ${LOOK_SHOT})`); }
+  if (LOOK_SHOT) {
+    // Without the "private copy" toast, which would cover the foot of the settings.
+    await lk.evaluate(`${R}.querySelector('.toast button')?.click()`);
+    await lk.evaluate(settle);
+    await lk.shot(LOOK_SHOT); console.log(`(look screenshot saved to ${LOOK_SHOT})`);
+  }
   {
     const settledL = async () => { await lk.evaluate(settle); await sleep(150); await lk.evaluate(settle); };
     const at = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
@@ -2344,6 +2490,20 @@ try {
     check('the Accent swatch is drawn in the theme\'s real accent, read from the workbench card', accentSw === themeAccent && accentSw !== 'rgba(0, 0, 0, 0)', `${accentSw} vs ${themeAccent}`);
     const tabOrder = await lk.evaluate(`(() => { const s = ${SET}; return [...s.querySelectorAll('.colour[data-key="color"] .swatch')].every(b => b.tabIndex === 0 && !b.disabled); })()`);
     check('every swatch is a keyboard stop', tabOrder);
+    {
+      const before = JSON.stringify(await design(lk));
+      await lk.evaluate(`${sw('color', 'accent')}.focus()`);
+      await lk.key('Backspace', 'Backspace', 8);
+      await lk.key('Delete', 'Delete', 46);
+      await settledL();
+      check('Backspace or Delete on a colour swatch removes nothing (only the outline, breadcrumb and tile take them)',
+        JSON.stringify(await design(lk)) === before && (await lk.evaluate(`${WB}._selected`)) === VAL, JSON.stringify((await design(lk)).root));
+      const rp = await lk.evaluate(`(() => { const b = ${SET}.querySelector('.remove-part'); return b ? { text: b.textContent.trim(), dis: b.getAttribute('aria-disabled') } : null; })()`);
+      check('…and the settings end with a Remove part button', rp?.text === 'Remove part' && rp.dis === null, JSON.stringify(rp));
+      const inSide = await lk.evaluate(`(() => { const o = ${WR}.querySelector('.outline').getBoundingClientRect();
+        return [...${WR}.querySelectorAll('.outline .moves button')].map(b => { const r = b.getBoundingClientRect(); return [b.dataset.dir, Math.round(r.left - o.left), Math.round(o.right - r.right)]; }); })()`);
+      check('at 1280 px the outline\'s move and Remove buttons all sit inside the side column', inSide.length === 5 && inSide.every(([, l, r]) => l >= 0 && r >= 0), JSON.stringify(inSide));
+    }
     const c0 = await cssOf(VAL, 'color');
     const calls0 = (await actuations(lk)).length;
 
@@ -2630,8 +2790,15 @@ try {
         shown: n.getClientRects().length > 0, aboveCard: n.getBoundingClientRect().bottom <= ${PCARD}.getBoundingClientRect().top + 0.5 } : null; })()`);
       const cap2 = await caption();
       check('…and a plain caption above the preview says so (not the amber warning style)',
-        cap2?.text === 'The first tile shows the width. The others are one column wide for comparison.' && cap2.shown && cap2.aboveCard
+        cap2?.text === 'Eldhús relay shows the width. The others are one column wide for comparison.' && cap2.shown && cap2.aboveCard
         && cap2.cls === 'note prev-wide', JSON.stringify(cap2));
+      const named = await tk.evaluate(`(() => { const s = ${PCARD}.shadowRoot; const tiles = [...s.querySelectorAll('.tile')];
+        const wide = tiles.filter(t => t.classList.contains('tile-span-2'));
+        return { wide: wide.map(t => t.querySelector('[data-d]')?.dataset.d ?? null), names: wide.map(t => t.textContent.includes('Eldhús relay')),
+          others: tiles.filter(t => !wide.includes(t)).some(t => t.textContent.includes('Eldhús relay')),
+          widest: tiles.reduce((a, t) => (t.getBoundingClientRect().width > (a?.getBoundingClientRect().width ?? 0) ? t : a), null)?.querySelector('[data-d]')?.dataset.d ?? null }; })()`);
+      check('…and the device it names is the wide tile (whatever order the card draws them in)',
+        JSON.stringify(named.wide) === '["pm1"]' && named.names[0] === true && !named.others && named.widest === 'pm1', JSON.stringify(named));
       if (TILE_SHOT) { await sleep(200); await tk.shot(shotName('-wide')); console.log(`(wide tile screenshot saved to ${shotName('-wide')})`); }
       await setInput(tk, SET, '#dz-set-tile-span', '1', 'change');
       await step();
@@ -2768,7 +2935,7 @@ try {
     const pcap = await tp.evaluate(`(() => { const n = ${PR}.querySelector('.prev-wide'); if (!n) return null; const r = n.getBoundingClientRect();
       return { text: n.textContent.trim(), left: r.left, right: r.right, w: r.width, vw: innerWidth, pageOver: document.documentElement.scrollWidth - innerWidth }; })()`);
     check('phone: on the Preview tab the caption is shown within the screen',
-      pcap?.text === 'The first tile shows the width. The others are one column wide for comparison.' && pcap.w > 0 && pcap.left >= 0
+      pcap?.text === 'Eldhús relay shows the width. The others are one column wide for comparison.' && pcap.w > 0 && pcap.left >= 0
       && pcap.right <= pcap.vw + 0.5 && pcap.pageOver <= 0, JSON.stringify(pcap));
     check('…and nothing on the phone page made a service call', (await actuations(tp)).length === 0);
     await tp.close();
@@ -2942,6 +3109,87 @@ try {
   check('720 × 800: the key rectangles are where they were before the phone layout, and there is no tab strip',
     JSON.stringify(kr720) === JSON.stringify(DESKTOP_RECTS[720]), JSON.stringify(kr720));
   await b7.close();
+
+  section('a phone on its side (915 × 412): wide but short, so the phone layout');
+  const ls = await newPage('dist', CONFIG, [915, 412]);
+  await ls.phone();
+  await openDesigner(ls);
+  await click(ls, R, '.new-design');
+  await setInput(ls, R, '#dz-new-name', 'Á hlið');
+  await click(ls, R, '.pill[data-kind="relay"]');
+  await click(ls, R, '.create');
+  await sleep(300); await ls.evaluate(settle);
+  const land = await ls.evaluate(`({ vw: innerWidth, vh: innerHeight, narrow: ${R}.querySelector('dialog').classList.contains('narrow'),
+    tabs: ${WR}.querySelectorAll('[role="tablist"] [role="tab"]').length, more: !!${R}.querySelector('header .more'), wbNarrow: ${WB}.hasAttribute('narrow') })`);
+  check('915 × 412: the dialog takes the phone layout — the two-line bar and the tab strip',
+    land.vw === 915 && land.vh === 412 && land.narrow && land.tabs === 4 && land.more && land.wbNarrow, JSON.stringify(land));
+  check('…and nothing on it made a service call', (await actuations(ls)).length === 0);
+  await ls.close();
+
+  section('a keyboard that shrinks the page while a field has focus: the layout stays wide');
+  const kb = await newPage('dist', CONFIG, [1280, 800]);
+  await openDesigner(kb);
+  await click(kb, R, '.new-design');
+  await setInput(kb, R, '#dz-new-name', 'Lyklaborð');
+  await click(kb, R, '.pill[data-kind="relay"]');
+  await click(kb, R, '.create');
+  await sleep(300); await kb.evaluate(settle);
+  await kb.evaluate(`${R}.querySelector('.name-input').focus()`);
+  await kb.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: DPR, mobile: false });
+  await sleep(300); await kb.evaluate(settle);
+  const kbs = await kb.evaluate(`({ vh: innerHeight, narrow: ${R}.querySelector('dialog').classList.contains('narrow'), tabs: !!${WR}.querySelector('[role="tablist"]'),
+    focus: ${DEEP}?.classList.contains('name-input') ?? false, inside: ${FOCUS_IN} })`);
+  check('1280 × 800, the name field focused, the page shrunk to 1280 × 420: still the wide layout, focus still in the field',
+    kbs.vh === 420 && !kbs.narrow && !kbs.tabs && kbs.focus && kbs.inside, JSON.stringify(kbs));
+  await kb.evaluate(`${R}.querySelector('.name-input').blur()`);
+  await kb.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 400, deviceScaleFactor: DPR, mobile: false });
+  await sleep(300); await kb.evaluate(settle);
+  check('…and with nothing focused a shorter height at that width still does not count (the tallest seen does)',
+    !(await kb.evaluate(`${R}.querySelector('dialog').classList.contains('narrow')`)));
+  await kb.close();
+
+  section('phone (412 × 915, touch): Use on before the first publish, its Publish button; Use on opens after the first publish only');
+  const uo = await newPage('dist', CONFIG, [412, 915]);
+  await uo.phone();
+  await openDesigner(uo);
+  await click(uo, R, '.new-design');
+  await setInput(uo, R, '#dz-new-name', 'Notað á');
+  await click(uo, R, '.pill[data-kind="relay"]');
+  await click(uo, R, '.create');
+  await sleep(300); await uo.evaluate(settle);
+  const uid = await text(uo, R, 'header .id');
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.useon-btn')`));
+  await uo.evaluate(settle);
+  const uoP = await uo.evaluate(`(() => { const u = ${R}.querySelector('.useon'); if (!u) return null; const r = u.getBoundingClientRect(); const b = u.querySelector('.useon-publish').getBoundingClientRect();
+    return { text: u.querySelector('.useon-why')?.textContent.trim() ?? null, left: r.left, right: r.right, vw: innerWidth, btnIn: b.left >= 0 && b.right <= innerWidth && b.width > 0 }; })()`);
+  check('a tap on Use on while unpublished opens its panel under the bar, within the screen, with the sentence and Publish',
+    uoP?.text === 'Publish first to choose where it is used.' && uoP.left >= 0 && uoP.right <= uoP.vw + 0.5 && uoP.btnIn, JSON.stringify(uoP));
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.useon .useon-publish')`));
+  await sleep(300); await uo.evaluate(settle);
+  const uoCfg = await lastConfig(uo);
+  const uoAfter = await uo.evaluate(`({ checks: ${R}.querySelectorAll('.useon .check').length, why: !!${R}.querySelector('.useon .useon-why'),
+    unpub: !!${R}.querySelector('.unpublish'), toast: ${R}.querySelector('.toast-text')?.textContent.trim() ?? null, inside: ${FOCUS_IN} })`);
+  check('…its Publish publishes as the bar\'s does: the design in the editor\'s config, Unpublish in the bar, the same toast',
+    !!uid && !!uoCfg?.designs?.[uid] && uoAfter.unpub && uoAfter.toast === 'Published. Choose where it is used with Use on, then press Save in the card editor.',
+    JSON.stringify({ designs: Object.keys(uoCfg?.designs ?? {}), uoAfter }));
+  check('…and the panel then shows its choices (the first publish keeps it open), focus inside the designer',
+    uoAfter.checks >= 4 && !uoAfter.why && uoAfter.inside, JSON.stringify(uoAfter));
+  await uo.key('Escape', 'Escape', 27);
+  await uo.evaluate(settle);
+  await setInput(uo, R, '.name-input', 'Notað á 2', 'change');
+  await uo.evaluate(settle);
+  check('(a rename makes the published copy differ: Update published copy shows)', await uo.evaluate(`!!${R}.querySelector('.update')`));
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.update')`));
+  await sleep(300); await uo.evaluate(settle);
+  check('Update published copy does not open Use on', await uo.evaluate(`!${R}.querySelector('.useon') && ${R}.querySelector('.useon-btn').getAttribute('aria-expanded') === 'false'`)
+    && (await lastConfig(uo))?.designs?.[uid]?.name === 'Notað á 2', JSON.stringify([uid, (await lastConfig(uo))?.designs]));
+  await setInput(uo, R, '.name-input', 'Notað á 3', 'change');
+  await uo.evaluate(settle);
+  await uo.touch.tap(await centre(uo, `${R}.querySelector('.update')`));
+  await sleep(300); await uo.evaluate(settle);
+  check('…nor does a later one', await uo.evaluate(`!${R}.querySelector('.useon')`) && (await lastConfig(uo))?.designs?.[uid]?.name === 'Notað á 3');
+  check('…and nothing on this page made a service call', (await actuations(uo)).length === 0);
+  await uo.close();
 } finally {
   browser.close();
   srv.close();
