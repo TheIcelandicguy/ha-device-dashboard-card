@@ -3517,6 +3517,41 @@ try {
     eq('the file name is exported', dl.DESIGNER_FILE, 'ha-device-dashboard-designer.js');
   }
 
+  console.log('\ndesigner loader — cardScriptUrl');
+  {
+    const card = 'http://h/local/community/ha-device-dashboard/ha-device-dashboard.js?v=v1.8.0-ab12cd34';
+    const hacs = 'http://h/hacsfiles/ha-device-dashboard/ha-device-dashboard.js?hacstag=123456';
+    const bare = 'https://h:8123/local/community/ha-device-dashboard/ha-device-dashboard.js';
+    const designer = 'http://h/local/community/ha-device-dashboard/ha-device-dashboard-designer.js?v=1';
+    const chrome = (u) => `Error\n    at http://h/frontend_latest/app.js:2:100\n    at ${u}:1:23456\n    at async fn (${u}:1:99)`;
+    const chromeFn = (u) => `Error\n    at Object.x (${u}:12:7)\n    at http://h/frontend_latest/app.js:2:100`;
+    const firefox = (u) => `@${u}:1:23456\nfn@http://h/frontend_latest/app.js:2:100\n`;
+    const safari = (u) => `module code@${u}:1:23456\nglobal code@http://h/frontend_latest/app.js:2:100`;
+    eq('currentScript wins when it names the card', dl.cardScriptUrl(card, chrome(hacs), [bare]), card);
+    eq('currentScript naming another file is skipped', dl.cardScriptUrl('http://h/other.js', chrome(hacs), []), hacs);
+    eq('an empty currentScript is skipped', dl.cardScriptUrl('', firefox(card), []), card);
+    eq('a Chrome stack, query kept', dl.cardScriptUrl(undefined, chrome(card), []), card);
+    eq('a Chrome stack inside a function frame', dl.cardScriptUrl(null, chromeFn(hacs), []), hacs);
+    eq('a Chrome stack without a query, port kept', dl.cardScriptUrl(null, chrome(bare), []), bare);
+    eq('a Firefox stack', dl.cardScriptUrl(null, firefox(hacs), []), hacs);
+    eq('a Firefox stack without a query', dl.cardScriptUrl(null, firefox(bare), []), bare);
+    eq('a Safari stack', dl.cardScriptUrl(null, safari(card), []), card);
+    eq('a Safari stack without a query', dl.cardScriptUrl(null, safari(bare), []), bare);
+    eq('the designer first in a stack is passed over',
+      dl.cardScriptUrl(null, `Error\n    at ${designer}:1:5\n    at ${card}:1:9`, []), card);
+    eq('a stack naming only the designer finds nothing', dl.cardScriptUrl(null, firefox(designer), []), undefined);
+    eq('resources: the last card entry', dl.cardScriptUrl(null, 'Error\n    at <anonymous>:1:1',
+      ['http://h/frontend_latest/app.js', bare, designer, card, 'http://h/api/x']), card);
+    eq('resources: the designer is not the card', dl.cardScriptUrl(null, undefined, [designer]), undefined);
+    eq('a similar file name is not the card',
+      dl.cardScriptUrl('http://h/x/my-ha-device-dashboard.js', undefined, ['http://h/x/ha-device-dashboard.js.map']), undefined);
+    eq('nothing found', dl.cardScriptUrl(undefined, undefined, []), undefined);
+    eq('the card file name is exported', dl.CARD_FILE, 'ha-device-dashboard.js');
+    eq('the match is kept in step with CARD_FILE', dl.cardScriptUrl('http://h/x/' + dl.CARD_FILE, undefined, []), 'http://h/x/' + dl.CARD_FILE);
+    eq('the message when nothing is found', dl.NO_CARD_URL, 'The card could not find where it was loaded from.');
+    eq('loadDesigner with no URL says so', await dl.loadDesigner(undefined), { error: dl.NO_CARD_URL });
+  }
+
   // ── designer model — tree edits by path ─────────────────────────────────────
   console.log('\ndesigner model — nodeAt / insertNode / moveNode / removeNode / updateNode');
   {

@@ -5,11 +5,6 @@ installs from them.
 
 ## Unreleased
 
-**The resource must be a JavaScript Module.** From this version the card is an
-ES module only. The Marketplace registers it that way, and the README has always
-said to, but a resource added by hand as a plain JavaScript file (`type: js`)
-will no longer load the card: change its type to JavaScript Module.
-
 ### The tile designer
 
 Build a design by dragging parts onto a real tile instead of writing YAML. The
@@ -18,6 +13,10 @@ the whole screen. It is a second file, `ha-device-dashboard-designer.js`, fetche
 from beside the card the first time the button is pressed, so the card itself
 grows by only a few kilobytes; a manual install copies both files. If the file is missing,
 or comes from another release, the editor says so under the button and carries on.
+The card finds the designer beside itself whether its resource is a JavaScript
+Module, as the README recommends, or a plain JavaScript file (`type: js`).
+Loaded as a plain JavaScript file the card declares no global names, so it
+cannot collide with another card loaded the same way.
 
 - **Lists and new designs.** *My designs* ("Private to you. A dashboard does
   not use these until you publish.") and *On this dashboard* ("Saved in this
