@@ -730,6 +730,16 @@ export function spanNote(span: number | undefined, columns: number): string | un
   return `This room has ${columns} ${columns === 1 ? 'column' : 'columns'}, so the tile is ${columns} wide here.`;
 }
 
+/** The line under the workbench tile for a design wider than one column. The
+ *  workbench draws the tile one cell wide (it is for editing the inside); the
+ *  preview draws it across two. `N` is the span after the room's clamp; nothing
+ *  when that leaves one column, or no width is set. */
+export function spanBenchNote(span: number | undefined, columns: number): string | undefined {
+  if (span === undefined || !Number.isFinite(span) || span < 2) return undefined;
+  const n = Math.min(Math.round(span), Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1);
+  return n >= 2 ? `On the dashboard this tile is ${n} columns wide. See Preview.` : undefined;
+}
+
 // ── what the chosen device lacks ────────────────────────────────────────────
 
 const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
@@ -853,6 +863,11 @@ function withoutDesigns(map: unknown): Record<string, unknown> | undefined {
   return out;
 }
 
+/** The preview's columns while the draft is wider than one column. */
+export const PREVIEW_WIDE_COLUMNS = 2;
+/** The draft without its span, which the preview's other devices draw. */
+export const DRAFT_ONE_ID = '__draft_one';
+
 /**
  * The config of the preview's card: the same narrowing as `benchConfig`, over
  * several devices, with the draft at the card rung. Every `design` a device,
@@ -860,11 +875,33 @@ function withoutDesigns(map: unknown): Record<string, unknown> | undefined {
  * the rest of those blocks (colours, tile styles, input actions) stays. A device
  * the draft does not fit therefore draws its normal tile, as on the dashboard.
  * Never written back anywhere.
+ *
+ * A draft wider than one column (`tile.span` 2 or more) is drawn on a card of
+ * two columns (`PREVIEW_WIDE_COLUMNS`), else one as before. Since every preview
+ * tile draws the draft, a span on all of them would only stack full-width tiles,
+ * so the first device keeps the draft as it is and the others draw it without
+ * its span (`DRAFT_ONE_ID`, through the card rung; the first device's own rung
+ * names the draft): the wide tile among normal ones. A span of 3 or 4 shows as 2,
+ * as the card itself does at that width.
  */
 export function previewConfig(config: Config | undefined, deviceIds: string[], design: TileDesign): Config {
   const c = narrowed(config, deviceIds, design);
   for (const k of ['device_styles', 'profile_styles', 'area_styles']) {
     if (k in c) c[k] = withoutDesigns(c[k]);
   }
-  return { ...c, design: DRAFT_ID } as unknown as Config;
+  const span = design?.tile?.span;
+  if (typeof span !== 'number' || span < 2) return { ...c, design: DRAFT_ID } as unknown as Config;
+  const tile: Record<string, unknown> = { ...design.tile };
+  delete tile.span;
+  const one: TileDesign = { ...design };
+  if (Object.keys(tile).length) one.tile = tile as DesignTile; else delete one.tile;
+  const styles = objectOr(c.device_styles);
+  const first = deviceIds[0];
+  return {
+    ...c,
+    columns: PREVIEW_WIDE_COLUMNS,
+    designs: { [DRAFT_ID]: design, [DRAFT_ONE_ID]: one },
+    design: DRAFT_ONE_ID,
+    ...(first === undefined ? {} : { device_styles: { ...styles, [first]: { ...objectOr(styles[first]), design: DRAFT_ID } } }),
+  } as unknown as Config;
 }

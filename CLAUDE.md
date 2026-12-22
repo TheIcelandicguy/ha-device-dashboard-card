@@ -177,8 +177,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   selected, desktop and phone) clears the selection by the breadcrumb's *Tile*,
   sets each Tile setting and measures it on the workbench tile and every preview
   tile (the background on the tile's `::after`), a Background picker's draft,
-  a clamped radius, the width note for 4 on 3 columns, Shape (Round button square,
-  Pill with its word, Switch removing the key), undo back through all 12 steps,
+  a clamped radius, the width note for 4 on 3 columns, Width 2 (the workbench
+  tile's width unchanged with its line, the preview's draft tile about twice the
+  others, no sideways scroll) and back to 1, Shape (Round button square,
+  Pill with its word, Switch removing the key), undo back through all 13 steps,
   a Round button on the preview with Live controls off (no call) and on (one),
   and a slider's Thickness (12 / 18 / 24 px). A phone page drops the
   test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
@@ -346,7 +348,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `iconPatch`, `shapeChoices` / `shapePatch` (Switch removes `shape`) and
   `thicknessChoices`, and for the Tile settings `tileNumberPatch` (the Columns
   rule: rounded, clamped to the validator's ranges, empty clears), `spanColumns`
-  (the device's room's columns, else the card's, else 3) and `spanNote`.
+  (the device's room's columns, else the card's, else 3), `spanNote` and
+  `spanBenchNote` (the line under the workbench tile for a width of 2 or more).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -712,7 +715,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   for its two colours — and leaves the selection empty. **Nothing selected is
   the Tile settings**; the breadcrumb's first crumb, *Tile*, clears the
   selection to show them, while the outline's *Tile* row still selects the
-  root column (Direction, Gap…). Edits are
+  root column (Direction, Gap…). **A wide tile (`tile.span` ≥ 2) stays one
+  cell on the workbench** — `benchConfig` keeps `columns: 1`; a 380 px bench
+  could not show a span anyway, since the card's ≤ 380 px container rule drops
+  every span — with "On the dashboard this tile is N columns wide. See
+  Preview." under it (`spanBenchNote`, N after the room's clamp). `previewConfig`
+  gives the preview card two columns (`PREVIEW_WIDE_COLUMNS`) and, since every
+  preview tile draws the draft, the first device the draft and the others
+  `__draft_one`, the draft without its span: the wide tile among normal ones.
+  Edits are
   `bench-model.ts` over `model.ts`: moving or deleting a container's last child
   takes the emptied containers with it in one edit (the root keeps a spacer),
   and the first real part dropped into a fresh Row / Column replaces its spacer.

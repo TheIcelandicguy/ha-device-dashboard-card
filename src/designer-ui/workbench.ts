@@ -42,7 +42,10 @@
  * With no part selected the settings are the Tile settings (the design's `tile`
  * block, `hdd-dz-tile` → `updateTile`, one undo step; a colour picker's draft as
  * above). The breadcrumb's first crumb, "Tile", clears the selection to show
- * them; the outline's "Tile" row still selects the tile's own column.
+ * them; the outline's "Tile" row still selects the tile's own column. The tile
+ * is always drawn one cell wide (`benchConfig` has one column): a design wider
+ * than that gets a line under the tile (`spanBenchNote`), and the preview draws
+ * it across two columns (`previewConfig`).
  *
  * Keyboard (the inert card is invisible to assistive technology, so the outline
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
@@ -92,7 +95,7 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
-  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
+  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
   DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
@@ -772,6 +775,11 @@ export class HddDzWorkbench extends LitElement {
       </div>`;
   }
 
+  /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
+  private _columns(): number {
+    return spanColumns(this.config, this._kindDevices.find(d => d.device_id === this._deviceId)?.area);
+  }
+
   /** One line about the tile when it is not simply the design. */
   private _tileStatus(): string {
     if (!this.design) return '';
@@ -804,6 +812,8 @@ export class HddDzWorkbench extends LitElement {
     const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
+    // The tile stays one cell wide here; a wider design says how wide it is.
+    const wide = hasTile ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
     return html`
       <section class="stage" aria-label="Tile">
         ${this._renderPicker()}
@@ -830,6 +840,7 @@ export class HddDzWorkbench extends LitElement {
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
+        ${wide ? html`<p class="note warn tile-status tile-wide">${wide}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }
@@ -870,7 +881,7 @@ export class HddDzWorkbench extends LitElement {
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
-          .columns=${spanColumns(this.config, this._kindDevices.find(d => d.device_id === this._deviceId)?.area)}
+          .columns=${this._columns()}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>

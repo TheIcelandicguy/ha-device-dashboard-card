@@ -943,7 +943,11 @@ something is not saved.
   **Corner radius** and **Padding** (0–32 px), **Minimum height** (0–400 px) and
   **Width in columns** (1–4; a tile two wide takes two cells of its room's grid).
   When the room has fewer columns than the width asks for, the line under it says
-  so ("This room has 3 columns, so the tile is 3 wide here."). The tile size,
+  so ("This room has 3 columns, so the tile is 3 wide here."). The workbench
+  keeps drawing a wide tile one cell wide, for editing its inside, with a line
+  under it ("On the dashboard this tile is 2 columns wide. See Preview."); the
+  preview draws it across two columns, beside your other devices' tiles at one
+  (a width of 3 or 4 shows as 2 there, as the card does at that width). The tile size,
   columns and gap of the grid itself are the editor's Design tab's, not a
   design's. The *Tile* row of the outline still selects the tile's own column,
   for its Direction, Gap and alignment.

@@ -2311,9 +2311,30 @@ try {
       check('Width in columns 4 on a card of 3 columns: span 4 is written, and the note says the tile is 3 wide here',
         (await design(tk)).tile?.span === 4 && s4.span === 'This room has 3 columns, so the tile is 3 wide here.'
         && await tk.evaluate(`${SET}.querySelector('#dz-set-tile-span').getAttribute('aria-describedby') === 'dz-set-span-note'`), JSON.stringify([(await design(tk)).tile, s4]));
+      const benchNote = () => tk.evaluate(`${WR}.querySelector('.tile-wide')?.textContent.trim() ?? null`);
+      check('…and under the workbench tile: on the dashboard it is 3 columns wide', (await benchNote()) === 'On the dashboard this tile is 3 columns wide. See Preview.',
+        String(await benchNote()));
+      /** Each preview tile's width by device, and whether the preview scrolls sideways. */
+      const widths = () => tk.evaluate(`(() => { const s = ${PCARD}.shadowRoot; const w = {};
+        for (const t of s.querySelectorAll('.tile')) { const d = t.querySelector('[data-d]')?.dataset.d; if (d) w[d] = t.getBoundingClientRect().width; }
+        const host = ${PR}.querySelector('.prev-host') ?? ${PV};
+        return { w, cols: ${PCARD}._config.columns, over: Math.max(s.querySelector('ha-card').scrollWidth - s.querySelector('ha-card').clientWidth, host.scrollWidth - host.clientWidth),
+          pvRight: ${PV}.getBoundingClientRect().right, cardRight: ${PCARD}.getBoundingClientRect().right }; })()`);
       await setInput(tk, SET, '#dz-set-tile-span', '2', 'change');
       await step();
       check('…Width 2 fits, so no note', (await design(tk)).tile?.span === 2 && (await tileSets()).span === null);
+      const W2 = await widths();
+      check('Width 2: the workbench tile keeps its width, and the line under it says it is 2 columns wide on the dashboard',
+        (await looks()).bench.w === L0.bench.w && (await benchNote()) === 'On the dashboard this tile is 2 columns wide. See Preview.', JSON.stringify([(await looks()).bench.w, L0.bench.w, await benchNote()]));
+      const ratio = W2.w.pm1 / Math.min(W2.w.pm3, W2.w.una);
+      check('…in the preview (two columns) the draft tile is about twice as wide as the others, and nothing scrolls sideways',
+        W2.cols === 2 && ratio > 1.9 && ratio < 2.2 && Math.abs(W2.w.pm3 - W2.w.una) < 1 && W2.over <= 0 && W2.cardRight <= W2.pvRight + 0.5, JSON.stringify(W2));
+      await setInput(tk, SET, '#dz-set-tile-span', '1', 'change');
+      await step();
+      const W1 = await widths();
+      check('Width back to 1: no line under the tile, and the preview tiles are one width again',
+        (await design(tk)).tile?.span === 1 && (await benchNote()) === null && W1.cols === 1
+        && Math.max(...Object.values(W1.w)) - Math.min(...Object.values(W1.w)) < 1, JSON.stringify([await benchNote(), W1]));
 
       // Shape: the toggle as a round button, a pill, and a switch again.
       await click(tk, WR, `.outline [data-path="${TOG}"]`);
@@ -2346,7 +2367,7 @@ try {
         await click(tk, R, '.undo'); await settledT();
         if (JSON.stringify(await design(tk)) !== history[i]) { walked = false; break; }
       }
-      check(`undo walks all ${steps} steps back, one per edit, to the design as it was opened`, walked && steps === 12, `${steps} steps`);
+      check(`undo walks all ${steps} steps back, one per edit, to the design as it was opened`, walked && steps === 13, `${steps} steps`);
       const Lb = await looks();
       check('…and the tiles are drawn as they were', JSON.stringify(Lb) === JSON.stringify(L0), JSON.stringify([Lb.bench, L0.bench]));
 
@@ -2431,6 +2452,12 @@ try {
     await setInput(tp, SET, '#dz-set-tile-radius', '24', 'change');
     check('…where a setting works as on the desktop', (await design(tp)).tile?.radius === 24
       && (await tp.evaluate(`getComputedStyle(${BCARD}.shadowRoot.querySelector('.tile')).borderTopLeftRadius`)) === '24px');
+    await setInput(tp, SET, '#dz-set-tile-span', '2', 'change');
+    await sleep(200); await tp.evaluate(settle);
+    const pnote = await tp.evaluate(`(() => { const n = ${WR}.querySelector('.tile-wide'); if (!n) return null; const r = n.getBoundingClientRect();
+      return { text: n.textContent.trim(), left: r.left, right: r.right, w: r.width, vw: innerWidth, pageOver: document.documentElement.scrollWidth - innerWidth }; })()`);
+    check('phone: Width 2 puts the line under the tile, within the screen',
+      pnote?.text === 'On the dashboard this tile is 2 columns wide. See Preview.' && pnote.w > 0 && pnote.left >= 0 && pnote.right <= pnote.vw + 0.5 && pnote.pageOver <= 0, JSON.stringify(pnote));
     check('…and nothing on the phone page made a service call', (await actuations(tp)).length === 0);
     await tp.close();
   }

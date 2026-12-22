@@ -7,7 +7,9 @@
  * distinct number of channels, then an unavailable one. Its config is the user's
  * narrowed to those devices with the draft at the card rung (`previewConfig`), so
  * a device the draft does not fit shows its normal tile — and the pane says so,
- * in one line, rather than leaving the user guessing. It is handed the new
+ * in one line, rather than leaving the user guessing. A draft wider than one
+ * column is drawn on two columns, on the first device only, among the others'
+ * one-column tiles (see `previewConfig`). It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *

@@ -5405,6 +5405,23 @@ try {
         bm.spanColumns({ columns: 4, area_styles: { 'No Area': { columns: 1 } } }, ''), bm.spanColumns(undefined, undefined)],
       [2, 4, 3, 1, 3]);
 
+    eq('spanBenchNote: a width of 2 or more says how wide the tile is on the dashboard (after the room\'s clamp)',
+      [bm.spanBenchNote(2, 3), bm.spanBenchNote(4, 3), bm.spanBenchNote(3, 4), bm.spanBenchNote(4, 2)],
+      ['On the dashboard this tile is 2 columns wide. See Preview.', 'On the dashboard this tile is 3 columns wide. See Preview.',
+        'On the dashboard this tile is 3 columns wide. See Preview.', 'On the dashboard this tile is 2 columns wide. See Preview.']);
+    eq('…and nothing with no width, a width of 1, or a room of one column', [bm.spanBenchNote(undefined, 3), bm.spanBenchNote(1, 3), bm.spanBenchNote(3, 1)],
+      [undefined, undefined, undefined]);
+    const pcfg = (tile) => bm.previewConfig({ type: 'custom:ha-device-dashboard', columns: 4, device_styles: { pm1: { color: '#123456', design: 'x' } } },
+      ['pm1', 'pm3', 'una'], { ...base, ...(tile ? { tile } : {}) });
+    const p0 = pcfg(undefined), p1 = pcfg({ span: 1 }), p2 = pcfg({ span: 2, radius: 8 }), p4 = pcfg({ span: 4 });
+    eq('previewConfig columns: 1 with no width and with width 1, 2 with width 2 and with 4 (the card shows 3–4 as 2 at that width)',
+      [p0.columns, p1.columns, p2.columns, p4.columns], [1, 1, 2, 2]);
+    eq('…below 2 the draft is the card rung\'s only design, as before', [p0.design, Object.keys(p0.designs), p1.design, Object.keys(p1.designs)],
+      ['__draft', ['__draft'], '__draft', ['__draft']]);
+    eq('…at 2 the first device draws the draft and the others draw it without its span (the wide tile among normal ones)',
+      [p2.design, p2.device_styles.pm1, p2.designs.__draft.tile, p2.designs.__draft_one.tile, 'tile' in p4.designs.__draft_one],
+      ['__draft_one', { color: '#123456', design: '__draft' }, { span: 2, radius: 8 }, { radius: 8 }, false]);
+    eq('…and the draft itself is not written', [JSON.stringify(p2.designs.__draft.root) === JSON.stringify(base.root), p2.designs.__draft_one.root === base.root], [true, true]);
     eq('shapeChoices: Switch, Round button, Pill', bm.shapeChoices.map(c => [c.value, c.label]), [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']]);
     eq('shapePatch: Switch is the default and clears the key; the others set it',
       ['switch', 'button', 'pill', ''].map(bm.shapePatch), [{ shape: undefined }, { shape: 'button' }, { shape: 'pill' }, { shape: undefined }]);
