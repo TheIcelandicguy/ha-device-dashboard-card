@@ -172,7 +172,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
@@ -197,6 +197,7 @@ try {
   const rf  = req(join(process.cwd(), OUT, 'room-filter.js'));
   const vf  = req(join(process.cwd(), OUT, 'view-filter.js'));
   const chn = req(join(process.cwd(), OUT, 'channels.js'));
+  const srd = req(join(process.cwd(), OUT, 'states-ready.js'));
   const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
@@ -4555,6 +4556,35 @@ try {
       && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\nstatesReadyCount — the one readiness count');
+  {
+    // What the card's `_statesReadyCount` computed before it moved, verbatim but
+    // for reading `hass` as an argument: the shared function must agree with it.
+    const before = (hs) => {
+      const reg = hs.entities;
+      if (!reg) return 0;
+      const states = hs.states;
+      let n = 0, classed = 0;
+      for (const id in reg) {
+        const s = states[id];
+        if (!s || !h.DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
+        n++;
+        if (s.attributes?.device_class) classed++;
+      }
+      return n * 1_000_000 + classed;
+    };
+    const noStates = { ...hass, states: {} };
+    const half = { ...hass, states: Object.fromEntries(Object.entries(hass.states).filter((_, i) => i % 2 === 0)) };
+    const unclassed = { ...hass, states: Object.fromEntries(Object.entries(hass.states).map(([k, v]) => [k, { ...v, attributes: {} }])) };
+    const tracker = { ...hass, entities: { ...hass.entities, 'device_tracker.pixel': ent('phone', 'mobile_app') },
+      states: { ...hass.states, 'device_tracker.pixel': st('home', { device_class: 'gps' }) } };
+    const fixtures = [['the fleet', hass], ['no states yet', noStates], ['half the states', half], ['states without a class', unclassed],
+      ['a device_tracker (not a discovered domain)', tracker], ['no entity registry', { states: hass.states }]];
+    eq('statesReadyCount gives the card\'s old value on every fixture', fixtures.map(([, hs]) => srd.statesReadyCount(hs)), fixtures.map(([, hs]) => before(hs)));
+    eq('…which on the fleet is 28 entities with a state, 19 of them with a class', srd.statesReadyCount(hass), 28_000_019);
+    eq('…and no hass at all is 0', srd.statesReadyCount(undefined), 0);
   }
 
   console.log('\ndesigner shell — work per hass push');
