@@ -109,6 +109,20 @@ or comes from another release, the editor says so under the button and carries o
   account cannot be read, a new design's id gets four random characters
   (`stofa_k3qz`), so a later save cannot take an id the account already holds.
   The designer changes no other setting of the card.
+- **A design is never written over by another.** A new design's first save, or a
+  copy made from the dashboard, never replaces a design already saved in its
+  place — one another tab saved under the same name included: it is saved beside
+  it, and the designer says so. New design waits until your designs have been
+  read. A private design that only shares its place with a different design on
+  the dashboard shows as Private, and Publish puts it beside that design, which
+  stays exactly as it was. When the dashboard's version was opened while your
+  account could not be read, Save checks again and keeps any different private
+  copy, saving the edits as a new design that is still the published one.
+- **Discard means discard.** After Discard, nothing of the discarded edits is
+  saved later, when the edit dialog closes. When the browser closes the designer
+  without asking (pressing Escape or back twice), the unsaved work is saved as a
+  private design, as it is when the edit dialog closes. A name still being typed
+  counts as a change: Save keeps it, and closing asks about it.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.

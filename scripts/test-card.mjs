@@ -4420,6 +4420,48 @@ try {
       try { await ust.createUserStore(fakeHass(null), fakeStorage(null)).save({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
       ok('save refuses an entry that could never be listed (id none)', threw);
     }
+    {
+      // create: the first save of a design new to the store never overwrites.
+      const h = fakeHass({ version: 1, designs: [P('ljos', '2026-12-19T09:00:00Z', 'Gamla')] });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-18T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      eq('create of a free id → stored, where: account', await store.create(P('nytt', '2026-12-20T10:00:00Z')), { where: 'account' });
+      eq('…and it is in the account', h.value.designs.map(d => d.id), ['ljos', 'nytt']);
+      const sets = h.sets;
+      const r = await store.create(P('ljos', '2026-12-20T11:00:00Z', 'Ný'));
+      eq('create of an id the account holds → refused, with every id held, read just now',
+        [r.where, [...r.taken].sort(), r.accountRead], [undefined, ['ljos', 'nytt', 'vafri'], true]);
+      eq('…and nothing is written: the account design is as it was', [h.sets, h.value.designs.find(d => d.id === 'ljos').design.root.text], [sets, 'Gamla']);
+      const rb = await store.create(P('vafri', '2026-12-20T11:00:00Z', 'Ný'));
+      eq('create of an id only this browser holds → refused too', [rb.where, rb.taken.includes('vafri')], [undefined, true]);
+      eq('…the browser copy is as it was', JSON.parse(s.text).designs[0].design.root.text, 'vafri');
+      // Another tab saved the name after this one's list was made: the store reads again.
+      h.value.designs.push(P('seinna', '2026-12-20T12:00:00Z', 'Hinn flipinn'));
+      eq('an id saved after the list was made is still refused (the store reads again)', !!(await store.create(P('seinna', '2026-12-20T12:01:00Z'))).taken, true);
+      eq('…and kept', h.value.designs.find(d => d.id === 'seinna').design.root.text, 'Hinn flipinn');
+    }
+    {
+      // create while the account cannot be read: only this browser is checked,
+      // and the answer says the account was not read.
+      const h = fakeHass({ version: 1, designs: [P('ljos', '2026-12-19T09:00:00Z')] }, { failGet: true });
+      const s = fakeStorage(JSON.stringify({ version: 1, designs: [P('vafri', '2026-12-18T09:00:00Z')] }));
+      const store = ust.createUserStore(h, s);
+      const r = await store.create(P('vafri', '2026-12-20T10:00:00Z', 'Ný'));
+      eq('browser path: an id this browser holds is refused, accountRead false', [r.taken, r.accountRead], [['vafri'], false]);
+      eq('…a free one goes to this browser, as save would put it', await store.create(P('annad', '2026-12-20T10:00:00Z')), { where: 'browser' });
+      eq('…and the account was never written', [h.calls.includes('frontend/set_user_data'), browserIds(s)], [false, ['vafri', 'annad']]);
+    }
+    {
+      // create runs in the same one-at-a-time chain: two creates of one id at
+      // once store the first and refuse the second.
+      const h = fakeHass(null, { delay: 5 });
+      const store = ust.createUserStore(h, fakeStorage(null));
+      const [a, b] = await Promise.all([store.create(P('tvi', '2026-12-20T10:00:00Z', 'fyrri')), store.create(P('tvi', '2026-12-20T10:00:01Z', 'seinni'))]);
+      eq('two overlapping creates of one id: the first is stored, the second refused', [a, !!b.taken, h.value.designs.map(d => d.design.root.text)], [{ where: 'account' }, true, ['fyrri']]);
+      let threw = false;
+      try { await store.create({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
+      ok('create refuses an entry that could never be listed, as save does', threw);
+    }
   }
 
   console.log('\ndesigner shell — lists, use on, fleet');
@@ -4654,6 +4696,11 @@ try {
       { id: 'b', design: D('B breytt'), updated: 'T1', publishedAs: 'b' },
     ];
     eq('the private copy is the dashboard\'s design: open it', [ush.openChoice(mine, cfg, 'a', 'T2').kind, ush.openChoice(mine, cfg, 'a', 'T2').copy?.design.name], ['private', 'A']);
+    const sameNoLink = ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1' }], cfg, 'a', 'T2');
+    eq('…a copy with the same design but no link to it is opened as that design (publishedAs set to it)',
+      [sameNoLink.kind, sameNoLink.copy?.publishedAs], ['private', 'a']);
+    const ownLink = ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1', publishedAs: 'annad' }], cfg, 'a', 'T2');
+    eq('…and a link it has is kept', ownLink.copy?.publishedAs, 'annad');
     eq('no private copy: make one', ush.openChoice(mine, cfg, 'c', 'T2').kind, 'copy');
     const ask = ush.openChoice(mine, cfg, 'b', 'T2');
     eq('a private copy that differs: ask', ask.kind, 'ask');
@@ -4672,6 +4719,59 @@ try {
     eq('…a private copy that was listed is opened as before, account read or not',
       [ush.openChoice(mine, cfg, 'a', 'T2', false).kind, ush.openChoice(mine, cfg, 'b', 'T2', false).kind], ['private', 'ask']);
     eq('…and with the account read, no private copy still makes one', ush.openChoice(mine, cfg, 'c', 'T2', true).kind, 'copy');
+  }
+
+  console.log('\ndesigner shell — where Save and Publish write, never over another design');
+  {
+    const D = (name, text = 'x') => ({ name, applies_to: ['relay'], root: { type: 'text', text } });
+    eq('saveKind: a stored design writes', ush.saveKind({ neverSaved: false, overPrivate: false, openedUnread: false }), 'write');
+    eq('saveKind: a design new to the store is create-only', ush.saveKind({ neverSaved: true, overPrivate: false, openedUnread: false }), 'create');
+    eq('saveKind: the dashboard\'s version the user chose over a differing copy writes over it',
+      ush.saveKind({ neverSaved: true, overPrivate: true, openedUnread: false }), 'write');
+    eq('saveKind: the dashboard\'s version opened unread reads again first', ush.saveKind({ neverSaved: true, overPrivate: true, openedUnread: true }), 'unread');
+    eq('…and once saved, any of them writes', ush.saveKind({ neverSaved: false, overPrivate: true, openedUnread: true }), 'write');
+
+    eq('idAfterRefusal: the next free id over the ids the store read, those known, and the one tried',
+      ush.idAfterRefusal('Eldhús rofi', { taken: ['eldhus_rofi', 'eldhus_rofi_2'], accountRead: true }, ['eldhus_rofi_3'], 'eldhus_rofi'), 'eldhus_rofi_4');
+    eq('…with the random suffix when the account could not be read',
+      ush.idAfterRefusal('Eldhús rofi', { taken: ['eldhus_rofi'], accountRead: false }, [], 'eldhus_rofi', () => 0), 'eldhus_rofi_aaaa');
+
+    const cfg = { type: 'x', designs: { onnur: D('Önnur', 'mælaborð') } };
+    const U = (privates, accountRead = true, design = D('Önnur', 'mælaborð breytt')) => ush.unreadSaveTarget({
+      id: 'onnur', publishedAs: 'onnur', design, privates, config: cfg, accountRead, taken: ['onnur', ...privates.map(p => p.id)], random: () => 0,
+    });
+    eq('unread save, still unread: a fresh id with the suffix', U([], false), { id: 'onnur_aaaa', replace: false, fresh: 'unread' });
+    eq('unread save, now read, no private copy: its own id, create-only', U([]), { id: 'onnur', replace: false });
+    eq('…a private copy that is the dashboard\'s design: replaced',
+      U([{ id: 'onnur', design: D('Önnur', 'mælaborð'), updated: 'T', publishedAs: 'onnur' }]), { id: 'onnur', replace: true });
+    eq('…a private copy that is already this design: replaced (no change)',
+      U([{ id: 'onnur', design: D('Önnur', 'mælaborð breytt'), updated: 'T' }]), { id: 'onnur', replace: true });
+    eq('…a private copy that differs: a fresh id, the copy kept',
+      U([{ id: 'onnur', design: D('Önnur', 'mín eigin'), updated: 'T', publishedAs: 'onnur' }]), { id: 'onnur_2', replace: false, fresh: 'private' });
+    eq('savedAsNewText names where and why, in plain words',
+      [ush.savedAsNewText('account', 'private'), ush.savedAsNewText('browser', 'unread'), ush.savedAsNewText('account', 'taken')],
+      ['Saved to your account as a new design. Your private copy, which is different, is kept as it was.',
+        'Saved in this browser only as a new design. Your designs could not be read from your account, so a private copy kept there is not replaced.',
+        'Saved to your account as a new design. Another design was already saved in its place, and is kept as it was.']);
+    ok('…and never says "id"', !/\bid\b/i.test(['account', 'browser'].flatMap(w => ['unread', 'private', 'taken'].map(y => ush.savedAsNewText(w, y))).join(' ')));
+
+    const dash = { type: 'x', designs: { lampi: D('Lampi', 'mælaborðsins'), lampi_2: D('x') } };
+    const privates = [{ id: 'lampi', design: D('Lampi', 'minn'), updated: 'T' }, { id: 'lampi_3', design: D('y'), updated: 'T' }];
+    const PT = (o) => ush.publishTarget({ config: dash, privates, ...o });
+    eq('publishTarget: a design whose copy names its published id goes there', PT({ id: 'lampi', publishedAs: 'lampi', design: D('Lampi', 'minn') }), { id: 'lampi' });
+    eq('…an id the dashboard does not hold: that id', PT({ id: 'ljos', design: D('Ljós') }), { id: 'ljos' });
+    eq('…the dashboard holds this very design under the id: adopted', PT({ id: 'lampi', design: D('Lampi', 'mælaborðsins') }), { id: 'lampi' });
+    eq('…the dashboard holds a different design there: a fresh id over the dashboard\'s and the private ids, never that one',
+      PT({ id: 'lampi', design: D('Lampi', 'minn') }), { id: 'lampi_4', beside: 'Lampi' });
+    const pub = co.publishDesign(dash, PT({ id: 'lampi', design: D('Lampi', 'minn') }).id, D('Lampi', 'minn'));
+    eq('…and publishing there leaves the dashboard\'s own design byte for byte, beside the new one',
+      [JSON.stringify(pub.designs.lampi), Object.keys(pub.designs)], [JSON.stringify(dash.designs.lampi), ['lampi', 'lampi_2', 'lampi_4']]);
+    eq('a row without publishedAs is unpublished, whatever its id matches', ush.myDesignRows(privates, dash)[0].published, 'no');
+
+    eq('withNameDraft: a typed name counts', ush.withNameDraft(D('Gamalt'), ' Nýtt ')?.name, 'Nýtt');
+    eq('…no draft, a blank one, or the name it has: nothing',
+      [ush.withNameDraft(D('A'), undefined), ush.withNameDraft(D('A'), '   '), ush.withNameDraft(D('A'), 'A '), ush.withNameDraft(undefined, 'B')],
+      [undefined, undefined, undefined, undefined]);
   }
 
   console.log('\ndesigner shell — Use on says when a tick does nothing ("after <name>")');
@@ -4762,6 +4862,10 @@ try {
       [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B', design: 'b' }]);
     eq('duplicate ids: a removal on the first applies there only',
       take(dup, [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]), [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]);
+    eq('a view whose only key was its design loses it, and stays a view in its place',
+      take([{ design: 'a' }, { name: 'Inni', design: 'b' }], [{}, { name: 'Inni', design: 'b' }]), [{}, { name: 'Inni', design: 'b' }]);
+    eq('…and with an id the same: the view keeps its id only',
+      take([{ id: 'v', design: 'a' }], [{ id: 'v' }]), [{ id: 'v' }]);
     const withNull = [null, { id: 'v1', design: 'a' }, { name: 'Bílskúr', design: 'c' }];
     eq('a null entry: kept, and no design moves', take(withNull, structuredClone(withNull)), withNull);
     eq('a null entry: a change after it still applies to its own view',

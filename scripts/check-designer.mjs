@@ -1074,6 +1074,178 @@ try {
   check('no uncaught exception on the page', ur.errors.length === 0, JSON.stringify(ur.errors));
   await ur.close();
 
+  section('Discard, then the editor goes away: nothing is saved, then or later');
+  {
+    const dd = await newPage('dist', twoCfg);
+    await dd.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+      { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] }; return 1; })()`);
+    const stores = () => dd.evaluate(`JSON.stringify([window.__userData, localStorage.getItem('ha_device_dashboard_designs')])`);
+    const reattachD = () => dd.evaluate(`(async () => { const ed = window.__ed; if (!ed.isConnected) document.body.appendChild(ed); await ed.updateComplete;
+      ed._tab = 'design'; ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+    const discardThenRemove = async (label, edit) => {
+      await reattachD();
+      await openDesigner(dd);
+      await dd.evaluate(settle); await sleep(200);
+      await edit();
+      await setInput(dd, R, '.name-input', `Hent ${label}`, 'change');
+      const before = await stores();
+      await click(dd, R, '.close');
+      const asked = (await text(dd, R, '#dz-prompt-title')) === 'Save your changes?';
+      await click(dd, R, '.prompt .discard');
+      await sleep(300);
+      const gone = !(await dd.evaluate(`!!${D}`));
+      const dropped = await dd.evaluate('window.__ed._designerEl === undefined');
+      await dd.evaluate('(() => { window.__ed.remove(); return 1; })()');
+      await sleep(400);
+      const after = await stores();
+      check(`${label}: Discard closes; the editor drops the closed designer; removing the editor afterwards saves nothing`,
+        asked && gone && dropped && after === before && !after.includes(`Hent ${label}`), `${asked} ${gone} ${dropped} ${after.slice(0, 400)}`);
+    };
+    await discardThenRemove('private copy', async () => {
+      await click(dd, R, '.mine .row[data-id="onnur"] .open');
+      await sleep(200); await dd.evaluate(settle);
+    });
+    await discardThenRemove('dashboard version over a private copy', async () => {
+      await click(dd, R, '.dash .row[data-id="onnur"] .open');
+      await click(dd, R, '.prompt .open-dashboard');
+      await sleep(200); await dd.evaluate(settle);
+    });
+    await discardThenRemove('never-saved new design', async () => {
+      await click(dd, R, '.new-design');
+      await setInput(dd, R, '#dz-new-name', 'Aldrei vistað');
+      await click(dd, R, '.pill[data-kind="relay"]');
+      await click(dd, R, '.create');
+      await sleep(300); await dd.evaluate(settle);
+    });
+    check('…the private copy is exactly as it was, and no design was added',
+      (await dd.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs.designs.map(d => [d.id, d.design.name]))`)) === '[["onnur","Önnur breytt"]]'
+      && !(await dd.evaluate(`localStorage.getItem('ha_device_dashboard_designs')`)));
+    check('no uncaught exception on the page', dd.errors.length === 0, JSON.stringify(dd.errors));
+    await dd.close();
+  }
+
+  section('the dialog closed by the browser, not the designer: unsaved work is saved');
+  {
+    const bc = await newPage('dist');
+    await openDesigner(bc);
+    await click(bc, R, '.new-design');
+    await setInput(bc, R, '#dz-new-name', 'Óvænt');
+    await click(bc, R, '.pill[data-kind="relay"]');
+    await click(bc, R, '.create');
+    await sleep(300); await bc.evaluate(settle);
+    await click(bc, R, '.save');
+    await sleep(200); await bc.evaluate(settle);
+    check('(saved: nothing is unsaved)', !(await bc.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)));
+    // Typed, never committed: a name still being typed counts as unsaved work.
+    await setInput(bc, R, '.name-input', 'Óvænt lokað', 'input');
+    check('a name typed but not committed makes the design unsaved', await bc.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`));
+    const bc0 = await bc.evaluate('window.__configs.length');
+    // First the real route: a user action, then Escape twice with nothing between.
+    await bc.clickAt(await centre(bc, `${R}.querySelector('.undo')`));
+    await bc.evaluate(`${R}.querySelector('.name-input').focus()`);
+    await bc.key('Escape', 'Escape', 27);
+    await sleep(150);
+    await bc.key('Escape', 'Escape', 27);
+    await sleep(400);
+    const byKeys = !(await bc.evaluate(`!!${D}`));
+    console.log(`  (Escape twice with no input between ${byKeys ? 'closed the dialog: the browser route reproduced' : 'did not close the dialog here; closing it from the page instead, the same close event'})`);
+    if (!byKeys) {
+      await bc.evaluate(`(() => { const d = ${R}.querySelector('dialog'); d.close(); return 1; })()`);
+      await sleep(400);
+    }
+    check('the dialog closing on its own closes the designer', !(await bc.evaluate(`!!${D}`)));
+    const saved = await bc.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).map(d => [d.id, d.design.name, 'publishedAs' in d])`);
+    check('…and the unsaved work, the typed name included, is saved as a private design, not published',
+      saved.length === 1 && saved[0][1] === 'Óvænt lokað' && saved[0][2] === false && (await bc.evaluate('window.__configs.length')) === bc0, JSON.stringify(saved));
+    check('no uncaught exception on the page', bc.errors.length === 0, JSON.stringify(bc.errors));
+    await bc.close();
+  }
+
+  section('a private design that only shares its place with a dashboard design is not published');
+  {
+    const lampiDash = { name: 'Lampi', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } };
+    const lampiMine = { name: 'Lampi minn', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] } };
+    const lc = await newPage('dist', { ...CONFIG, designs: { lampi: lampiDash } });
+    await lc.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+      { id: 'lampi', design: ${JSON.stringify(lampiMine)}, updated: '${T}' }] }; return 1; })()`);
+    await openDesigner(lc);
+    await lc.evaluate(settle); await sleep(200);
+    check('(the list row says nothing about publishing)', !(await lc.evaluate(`!!${R}.querySelector('.mine .row[data-id="lampi"] .chip')`)));
+    await click(lc, R, '.mine .row[data-id="lampi"] .open');
+    await sleep(200); await lc.evaluate(settle);
+    check('opened, the bar agrees: Private, Publish, no Unpublish or Update, Use on disabled',
+      (await text(lc, R, '.state')) === 'Private' && await lc.evaluate(`!!${R}.querySelector('.publish:not(.unpublish)') && !${R}.querySelector('.unpublish') && !${R}.querySelector('.update') && ${R}.querySelector('.useon-btn').disabled`),
+      await text(lc, R, '.state'));
+    await click(lc, R, '.publish');
+    await sleep(200); await lc.evaluate(settle);
+    const lp = await lastConfig(lc);
+    const keysL = Object.keys(lp?.designs ?? {});
+    check('Publish leaves the dashboard\'s own design byte for byte and adds a second one',
+      JSON.stringify(lp?.designs?.lampi) === JSON.stringify(lampiDash) && keysL.length === 2 && JSON.stringify(lp.designs[keysL[1]]) === JSON.stringify(lampiMine), JSON.stringify(lp?.designs));
+    check('…the bar says it is published, and the toast says the other was kept',
+      (await text(lc, R, '.state')) === 'Published · stored when the dashboard is saved' && /“Lampi” is a different design and is kept as it is/.test(await text(lc, R, '.toast-text') ?? ''),
+      await text(lc, R, '.toast-text'));
+    check('…and the private copy now names where it is published',
+      (await lc.evaluate(`window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'lampi')?.publishedAs`)) === keysL[1]);
+    check('no uncaught exception on the page', lc.errors.length === 0, JSON.stringify(lc.errors));
+    await lc.close();
+  }
+
+  section('a new design whose name another tab saved meanwhile: saved beside it');
+  {
+    const tw = await newPage('dist');
+    await openDesigner(tw);
+    check('New design has focus once the list has loaded', await tw.evaluate(`${R}.activeElement?.classList.contains('new-design') === true && !${R}.querySelector('.new-design').disabled`));
+    const other = { name: 'Tvífari', applies_to: ['relay'], root: { type: 'row', children: [{ type: 'text', source: 'name' }] } };
+    await tw.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+      { id: 'tvifari', design: ${JSON.stringify(other)}, updated: '${T}' }] }; return 1; })()`);
+    await click(tw, R, '.new-design');
+    await setInput(tw, R, '#dz-new-name', 'Tvífari');
+    await click(tw, R, '.pill[data-kind="relay"]');
+    await click(tw, R, '.create');
+    await sleep(300); await tw.evaluate(settle);
+    check('(the list was made before: the new design is given the same place)', (await text(tw, R, 'header .id')) === 'tvifari');
+    await click(tw, R, '.save');
+    await sleep(200); await tw.evaluate(settle);
+    const tws = await tw.evaluate(`window.__userData.ha_device_dashboard_designs.designs.map(d => [d.id, JSON.stringify(d.design)])`);
+    check('Save keeps the other tab\'s design and saves this one under a place of its own',
+      tws.length === 2 && tws[0][0] === 'tvifari' && tws[0][1] === JSON.stringify(other) && tws[1][0] === 'tvifari_2' && (await text(tw, R, 'header .id')) === 'tvifari_2', JSON.stringify(tws));
+    check('…and says so', (await text(tw, R, '.toast-text')) === 'Saved to your account as a new design. Another design was already saved in its place, and is kept as it was.',
+      await text(tw, R, '.toast-text'));
+    check('no uncaught exception on the page', tw.errors.length === 0, JSON.stringify(tw.errors));
+    await tw.close();
+  }
+
+  section('Save of the dashboard\'s version opened while the account could not be read');
+  for (const readable of [true, false]) {
+    const us = await newPage('dist', twoCfg);
+    await us.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = { version: 1, designs: [
+      { id: 'onnur', design: ${JSON.stringify({ ...twoCfg.designs.onnur, name: 'Önnur breytt' })}, updated: '${T}', publishedAs: 'onnur' }] };
+      window.__refuseGet = true; return 1; })()`);
+    const mine0 = await us.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs.designs[0])`);
+    await openDesigner(us);
+    await us.evaluate(settle); await sleep(200);
+    await click(us, R, '.dash .row[data-id="onnur"] .open');
+    await sleep(300); await us.evaluate(settle);
+    if (readable) await us.evaluate('(() => { window.__refuseGet = false; return 1; })()');
+    await setInput(us, R, '.name-input', 'Önnur ný', 'change');
+    await click(us, R, '.save');
+    await sleep(300); await us.evaluate(settle);
+    const toast = await text(us, R, '.toast-text');
+    const where = await us.evaluate(`[...(window.__userData.ha_device_dashboard_designs?.designs ?? []), ...(JSON.parse(localStorage.getItem('ha_device_dashboard_designs') ?? '{"designs":[]}').designs)]
+      .map(d => [d.id, d.design.name, d.publishedAs ?? null])`);
+    const fresh = where.filter(d => d[0] !== 'onnur');
+    check(`${readable ? 'readable again, a differing private copy there' : 'still unread'}: the private copy is untouched`,
+      (await us.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs.designs.find(d => d.id === 'onnur'))`)) === mine0, JSON.stringify(where));
+    check(`…the edit is saved as a new design that keeps its published place${readable ? '' : ', its place given the random suffix'}`,
+      fresh.length === 1 && fresh[0][1] === 'Önnur ný' && fresh[0][2] === 'onnur' && (readable ? fresh[0][0] === 'onnur_ny' : /^onnur_ny_[a-z0-9]{4}$/.test(fresh[0][0])), JSON.stringify(where));
+    check('…and the toast says so', readable
+      ? toast === 'Saved to your account as a new design. Your private copy, which is different, is kept as it was.'
+      : toast === 'Saved in this browser only as a new design. Your designs could not be read from your account, so a private copy kept there is not replaced.', toast);
+    check('no uncaught exception on the page', us.errors.length === 0, JSON.stringify(us.errors));
+    await us.close();
+  }
+
   section('a delete this browser cannot complete');
   const bw = await newPage('dist');
   await bw.evaluate(`(() => { localStorage.setItem('ha_device_dashboard_designs', JSON.stringify({ version: 1, designs: [

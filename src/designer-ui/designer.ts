@@ -54,9 +54,10 @@ import {
 } from './config-ops';
 import { newDesignId, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy, kindsLabel, myDesignRows, openChoice, publishLabel,
-  privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
-  type FleetDevice, type UseOnChoice,
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
+  idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, saveKind, savedAsNewText,
+  privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
+  type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import { DEFAULT_TAB, isNarrow, liveAllowed, tabAfter, type DzTab, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
@@ -121,6 +122,9 @@ export class HddDesigner extends LitElement {
   /** The dashboard's version is open over a private copy that differs, and
    *  has not been saved yet: a forced close must not write over that copy. */
   private _overPrivate = false;
+  /** Opened from the dashboard while the account could not be read, and not
+   *  saved yet: Save reads the list again first (`unreadSaveTarget`). */
+  private _openedUnread = false;
   private _configSeen?: Config;
   private _store?: DesignStore;
   /** Discovery and kinds, worked out once per change that can alter them —
@@ -129,9 +133,13 @@ export class HddDesigner extends LitElement {
   private _toastTimer?: ReturnType<typeof setTimeout>;
   private _promptReturn: HTMLElement | null = null;
   private _focusAfterRender?: string;
+  /** What had focus as the overlay opened, before the list loaded. */
+  private _openFocus: HTMLElement | null = null;
 
   private _returnFocus: HTMLElement | null = null;
   private _closed = false;
+  /** The designer itself started the close (`_closeNow`): nothing to save. */
+  private _selfClose = false;
   private _inertGuard?: MutationObserver;
 
   /**
@@ -208,6 +216,7 @@ export class HddDesigner extends LitElement {
       }
     }
     this.renderRoot.querySelector<HTMLElement>('.new-design')?.focus();
+    this._openFocus = deepActiveElement();
     void this._reload();
   }
 
@@ -239,23 +248,48 @@ export class HddDesigner extends LitElement {
    *  version is open over a differing private copy and not saved yet — nothing
    *  if untouched, else a new "(unsaved copy)"). Nothing is published or sent,
    *  nothing throws and the close does not wait. The user's Close and Escape go
-   *  through `_requestClose`, which asks first, and its Discard saves nothing. */
+   *  through `_requestClose`, which asks first, and its Discard saves nothing —
+   *  then or later: once the designer has closed itself this does nothing. */
   close(): void {
+    // Once the designer has closed itself — Discard included — there is
+    // nothing left to save, and saving would bring back what was discarded.
+    if (this._closed || this._selfClose) return;
+    this._forcedSave();
+    this._closeNow();
+  }
+
+  /** The best-effort save of a close nobody was asked about (`forcedCloseCopy`). */
+  private _forcedSave(): void {
     try {
+      this._commitNameDraft();
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
         overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
       }, new Date().toISOString());
-      if (copy) this._getStore().save(copy).catch(() => undefined);
+      if (!copy) return;
+      const write = copy.id === this._id && this._saveKind() === 'write'
+        ? this._getStore().save(copy) : this._storeNew(copy);
+      write.catch(() => undefined);
     } catch { /* closing matters more than this save */ }
-    this._closeNow();
   }
 
+  /** Close without asking. The close is marked as the designer's own, so the
+   *  dialog's `close` event that follows saves nothing (`_onDialogClose`). */
   private _closeNow(): void {
+    this._selfClose = true;
     const dlg = this._dialog;
     if (dlg?.open) dlg.close();
     else this._onClosed();
   }
+
+  /** The dialog closed. When the designer did not close it — a browser may
+   *  close a modal dialog without a `cancel` it can refuse, such as a second
+   *  Escape or back with no user action between — the unsaved work is saved
+   *  as `close()` saves it. */
+  private _onDialogClose = (): void => {
+    if (!this._selfClose && !this._closed) this._forcedSave();
+    this._onClosed();
+  };
 
   private _onClosed(): void {
     if (this._closed) return;
@@ -290,6 +324,13 @@ export class HddDesigner extends LitElement {
     const r = await this._getStore().listAll();
     this._privates = r.designs;
     this._accountRead = r.accountRead;
+    if (!this._loaded && this._mode === 'list' && !this._prompt) {
+      // New design was disabled until now, so the opening focus could not land
+      // on it; put it there unless the user has moved focus since.
+      const at = deepActiveElement();
+      if (!at || at === this._openFocus || at === document.body) this._focusAfterRender = '.new-design';
+    }
+    this._openFocus = null;
     this._loaded = true;
   }
 
@@ -303,12 +344,44 @@ export class HddDesigner extends LitElement {
     return this._history?.current();
   }
 
+  /** The id the design is published under: only what its copy says
+   *  (`publishedAs`). A private design that merely shares its id with a
+   *  dashboard design is not that design. */
   private get _pubId(): string | undefined {
-    return this._publishedAs ?? this._id;
+    return this._publishedAs;
   }
 
+  /** Unsaved: never stored, changed since the last save, or a name typed and
+   *  not yet committed. */
   private _dirty(): boolean {
-    return this._mode === 'edit' && !!this._history && (this._neverSaved || this._history.dirty());
+    const h = this._history;
+    return this._mode === 'edit' && !!h && (this._neverSaved || h.dirty() || !!withNameDraft(h.current(), this._nameDraft));
+  }
+
+  private _saveKind(): SaveKind {
+    return saveKind({ neverSaved: this._neverSaved, overPrivate: this._overPrivate, openedUnread: this._openedUnread });
+  }
+
+  /** Commit a name typed but not committed, as its `change` would. */
+  private _commitNameDraft(): void {
+    if (this._nameDraft !== undefined) this._rename(this._nameDraft);
+  }
+
+  /**
+   * Store a design new to the store without writing over anything: `create`,
+   * and on a refusal again under `idAfterRefusal`'s id. Resolves where it went
+   * and the id it went under; rejects as `save` does.
+   */
+  private async _storeNew(entry: PrivateDesign): Promise<{ where: 'account' | 'browser'; id: string }> {
+    const store = this._getStore();
+    const name = designName(entry.design, entry.id);
+    let e = entry;
+    for (let i = 0; i < 8; i++) {
+      const r = await store.create(e);
+      if ('where' in r) return { where: r.where, id: e.id };
+      e = { ...e, id: idAfterRefusal(name, r, this._takenIds(), e.id) };
+    }
+    throw new Error('another design kept taking its place. Try again.');
   }
 
   private _emit(next: Config): void {
@@ -324,12 +397,13 @@ export class HddDesigner extends LitElement {
 
   // ── list and opening ────────────────────────────────────────────────────
 
-  private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false): void {
+  private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false, openedUnread = false): void {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
     this._publishedAs = p.publishedAs;
     this._neverSaved = neverSaved;
     this._overPrivate = overPrivate;
+    this._openedUnread = openedUnread;
     this._useOnOpen = false;
     this._deviceQuery = '';
     this._nameDraft = undefined;
@@ -351,7 +425,7 @@ export class HddDesigner extends LitElement {
     if (choice.kind === 'unread') {
       // The account may hold a private copy the list could not see: open the
       // dashboard's version without storing anything over it.
-      this._openDesign(choice.dashboard, true, true);
+      this._openDesign(choice.dashboard, true, true, true);
       this._say('Your designs could not be read from your account, so this opens unsaved. Nothing is stored until you save.', true);
       return;
     }
@@ -363,12 +437,14 @@ export class HddDesigner extends LitElement {
     if (!copy) return;
     this._busy = true;
     try {
-      const r = await this._getStore().save(copy);
+      // Create-only: a private copy saved meanwhile (another tab) under this
+      // id is kept, and this one gets an id of its own.
+      const r = await this._storeNew(copy);
       this._say(r.where === 'account'
         ? 'A private copy was made and saved to your account'
         : 'A private copy was made and saved in this browser only');
       await this._reload();
-      this._openDesign(copy);
+      this._openDesign({ ...copy, id: r.id });
     } catch (e) {
       this._say(`The private copy was not saved: ${errText(e)}`, true);
       this._openDesign(copy, true);
@@ -377,7 +453,9 @@ export class HddDesigner extends LitElement {
     }
   }
 
+  /** Not before the list has loaded: a new id must avoid the ids it holds. */
   private _startNew(): void {
+    if (!this._loaded) return;
     this._newName = '';
     this._newKinds = [];
     this._newStart = 'simple';
@@ -388,7 +466,7 @@ export class HddDesigner extends LitElement {
   private _create(e?: Event): void {
     e?.preventDefault();
     const name = this._newName.trim();
-    if (!name || !this._newKinds.length) return;
+    if (!name || !this._newKinds.length || !this._loaded) return;
     const cfg = this._cfg ?? ({} as Config);
     // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
     const id = newDesignId(name, this._takenIds(), this._accountRead);
@@ -474,18 +552,45 @@ export class HddDesigner extends LitElement {
   /** Write the private copy. Says where it went, or why it did not; true when
    *  it was saved. */
   private async _save(opts: { quiet?: boolean } = {}): Promise<'account' | 'browser' | undefined> {
+    this._commitNameDraft();
     const h = this._history, id = this._id;
     if (!h || !id) return undefined;
     const design = h.current();
     this._busy = true;
     try {
-      const r = await this._getStore().save({
+      const kind = this._saveKind();
+      const entry: PrivateDesign = {
         id, design, updated: new Date().toISOString(),
         ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
-      });
-      // Only what was written counts as saved: an edit made meanwhile stays dirty.
-      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; this._overPrivate = false; }
-      if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
+      };
+      let r: { where: 'account' | 'browser'; id: string };
+      let why: 'unread' | 'private' | 'taken' = 'taken';
+      if (kind === 'unread') {
+        // The list was made without the account: read it again before
+        // writing, and never over a private copy it may hold.
+        await this._reload();
+        const t = unreadSaveTarget({
+          id, publishedAs: this._publishedAs, design, privates: this._privates,
+          config: this._cfg ?? ({} as Config), accountRead: this._accountRead, taken: this._takenIds(),
+        });
+        if (t.fresh) why = t.fresh;
+        r = t.replace
+          ? { where: (await this._getStore().save({ ...entry, id: t.id })).where, id: t.id }
+          : await this._storeNew({ ...entry, id: t.id });
+      } else if (kind === 'create') {
+        r = await this._storeNew(entry);
+      } else {
+        r = { where: (await this._getStore().save(entry)).where, id };
+      }
+      if (this._history === h) {
+        // It is in the store now, under `r.id`: the next Save writes there.
+        this._id = r.id;
+        this._neverSaved = false; this._overPrivate = false; this._openedUnread = false;
+        // Only what was written counts as saved: an edit made meanwhile stays dirty.
+        if (h.current() === design) h.markSaved();
+      }
+      if (r.id !== id) this._say(savedAsNewText(r.where, why));
+      else if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
       void this._reload();
       this._rev++;
       return r.where;
@@ -497,10 +602,18 @@ export class HddDesigner extends LitElement {
     }
   }
 
-  /** Save, then put the design in the card's config. Also "Update published copy". */
+  /** Save, then put the design in the card's config. Also "Update published
+   *  copy". Where it goes is `publishTarget`'s: never over a different design
+   *  the dashboard holds. */
   private async _publish(): Promise<void> {
-    const design = this._design, id = this._pubId;
-    if (!design || !id) return;
+    this._commitNameDraft();
+    const design = this._design, own = this._id;
+    if (!design || !own) return;
+    const cfg0 = this._cfg ?? ({} as Config);
+    const t = publishTarget({
+      config: cfg0, id: own, publishedAs: this._publishedAs, design, privates: this._privates, accountRead: this._accountRead,
+    });
+    const id = t.id;
     const why = whyNotPublishable(id, design);
     if (why) { this._say(`Not published: ${why}`, true); return; }
     const before = this._publishedAs;
@@ -510,7 +623,8 @@ export class HddDesigner extends LitElement {
     const cfg = this._cfg ?? ({} as Config);
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
-    this._say(`Published, and saved ${where === 'account' ? 'to your account' : 'in this browser only'}. ${PUBLISH_NOTE}`);
+    this._say(`Published, and saved ${where === 'account' ? 'to your account' : 'in this browser only'}. `
+      + (t.beside ? `This dashboard's own “${t.beside}” is a different design and is kept as it is. ` : '') + PUBLISH_NOTE);
   }
 
   private _toggleUse(c: UseOnChoice, used: boolean): void {
@@ -524,11 +638,13 @@ export class HddDesigner extends LitElement {
 
   private _requestClose(): void {
     if (this._prompt) return;
+    this._commitNameDraft();
     if (this._dirty()) this._openPrompt({ kind: 'leave', then: 'close' });
     else this._closeNow();
   }
 
   private _backToList(): void {
+    this._commitNameDraft();
     if (this._dirty()) { this._openPrompt({ kind: 'leave', then: 'list' }); return; }
     this._leaveEdit();
   }
@@ -539,6 +655,8 @@ export class HddDesigner extends LitElement {
     this._publishedAs = undefined;
     this._neverSaved = false;
     this._overPrivate = false;
+    this._openedUnread = false;
+    this._nameDraft = undefined;
     this._useOnOpen = false;
     this._mode = 'list';
     this._focusAfterRender = '.new-design';
@@ -559,7 +677,9 @@ export class HddDesigner extends LitElement {
   }
 
   private async _leaveThen(then: 'close' | 'list', save: boolean): Promise<void> {
-    if (save && !(await this._save())) { this._prompt = undefined; return; }
+    // A failed Save keeps the design open and puts focus back where the prompt
+    // came from; the toast says why.
+    if (save && !(await this._save())) { this._closePrompt(); return; }
     this._prompt = undefined;
     if (then === 'close') this._closeNow();
     else this._leaveEdit();
@@ -635,7 +755,7 @@ export class HddDesigner extends LitElement {
 
   protected render(): TemplateResult {
     return html`
-      <dialog class=${this._narrow ? 'narrow' : ''} aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
+      <dialog class=${this._narrow ? 'narrow' : ''} aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onDialogClose}>
         <div class="frame">
           <div class="frame" ?inert=${!!this._prompt}>
             ${this._mode === 'edit' ? this._renderEdit() : this._mode === 'new' ? this._renderNew() : this._renderList()}
@@ -663,7 +783,7 @@ export class HddDesigner extends LitElement {
       </header>
       <main>
         <div class="list-actions">
-          <button class="primary new-design" type="button" @click=${() => this._startNew()}>New design</button>
+          <button class="primary new-design" type="button" ?disabled=${!this._loaded} @click=${() => this._startNew()}>New design</button>
         </div>
         <section aria-labelledby="dz-h-mine">
           <h3 id="dz-h-mine">My designs</h3>
@@ -753,10 +873,12 @@ export class HddDesigner extends LitElement {
   private _renderEdit(): TemplateResult {
     const design = this._design;
     const id = this._id ?? '';
-    const pubId = this._pubId ?? id;
+    const pubId = this._pubId ?? '';
     if (!design || !this._history) return html`<main><p class="note">No design is open.</p></main>`;
     const cfg = this._cfg ?? ({} as Config);
-    const status = publishedStatus(cfg, pubId, design);
+    // Unpublished unless its copy names the dashboard design it is — as the
+    // list rows read it (`myDesignRows`).
+    const status: PublishStatus = pubId ? publishedStatus(cfg, pubId, design) : 'unpublished';
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
@@ -828,7 +950,11 @@ export class HddDesigner extends LitElement {
    *  700 px, shows it too. */
   private _nameInput(design: TileDesign): TemplateResult {
     return html`<input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${this._nameDraft ?? design.name ?? ''}
-      @input=${(e: Event) => { this._nameDraft = (e.target as HTMLInputElement).value; }}
+      @input=${(e: Event) => {
+        const was = this._dirty();
+        this._nameDraft = (e.target as HTMLInputElement).value;
+        if (this._dirty() !== was) this.requestUpdate();   // the unsaved chip
+      }}
       @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>`;
   }
 
