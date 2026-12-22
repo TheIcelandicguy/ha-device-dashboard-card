@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Headless checks for tile designs, on a FAKE `hass`. Not part of `npm test` or
- * CI: it needs Chrome, and the off-state half needs `master`'s bundle.
+ * Headless checks for tile designs, on a FAKE `hass`. Not part of `npm test`: it
+ * needs Chrome, and the off-state half needs `master`'s bundle. CI runs both
+ * halves on the runner's Chrome with `--no-pixels` and `--reference`.
  *
  *   npm run check:designs                 both halves
  *   npm run check:designs -- off          the off-state comparison only
@@ -14,6 +15,9 @@
  *   --bundle <file>      the bundle under test (default: dist/ha-device-dashboard.js)
  *   --write-baseline     record the on-state baseline (below) instead of comparing
  *                        against it; run it on a bundle whose designs draw right
+ *   --no-pixels          compare the baseline's markup only, not the recorded
+ *                        part sizes, which depend on the machine's fonts (CI
+ *                        runs on Linux); says so in the output
  *   --snapshot <file>    also compare on a hass snapshot JSON you saved yourself
  *                        ({ states, entities, devices, areas }); local only —
  *                        never commit one, it is your household
@@ -77,6 +81,8 @@ const bundles = {
 const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
 const BASELINE_FILE = join('scripts', 'fixtures', 'designs-on-baseline.json');
 const WRITE_BASELINE = args.includes('--write-baseline');
+const NO_PIXELS = args.includes('--no-pixels');
+if (NO_PIXELS && WRITE_BASELINE) throw new Error('--no-pixels cannot record a baseline: the sizes are part of it.');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -439,7 +445,9 @@ async function runOn(b, port) {
     const was = baseline[name];
     if (!was) { check(`baseline: ${name} has a recorded baseline`, false, 'run with --write-baseline'); return; }
     const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
-    const diff = keys.filter(k => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+    // --no-pixels: the markup, and which parts there are, but not their sizes.
+    const cmp = (t) => !t ? t : NO_PIXELS ? { html: t.html, parts: t.rects.map(r => r[0]) } : t;
+    const diff = keys.filter(k => JSON.stringify(cmp(was[k])) !== JSON.stringify(cmp(now[k])));
     const first = diff[0];
     let detail = '';
     if (first) {
@@ -448,7 +456,7 @@ async function runOn(b, port) {
       detail = `${diff.length} tile(s) differ: ${diff.join(', ')}; ${first} at ${i}: baseline «${a.slice(Math.max(0, i - 60), i + 60)}» now «${b.slice(Math.max(0, i - 60), i + 60)}»`
         + (a === b ? ` rects ${JSON.stringify(was[first]?.rects)} vs ${JSON.stringify(now[first]?.rects)}` : '');
     }
-    check(`baseline: ${name} — ${keys.length} designed tiles draw as recorded (markup and every part's size)`, keys.length > 0 && diff.length === 0, detail);
+    check(`baseline: ${name} — ${keys.length} designed tiles draw as recorded (${NO_PIXELS ? 'markup only: part sizes SKIPPED, --no-pixels' : "markup and every part's size"})`, keys.length > 0 && diff.length === 0, detail);
   };
   const click = async (p, xy) => {
     for (const type of ['mousePressed', 'mouseReleased']) {
@@ -1043,6 +1051,7 @@ const srv = await serve(PORT, {
   ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
 });
 const browser = await launch(9251);
+if (NO_PIXELS && RUN_ON) console.log('--no-pixels: the baseline\'s recorded part sizes are SKIPPED; its markup is still compared.\n');
 let failed = 0;
 try {
   if (RUN_OFF) failed += await runOff(browser, PORT);

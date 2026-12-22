@@ -42,7 +42,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      # dist/ is committed and is what HACS serves, so a stale one ships broken
+      # dist/ is committed and is what the Marketplace serves, so a stale one ships broken
       # code to every user. Fail loudly rather than quietly serving yesterday.
       - name: dist is current with src
         run: |
@@ -51,6 +51,35 @@ jobs:
             git diff --stat -- dist/
             exit 1
           fi
+
+      # The headless checks, on the runner's Chrome and a fake `hass`: nothing
+      # reaches Home Assistant. --no-pixels skips only the comparisons against
+      # sizes recorded on Windows (the designs baseline's part sizes and the
+      # designer's DESKTOP_RECTS), which depend on the machine's fonts; markup,
+      # service calls, page errors and every behaviour are still checked.
+      - name: Find Chrome
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable)
+          test -n "$chrome" || { echo "::error::google-chrome is not on this runner"; exit 1; }
+          "$chrome" --version
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
+
+      # The off-state half compares against master's bundle. The checkout is
+      # shallow, so fetch master and write its bundle outside the repo.
+      - name: master's bundle, for the off-state comparison
+        run: |
+          git fetch --no-tags --depth=1 origin master
+          git show origin/master:dist/ha-device-dashboard.js > "$RUNNER_TEMP/master-card.js"
+          wc -c "$RUNNER_TEMP/master-card.js"
+
+      - name: Designs, off (no designs draws exactly as master)
+        run: npm run check:designs -- off --no-pixels --reference "$RUNNER_TEMP/master-card.js"
+
+      - name: Designs, on
+        run: npm run check:designs -- on --no-pixels
+
+      - name: Designer, end to end
+        run: npm run check:designer -- --no-pixels
 
       - name: Benchmark (informational)
         run: npm run bench
