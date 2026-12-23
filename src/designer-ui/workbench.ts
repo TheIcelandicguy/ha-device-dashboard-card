@@ -39,6 +39,18 @@
  * chosen device lacks a reading a part needs, the card leaves the part out and
  * the line under the tile names the reading and the parts (`missingLine`).
  *
+ * Under the role parts, "This device's sensors": the chosen device's own sensors
+ * no role reads (`_sensors`, through the fleet cache's `sensors`), each added as
+ * a value reading that entity, by every path a role value takes. A design that
+ * reads one device's entities by id opens on it unless the user picked one
+ * (`designTie`'s `owner`, the lookup Preview and Use on make too), says under
+ * the tile whose entities it reads (`tiedNote`), and — on another device —
+ * which parts read whose (`foreignSensorNote`); the card still draws them.
+ * Those lines and Parts' sensor items are kept per what they were made from, so
+ * a drag's pointer moves rebuild neither. Those parts go by their
+ * reading in the outline, the breadcrumb, the settings and what an edit says
+ * (`_names`, `entityNames`): "CPU load value added to Row".
+ *
  * With no part selected the settings are the Tile settings (the design's `tile`
  * block, `hdd-dz-tile` → `updateTile`, one undo step; a colour picker's draft as
  * above). The breadcrumb's first crumb, "Tile", clears the selection to show
@@ -115,14 +127,16 @@ import type { States } from '../channels';
 import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
-import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
+import {
+  entityNames, entityOwners, paletteFor, paletteNote, sensorItems, type AvailableRoles, type DeviceSensor, type PaletteItem,
+} from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
+  addedText, axisOf, benchConfig, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -211,8 +225,6 @@ function deleteKeyHere(t: HTMLElement | undefined): boolean {
   return !!t.closest('.outline, .crumbs') && !t.closest('.moves');
 }
 
-/** What an add says: "Room added to Row". */
-const added = (d: TileDesign, p: string | undefined): string => (p ? addedText(d, p) : 'Part added');
 /** The coalescing window of the card's sensor-only renders, plus a margin. */
 const SENSOR_SETTLE_MS = 2200;
 
@@ -257,6 +269,13 @@ function browserStorage(): Storage | undefined {
 /** The least size, px, of an add-here slot's button, on every screen: a 40 px
  *  slot on a phone covered the parts beside it and the slots next to it. */
 const SLOT_MIN = 24;
+
+/** Two maps with the same keys, in the same order, each with the same value. */
+function sameEntries<K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean {
+  if (a.size !== b.size) return false;
+  const bi = [...b];
+  return [...a].every(([k, v], i) => bi[i][0] === k && bi[i][1] === v);
+}
 
 export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) design?: TileDesign;
@@ -335,7 +354,7 @@ export class HddDzWorkbench extends LitElement {
    *  when the button is now disabled), so the next press moves the part on. */
   private _focusDir?: AnyDir;
   /** The selected row's move and Remove buttons, for the design and path they were made for. */
-  private _moves?: { design: TileDesign; path: string; buttons: Array<MoveButton | CanvasMoveButton>; remove?: RemoveButton };
+  private _moves?: { design: TileDesign; path: string; names: EntityNames; buttons: Array<MoveButton | CanvasMoveButton>; remove?: RemoveButton };
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
@@ -354,6 +373,24 @@ export class HddDzWorkbench extends LitElement {
   private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _roles: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
+  /** The chosen device's own sensors no role reads ("This device's sensors"). */
+  private _sensors: DeviceSensor[] = [];
+  /** What each entity the design reads is called ("CPU load"), for the outline,
+   *  the breadcrumb, the settings and the announcements; and who owns each. */
+  private _names: EntityNames = new Map();
+  private _owners: ReadonlyMap<string, HADevice> = new Map();
+  /** Who the design's fixed entities belong to (`designTie`, over every
+   *  discovered device, as Preview and Use on ask). */
+  private _tie: DesignTie<HADevice> = designTie(undefined, new Map());
+  private _namesKey?: unknown[];
+  /** The tied and foreign lines, for what they were made from (not per pointer move). */
+  private _tiedMemo?: { key: unknown[]; v: { tied?: string; foreign?: string } };
+  /** Parts items for `_sensors`, made again only when that list is another object. */
+  private _sensorMemo?: { src: DeviceSensor[]; items: PaletteItem[] };
+  /** The workbench device's entity ids, for Reads (its own reading named, not by id). */
+  private _ownMemo?: { device?: HADevice; ids: ReadonlySet<string> };
+  /** The device list the owner was last looked for in. */
+  private _ownerKey?: HADevice[];
   /** The line under the tile about parts the device cannot draw, for what it was made from. */
   private _missing?: { key: unknown[]; line: string };
 
@@ -421,7 +458,48 @@ export class HddDzWorkbench extends LitElement {
       if ((pick?.device_id ?? '') !== this._deviceId) { this._deviceId = pick?.device_id ?? ''; this._settled = false; }
     }
     this._perChannel = each;
+    this._entityNamesNow();
+    // A design that reads one device's own entities by id opens on that device
+    // when it is one of the design's kinds, unless the user picked one; a pick
+    // is never changed. Two or more owners move nothing.
+    if (!this._userPicked && (changed.has('design') || this._ownerKey !== this._kindDevices)) {
+      this._ownerKey = this._kindDevices;
+      const owner = this._tie.owner;
+      if (owner && owner.device_id !== this._deviceId && this._kindDevices.some(d => d.device_id === owner.device_id)) {
+        this._deviceId = owner.device_id; this._settled = false;
+      }
+    }
+    const device = this._kindDevices.find(d => d.device_id === this._deviceId);
+    this._sensors = this._fc.sensors(this.hass, this.config, device);
   }
+
+  /** The names and owners of the entities the design reads, worked out again
+   *  when the design, the states or the registries change. */
+  private _entityNamesNow(): void {
+    const all = this._fc.devices(this.hass, this.config);
+    const key = [this.design, this.hass?.states, all];
+    if (this._namesKey && this._namesKey.every((v, i) => v === key[i])) return;
+    this._namesKey = key;
+    const ids = fixedEntities(this.design);
+    // Kept as the same objects while equal, so a state push changes nothing
+    // that is keyed on them (the move buttons, the settings, the notes).
+    const names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all) : new Map<string, string>();
+    if (!sameEntries(names, this._names)) this._names = names;
+    const owners = ids.length ? entityOwners(ids, all) : new Map<string, HADevice>();
+    if (!sameEntries(owners, this._owners)) this._owners = owners;
+    this._tie = designTie(this.design, this._owners);
+  }
+
+  /** The names for `design`, which may read an entity the open design does not
+   *  yet (the design an add just made). */
+  private _namesFor(design: TileDesign): EntityNames {
+    const ids = fixedEntities(design);
+    if (ids.every(id => this._names.has(id))) return this._names;
+    return entityNames(ids, this.hass as unknown as { states: States }, this._fc.devices(this.hass, this.config));
+  }
+
+  /** What an add says: "Room added to Row", "CPU load value added to Row". */
+  private _added = (d: TileDesign, p: string | undefined): string => (p ? addedText(d, p, this._namesFor(d)) : 'Part added');
 
   protected updated(): void {
     void this._syncCard();
@@ -746,7 +824,7 @@ export class HddDzWorkbench extends LitElement {
   private _addAt(parent: string, index: number, node: DesignNode): void {
     const d = this.design!, s = this._slot;
     const r = insertPart(d, parent, index, node);
-    if (!this._commit(r, undefined, added)) return;
+    if (!this._commit(r, undefined, this._added)) return;
     if (r.ok && r.path !== undefined && s && s.parent === parent && s.index === index) {
       this._slot = { ...slotAfterAdd(r.design, s, r.path), on: r.design };
     }
@@ -774,7 +852,7 @@ export class HddDzWorkbench extends LitElement {
 
   /** A palette part placed on the canvas at `at` (`placePart`). */
   private _placeAt(node: DesignNode, at: At): void {
-    if (this._commit(placePart(this.design!, node, at), undefined, added)) this._tabEvent({ kind: 'add' });
+    if (this._commit(placePart(this.design!, node, at), undefined, this._added)) this._tabEvent({ kind: 'add' });
   }
 
   /** Column or Row in a canvas part's settings (`hdd-dz-place`): one
@@ -789,7 +867,7 @@ export class HddDzWorkbench extends LitElement {
     const sized = !!was && (was.w !== at.w || was.h !== at.h);
     const r = sized ? resizePart(this.design, d.path, at) : movePartTo(this.design, d.path, at);
     if (!r.ok) e.preventDefault();
-    this._commit(r, d.path, (dn, p) => (sized ? sizedText : movedToText)(nodeLabel(nodeAt(dn, p ?? d.path!)), at));
+    this._commit(r, d.path, (dn, p) => (sized ? sizedText : movedToText)(nodeLabel(nodeAt(dn, p ?? d.path!), this._names), at));
   };
 
   /** Shift with an arrow key on a canvas part: one cell wider or narrower
@@ -798,7 +876,7 @@ export class HddDzWorkbench extends LitElement {
     const sel = this._sel, before = this.design;
     if (!before || !sel) return false;
     const dw = dir === 'right' ? 1 : dir === 'left' ? -1 : 0, dh = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
-    return this._commit(resizeBy(before, sel, dw, dh), sel, (d, p) => sizedText(nodeLabel(nodeAt(d, p ?? sel)), nodeAt(d, p ?? sel)!.at!));
+    return this._commit(resizeBy(before, sel, dw, dh), sel, (d, p) => sizedText(nodeLabel(nodeAt(d, p ?? sel), this._names), nodeAt(d, p ?? sel)!.at!));
   }
 
   private _deleteSelected(): boolean {
@@ -806,7 +884,7 @@ export class HddDzWorkbench extends LitElement {
     if (!before || !sel) return false;
     // The parent is selected after a delete; after the root's last part goes, the tile.
     const r = isCanvas(before) ? canvasDelete(before, sel) : deletePart(before, sel);
-    return this._commit(r, undefined, () => removedText(before, sel));
+    return this._commit(r, undefined, () => removedText(before, sel, this._names));
   }
 
   /** Up / down among its siblings, out of its container or into the one beside
@@ -820,7 +898,7 @@ export class HddDzWorkbench extends LitElement {
       const cell = onCanvas(before, sel);
       return this._commit(canvasPartMove(before, sel, dir), undefined, (d, p) => {
         const at = p ? nodeAt(d, p)?.at : undefined;
-        return cell && at ? movedToText(nodeLabel(nodeAt(d, p!)), at) : movedText(before, sel, d, p ?? sel, dir === 'left' || dir === 'right' ? undefined : dir);
+        return cell && at ? movedToText(nodeLabel(nodeAt(d, p!), this._names), at) : movedText(before, sel, d, p ?? sel, dir === 'left' || dir === 'right' ? undefined : dir);
       });
     }
     if (dir === 'left' || dir === 'right') return false;
@@ -831,10 +909,11 @@ export class HddDzWorkbench extends LitElement {
   private _moveButtons(path: string): { buttons: Array<MoveButton | CanvasMoveButton>; remove?: RemoveButton } {
     const d = this.design;
     if (!d) return { buttons: [] };
-    if (this._moves?.design !== d || this._moves.path !== path) {
+    const names = this._names;
+    if (this._moves?.design !== d || this._moves.path !== path || this._moves.names !== names) {
       this._moves = isCanvas(d)
-        ? { design: d, path, buttons: canvasMoveButtons(d, path), remove: canvasRemoveButton(d, path) }
-        : { design: d, path, buttons: moveButtons(d, path), remove: removeButton(d, path) };
+        ? { design: d, path, names, buttons: canvasMoveButtons(d, path, names), remove: canvasRemoveButton(d, path, names) }
+        : { design: d, path, names, buttons: moveButtons(d, path, names), remove: removeButton(d, path, names) };
     }
     return this._moves;
   }
@@ -1101,7 +1180,7 @@ export class HddDzWorkbench extends LitElement {
       } else if (moved < DRAG_START) return;
       // The root cannot be moved, and a press on nothing drags nothing.
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
-      const label = d.kind === 'move' ? crumbsOf(this.design, d.from!).pop()?.label ?? '' : d.label;
+      const label = d.kind === 'move' ? crumbsOf(this.design, d.from!, this._names).pop()?.label ?? '' : d.label;
       this._drag = { ...d, active: true, label };
       if (d.kind === 'move') this._pick(d.from);
     }
@@ -1159,7 +1238,7 @@ export class HddDzWorkbench extends LitElement {
       return;
     }
     if (d.kind === 'new') { this._placeAt(d.item!.node, t.at); return; }
-    this._commit(movePartTo(before, d.from!, t.at), undefined, (dn, p) => movedToText(nodeLabel(nodeAt(dn, p ?? d.from!)), t.at));
+    this._commit(movePartTo(before, d.from!, t.at), undefined, (dn, p) => movedToText(nodeLabel(nodeAt(dn, p ?? d.from!), this._names), t.at));
   }
 
   /** Capture lost without a pointerup (the element went away, or the browser
@@ -1232,7 +1311,7 @@ export class HddDzWorkbench extends LitElement {
     this._endResize();
     if (!this.design) return;
     const at = r.last;
-    this._commit(resizePart(this.design, r.path, at), r.path, (dn, p) => sizedText(nodeLabel(nodeAt(dn, p ?? r.path)), at));
+    this._commit(resizePart(this.design, r.path, at), r.path, (dn, p) => sizedText(nodeLabel(nodeAt(dn, p ?? r.path), this._names), at));
   };
 
   /** The pointer taken away (cancel, capture lost): no edit. */
@@ -1313,6 +1392,24 @@ export class HddDzWorkbench extends LitElement {
   private _renderPalette(): TemplateResult {
     const items = paletteFor(this._roles, { canvas: this._canvas });
     const note = paletteNote(this._roles);
+    if (this._sensorMemo?.src !== this._sensors) this._sensorMemo = { src: this._sensors, items: sensorItems(this._sensors) };
+    const sensors = this._sensorMemo.items;
+    const part = (i: PaletteItem): TemplateResult => {
+      // A part the chosen slot cannot take stays focusable, says why
+      // in its description, and says it again when pressed.
+      const no = this._slotRefusal(i);
+      return html`
+              <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
+                data-part=${i.id} aria-describedby=${no ? `dz-parts-help dz-why-part-${i.id}` : 'dz-parts-help'}
+                aria-disabled=${no ? 'true' : nothing}
+                title="Drag onto the tile, or press Enter to add it"
+                @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
+                @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+                @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
+                @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
+                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button>${no
+                  ? html`<span class="sr" id="dz-why-part-${i.id}">${no}</span>` : nothing}</li>`;
+    };
     return html`
       <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
         id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow, this.collapsed)}>
@@ -1324,24 +1421,13 @@ export class HddDzWorkbench extends LitElement {
           const list = items.filter(i => i.group === g.id);
           return html`
             <h4>${g.label}</h4>
-            ${list.length ? html`<ul role="list">${list.map(i => {
-              // A part the chosen slot cannot take stays focusable, says why
-              // in its description, and says it again when pressed.
-              const no = this._slotRefusal(i);
-              return html`
-              <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
-                data-part=${i.id} aria-describedby=${no ? `dz-parts-help dz-why-part-${i.id}` : 'dz-parts-help'}
-                aria-disabled=${no ? 'true' : nothing}
-                title="Drag onto the tile, or press Enter to add it"
-                @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
-                @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
-                @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
-                @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
-                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button>${no
-                  ? html`<span class="sr" id="dz-why-part-${i.id}">${no}</span>` : nothing}</li>`;
-            })}</ul>`
+            ${list.length ? html`<ul role="list">${list.map(part)}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
+        ${sensors.length ? html`
+          <h4 id="dz-sensors-h">This device's sensors</h4>
+          <p class="note sensors-hint">Readings of ${this._benchDevice?.name ?? 'this device'} with no part of their own. A design with one fits this device only.</p>
+          <ul role="list" class="sensors" aria-labelledby="dz-sensors-h">${sensors.map(part)}</ul>` : nothing}
       </section>`;
   }
 
@@ -1359,6 +1445,35 @@ export class HddDzWorkbench extends LitElement {
         ${this._canvas ? nothing : html`<label class="layout-switch"><input type="checkbox" id="dz-layout" .checked=${this._layout}
           @change=${this._onLayoutSwitch}>Show layout</label>`}
       </div>`;
+  }
+
+  /** The device on the workbench. */
+  private get _benchDevice(): HADevice | undefined {
+    return this._kindDevices.find(d => d.device_id === this._deviceId);
+  }
+
+  /** The lines under the tile for a design that reads entities by id: it fits
+   *  their device only (`tiedNote`), and — when that is not the device on the
+   *  workbench — which parts read another device's sensors (`foreignSensorNote`). */
+  private _tiedNotes(): { tied?: string; foreign?: string } {
+    const key = [this.design, this._benchDevice, this._owners, this._names];
+    const m = this._tiedMemo;
+    if (m && m.key.every((v, i) => v === key[i])) return m.v;
+    const v = this._tie.ids.length ? {
+      tied: tiedNote(this._tie),
+      foreign: foreignSensorNote(this.design, this._benchDevice, this._owners, this._names),
+    } : {};
+    this._tiedMemo = { key, v };
+    return v;
+  }
+
+  /** The workbench device's entity ids, the same Set while the device is. */
+  private _ownIds(): ReadonlySet<string> {
+    const device = this._benchDevice;
+    if (!this._ownMemo || this._ownMemo.device !== device) {
+      this._ownMemo = { device, ids: new Set((device?.entities ?? []).map(e => e.entity_id)) };
+    }
+    return this._ownMemo.ids;
   }
 
   /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
@@ -1396,7 +1511,7 @@ export class HddDzWorkbench extends LitElement {
     const sel = this._sel;
     // With nothing selected the one crumb "Tile" (the Tile settings), so the
     // crumb a person pressed to get there is still there, focused and current.
-    const crumbs = breadcrumb(this.design, sel);
+    const crumbs = breadcrumb(this.design, sel, this._names);
     const canvas = this._canvas;
     const drawn = canvas ? this._canvasRects(this._rects) : this._rects;
     const resizing = this._resizing;
@@ -1409,6 +1524,7 @@ export class HddDzWorkbench extends LitElement {
     const hasTile = this._kindDevices.length > 0 && cardDefined();
     // The tile stays one cell wide here; a wider design says how wide it is.
     const wide = hasTile ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
+    const { tied, foreign } = this._tiedNotes();
     return html`
       <section class="stage" aria-label="Tile">
         ${this._renderPicker()}
@@ -1444,6 +1560,8 @@ export class HddDzWorkbench extends LitElement {
           in the list adds it.</p>`}
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
+        ${tied ? html`<p class="note tile-status tile-tied" role="status">${tied}</p>` : nothing}
+        ${foreign ? html`<p class="note warn tile-status tile-foreign" role="status">${foreign}</p>` : nothing}
         ${hasTile && this._layout && !canvas ? html`<p class="note tile-status layout-note">Layout view adds space between parts. Preview shows the real tile.</p>` : nothing}
         <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
@@ -1550,7 +1668,7 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderSide(): TemplateResult {
     const sel = this._sel;
-    const rows = this._canvas ? canvasOutline(this.design) : outlineOf(this.design);
+    const rows = this._canvas ? canvasOutline(this.design, this._names) : outlineOf(this.design, this._names);
     const narrow = this.narrow, shut = this.collapsed;
     return html`
       <section class="side" aria-label="Outline and settings"
@@ -1573,6 +1691,7 @@ export class HddDzWorkbench extends LitElement {
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
+          .sensors=${this._sensors} .names=${this._names} .own=${this._ownIds()}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>

@@ -46,7 +46,7 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BUILD_TAG } from '../build-tag';
-import type { DeviceProfile, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
@@ -55,6 +55,7 @@ import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas } from './palette';
+import { tieOf, tiedNote, type DesignTie } from './bench-model';
 import {
   BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
@@ -386,6 +387,12 @@ export class HddDesigner extends LitElement {
   /** Discovered devices and their kinds and rooms. */
   private _fleetNow(): FleetDevice[] {
     return this._fc.fleet(this.hass, this._cfg ?? ({} as Config));
+  }
+
+  /** Who the open design's fixed entities belong to (`tieOf`, over every
+   *  discovered device — the lookup the workbench and Preview make). */
+  private _tie(): DesignTie<HADevice> {
+    return tieOf(this._design, this._fc.devices(this.hass, this._cfg ?? ({} as Config)));
   }
 
   private get _design(): TileDesign | undefined {
@@ -1162,9 +1169,14 @@ export class HddDesigner extends LitElement {
         <span>${c.label}</span>
         ${c.after ? html`<span class="after" title="The card tries ${c.after} first here, for the same kinds of device">after ${c.after}</span>` : nothing}
       </label>`;
-    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
+    // A design reading entities by id fits their device only: said first, and
+    // that device listed first (one owner only). Nothing else is taken away.
+    const tie = this._tie();
+    const tied = tiedNote(tie);
+    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, tie.owner?.device_id);
     return html`
         <div class="useon" id="dz-useon" role="group" aria-label="Use on">
+          ${tied ? html`<p class="note useon-tied">${tied}</p>` : nothing}
           <h4>Card</h4>
           ${box(ch.everywhere)}
           <p class="note">Every device of the kinds this design is for.</p>

@@ -11,7 +11,12 @@
  * column is drawn on two columns, on the first device only, among the others'
  * one-column tiles (see `previewConfig`), and a plain caption above the card names
  * that device (`previewSpanNote`): the card orders the tiles itself, so the wide
- * one is not always drawn first. It is handed the new
+ * one is not always drawn first. A design that reads one device's entities by
+ * id (`designTie`'s `owner`) is drawn on that device alone, with a caption
+ * saying so (`previewTieNote`; or that the design does not apply to that
+ * device's kind) and Pin a device aria-disabled with the reason: on any other
+ * device it would show that device's readings. Two or more owners, or one not
+ * on this card, narrow nothing and are said in the caption. It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *
@@ -56,7 +61,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { benchConfig, previewConfig, previewSpanNote } from './bench-model';
+import { benchConfig, designTie, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
@@ -96,6 +101,11 @@ export class HddDzPreview extends LitElement {
   private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _shown: HADevice[] = [];
+  /** Who the design's fixed entities belong to; its `owner`, when there is one,
+   *  is the only device shown. */
+  private _tie: DesignTie<HADevice> = designTie(undefined, new Map());
+  /** The caption for a design that reads entities by id (`previewTieNote`). */
+  private _tieLine?: string;
   private _seenDesignId?: string;
 
   disconnectedCallback(): void {
@@ -119,6 +129,13 @@ export class HddDzPreview extends LitElement {
     // Already of the design's kinds (by the editor's override too): no type filter
     // here. Read on every push: which device is online is in the states.
     this._shown = pickPreviewDevices(this._kindDevices, (this.hass?.states ?? {}) as States, [], this._pinned, PREVIEW_MAX);
+    // A design that reads one device's own entities by id is shown on that
+    // device alone: on any other it would show that device's readings. The same
+    // lookup as the workbench's and Use on's, over every discovered device.
+    this._tie = designTie(this.design, entityOwnersOf(this.design, this._fc.devices(this.hass, this.config)));
+    const owner = this._tie.owner;
+    if (owner) this._shown = [owner];
+    this._tieLine = previewTieNote(this._tie, !!owner && this._kindDevices.some(d => d.device_id === owner.device_id));
   }
 
   protected updated(): void {
@@ -213,11 +230,16 @@ export class HddDzPreview extends LitElement {
     const byId = new Map(this._kindDevices.map(d => [d.device_id, d]));
     const free = this._kindDevices.filter(d => !this._pinned.includes(d.device_id));
     const full = this._pinned.length >= PREVIEW_MAX;
+    // Shown on its owner alone: pins would do nothing, so they say so and stay
+    // focusable (aria-disabled, never disabled) rather than quietly doing nothing.
+    const tied = this._tie.owner;
+    const why = tied ? pinsTiedText(tied.name) : undefined;
     return html`
       <div class="pin">
         <label for="dz-pin">Pin a device</label>
-        <select id="dz-pin" ?disabled=${!free.length || full}
-          @change=${(e: Event) => { const s = e.target as HTMLSelectElement; this._pin(s.value); s.value = ''; }}>
+        <select id="dz-pin" ?disabled=${!tied && (!free.length || full)} aria-disabled=${tied ? 'true' : nothing}
+          aria-describedby=${why ? 'dz-pin-why' : nothing}
+          @change=${(e: Event) => { const s = e.target as HTMLSelectElement; if (!tied) this._pin(s.value); s.value = ''; }}>
           <option value="" selected>${full ? `${PREVIEW_MAX} pinned` : free.length ? 'Choose…' : 'No other device'}</option>
           ${free.map(d => html`<option value=${d.device_id}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)}
         </select>
@@ -226,8 +248,10 @@ export class HddDzPreview extends LitElement {
         <ul class="pins" aria-label="Pinned devices">${this._pinned.map(id => {
           const name = byId.get(id)?.name ?? id;
           return html`<li class="chip pinned" data-id=${id}>${name}<button type="button" class="quiet unpin"
-            aria-label="Unpin ${name}" @click=${() => this._unpin(id)}>×</button></li>`;
-        })}</ul>` : nothing}`;
+            aria-label="Unpin ${name}" aria-disabled=${tied ? 'true' : nothing} aria-describedby=${why ? 'dz-pin-why' : nothing}
+            @click=${() => { if (!tied) this._unpin(id); }}>×</button></li>`;
+        })}</ul>` : nothing}
+      ${why ? html`<p class="note pin-why" id="dz-pin-why">${why}</p>` : nothing}`;
   }
 
   private _status(): string {
@@ -278,6 +302,7 @@ export class HddDzPreview extends LitElement {
             <p class="sr" id="dz-prev-desc">The design on ${names}.${this._live ? ''
               : ' The preview cannot be read by a screen reader; the outline lists the design\'s parts.'}</p>
             ${wide ? html`<p class="note prev-wide">${wide}</p>` : nothing}
+            ${this._tieLine ? html`<p class="note prev-tied">${this._tieLine}</p>` : nothing}
             <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>
             ${isCanvas(this.design) && this._shown.length ? html`
               <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${this._shown[0].name} on a narrow tile (${NARROW_TILE} px), as a wall panel shows it.</p>
