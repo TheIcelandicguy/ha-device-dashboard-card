@@ -128,7 +128,8 @@ import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import {
-  entityNames, entityOwners, paletteFor, paletteNote, sensorItems, type AvailableRoles, type DeviceSensor, type PaletteItem,
+  entityNames, entityOwners, paletteFor, paletteNote, sensorItems, sensorRows, sensorRowsRefusal, sensorRowsRoom, sensorsAddedText,
+  type AvailableRoles, type DeviceSensor, type PaletteItem,
 } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
@@ -136,7 +137,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
+  addedText, axisOf, benchConfig, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -147,7 +148,7 @@ import {
 } from './phone-tabs';
 import {
   CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
-  firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, sizeOf, sizedText,
+  firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, sensorRowsSize, sizeOf, sizedText,
   HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
@@ -182,6 +183,9 @@ interface Drag {
 const REFUSAL_MS = 4000;
 /** The reason a move button gives when the move would change nothing. */
 const NO_CHANGE = 'That move would change nothing.';
+
+/** Why Add in "Add several sensors" does nothing: no sensor is ticked. */
+const ROWS_NONE = 'Tick at least one sensor to add.';
 
 /** A part's tooltip in Parts; a sensor's has its entity id on the line above. */
 const PART_TITLE = 'Drag onto the tile, or press Enter to add it';
@@ -329,6 +333,13 @@ export class HddDzWorkbench extends LitElement {
   @state() private _slot?: ChosenSlot;
   /** The overlay's own area, from its corner: the slots are kept inside it. */
   @state() private _tileBox?: Rect;
+  /** "Add several sensors" is open, the sensors ticked in it (by entity id), and
+   *  why its Add was refused (said in the dialog). */
+  @state() private _rowsOpen = false;
+  @state() private _rowsTicked: ReadonlySet<string> = new Set();
+  @state() private _rowsWhy = '';
+  /** Focus "Add several…" again once the dialog has closed. */
+  private _focusSeveral = false;
   /** The spaced-out copy the card draws, for the design it was made from. */
   private _spaced?: { from: TileDesign; narrow: boolean; out: TileDesign };
   /** The layout view's marks, for the design and rects they were made from. */
@@ -520,6 +531,16 @@ export class HddDzWorkbench extends LitElement {
       const btn = dir ? this.renderRoot.querySelector<HTMLButtonElement>(`.outline .moves [data-dir="${dir}"]`) : null;
       if (btn && btn.getAttribute('aria-disabled') !== 'true') btn.focus();
       else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+    }
+    // "Add several sensors": a native modal dialog, above the designer's own.
+    const rows = this.renderRoot.querySelector<HTMLDialogElement>('dialog.sensor-rows');
+    if (rows && this._rowsOpen && !rows.open) {
+      try { rows.showModal(); } catch { rows.setAttribute('open', ''); }
+      rows.querySelector<HTMLElement>('.rows-list input')?.focus();
+    } else if (rows && !this._rowsOpen && rows.open) rows.close();
+    if (this._focusSeveral) {
+      this._focusSeveral = false;
+      this.renderRoot.querySelector<HTMLElement>('.sensors-several')?.focus();
     }
     if (this._focusHandle) {
       this._focusHandle = false;
@@ -857,6 +878,86 @@ export class HddDzWorkbench extends LitElement {
   private _placeAt(node: DesignNode, at: At): void {
     if (this._commit(placePart(this.design!, node, at), undefined, this._added)) this._tabEvent({ kind: 'add' });
   }
+
+  // ── several sensors at once ─────────────────────────────────────────────
+
+  private _openRows = (): void => {
+    this._rowsTicked = new Set();
+    this._rowsWhy = '';
+    this._rowsOpen = true;
+  };
+
+  /** Closed by Cancel, Escape, Add or the browser: focus goes back to "Add several…". */
+  private _closeRows = (): void => {
+    if (!this._rowsOpen) return;
+    this._rowsOpen = false;
+    this._focusSeveral = true;
+  };
+
+  private _tickRow(id: string, on: boolean): void {
+    const next = new Set(this._rowsTicked);
+    if (on) next.add(id); else next.delete(id);
+    this._rowsTicked = next;
+    this._rowsWhy = '';
+  }
+
+  /** Every key stays inside the dialog: Escape closes it here and reaches neither
+   *  the designer (its leave prompt) nor Home Assistant's dialog; Ctrl+Z, Delete
+   *  and Alt+arrows do nothing to the design behind it. */
+  private _onRowsKey = (e: KeyboardEvent): void => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); this._closeRows(); }
+  };
+
+  /** The browser's own close request (Escape is handled at keydown first). */
+  private _onRowsCancel = (e: Event): void => {
+    e.preventDefault();
+    this._closeRows();
+  };
+
+  /** The ticked sensors as one Column of rows (`sensorRows`), put where a single
+   *  part would go — the chosen slot, the selected container, after the selected
+   *  part, else the end of the tile; on a canvas the first free place 12 wide and
+   *  a cell high per row. One edit, one undo step; the block is selected. A
+   *  refusal (nothing ticked, the node cap, no free place) is said in the dialog
+   *  and adds nothing. */
+  private _addRows = (): void => {
+    const d = this.design;
+    if (!d) return;
+    const list = this._sensors.filter(s => this._rowsTicked.has(s.entityId));
+    if (!list.length) { this._rowsWhy = ROWS_NONE; return; }
+    const room = sensorRowsRoom(d, list.length);
+    if (room < list.length) { this._rowsWhy = sensorRowsRefusal(room); return; }
+    const node = sensorRows(list);
+    let r: EditResult;
+    let slotHit = false;
+    const sel = this._sel;
+    if (this._canvas) {
+      const n = sel && sel !== 'root' ? nodeAt(d, sel) : undefined;
+      const parent = sel && sel !== 'root' ? parentOf(sel) : undefined;
+      if (n && isContainer(n)) r = insertPart(d, sel!, n.children?.length ?? 0, node);
+      else if (parent !== undefined && parent !== 'root') r = insertPart(d, parent, indexOf(sel!) + 1, node);
+      else {
+        const { w, h } = sensorRowsSize(list.length);
+        const at = firstFree(d, w, h);
+        if (!at) { this._rowsWhy = FULL; return; }
+        r = placePart(d, node, at);
+      }
+    } else {
+      if (this._slot && (this._slot.on !== d || !slotStillThere(d, this._slot))) this._slot = undefined;
+      const s = this._slot;
+      const t = s ?? this._addTarget();
+      r = insertPart(d, t.parent, t.index, node);
+      slotHit = !!s;
+    }
+    if (!r.ok) { this._rowsWhy = r.reason; return; }
+    const count = list.length;
+    const s = this._slot;
+    if (!this._commit(r, undefined, (dn, p) => sensorsAddedText(count, containerName(dn, p === undefined ? undefined : parentOf(p))))) return;
+    if (slotHit && s && r.path !== undefined) this._slot = { ...slotAfterAdd(r.design, s, r.path), on: r.design };
+    this._tabEvent({ kind: 'add' });
+    this._closeRows();
+  };
 
   /** Column or Row in a canvas part's settings (`hdd-dz-place`): one
    *  `movePartTo`, so one undo step. A refused place is said under the tile, and
@@ -1430,6 +1531,8 @@ export class HddDzWorkbench extends LitElement {
         ${sensors.length ? html`
           <h4 id="dz-sensors-h">This device's sensors</h4>
           <p class="note sensors-hint">Readings of ${this._benchDevice?.name ?? 'this device'} with no part of their own. A design with one fits this device only.</p>
+          ${sensors.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
+            @click=${this._openRows}>Add several…</button>` : nothing}
           <ul role="list" class="sensors" aria-labelledby="dz-sensors-h">${sensors.map(part)}</ul>` : nothing}
       </section>`;
   }
@@ -1776,6 +1879,37 @@ export class HddDzWorkbench extends LitElement {
       </div>`;
   }
 
+  /** "Add several sensors": the section's sensors in its order, a tick box
+   *  each, Select all / Clear, the count, Add and Cancel. Drawn only while open. */
+  private _renderRows(): TemplateResult | typeof nothing {
+    if (!this._rowsOpen) return nothing;
+    const list = this._sensors;
+    const ticked = list.filter(s => this._rowsTicked.has(s.entityId)).length;
+    const none = ticked === 0;
+    return html`
+      <dialog class="sensor-rows" aria-labelledby="dz-rows-h" aria-describedby="dz-rows-help"
+        @keydown=${this._onRowsKey} @cancel=${this._onRowsCancel} @close=${this._closeRows}>
+        <h3 id="dz-rows-h">Add several sensors</h3>
+        <p class="note" id="dz-rows-help">Each one ticked becomes a row: its name as a label, then its reading. Rename, move or remove the rows afterwards like any part.</p>
+        <div class="rows-tools">
+          <button type="button" class="rows-all" @click=${() => { this._rowsTicked = new Set(list.map(s => s.entityId)); this._rowsWhy = ''; }}>Select all</button>
+          <button type="button" class="rows-clear" @click=${() => { this._rowsTicked = new Set(); this._rowsWhy = ''; }}>Clear</button>
+          <span class="rows-count" aria-live="polite">${ticked} selected</span>
+        </div>
+        <ul class="rows-list" role="list" aria-labelledby="dz-rows-h">${list.map(s => html`
+          <li><label class="rows-item"><input type="checkbox" value=${s.entityId} .checked=${this._rowsTicked.has(s.entityId)}
+            @change=${(e: Event) => this._tickRow(s.entityId, (e.target as HTMLInputElement).checked)}><span>${s.label}</span></label></li>`)}
+        </ul>
+        <p class="rows-why" role="status" aria-live="polite">${this._rowsWhy}</p>
+        <div class="acts">
+          <button type="button" class="rows-cancel" @click=${this._closeRows}>Cancel</button>
+          <button type="button" class="primary rows-add" aria-disabled=${none ? 'true' : nothing}
+            aria-describedby=${none ? 'dz-rows-none' : nothing} @click=${this._addRows}>Add</button>
+          ${none ? html`<span class="sr" id="dz-rows-none">${ROWS_NONE}</span>` : nothing}
+        </div>
+      </dialog>`;
+  }
+
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
     // Narrow: the tile first (sticky), then the tabs and the chosen panel.
@@ -1785,6 +1919,7 @@ export class HddDzWorkbench extends LitElement {
         ${this.narrow ? this._renderPalette() : this._renderStage()}
         ${this._renderSide()}
       </div>
+      ${this._renderRows()}
       ${this._drag?.active && this._ghost ? html`
         <div class="ghost ${this._overSelf ? 'no-drop' : ''}" aria-hidden="true"
           style="left:max(var(--dz-safe-left, 0px), ${this._ghost.x + 12}px);top:max(var(--dz-safe-top, 0px), ${this._ghost.y + 12}px)">${this._drag.label}</div>` : nothing}`;

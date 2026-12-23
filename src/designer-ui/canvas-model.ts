@@ -123,6 +123,12 @@ export function sizeOf(node: DesignNode | undefined): { w: number; h: number } {
   return DEFAULT_SIZE[node?.type as DesignNodeType] ?? { w: 4, h: 1 };
 }
 
+/** A sensors block's size on the canvas ("Add several…"): 12 wide, a cell high
+ *  per row, at most the canvas's 48 rows. */
+export function sensorRowsSize(count: number): { w: number; h: number } {
+  return { w: CANVAS_COLUMNS, h: clamp(Math.floor(count) || 1, 1, CANVAS_MAX_ROWS) };
+}
+
 /** Whether `at` is a free place on the canvas: inside its 12 columns and 48 rows
  *  and on no other part's cells. `except` (a path on the canvas) does not count,
  *  so a part may move over its own cells. */

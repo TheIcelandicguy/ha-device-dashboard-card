@@ -6931,6 +6931,59 @@ try {
     ok('a Reads swap is one updateNode, the design valid', swapped.ok && bm.nodeLabel(um.nodeAt(swapped.design, r1.path), nm2) === 'Memory use value' && dv.validateDesign(swapped.design).ok);
   }
 
+  console.log('\ndesigner — several sensors at once, as rows');
+  {
+    const S = (id, label) => ({ entityId: `sensor.bordtolva_${id}`, label, diagnostic: false, numeric: true });
+    const three = [S('cpu_load', 'CPU load'), S('hiti_a', 'Hiti (a)'), S('disk_use', 'Disk use')];
+    const block = upl.sensorRows(three);
+    const rowOf = (s) => ({ type: 'row', style: { align: 'center', gap: 8 }, children: [
+      { type: 'badge', text: s.label, style: { grow: 1 } }, { type: 'value', entity: s.entityId }] });
+    eq('sensorRows: one Column, gap 4, a Row per sensor in the order given: a Label with its name, then its value',
+      block, { type: 'column', style: { gap: 4 }, children: three.map(rowOf) });
+    const pal = upl.paletteFor({ device: ['online'], channel: [], maxChannels: 1 });
+    eq('…each Row shaped as the palette\'s Row, each Label as its Label (style keys where theirs are)',
+      [Object.keys(block.children[0].style), Object.keys(pal.find(p => p.id === 'row').node.style), block.children[0].children[0].type, pal.find(p => p.id === 'badge').node.type],
+      [['align', 'gap'], ['align', 'gap'], 'badge', 'badge']);
+    ok('…fresh nodes each call', upl.sensorRows(three) !== block && upl.sensorRows(three).children[0] !== block.children[0]);
+    const simple = upl.simpleDesign('Tölva', ['sensor'], { device: ['online'], channel: [], maxChannels: 1 });
+    const into = bm.insertPart(simple, 'root', simple.root.children.length, block);
+    ok('…inserted at the end of a Simple design: one edit, the design valid, the block at the end',
+      into.ok && dv.validateDesign(into.design).ok && JSON.stringify(um.nodeAt(into.design, into.path)) === JSON.stringify(block) && into.path === 'root.children.1', JSON.stringify(into));
+    ok('…valid on its own as a root, and inside a Per channel block (the sensors keep their entity)', dv.validateDesign({ root: block }).ok
+      && (() => { const e = { name: 'E', root: { type: 'column', children: [{ type: 'each', of: 'channels', children: [{ type: 'spacer' }] }] } };
+        const r = bm.insertPart(e, 'root.children.0', 0, block); return r.ok && dv.validateDesign(r.design).ok && JSON.stringify(um.nodeAt(r.design, r.path)) === JSON.stringify(block); })());
+    eq('…the twins keep their short names in the captions', block.children[1].children[0].text, 'Hiti (a)');
+    eq('…an empty list is an empty Column (never added: the dialog needs one ticked)', upl.sensorRows([]).children, []);
+
+    // the node cap: a block of n rows is 1 + 3n nodes
+    const filled = (n) => ({ name: 'F', root: { type: 'column', children: Array.from({ length: n }, () => ({ type: 'text', source: 'name' })) } });
+    eq('sensorRowsRoom: a design of 2 nodes takes all 16 wanted', upl.sensorRowsRoom(filled(1), 16), 16);
+    eq('…one of 161 nodes has room for 39 more, so 12 rows', upl.sensorRowsRoom(filled(160), 45), 12);
+    eq('…of 196: one row (4 nodes)', upl.sensorRowsRoom(filled(195), 3), 1);
+    eq('…of 197: none', upl.sensorRowsRoom(filled(196), 3), 0);
+    eq('…never more than wanted, never less than 0', [upl.sensorRowsRoom(filled(1), 0), upl.sensorRowsRoom(filled(199), 2)], [0, 0]);
+    const at12 = bm.insertPart(filled(160), 'root', 160, upl.sensorRows(Array.from({ length: 12 }, (_, i) => S(`m${i}`, `M ${i}`))));
+    const at13 = bm.insertPart(filled(160), 'root', 160, upl.sensorRows(Array.from({ length: 13 }, (_, i) => S(`m${i}`, `M ${i}`))));
+    ok('…and the validator agrees: 12 rows fit there, 13 do not', at12.ok && !at13.ok, JSON.stringify([at12.ok, at13.ok]));
+    eq('sensorRowsRefusal: the number that still fits, in a sentence', [upl.sensorRowsRefusal(12), upl.sensorRowsRefusal(1), upl.sensorRowsRefusal(0)],
+      ['Only 12 more sensors fit in this design.', 'Only 1 more sensor fits in this design.', 'No more sensors fit in this design.']);
+    eq('sensorsAddedText: "5 sensors added to Tile", one in the singular', [upl.sensorsAddedText(5, 'Tile'), upl.sensorsAddedText(1, 'Tile'), upl.sensorsAddedText(3, 'Row')],
+      ['5 sensors added to Tile', '1 sensor added to Tile', '3 sensors added to Row']);
+
+    // on a canvas
+    eq('sensorRowsSize: 12 wide, a row a cell; at most the canvas\'s 48 rows', [cm.sensorRowsSize(3), cm.sensorRowsSize(1), cm.sensorRowsSize(60)],
+      [{ w: 12, h: 3 }, { w: 12, h: 1 }, { w: 12, h: 48 }]);
+    const cv = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
+    const sz = cm.sensorRowsSize(3);
+    const cat = cm.firstFree(cv, sz.w, sz.h);
+    const placed = cm.placePart(cv, upl.sensorRows(three), cat);
+    ok('…placed with firstFree / placePart under the starter (row 3), 12 × 3, the design valid',
+      placed.ok && JSON.stringify(placed.design.root.children.at(-1).at) === JSON.stringify({ x: 1, y: 3, w: 12, h: 3 }) && dv.validateDesign(placed.design).ok,
+      JSON.stringify(placed.ok ? placed.design.root.children.at(-1).at : placed));
+    const fullCv = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 1, y: 1, w: 12, h: 46 } }] } };
+    eq('…no place 12 × 3 on a canvas filled to row 46: firstFree finds none (the workbench says FULL)', cm.firstFree(fullCv, 12, 3), undefined);
+  }
+
   console.log('\ndesigner shell — the workbench device\'s sensors, per hass push');
   {
     const push = (base, edit = {}) => ({ ...base, states: { ...base.states, ...edit } });

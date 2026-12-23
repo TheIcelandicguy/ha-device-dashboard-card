@@ -38,7 +38,7 @@ import type { States } from '../channels';
 import { entityLabel, nameWords } from '../helpers';
 import { isOwn } from '../attention';
 import { resolveRoles } from '../designer/roles';
-import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_DESIGN_NODES } from '../designer/validate';
 
 export interface AvailableRoles {
   /** Device roles at least one device has, in `DEVICE_ROLES` order. */
@@ -363,6 +363,58 @@ export function sensorPart(entityId: string): DesignNode {
 /** Parts items for the sensors, in their order. Fresh nodes each call. */
 export function sensorItems(sensors: readonly DeviceSensor[]): PaletteItem[] {
   return (sensors ?? []).map(s => ({ id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+}
+
+/** The gap between the rows of a sensors block ("Add several…"). */
+const ROWS_GAP = 4;
+
+/**
+ * Several sensors as ordinary parts: one Column (`gap` 4) holding, per sensor
+ * in the order given, a Row (the palette Row's style) of a Label with the
+ * sensor's name as its own text (`grow` 1) and the value reading it. Every row
+ * can afterwards be renamed, moved or removed like any part. A block of n rows
+ * is 1 + 3n nodes. Fresh nodes each call.
+ */
+export function sensorRows(sensors: readonly DeviceSensor[]): DesignNode {
+  return {
+    type: 'column', style: { gap: ROWS_GAP },
+    children: (sensors ?? []).map(s => ({
+      type: 'row', style: { ...ROW_STYLE },
+      children: [{ type: 'badge', text: s.label, style: { grow: 1 } }, sensorPart(s.entityId)],
+    }) as DesignNode),
+  };
+}
+
+/** Every node of a design, the root included, as the validator counts them. */
+function nodeCount(design: TileDesign | undefined): number {
+  let n = 0;
+  const stack: unknown[] = design?.root ? [design.root] : [];
+  while (stack.length) {
+    const node = stack.pop() as DesignNode | undefined;
+    n++;
+    if (Array.isArray(node?.children)) stack.push(...node!.children);
+  }
+  return n;
+}
+
+/** How many of `wanted` rows still fit in `design` under `MAX_DESIGN_NODES`
+ *  (a block is 1 + 3 per row); 0 to `wanted`. */
+export function sensorRowsRoom(design: TileDesign | undefined, wanted: number): number {
+  const free = MAX_DESIGN_NODES - nodeCount(design);
+  const fit = Math.max(0, Math.floor((free - 1) / 3));
+  return Math.max(0, Math.min(Math.floor(wanted) || 0, fit));
+}
+
+/** Why Add is refused when the ticked sensors pass the node cap: how many still fit. */
+export function sensorRowsRefusal(fits: number): string {
+  if (fits <= 0) return 'No more sensors fit in this design.';
+  if (fits === 1) return 'Only 1 more sensor fits in this design.';
+  return `Only ${fits} more sensors fit in this design.`;
+}
+
+/** What Add says: "5 sensors added to Row", "1 sensor added to the tile". */
+export function sensorsAddedText(count: number, container: string): string {
+  return `${count} ${count === 1 ? 'sensor' : 'sensors'} added to ${container}`;
 }
 
 /** For each entity, the device it is an own entity of; absent when none is. */
