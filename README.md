@@ -1148,6 +1148,7 @@ normally. An id listed at two layers is tried once, at the more specific one.
 | `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle shaped `button` or `pill` is momentary and never shows as on. `size` scales every shape |
 | `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up; `thickness: s`, `m` or `l` draws its own track, 4, 8 or 14 px thick, with a thumb to match, in the slider's colour (without it the browser's own slider) |
 | `spacer` | Flexible empty space |
+| `canvas` | The whole tile as a grid of square cells, each part placed by `at` — see below; root only |
 
 Without `min` / `max`, a `brightness` or `cover` slider runs 0–100 in steps of 1,
 and a `climate` slider uses the thermostat's own `min_temp`, `max_temp` and
@@ -1162,6 +1163,50 @@ fixed entity is drawn even when it is missing (as `—`); a role the device does
 have drops the node instead. Every key must be one the format has: a misspelt key
 (`orientaton`) is an error that names it, on a node, a state, the `tile` block or
 the design itself.
+
+### A canvas: parts placed on cells
+
+Instead of rows and columns, a design's root can be a `canvas`: the tile as 12
+columns of square cells, with each part put where you want it.
+
+```yaml
+designs:
+  dimmer:
+    name: Dimmer
+    root:
+      type: canvas
+      children:
+        - { type: text, source: name, at: { x: 1, y: 1, w: 9, h: 1 } }
+        - { type: toggle, role: state, at: { x: 10, y: 1, w: 3, h: 2 } }
+        - { type: slider, role: brightness, at: { x: 1, y: 3, w: 12, h: 2 } }
+        - { type: value, role: power, at: { x: 1, y: 5, w: 5, h: 1 } }
+```
+
+- Every part on a canvas has `at`: `x` and `y` are the column and row of its top
+  left cell, counting from 1, and `w` and `h` its width and height in cells. Whole
+  numbers; `x` 1–12 and the part ends by column 12, `y` 1–48 and it ends by row 48.
+  Two parts cannot share a cell. `at` anywhere else is an error.
+- The cells are as tall as they are wide and grow with the tile, so a design keeps
+  its proportions on a narrow wall-panel tile and on a wide desktop one. The canvas
+  is as tall as the lowest row any part reaches (at least 4 rows).
+- A part fills its box: text, a value and a badge are one line at about 60 % of the
+  box's height, never under 10 px, cut with an ellipsis when longer (`size` is not
+  used here), so one row is the height for ordinary text; an icon is the smaller of the box's width and height; a switch is as
+  tall as its box, or as wide in a narrow one; a bar fills its box; a slider is as
+  long as its box. A switch or slider on a canvas has no 40 px minimum — the box
+  decides, so give controls two cells' height. A tap on the empty part of a wide
+  switch's box opens the device, as a tap anywhere else on the tile does.
+- Parts are drawn in reading order — row by row, left to right — so the keyboard
+  and a screen reader go the way the eye does, whatever order you list them in.
+- A `row`, `column`, `grid` or `each` placed on a canvas is one box, and inside it
+  everything is laid out as anywhere else. An `each` stacks its repeats in equal
+  shares of its box and clips what does not fit, so the tile is the same height
+  whatever the device's channel count.
+- A part a device cannot draw leaves its cells empty: nothing moves and the tile is
+  the same height on every device.
+- A `canvas` is only ever the root. It takes `padding` and `background`; it has no
+  `gap`, `align` or `justify`, since the cells place the parts. A `spacer` is not
+  used on a canvas: an empty cell is the space.
 
 ### Roles
 

@@ -1068,6 +1068,24 @@ draws it, in `src/designer/`:
    elements' rectangles, which is how the tile designer maps a click on its live
    preview back to a design node.
 
+A design's root may also be a **canvas**: the tile as 12 columns of square cells,
+each part placed by `at: { x, y, w, h }` instead of by its order in a row or a
+column. The validator carries each node's parent type down its walk, so it can
+require `at` on a canvas's children and refuse it everywhere else, refuse a canvas
+below the root, and check once per canvas that no two parts share a cell. The
+expander gives the canvas `rows` — the lowest row in the *design*, never in what a
+device draws — so a part a device lacks leaves its cells empty and every device's
+tile is the same height; a Per channel block on a canvas is one box holding its
+repeats. The renderer needs two elements for square cells, since a size
+container cannot size its own rows from itself: `dz-canvas` is the inline-size
+container and `dz-cv-grid` inside it has rows `100cqw / 12` tall. Every part sits
+in a `dz-cv-item`, itself a size container placed by `grid-column` / `grid-row`
+from whole numbers clamped again, and its content reads the box's `cqh` / `cqw`
+to fill it: text at 60 % of the box's height with a 10 px floor, an icon the
+smaller side, a switch as tall as the box (or as wide, when the box is narrower than
+the switch), bars and sliders its length. A design
+with no canvas gets the same markup as before.
+
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every
 user interaction with an inert subtree (embedded cards and native controls

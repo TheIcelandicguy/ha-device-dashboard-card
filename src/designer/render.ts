@@ -12,12 +12,21 @@
  * (`DrawNode.path`) — and the wrapper carries `data-d`, the device id, so the
  * designer can hit-test the preview by rectangle (the card's `designRects()`).
  * Only designed tiles draw through here; nothing else on the card has either.
+ *
+ * A canvas is two elements: `dz-canvas`, the size container that takes the
+ * canvas's padding and background, and inside it `dz-cv-grid`, 12 columns of
+ * square cells (each row `100cqw / 12` tall), which carries the canvas's
+ * `data-p`, so its rectangle is the cells' own. Each part sits in a `dz-cv-item`
+ * placed by `canvasPlacement` — whole numbers clamped here again, never the
+ * design's text — and the part's element inside it keeps its own `data-p`. A
+ * Per channel block is one item holding its repeats; the item has no `data-p`,
+ * so the block's rectangles are its repeats', as anywhere else.
  */
 import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { ChannelRole, DesignColor, DesignStyle, DesignToken } from '../types';
 import type { DrawNode, Expanded } from './expand';
-import { HEX_COLOR, type DesignError } from './validate';
+import { CANVAS_COLUMNS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, HEX_COLOR, type DesignError } from './validate';
 
 export interface DesignActions {
   toggle(entityId: string): void;
@@ -62,6 +71,33 @@ const GENERIC_ICON = 'mdi:information-outline';
 
 const clamp = (n: unknown, lo: number, hi: number, fallback: number): number =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+/** A whole number in lo–hi: rounded, clamped, and `lo` for anything not a finite number. */
+const whole = (n: unknown, lo: number, hi: number): number => Math.round(clamp(n, lo, hi, lo));
+
+/** Where a part sits on the canvas grid, as `grid-column` / `grid-row`. Read
+ *  from `at` again here: rounded, clamped into the 12 columns and 48 rows (a
+ *  size to what is left after its start), and 1 for anything not a number. */
+export function canvasPlacement(at: unknown): { 'grid-column': string; 'grid-row': string } {
+  const a = (typeof at === 'object' && at !== null ? at : {}) as Record<string, unknown>;
+  const x = whole(a.x, 1, CANVAS_COLUMNS);
+  const y = whole(a.y, 1, CANVAS_MAX_ROWS);
+  const w = whole(a.w, 1, CANVAS_COLUMNS - x + 1);
+  const h = whole(a.h, 1, CANVAS_MAX_ROWS - y + 1);
+  return { 'grid-column': `${x} / span ${w}`, 'grid-row': `${y} / span ${h}` };
+}
+
+/** A canvas's height in rows, a whole number from 4 to 48. */
+export function canvasRows(rows: unknown): number {
+  return whole(rows, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS);
+}
+
+/** The class a placed part's item gets, per kind of part: a fixed table. A
+ *  container on a canvas is a `dz-cv-box`, a Per channel block a `dz-cv-each`. */
+const CV_CLASS: Record<Exclude<DrawNode['type'], 'canvas'>, string> = {
+  row: 'dz-cv-box', column: 'dz-cv-box', grid: 'dz-cv-box', text: 'dz-cv-text', icon: 'dz-cv-icon',
+  value: 'dz-cv-value', bar: 'dz-cv-bar', badge: 'dz-cv-badge', toggle: 'dz-cv-toggle', slider: 'dz-cv-slider',
+  spacer: 'dz-cv-spacer',
+};
 
 /** Fill fraction of a bar, 0–1; an unreadable value is empty. */
 export function barFraction(value: number | undefined, min = 0, max = 100): number {
@@ -208,8 +244,24 @@ function drawBar(n: DrawNode): TemplateResult {
     aria-valuenow=${v ?? nothing} aria-valuetext=${r?.text ?? '—'}><div class="dz-bar-fill" style=${fill}></div></div>`;
 }
 
+/** One part on a canvas: an item placed on the grid, the part filling it. */
+function drawPlaced(n: DrawNode, a: DesignActions): TemplateResult {
+  const kind = n.perChannel ? 'dz-cv-each' : has(CV_CLASS, n.type) ? CV_CLASS[n.type as keyof typeof CV_CLASS] : '';
+  // A vertical slider's control runs the box's height instead of its width.
+  const vert = n.type === 'slider' && n.orientation === 'vertical' ? ' dz-cv-vert' : '';
+  return html`<div class="dz-cv-item ${kind}${vert}" style=${styleMap(canvasPlacement(n.at))}>${n.perChannel
+    ? (n.children ?? []).map((c) => drawNode(c, a)) : drawNode(n, a)}</div>`;
+}
+
+function drawCanvas(n: DrawNode, a: DesignActions): TemplateResult {
+  const rows = styleMap({ 'grid-template-rows': `repeat(${canvasRows(n.rows)}, calc(100cqw / ${CANVAS_COLUMNS}))` });
+  return html`<div class=${classes(n, '')} style=${boxStyle(n.style, n)}><div class="dz-cv-grid" style=${rows} data-p=${n.path}>${
+    (n.children ?? []).map((c) => drawPlaced(c, a))}</div></div>`;
+}
+
 function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
   switch (n.type) {
+    case 'canvas': return drawCanvas(n, a);
     case 'row': case 'column': case 'grid':
       return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)} data-p=${n.path}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
     case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
