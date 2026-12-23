@@ -42,10 +42,12 @@
  * Under the role parts, "This device's sensors": the chosen device's own sensors
  * no role reads (`_sensors`, through the fleet cache's `sensors`), each added as
  * a value reading that entity, by every path a role value takes. A design that
- * reads entities by id opens on their device unless the user picked one
- * (`designOwner`), says under the tile that it fits that device only
- * (`tiedNote`), and — on another device — which parts read whose sensors
- * (`foreignSensorNote`); the card still draws them. Those parts go by their
+ * reads one device's entities by id opens on it unless the user picked one
+ * (`designTie`'s `owner`, the lookup Preview and Use on make too), says under
+ * the tile whose entities it reads (`tiedNote`), and — on another device —
+ * which parts read whose (`foreignSensorNote`); the card still draws them.
+ * Those lines and Parts' sensor items are kept per what they were made from, so
+ * a drag's pointer moves rebuild neither. Those parts go by their
  * reading in the outline, the breadcrumb, the settings and what an edit says
  * (`_names`, `entityNames`): "CPU load value added to Row".
  *
@@ -134,7 +136,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, designOwner, fixedEntities, foreignSensorNote, tiedNote, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
+  addedText, axisOf, benchConfig, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -268,6 +270,13 @@ function browserStorage(): Storage | undefined {
  *  slot on a phone covered the parts beside it and the slots next to it. */
 const SLOT_MIN = 24;
 
+/** Two maps with the same keys, in the same order, each with the same value. */
+function sameEntries<K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean {
+  if (a.size !== b.size) return false;
+  const bi = [...b];
+  return [...a].every(([k, v], i) => bi[i][0] === k && bi[i][1] === v);
+}
+
 export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) design?: TileDesign;
   @property({ attribute: false }) hass?: HomeAssistant;
@@ -370,7 +379,16 @@ export class HddDzWorkbench extends LitElement {
    *  the breadcrumb, the settings and the announcements; and who owns each. */
   private _names: EntityNames = new Map();
   private _owners: ReadonlyMap<string, HADevice> = new Map();
+  /** Who the design's fixed entities belong to (`designTie`, over every
+   *  discovered device, as Preview and Use on ask). */
+  private _tie: DesignTie<HADevice> = designTie(undefined, new Map());
   private _namesKey?: unknown[];
+  /** The tied and foreign lines, for what they were made from (not per pointer move). */
+  private _tiedMemo?: { key: unknown[]; v: { tied?: string; foreign?: string } };
+  /** Parts items for `_sensors`, made again only when that list is another object. */
+  private _sensorMemo?: { src: DeviceSensor[]; items: PaletteItem[] };
+  /** The workbench device's entity ids, for Reads (its own reading named, not by id). */
+  private _ownMemo?: { device?: HADevice; ids: ReadonlySet<string> };
   /** The device list the owner was last looked for in. */
   private _ownerKey?: HADevice[];
   /** The line under the tile about parts the device cannot draw, for what it was made from. */
@@ -440,16 +458,19 @@ export class HddDzWorkbench extends LitElement {
       if ((pick?.device_id ?? '') !== this._deviceId) { this._deviceId = pick?.device_id ?? ''; this._settled = false; }
     }
     this._perChannel = each;
-    // A design that reads a device's own sensors by id opens on that device,
-    // unless the user picked one; a pick is never changed.
+    this._entityNamesNow();
+    // A design that reads one device's own entities by id opens on that device
+    // when it is one of the design's kinds, unless the user picked one; a pick
+    // is never changed. Two or more owners move nothing.
     if (!this._userPicked && (changed.has('design') || this._ownerKey !== this._kindDevices)) {
       this._ownerKey = this._kindDevices;
-      const owner = designOwner(this.design, this._kindDevices);
-      if (owner && owner.device_id !== this._deviceId) { this._deviceId = owner.device_id; this._settled = false; }
+      const owner = this._tie.owner;
+      if (owner && owner.device_id !== this._deviceId && this._kindDevices.some(d => d.device_id === owner.device_id)) {
+        this._deviceId = owner.device_id; this._settled = false;
+      }
     }
     const device = this._kindDevices.find(d => d.device_id === this._deviceId);
     this._sensors = this._fc.sensors(this.hass, this.config, device);
-    this._entityNamesNow();
   }
 
   /** The names and owners of the entities the design reads, worked out again
@@ -460,8 +481,13 @@ export class HddDzWorkbench extends LitElement {
     if (this._namesKey && this._namesKey.every((v, i) => v === key[i])) return;
     this._namesKey = key;
     const ids = fixedEntities(this.design);
-    this._names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all) : new Map();
-    this._owners = ids.length ? entityOwners(ids, all) : new Map();
+    // Kept as the same objects while equal, so a state push changes nothing
+    // that is keyed on them (the move buttons, the settings, the notes).
+    const names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all) : new Map<string, string>();
+    if (!sameEntries(names, this._names)) this._names = names;
+    const owners = ids.length ? entityOwners(ids, all) : new Map<string, HADevice>();
+    if (!sameEntries(owners, this._owners)) this._owners = owners;
+    this._tie = designTie(this.design, this._owners);
   }
 
   /** The names for `design`, which may read an entity the open design does not
@@ -1366,7 +1392,8 @@ export class HddDzWorkbench extends LitElement {
   private _renderPalette(): TemplateResult {
     const items = paletteFor(this._roles, { canvas: this._canvas });
     const note = paletteNote(this._roles);
-    const sensors = sensorItems(this._sensors);
+    if (this._sensorMemo?.src !== this._sensors) this._sensorMemo = { src: this._sensors, items: sensorItems(this._sensors) };
+    const sensors = this._sensorMemo.items;
     const part = (i: PaletteItem): TemplateResult => {
       // A part the chosen slot cannot take stays focusable, says why
       // in its description, and says it again when pressed.
@@ -1429,13 +1456,24 @@ export class HddDzWorkbench extends LitElement {
    *  their device only (`tiedNote`), and — when that is not the device on the
    *  workbench — which parts read another device's sensors (`foreignSensorNote`). */
   private _tiedNotes(): { tied?: string; foreign?: string } {
-    const ids = fixedEntities(this.design);
-    if (!ids.length) return {};
-    const owner = ids.map(id => this._owners.get(id)).find(Boolean);
-    return {
-      tied: tiedNote(this.design, owner?.name),
+    const key = [this.design, this._benchDevice, this._owners, this._names];
+    const m = this._tiedMemo;
+    if (m && m.key.every((v, i) => v === key[i])) return m.v;
+    const v = this._tie.ids.length ? {
+      tied: tiedNote(this._tie),
       foreign: foreignSensorNote(this.design, this._benchDevice, this._owners, this._names),
-    };
+    } : {};
+    this._tiedMemo = { key, v };
+    return v;
+  }
+
+  /** The workbench device's entity ids, the same Set while the device is. */
+  private _ownIds(): ReadonlySet<string> {
+    const device = this._benchDevice;
+    if (!this._ownMemo || this._ownMemo.device !== device) {
+      this._ownMemo = { device, ids: new Set((device?.entities ?? []).map(e => e.entity_id)) };
+    }
+    return this._ownMemo.ids;
   }
 
   /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
@@ -1653,7 +1691,7 @@ export class HddDzWorkbench extends LitElement {
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
-          .sensors=${this._sensors} .names=${this._names}
+          .sensors=${this._sensors} .names=${this._names} .own=${this._ownIds()}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>

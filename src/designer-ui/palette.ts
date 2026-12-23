@@ -238,6 +238,8 @@ export interface DeviceSensor {
   label: string;
   /** It has an `entity_category` (diagnostic or config): listed after the rest. */
   diagnostic: boolean;
+  /** Its state is a number: what a bar can read. */
+  numeric: boolean;
 }
 
 type SensorHass = { states?: States; entities?: Record<string, { entity_category?: string | null } | undefined> };
@@ -259,8 +261,10 @@ export function boundEntityIds(device: HADevice | undefined, hass: { states?: St
 /**
  * The device's own `sensor` / `binary_sensor` entities that have a reading and
  * that no role reads (`bound`), named by `entityLabel` (the device's name taken
- * off the front), primary ones before diagnostic ones, each by label. A borrowed
- * entity is not the device's own. Empty for no device.
+ * off the front), primary ones before diagnostic ones, each by label. Two with
+ * the same label get their object id after it ("Hiti (bordtolva_hiti_a)") so
+ * they can be told apart. A borrowed entity is not the device's own. Empty for
+ * no device.
  */
 export function deviceSensors(device: HADevice | undefined, hass: SensorHass | undefined, bound: ReadonlySet<string>): DeviceSensor[] {
   if (!device) return [];
@@ -274,8 +278,13 @@ export function deviceSensors(device: HADevice | undefined, hass: SensorHass | u
     if (!hasReading(s)) continue;
     seen.add(id);
     const label = entityLabel(s?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id);
-    out.push({ entityId: id, label, diagnostic: !!(e.entity_category ?? hass?.entities?.[id]?.entity_category) });
+    const state = String(s?.state ?? '').trim();
+    out.push({ entityId: id, label, diagnostic: !!(e.entity_category ?? hass?.entities?.[id]?.entity_category),
+      numeric: state !== '' && Number.isFinite(Number(state)) });
   }
+  const count = new Map<string, number>();
+  for (const s of out) count.set(s.label, (count.get(s.label) ?? 0) + 1);
+  for (const s of out) if ((count.get(s.label) ?? 0) > 1) s.label = `${s.label} (${s.entityId.split('.')[1] ?? s.entityId})`;
   return out.sort((a, b) => Number(a.diagnostic) - Number(b.diagnostic) || a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1));
 }
 

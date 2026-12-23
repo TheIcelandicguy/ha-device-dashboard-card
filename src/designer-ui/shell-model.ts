@@ -97,7 +97,7 @@ export interface FleetCache {
 }
 
 const sameSensors = (a: readonly DeviceSensor[], b: readonly DeviceSensor[]): boolean =>
-  a.length === b.length && a.every((s, i) => s.entityId === b[i].entityId && s.label === b[i].label && s.diagnostic === b[i].diagnostic);
+  a.length === b.length && a.every((s, i) => s.entityId === b[i].entityId && s.label === b[i].label && s.diagnostic === b[i].diagnostic && s.numeric === b[i].numeric);
 
 const NO_ROLES: AvailableRoles = Object.freeze({ device: [], channel: [], maxChannels: 0 }) as AvailableRoles;
 

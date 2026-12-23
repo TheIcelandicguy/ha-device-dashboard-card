@@ -209,6 +209,8 @@ function fakeFleet(fan = false, pc = false) {
   if (pc) {
     devices.pc = { id: 'pc', name: 'Borðtölva', manufacturer: 'Heimasmíð', model: 'Borðtölva', area_id: 'skrifstofa', identifiers: [['glances', 'pc']] };
     devices.srv = { id: 'srv', name: 'Netþjónn', manufacturer: 'Heimasmíð', model: 'Netþjónn', area_id: 'geymsla', identifiers: [['glances', 'srv']] };
+    // A 2-channel relay with one reading no role reads (its voltage).
+    devices.pm4 = dev('pm4', 'Skrifstofa 2PM', 'Shelly Plus 2PM', 'skrifstofa', 30);
   }
   const rows = [
     ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
@@ -252,6 +254,19 @@ function fakeFleet(fan = false, pc = false) {
     pcS('uptime', 'Uptime', '76', { unit_of_measurement: 'h' }, 'diagnostic'),
     pcS('swap_use', 'Swap use', '4', { unit_of_measurement: '%' }, 'diagnostic'),
     ['binary_sensor.bordtolva_running', 'pc', st('on', { friendly_name: 'Borðtölva Running', device_class: 'running' })],
+    // No friendly name: Parts falls back to the object id, one long word.
+    ['sensor.bordtolva_heildarlestur_af_disknum_fra_raesingu_i_baetum_samtals', 'pc', st('9123', { unit_of_measurement: 'B' })],
+    // Two with one name, and one that is not a number.
+    pcS('hiti_a', 'Hiti', '40', { unit_of_measurement: '°C' }),
+    pcS('hiti_b', 'Hiti', '41', { unit_of_measurement: '°C' }),
+    pcS('styrikerfi', 'Stýrikerfi', 'Linux'),
+    ['switch.skrifstofa_2pm_switch_0', 'pm4', st('on', { friendly_name: 'Skrifstofa 2PM Switch 0' })],
+    ['switch.skrifstofa_2pm_switch_1', 'pm4', st('off', { friendly_name: 'Skrifstofa 2PM Switch 1' })],
+    ['sensor.skrifstofa_2pm_switch_0_power', 'pm4', W(35)],
+    ['sensor.skrifstofa_2pm_switch_1_power', 'pm4', W(0)],
+    ['sensor.skrifstofa_2pm_switch_0_energy', 'pm4', st('2.5', { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' })],
+    ['sensor.skrifstofa_2pm_switch_1_energy', 'pm4', st('0.8', { device_class: 'energy', unit_of_measurement: 'kWh', state_class: 'total_increasing' })],
+    ['sensor.skrifstofa_2pm_voltage', 'pm4', st('231', { friendly_name: 'Skrifstofa 2PM Voltage', device_class: 'voltage', unit_of_measurement: 'V' })],
     ['sensor.netthjonn_temperature', 'srv', st('39', { friendly_name: 'Netþjónn Temperature', device_class: 'temperature', unit_of_measurement: '°C' })],
     ...Array.from({ length: 45 }, (_, i) => {
       const n = String(i + 1).padStart(2, '0');
@@ -4770,10 +4785,21 @@ try {
 
   // ── a device's own sensors: a PC whose readings have no role ──
   {
+  /** The node at a path such as `root.children.0.children.1`. */
+  const nodeAtPath = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
   /** A design for the PC holding one of its sensors, as YAML gives it. */
   const TOLVA = { name: 'Tölvan', applies_to: ['sensor'], root: { type: 'column', style: { gap: 8 }, children: [
     { type: 'text', source: 'name' }, { type: 'value', entity: 'sensor.bordtolva_cpu_load' }] } };
-  const pcCfg = { ...CONFIG, mode: 'universal', designs: { tolvan: TOLVA } };
+  /** A bar and the PC's role-bound CPU temperature, by entity (YAML). */
+  const TOLVUSTIKA = { name: 'Tölvustika', applies_to: ['sensor'], root: { type: 'column', children: [
+    { type: 'bar', entity: 'sensor.bordtolva_disk_use' }, { type: 'value', entity: 'sensor.bordtolva_cpu_temperature' }] } };
+  /** Sensors of two devices; one no device holds; the PC's on a relay design; a relay's own switch. */
+  const TVAER = { name: 'Tvær tölvur', applies_to: ['sensor'], root: { type: 'column', children: [
+    { type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.netthjonn_temperature' }] } };
+  const HORFIN = { name: 'Horfin', applies_to: ['sensor'], root: { type: 'column', children: [{ type: 'value', entity: 'sensor.horfin_maeling' }] } };
+  const UTAN = { name: 'Utan', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }] } };
+  const ROFI = { name: 'Rofi', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'toggle', entity: 'switch.skrifstofa_2pm_switch_0' }] } };
+  const pcCfg = { ...CONFIG, mode: 'universal', designs: { tolvan: TOLVA, tolvustika: TOLVUSTIKA, tvaer: TVAER, horfin: HORFIN, utan: UTAN, rofi: ROFI } };
   /** Open the PC's design from the dashboard list, the PC chosen on the workbench. */
   const openTolva = async (pg) => {
     await openDesigner(pg);
@@ -4822,9 +4848,12 @@ try {
   const entityNodes = (d) => { const out = []; const walk = (n, path) => { if (n.entity) out.push([path, n.entity, n.type]);
     (n.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`)); }; walk(d.root, 'root'); return out; };
   const steps = (pg) => pg.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } for (let i = 0; i < n; i++) h.redo(); return n; })()`);
-  const PC_LIST = [['cpu_load', 'CPU load'], ['disk_free', 'Disk free'], ['disk_use', 'Disk use'], ['memory_use', 'Memory use'], ['network_in', 'Network in'],
-    ['network_out', 'Network out'], ['processes', 'Processes']].map(([id, l]) => [`sensor:sensor.bordtolva_${id}`, l])
-    .concat([['sensor:binary_sensor.bordtolva_running', 'Running'], ['sensor:sensor.bordtolva_swap_use', 'Swap use'], ['sensor:sensor.bordtolva_uptime', 'Uptime']]);
+  const LONG_ID = 'bordtolva_heildarlestur_af_disknum_fra_raesingu_i_baetum_samtals';
+  const PC_LIST = [[LONG_ID, LONG_ID], ['cpu_load', 'CPU load'], ['disk_free', 'Disk free'], ['disk_use', 'Disk use'], ['hiti_a', 'Hiti (bordtolva_hiti_a)'],
+    ['hiti_b', 'Hiti (bordtolva_hiti_b)'], ['memory_use', 'Memory use'], ['network_in', 'Network in'],
+    ['network_out', 'Network out'], ['processes', 'Processes']].map(([id, l]) => [`sensor:sensor.${id.startsWith('bordtolva_') ? id : `bordtolva_${id}`}`, l])
+    .concat([['sensor:binary_sensor.bordtolva_running', 'Running'], ['sensor:sensor.bordtolva_styrikerfi', 'Stýrikerfi'],
+      ['sensor:sensor.bordtolva_swap_use', 'Swap use'], ['sensor:sensor.bordtolva_uptime', 'Uptime']]);
   await openDesigner(sn);
   await click(sn, R, '.new-design');
   await setInput(sn, R, '#dz-new-name', 'Skrifstofa tölva');
@@ -4836,6 +4865,11 @@ try {
   const head = await sn.evaluate(`(() => { const hs = [...${WR}.querySelectorAll('.palette h4')]; return { last: hs.at(-1)?.textContent.trim() ?? null, ids: hs.map(h => h.id) }; })()`);
   check('Parts: a last section "This device\'s sensors" with the PC\'s readings no role reads — primary by name, then the two diagnostic ones',
     head.last === 'This device\'s sensors' && JSON.stringify(sp0) === JSON.stringify(PC_LIST), JSON.stringify({ head, sp0 }));
+  check('…two with one name told apart by their object id ("Hiti (bordtolva_hiti_a)")', sp0.filter(s => s[1].startsWith('Hiti (')).length === 2);
+  const longW = await sn.evaluate(`(() => { const pal = ${WR}.querySelector('.palette'); const b = ${WR}.querySelector('[data-part="sensor:sensor.${LONG_ID}"]');
+    const pr = pal.getBoundingClientRect(), br = b.getBoundingClientRect(); return { wide: pal.scrollWidth - pal.clientWidth, right: br.right, palRight: pr.right, h: br.height }; })()`);
+  check('a sensor with no friendly name goes by its object id, one long word: it wraps inside Parts, nothing scrolls sideways (1280 px)',
+    longW.wide <= 0 && longW.right <= longW.palRight + 0.5 && longW.h > 30, JSON.stringify(longW));
   const pcParts = await sn.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
   check('…not the CPU temperature (the Temperature value reads it) nor the GPU load, which has no reading; the role parts stay',
     !pcParts.some(p => /cpu_temperature|gpu_load/.test(p)) && pcParts.includes('value-temperature'), JSON.stringify(pcParts));
@@ -4914,11 +4948,27 @@ try {
   const gone = await sn.evaluate(`({ parts: [...${WR}.querySelectorAll('.palette .sensors .part')].map(b => b.dataset.part),
     tile: ${BCARD}.shadowRoot.querySelector('[data-p="${cpuNow}"]')?.textContent.trim() ?? null,
     opts: [...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => [o.value, o.textContent.trim()]), value: ${SET}.querySelector('#dz-set-entity')?.value })`);
-  check('CPU load unavailable: gone from Parts; the part stays and draws "—"; Reads still shows it, by id, so it can be swapped',
-    !gone.parts.includes('sensor:sensor.bordtolva_cpu_load') && gone.parts.length === 9 && gone.tile === '—' && gone.value === 'sensor.bordtolva_cpu_load'
-    && JSON.stringify(gone.opts.at(-1)) === JSON.stringify(['sensor.bordtolva_cpu_load', 'sensor.bordtolva_cpu_load']), JSON.stringify(gone));
+  check('CPU load unavailable: gone from Parts; the part stays and draws "—"; Reads still shows it (the PC\'s own, so by its name), so it can be swapped',
+    !gone.parts.includes('sensor:sensor.bordtolva_cpu_load') && gone.parts.length === PC_LIST.length - 1 && gone.tile === '—' && gone.value === 'sensor.bordtolva_cpu_load'
+    && JSON.stringify(gone.opts.at(-1)) === JSON.stringify(['sensor.bordtolva_cpu_load', 'CPU load']), JSON.stringify(gone));
   await setState(sn, 'sensor.bordtolva_cpu_load', '17');
-  check('…back again: listed again', (await sensorParts(sn)).length === 10);
+  check('…back again: listed again', (await sensorParts(sn)).length === PC_LIST.length);
+  // Nothing about the sensors is made again for a push that changes only a reading, or for a render.
+  const ident = () => sn.evaluate(`(() => { const w = ${WB}; window.__id = window.__id ?? {}; const now = { names: w._names, owners: w._owners, items: w._sensorMemo?.items, notes: w._tiedNotes() };
+    const same = Object.fromEntries(Object.keys(now).map(k => [k, window.__id[k] === now[k]])); window.__id = now; return same; })()`);
+  await ident();
+  await setState(sn, 'sensor.bordtolva_processes', '215');
+  const afterPush = await ident();
+  await sn.evaluate(`${WB}.requestUpdate()`); await sn.evaluate(settle);
+  const afterRender = await ident();
+  check('a push changing only a reading: the same names, owners, Parts items and tile notes (the same objects); and again after a render',
+    Object.values(afterPush).every(Boolean) && Object.values(afterRender).every(Boolean), JSON.stringify({ afterPush, afterRender }));
+  const pal0 = await sn.evaluate(`(() => { const r = ${WR}.querySelector('.palette').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width }; })()`);
+  const dragSame = [];
+  await sn.drag(await centre(sn, `${WR}.querySelector('[data-part="sensor:sensor.bordtolva_disk_free"]')`), { x: pal0.x + pal0.width / 2, y: pal0.y + 20 }, { steps: 8,
+    beforeRelease: async () => { dragSame.push(await ident()); } });
+  await sn.evaluate(settle);
+  check('…and during a drag\'s pointer moves', dragSame.length === 1 && Object.values(dragSame[0]).every(Boolean), JSON.stringify(dragSame));
 
   section('sensors: a device with 45 of them');
   await pickDevice(sn, 'srv');
@@ -4969,9 +5019,103 @@ try {
   await su.evaluate(settle);
   const used = await lastConfig(su);
   check('…ticking it writes the design to the PC\'s device style', used?.device_styles?.pc?.design === 'tolvan', JSON.stringify(used?.device_styles ?? null));
+  await su.evaluate(`${R}.querySelector('.useon-btn')?.click()`); await su.evaluate(settle);
+  const pinOf = () => su.evaluate(`(() => { const s = ${PR}.querySelector('#dz-pin'); return { aria: s?.getAttribute('aria-disabled') ?? null, disabled: !!s?.disabled,
+    desc: s?.getAttribute('aria-describedby') ?? null, why: ${PR}.querySelector('#dz-pin-why')?.textContent.trim() ?? null, pinned: ${PV}._pinned.length,
+    devices: ${PCARD}?._config?.devices ?? null }; })()`);
+  const pin0 = await pinOf();
+  await su.evaluate(`(() => { const s = ${PR}.querySelector('#dz-pin'); s.value = 'srv'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await sleep(200); await su.evaluate(settle);
+  const pin1 = await pinOf();
+  check('Preview while shown on the PC alone: Pin a device is aria-disabled (not disabled), says why, and choosing one pins nothing',
+    pin0.aria === 'true' && !pin0.disabled && pin0.desc === 'dz-pin-why' && pin0.why === 'Pins do not apply: this design is shown on Borðtölva only.'
+    && pin1.pinned === 0 && JSON.stringify(pin1.devices) === '["pc"]', JSON.stringify({ pin0, pin1 }));
   check('nothing on this page made a service call', (await actuations(su)).length === 0);
   check('no uncaught exception on the page', su.errors.length === 0, JSON.stringify(su.errors));
   await su.close();
+
+  section('sensors: who a design is tied to — two devices, one not on this card, one of another kind, a relay\'s own switch, a bar');
+  const sx = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  await openDesigner(sx);
+  /** Open a dashboard design from the list (back to the list first). */
+  const openDash = async (id) => {
+    if (await sx.evaluate(`!!${R}.querySelector('.back')`)) {
+      await click(sx, R, '.back'); await sx.evaluate(settle);
+      if (await sx.evaluate(`!!${R}.querySelector('.discard')`)) await click(sx, R, '.discard');
+      await sx.evaluate(settle);
+    }
+    await click(sx, R, `.dash .row[data-id="${id}"] .open`);
+    await sleep(400); await sx.evaluate(settle);
+  };
+  const tieState = () => sx.evaluate(`({ device: ${WR}.querySelector('#dz-device')?.value ?? null, tied: ${WR}.querySelector('.tile-tied')?.textContent.trim() ?? null,
+    prev: ${PR}.querySelector('.prev-tied')?.textContent.trim() ?? null, devices: ${PCARD}?._config?.devices ?? null,
+    designed: ${PCARD}?.shadowRoot?.querySelectorAll('.tile.tile--designed').length ?? null, pin: ${PR}.querySelector('#dz-pin')?.getAttribute('aria-disabled') ?? null })`);
+  await openDash('tvaer');
+  const tv = await tieState();
+  /** Preview's usual pick: not narrowed to the PC or the server, pins live. */
+  const notNarrowed = (s) => !!s.devices?.length && !(s.devices.length === 1 && ['pc', 'srv'].includes(s.devices[0])) && s.pin === null;
+  check('sensors of the PC and the server: the line names both; Preview is not narrowed to either, its caption says so; pins work',
+    tv.tied === 'This design reads sensors of Borðtölva and Netþjónn, so every tile it is on shows those readings.' && tv.prev === tv.tied
+    && notNarrowed(tv), JSON.stringify(tv));
+  check('…and the workbench is not moved to one of them', (await sx.evaluate(`${WB}._tie.owner === undefined`)));
+  await openDash('horfin');
+  const hf = await tieState();
+  check('a sensor no device on this card holds: the workbench says it fits one device, by name; Preview says that device is not on this card',
+    hf.tied === 'This design reads sensors by name, so it fits one device only.'
+    && hf.prev === 'The device whose sensors this design reads is not on this card, so every tile here shows that same reading.' && notNarrowed(hf), JSON.stringify(hf));
+  await openDash('utan');
+  const ut = await tieState();
+  check('the PC\'s sensor on a relay design: Preview shows the PC and says plainly the design does not apply to its kind; no designed tile; the workbench stays on a relay',
+    JSON.stringify(ut.devices) === '["pc"]' && ut.designed === 0 && ut.device !== 'pc'
+    && ut.prev === "Shown on Borðtölva only, whose sensors it reads. This design does not apply to Borðtölva's kind, so the card draws its normal tile.", JSON.stringify(ut));
+  await openDash('rofi');
+  const rf = await tieState();
+  check('a relay\'s own switch by entity: tied too, in the words for an entity, not a sensor; opened on that relay, Preview on it alone',
+    rf.device === 'pm4' && rf.tied === "This design reads Skrifstofa 2PM's own entities, so it fits that device only."
+    && JSON.stringify(rf.devices) === '["pm4"]' && rf.prev === 'Shown on Skrifstofa 2PM only: this design reads its own entities.', JSON.stringify(rf));
+  await openDash('tolvustika');
+  await click(sx, WR, '.outline [data-path="root.children.0"]');
+  const barReads = await sx.evaluate(`[...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => [o.value, o.textContent.trim()])`);
+  check('a bar\'s Reads: only the PC\'s sensors with a number — no Running, no Stýrikerfi — Disk use chosen',
+    barReads.length > 5 && !barReads.some(o => /running|styrikerfi/.test(o[0])) && barReads.some(o => o[0] === 'sensor.bordtolva_disk_use')
+    && (await sx.evaluate(`${SET}.querySelector('#dz-set-entity').value`)) === 'sensor.bordtolva_disk_use', JSON.stringify(barReads));
+  await click(sx, WR, '.outline [data-path="root.children.1"]');
+  const tempReads = await sx.evaluate(`[...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => [o.value, o.textContent.trim()])`);
+  check('a value reading the PC\'s CPU temperature (a role reads it too): in Reads by its name, not its id; a value\'s list keeps Running',
+    JSON.stringify(tempReads.at(-1)) === JSON.stringify(['sensor.bordtolva_cpu_temperature', 'CPU temperature']) && tempReads.some(o => /running/.test(o[0])), JSON.stringify(tempReads));
+  check('nothing on this page made a service call', (await actuations(sx)).length === 0);
+  check('no uncaught exception on the page', sx.errors.length === 0, JSON.stringify(sx.errors));
+  await sx.close();
+
+  section('sensors: a Per channel block on a 2-channel relay');
+  const sc = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  await openDesigner(sc);
+  await click(sc, R, '.new-design');
+  await setInput(sc, R, '#dz-new-name', 'Skrifstofa rásir');
+  await click(sc, R, '.pill[data-kind="relay"]');
+  await click(sc, R, 'input[name="dz-start"][value="blank"]');
+  await click(sc, R, '.create');
+  await sleep(300); await sc.evaluate(settle);
+  await pickDevice(sc, 'pm4');
+  check('Skrifstofa 2PM: its voltage only — the power and energy sensors of both channels have roles, so they are not listed',
+    JSON.stringify(await sensorParts(sc)) === JSON.stringify([['sensor:sensor.skrifstofa_2pm_voltage', 'Voltage']]), JSON.stringify(await sensorParts(sc)));
+  await sc.clickAt(await centre(sc, `${WR}.querySelector('[data-part="each"]')`)); await sc.evaluate(settle);
+  const pathOf = (d, type) => { let out; const walk = (n, path) => { if (!out && n.type === type && (type !== 'value' || n.entity)) out = path;
+    (n.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`)); }; walk(d.root, 'root'); return out; };
+  const eachPath = pathOf(await design(sc), 'each');
+  await click(sc, WR, `.outline [data-path="${eachPath}"]`);
+  await sc.clickAt(await centre(sc, `${WR}.querySelector('[data-part="sensor:sensor.skrifstofa_2pm_voltage"]')`)); await sc.evaluate(settle);
+  const pcd = await design(sc);
+  const vPath = pathOf(pcd, 'value');
+  await click(sc, WR, `.outline [data-path="${vPath}"]`);
+  const pcl = await sc.evaluate(`({ line: ${SET}.querySelector('.reads-each')?.textContent.trim() ?? null,
+    tile: [...${BCARD}.shadowRoot.querySelectorAll('[data-p="${vPath}"]')].map(e => e.textContent.trim()) })`);
+  check('Voltage into the block: kept as a value of the entity inside it; Settings says every channel shows the same reading; the tile shows it once per channel',
+    !!eachPath && !!vPath && vPath.startsWith(`${eachPath}.children.`) && JSON.stringify(nodeAtPath(pcd, vPath)) === JSON.stringify({ type: 'value', entity: 'sensor.skrifstofa_2pm_voltage' })
+    && pcl.line === 'Every channel shows this same reading: a sensor has no channel.' && JSON.stringify(pcl.tile) === JSON.stringify(['231 V', '231 V']), JSON.stringify({ eachPath, vPath, pcl }));
+  check('nothing on this page made a service call', (await actuations(sc)).length === 0);
+  check('no uncaught exception on the page', sc.errors.length === 0, JSON.stringify(sc.errors));
+  await sc.close();
 
   section('sensors on a phone (412 × 915, touch)');
   const sph = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
@@ -4983,7 +5127,9 @@ try {
   const wideP = await sph.evaluate(`(() => { const parts = [...${WR}.querySelectorAll('.palette .part')]; const pal = ${WR}.querySelector('.palette');
     return { n: ${WR}.querySelectorAll('.palette .sensors .part').length, right: Math.max(...parts.map(b => b.getBoundingClientRect().right)),
       doc: document.documentElement.scrollWidth, pal: pal.scrollWidth - pal.clientWidth, vw: innerWidth }; })()`);
-  check('Parts on the phone: the ten sensors, nothing wider than the screen', wideP.n === 10 && wideP.right <= 412 && wideP.doc <= 412 && wideP.pal <= 0 && wideP.vw === 412, JSON.stringify(wideP));
+  check('Parts on the phone: the PC\'s sensors, the long-named one included, nothing wider than the screen', wideP.n === PC_LIST.length && wideP.right <= 412 && wideP.doc <= 412 && wideP.pal <= 0 && wideP.vw === 412, JSON.stringify(wideP));
+  const tall = await sph.evaluate(`[...${WR}.querySelectorAll('.palette .sensors .part')].map(b => Math.round(b.getBoundingClientRect().height * 10) / 10)`);
+  check('…every sensor part at least 40 px high on the phone', tall.length === PC_LIST.length && tall.every(h => h >= 40), JSON.stringify(tall));
   const pst = await steps(sph);
   // Out from under the toast the open left ("A private copy was made…").
   await sph.evaluate(`${D}._toast = undefined`);

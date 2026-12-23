@@ -26,8 +26,10 @@ the Parts tab, scrolled to its end, and on the Settings tab.
   section *This device's sensors* lists the PC's readings that no part above
   covers — CPU load, Disk free, Disk use… then the diagnostic Swap use and
   Uptime. The CPU temperature is not there (Temperature value reads it), nor
-  the GPU load, which has no reading. Before, the PC had nothing past the role
-  parts.
+  the GPU load, which has no reading. A reading with no name shows its object
+  id, one long word, wrapped inside the button rather than widening Parts; the
+  two named *Hiti* carry their object ids. Before, the PC had nothing past the
+  role parts.
 - **Settings** (middle column; the phone's third picture). Before: *Value* and
   "Reads a fixed entity, sensor.bordtolva_cpu_load. Edit it in YAML." After:
   the heading *CPU load value* and a **Reads** picker over the same list. The
@@ -36,12 +38,13 @@ the Parts tab, scrolled to its end, and on the Settings tab.
   fits that device only."
 - **Preview** (right). Before, the PC's CPU load was drawn on *Baðherbergi
   H&T* — another device's tile showing this one's reading, unsaid. After, the
-  preview draws the design on Borðtölva alone and says why.
+  preview draws the design on Borðtölva alone and says why, and *Pin a device*
+  says pins do not apply while it does.
 
 | Before | After |
 |---|---|
 | ![Before at 1280 × 800: Parts ends at Control, the value's settings say Edit it in YAML, the preview shows the H&T](images/editor/unreleased-designer-sensors-desktop-before.png) | ![After: This device's sensors under Control, Reads in the settings, the line under the tile, the preview on Borðtölva](images/editor/unreleased-designer-sensors-desktop-after.png) |
-| ![Before on a phone: Parts ends at Control](images/editor/unreleased-designer-sensors-phone-before.png) | ![After on a phone: the ten sensors in two columns below Control](images/editor/unreleased-designer-sensors-phone-after.png) |
+| ![Before on a phone: Parts ends at Control](images/editor/unreleased-designer-sensors-phone-before.png) | ![After on a phone: the PC's sensors in two columns below Control, the long object id wrapped](images/editor/unreleased-designer-sensors-phone-after.png) |
 | ![Before on a phone: the value's settings say Edit it in YAML](images/editor/unreleased-designer-sensors-phone-settings-before.png) | ![After on a phone: CPU load value, with Reads](images/editor/unreleased-designer-sensors-phone-settings-after.png) |
 
 ---

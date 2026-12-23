@@ -502,8 +502,8 @@ export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): st
     case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : named ? `${named} value` : 'Value';
     case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
     case 'slider': {
-      const named = SLIDERS.find(sl => sl.role === node.role);
-      return named ? `${named.label}${ch}` : 'Slider';
+      const slider = SLIDERS.find(sl => sl.role === node.role);
+      return slider ? `${slider.label}${ch}` : 'Slider';
     }
     case 'bar': {
       if (!node.role) return named ? `${named} bar` : 'Bar';
@@ -901,24 +901,95 @@ export function fixedEntities(design: TileDesign | undefined): string[] {
   return out;
 }
 
-/** The device the design's fixed entities belong to: the owner of the first
- *  one a device has (`entityOwners`), or undefined. */
-export function designOwner<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): D | undefined {
-  const ids = fixedEntities(design);
-  if (!ids.length) return undefined;
-  const owners = entityOwners(ids, devices);
-  for (const id of ids) { const d = owners.get(id); if (d) return d as D; }
-  return undefined;
+/** A `sensor` or `binary_sensor` id: what the notes call a sensor. */
+const isSensorId = (id: string): boolean => id.startsWith('sensor.') || id.startsWith('binary_sensor.');
+
+/** Who a design's fixed entities belong to. `owners` are the devices that hold
+ *  them, once each, in design order; `unknown` the entities no device on this
+ *  card holds; `sensorsOnly` whether every one is a sensor or binary sensor (the
+ *  notes then say "sensors", else "entities"); `owner` the one device the design
+ *  fits — only when there is exactly one owner and nothing unknown. */
+export interface DesignTie<D> {
+  ids: string[];
+  owners: D[];
+  unknown: string[];
+  sensorsOnly: boolean;
+  owner?: D;
 }
 
-/** The line under the workbench tile (and above Use on's choices) for a design
- *  that reads entities by id: it fits the device they belong to only. Undefined
- *  for a design with none. */
-export function tiedNote(design: TileDesign | undefined, ownerName: string | undefined): string | undefined {
-  if (!fixedEntities(design).length) return undefined;
-  return ownerName
-    ? `This design reads ${ownerName}'s own sensors, so it fits that device only.`
-    : 'This design reads sensors by name, so it fits one device only.';
+/** `DesignTie` from the owners already looked up (`entityOwners` over every
+ *  discovered device — the workbench, Preview and Use on all ask this way). */
+export function designTie<D>(design: TileDesign | undefined, owners: ReadonlyMap<string, D>): DesignTie<D> {
+  const ids = fixedEntities(design);
+  const list: D[] = [];
+  const unknown: string[] = [];
+  for (const id of ids) {
+    const d = owners.get(id);
+    if (d === undefined) unknown.push(id);
+    else if (!list.includes(d)) list.push(d);
+  }
+  return { ids, owners: list, unknown, sensorsOnly: ids.every(isSensorId),
+    owner: list.length === 1 && !unknown.length ? list[0] : undefined };
+}
+
+/** The owners of the design's fixed entities among `devices` (`entityOwners`). */
+export function entityOwnersOf<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): Map<string, D> {
+  return entityOwners(fixedEntities(design), devices) as Map<string, D>;
+}
+
+/** `designTie` over a list of devices: the one owner lookup. */
+export function tieOf<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): DesignTie<D> {
+  return designTie(design, entityOwnersOf(design, devices));
+}
+
+/** The one device the design's fixed entities belong to (`DesignTie.owner`):
+ *  undefined with none, with two or more, or with one no device holds. */
+export function designOwner<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): D | undefined {
+  return tieOf(design, devices).owner;
+}
+
+/** "X", "X and Y", "X, Y and others". */
+function ownerList(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names[0]}, ${names[1]} and others`;
+}
+
+/** The line under the workbench tile (and above Use on's choices, and in
+ *  Preview for two owners) for a design that reads entities by id. One owner:
+ *  it fits that device only; none found: it fits one device, by name; two or
+ *  more (an entity no device holds counts as "a device not on this card"):
+ *  every tile shows their readings. "sensors" when every one is a sensor, else
+ *  "entities". Undefined for a design with none. */
+export function tiedNote(tie: DesignTie<{ name: string }>): string | undefined {
+  if (!tie.ids.length) return undefined;
+  const what = tie.sensorsOnly ? 'sensors' : 'entities';
+  if (tie.owner) return `This design reads ${tie.owner.name}'s own ${what}, so it fits that device only.`;
+  if (!tie.owners.length) return `This design reads ${what} by name, so it fits one device only.`;
+  const names = tie.owners.map(o => o.name).concat(tie.unknown.length ? ['a device not on this card'] : []);
+  return `This design reads ${what} of ${ownerList(names)}, so every tile it is on shows those readings.`;
+}
+
+/** Preview's caption for a design that reads entities by id: on its one owner
+ *  ("Shown on X only…"), or — the owner outside the design's kinds — that the
+ *  design does not apply there; for an owner not on this card, that every tile
+ *  shows the same reading; for two or more, `tiedNote`. Undefined with none. */
+export function previewTieNote(tie: DesignTie<{ name: string }>, ownerInKinds: boolean): string | undefined {
+  if (!tie.ids.length) return undefined;
+  const what = tie.sensorsOnly ? 'sensors' : 'entities';
+  if (tie.owner) {
+    return ownerInKinds ? `Shown on ${tie.owner.name} only: this design reads its own ${what}.`
+      : `Shown on ${tie.owner.name} only, whose ${what} it reads. This design does not apply to ${tie.owner.name}'s kind, so the card draws its normal tile.`;
+  }
+  if (!tie.owners.length) {
+    return `The device whose ${what} this design reads is not on this card, so every tile here shows that same reading.`;
+  }
+  return tiedNote(tie);
+}
+
+/** Why Preview's pins do nothing while a design is shown on its owner alone. */
+export function pinsTiedText(ownerName: string): string {
+  return `Pins do not apply: this design is shown on ${ownerName} only.`;
 }
 
 /**
@@ -934,10 +1005,12 @@ export function foreignSensorNote(design: TileDesign | undefined, device: { name
   if (!design?.root || !device) return undefined;
   const own = new Set((device.entities ?? []).map(e => e.entity_id));
   const byOwner = new Map<string, string[]>();
+  const kinds = new Map<string, string[]>();
   const walk = (node: DesignNode | undefined): void => {
     if (!node || typeof node !== 'object') return;
     if (typeof node.entity === 'string' && !own.has(node.entity)) {
       const key = owners.get(node.entity)?.name ?? '';
+      kinds.set(key, [...(kinds.get(key) ?? []), node.entity]);
       const label = nodeLabel(node, names);
       const list = byOwner.get(key) ?? [];
       if (!list.includes(label)) list.push(label);
@@ -949,17 +1022,23 @@ export function foreignSensorNote(design: TileDesign | undefined, device: { name
   if (!byOwner.size) return undefined;
   const and = (xs: string[]): string => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0]);
   return [...byOwner].map(([owner, labels]) => {
-    const verb = labels.length > 1 ? 'read sensors' : 'reads a sensor';
+    const sensors = (kinds.get(owner) ?? []).every(isSensorId);
+    const verb = labels.length > 1 ? (sensors ? 'read sensors' : 'read entities') : (sensors ? 'reads a sensor' : 'reads an entity');
     return owner ? `${and(labels)} ${verb} of ${owner}.` : `${and(labels)} ${verb} that ${labels.length > 1 ? 'are' : 'is'} not ${device.name}'s.`;
   }).join(' ');
 }
 
-/** What a fixed-entity value's or bar's Reads offers: the device's sensors, and
- *  the part's own entity, by id, when it is not one of them (gone, or another
- *  device's), so the choice shows what is set and can be swapped. */
-export function readsChoices(sensors: readonly DeviceSensor[], current: string): Array<{ value: string; label: string }> {
-  const out = (sensors ?? []).map(s => ({ value: s.entityId, label: s.label }));
-  if (current && !out.some(o => o.value === current)) out.push({ value: current, label: current });
+/** What a fixed-entity value's or bar's Reads offers: the device's sensors (a
+ *  bar's, `numeric`, only those with a number), and the part's own entity when
+ *  it is not one of them, so the choice shows what is set and can be swapped —
+ *  by its name (`names`) when it is the device's own (`own`; a reading a role
+ *  also reads), else by id (gone, or another device's). */
+export function readsChoices(sensors: readonly DeviceSensor[], current: string,
+  opts: { numeric?: boolean; own?: ReadonlySet<string>; names?: EntityNames } = {}): Array<{ value: string; label: string }> {
+  const out = (sensors ?? []).filter(s => !opts.numeric || s.numeric || s.entityId === current).map(s => ({ value: s.entityId, label: s.label }));
+  if (current && !out.some(o => o.value === current)) {
+    out.push({ value: current, label: (opts.own?.has(current) ? opts.names?.get(current) : undefined) ?? current });
+  }
   return out;
 }
 

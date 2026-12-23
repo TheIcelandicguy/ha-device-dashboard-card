@@ -312,14 +312,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`-preview`). The last section, a device's own sensors, adds a universal-mode
   PC (Borðtölva: eleven sensors and a binary_sensor, one unavailable, two
   diagnostic) and a server with 45 readings, and checks Parts' "This device's
-  sensors" (primary before diagnostic, by name; none on a device whose readings
-  all have parts), a tap and a drag adding `{ type: 'value', entity }` with the
+  sensors" (primary before diagnostic, by name; two with one name told apart by
+  their object id; a long name with no friendly name wrapping at 1280 and 412 px;
+  none on a device whose readings all have parts; a 2-channel relay's per-channel
+  power and energy not listed), a tap and a drag adding `{ type: 'value', entity }` with the
   announcement and outline row named by the reading ("CPU load value added to
   Row"), the tied note, Reads swapping the entity (one undo step), the note on
   another device naming the owner, Preview showing the owner only, an
-  unavailable reading, 45 sensors scrolling, a canvas add at 4 × 1, Use on's
-  sentence with the owner listed first, a touch add and the list within 412 px
-  on a phone, and zero service calls. `--sensors-shot <name{v}.png>` saves it at
+  unavailable reading, the names, owners, Parts items and tile notes kept as the
+  same objects over a push, a render and a drag's moves, 45 sensors scrolling, a
+  canvas add at 4 × 1, Use on's sentence with the owner listed first, Preview's
+  pins aria-disabled with the reason, designs reading two devices, a sensor no
+  device holds, the PC's sensor on a relay design and a relay's own switch (each
+  line, Preview's devices and caption, the workbench's device), a bar's Reads
+  without non-numeric readings and a role-bound own reading by name, a sensor in
+  a Per channel block on a 2-channel relay (Settings' line, the reading drawn
+  twice), a touch add, 40 px sensor parts and the list within 412 px on a phone,
+  and zero service calls. `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
   (`-phone-settings`); `--sensors-only` runs that section alone, and
   `--designer <file>` serves that file in place of the built designer bundle.
@@ -506,7 +515,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   each with `grow: 1`) —, `paletteNote(roles)`, the starter design, a device's
   own sensors (`boundEntityIds`; `deviceSensors` — its `sensor` /
   `binary_sensor` entities with a usable state that no role binds, labelled by
-  `entityLabel`, primary before diagnostic, then by name —; `sensorPart`, the
+  `entityLabel` (two with one label get the object id after it), `numeric` when
+  the state is a number, primary before diagnostic, then by name —; `sensorPart`, the
   value alone, `{ type: 'value', entity }`, no Label with it; `sensorItems`,
   `entityOwners`, `entityNames`), and
   `newDesignId` — never `none`; with `accountRead` false four random characters
@@ -554,7 +564,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `addedText`, `movedText` and `removedText` (these, `nodeLabel` and the
   outline take `EntityNames`, so a part reading a fixed entity is named by it:
   "CPU load value"); for parts that read a fixed entity `fixedEntities`,
-  `designOwner`, `tiedNote`, `foreignSensorNote`, `readsChoices` and
+  `designTie` / `entityOwnersOf` / `tieOf` / `designOwner`, `tiedNote`,
+  `previewTieNote`, `pinsTiedText`, `foreignSensorNote`, `readsChoices` and
   `readsNote`; and the layout view's
   `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
   `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
@@ -1246,22 +1257,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
-- **A design that reads a device's own sensor fits that device only.** Parts ends
+- **A design with a fixed entity fits that entity's device only.** Parts ends
   with "This device's sensors" (hidden when empty): the workbench device's
   readings no role binds, each adding `{ type: 'value', entity }` by tap, drag,
   slot or on a canvas (4 × 1). A role reads whatever device the tile is; a fixed
-  entity reads one device on every tile, so the designer says so rather than let
-  a design show one device's reading on another's tile: the workbench opens on
-  the owner (`designOwner`, unless the user picked a device) and says "This
-  design reads <device>'s own sensors, so it fits that device only." (`tiedNote`;
-  an owner it cannot find: "…reads sensors by name…"), another device there gets
-  `foreignSensorNote` ("CPU load value reads a sensor of Borðtölva."), Preview
-  shows the owner alone under "Shown on <device> only: this design reads its own
-  sensors.", and Use on puts the tied sentence above its list and the owner
-  first — it blocks nothing. Settings' Reads, on a value or bar with an `entity`,
-  lists the device's sensors (and the current one by id when it is not among
-  them); inside a Per channel block it adds that every channel shows the same
-  reading. A toggle or Label with an `entity` keeps its YAML note.
+  `entity` of any kind (a sensor, or a YAML switch) reads one device on every
+  tile, so the designer says so rather than let a design show one device's
+  reading on another's tile. One lookup serves the workbench, Preview and Use
+  on: `designTie` over `entityOwners` of every discovered device (`owners`,
+  `unknown`, `sensorsOnly`, and `owner` only for exactly one owner and nothing
+  unknown). With one owner the workbench opens on it when it is of the design's
+  kinds (unless the user picked a device) and says "This design reads <device>'s
+  own sensors, so it fits that device only." (`tiedNote`; "…own entities…" when
+  one is not a sensor; none found: "…reads sensors by name…"; two or more named,
+  three as "X, Y and others", and nothing narrowed or moved); another device there
+  gets `foreignSensorNote` ("CPU load value reads a sensor of Borðtölva.");
+  Preview shows the owner alone (`previewTieNote`: "Shown on <device> only: this
+  design reads its own sensors.", or that the design does not apply to the
+  owner's kind), its pin control and chips `aria-disabled` with `pinsTiedText`,
+  and with no owner found says the device is not on this card; Use on puts the
+  tied sentence above its list and the owner first — it blocks nothing. Settings'
+  Reads, on a value or bar with an `entity`, lists the device's sensors (a bar's
+  only `numeric` ones; the current one kept, by name when it is the device's own,
+  else by id); inside a Per channel block it adds that every channel shows the
+  same reading. A toggle or Label with an `entity` keeps its YAML note. The
+  workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
+  (`_sensorMemo`), the names and owners (kept while equal) as the same objects
+  between edits, so a drag's pointer moves and a state push rebuild none of them.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

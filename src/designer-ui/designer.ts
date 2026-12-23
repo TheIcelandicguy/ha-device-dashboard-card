@@ -55,7 +55,7 @@ import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas } from './palette';
-import { designOwner, tiedNote } from './bench-model';
+import { tieOf, tiedNote, type DesignTie } from './bench-model';
 import {
   BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
@@ -389,9 +389,10 @@ export class HddDesigner extends LitElement {
     return this._fc.fleet(this.hass, this._cfg ?? ({} as Config));
   }
 
-  /** The device the open design's fixed entities belong to (the first one's), if any. */
-  private _sensorOwner(): HADevice | undefined {
-    return designOwner(this._design, this._fc.devices(this.hass, this._cfg ?? ({} as Config)));
+  /** Who the open design's fixed entities belong to (`tieOf`, over every
+   *  discovered device — the lookup the workbench and Preview make). */
+  private _tie(): DesignTie<HADevice> {
+    return tieOf(this._design, this._fc.devices(this.hass, this._cfg ?? ({} as Config)));
   }
 
   private get _design(): TileDesign | undefined {
@@ -1169,10 +1170,10 @@ export class HddDesigner extends LitElement {
         ${c.after ? html`<span class="after" title="The card tries ${c.after} first here, for the same kinds of device">after ${c.after}</span>` : nothing}
       </label>`;
     // A design reading entities by id fits their device only: said first, and
-    // that device listed first. Nothing else is taken away.
-    const owner = this._sensorOwner();
-    const tied = tiedNote(this._design, owner?.name);
-    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, owner?.device_id);
+    // that device listed first (one owner only). Nothing else is taken away.
+    const tie = this._tie();
+    const tied = tiedNote(tie);
+    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, tie.owner?.device_id);
     return html`
         <div class="useon" id="dz-useon" role="group" aria-label="Use on">
           ${tied ? html`<p class="note useon-tied">${tied}</p>` : nothing}

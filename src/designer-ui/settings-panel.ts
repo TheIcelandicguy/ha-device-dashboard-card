@@ -5,7 +5,8 @@
  * - text: what it shows (name, room, model or its own text) and its size
  * - value: the role it reads (among those the devices have), its unit, its size.
  *   A value or bar reading a fixed entity has Reads over the workbench device's
- *   own sensors (`readsChoices`; its own entity by id when not among them), one
+ *   own sensors (`readsChoices`: a bar's only numeric ones; its own entity kept,
+ *   by name when it is the device's own, else by id), one
  *   `{ entity }` patch, and inside a Per channel block a line that every channel
  *   shows the same reading (`readsNote`). A toggle or Label bound to an entity
  *   keeps the "Edit it in YAML" note.
@@ -166,6 +167,8 @@ export class HddDzSettings extends LitElement {
   @property({ attribute: false }) sensors: DeviceSensor[] = [];
   /** What each entity the design reads is called, for the heading ("CPU load value"). */
   @property({ attribute: false }) names?: EntityNames;
+  /** The workbench device's entity ids: a part's own entity there is named in Reads, not shown by id. */
+  @property({ attribute: false }) own?: ReadonlySet<string>;
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -242,12 +245,13 @@ export class HddDzSettings extends LitElement {
   }
 
   /** Reads for a value or bar bound to an entity: the workbench device's sensors
-   *  (`readsChoices`, with the part's own entity by id when it is not one of
-   *  them). A choice is one `{ entity }` patch, so one undo step. */
+   *  (`readsChoices`: a bar's only those with a number; the part's own entity
+   *  kept, by name when it is the device's own, else by id). A choice is one
+   *  `{ entity }` patch, so one undo step. */
   private _readsSelect(n: DesignNode): TemplateResult {
     const note = readsNote(n, this.inEach);
     return html`
-      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? ''),
+      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names }),
         v => { if (v && v !== n.entity) this._patch({ entity: v }); }, false)}
       ${note ? html`<p class="note reads-each">${note}</p>` : nothing}`;
   }
