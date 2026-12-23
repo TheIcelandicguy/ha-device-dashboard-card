@@ -5,6 +5,21 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### A design can be a canvas
+
+A design's root can now be a `canvas`: the tile as 12 columns of square cells,
+each part placed with `at: { x, y, w, h }` (column, row, width and height, in
+cells). The cells grow with the tile, so a layout keeps its proportions from a
+narrow wall-panel tile to a wide desktop one, and each part fills its box — text
+at about 60 % of the box's height (never under 10 px), an icon the box's smaller
+side, a switch as tall as its box, a bar and a slider as long as theirs. A part a
+device cannot draw leaves its cells empty and the tile keeps its height. A row,
+column, grid or Per channel block placed on a canvas is one box, laid out inside
+as before. Two parts sharing a cell, a part past the edge, `at` off a canvas or a
+canvas below the root is an error that names the path. The card draws canvas
+designs from YAML for now; the designer does not make them yet. Designs without
+a canvas draw exactly as before.
+
 ### The tile designer
 
 Build a design by dragging parts onto a real tile instead of writing YAML. The
