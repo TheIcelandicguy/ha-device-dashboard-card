@@ -1269,8 +1269,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   unknown). With one owner the workbench opens on it when it is of the design's
   kinds (unless the user picked a device) and says "This design reads <device>'s
   own sensors, so it fits that device only." (`tiedNote`; "…own entities…" when
-  one is not a sensor; none found: "…reads sensors by name…"; two or more named,
-  three as "X, Y and others", and nothing narrowed or moved); another device there
+  one is not a sensor; one entity on no device: "…reads sensors by name…"; two or
+  more on no device: "…that no device on this card has…"; two or more owners
+  named, three as "X, Y and others", and nothing narrowed or moved); another device there
   gets `foreignSensorNote` ("CPU load value reads a sensor of Borðtölva.");
   Preview shows the owner alone (`previewTieNote`: "Shown on <device> only: this
   design reads its own sensors.", or that the design does not apply to the
@@ -1280,7 +1281,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Reads, on a value or bar with an `entity`, lists the device's sensors (a bar's
   only `numeric` ones; the current one kept, by name when it is the device's own,
   else by id); inside a Per channel block it adds that every channel shows the
-  same reading. A toggle or Label with an `entity` keeps its YAML note. The
+  same reading. A toggle or Label with an `entity` keeps its YAML note. One
+  function names a device's own sensors everywhere — Parts, Reads, the outline,
+  the breadcrumb and the announcements: `sensorLabels` in `palette.ts`
+  (`entityLabel`, and twins with their object id, "Hiti (bordtolva_hiti_a)",
+  counted over every own sensor so a name holds while its twin is unavailable);
+  `deviceSensors` and `entityNames` both read it. The
   workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
   (`_sensorMemo`), the names and owners (kept while equal) as the same objects
   between edits, so a drag's pointer moves and a state push rebuild none of them.

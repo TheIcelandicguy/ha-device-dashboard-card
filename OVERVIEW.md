@@ -1137,13 +1137,14 @@ PC's CPU load, memory, disk. The format could always read an entity by id
 "This device's sensors": `deviceSensors` in `palette.ts` lists the workbench
 device's own `sensor` / `binary_sensor` entities with a reading, minus
 `boundEntityIds` (everything `resolveRoles` binds on that device, every channel
-included), named by `entityLabel`, diagnostic ones last. The workbench reads it
+included), named by `sensorLabels` (`entityLabel`, and two with one label
+told apart by their object id), diagnostic ones last. The workbench reads it
 through the fleet cache's `sensors`, worked out per new `states` and handed back
 unchanged while the list is equal. Each adds `sensorPart(id)`, the value alone,
 by every path a role value takes. Settings gives such a value (or bar) a Reads
 picker over the same list (`readsChoices`: a bar's only numeric readings; the
-part's own entity kept, by name when it is the device's own, by id when it is
-gone or another device's). Any fixed `entity`, a sensor's or a YAML switch's,
+part's own entity kept, by name when it is the device's own — unavailable
+too —, by id when it was removed or is another device's). Any fixed `entity`, a sensor's or a YAML switch's,
 reads one device on every tile, so the designer never lets such a design go
 elsewhere unsaid. One lookup, `designTie` over `entityOwners` of every
 discovered device, used by the workbench, Preview and Use on alike, gives the
@@ -1157,7 +1158,8 @@ reason, or says the design does not apply to the owner's kind
 not on this card is said in Preview too. `foreignSensorNote` names the parts
 reading another device's entities when the workbench shows a different device. The outline
 and the announcements name those parts by their reading (`entityNames`, passed
-to `nodeLabel`). The card is unchanged: it already drew such a part, with that
+to `nodeLabel`), a device's own sensor by `sensorLabels` as Parts does, so twins
+read apart there too. The card is unchanged: it already drew such a part, with that
 entity's reading, on whatever tile it met.
 
 The designer's previews are real cards with `inert = true` — the platform's own

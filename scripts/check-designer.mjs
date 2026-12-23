@@ -4906,6 +4906,17 @@ try {
   check('under the tile: "This design reads Borðtölva\'s own sensors, so it fits that device only." and nothing about another device',
     (await text(sn, WR, '.tile-tied')) === 'This design reads Borðtölva\'s own sensors, so it fits that device only.' && !(await sn.evaluate(`!!${WR}.querySelector('.tile-foreign')`)),
     await text(sn, WR, '.tile-tied'));
+  await sn.clickAt(await centre(sn, `${WR}.querySelector('[data-part="sensor:sensor.bordtolva_hiti_a"]')`));
+  await sn.evaluate(settle);
+  await sn.clickAt(await centre(sn, `${WR}.querySelector('[data-part="sensor:sensor.bordtolva_hiti_b"]')`));
+  await sn.evaluate(settle);
+  const twins = { said: await text(sn, WR, '.refusal'),
+    rows: await sn.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].map(b => b.textContent.trim()).filter(t => t.startsWith('Hiti'))`) };
+  check('the two Hiti sensors added: the outline rows differ, named as Parts names them, and the add is said with the suffix',
+    JSON.stringify(twins.rows) === JSON.stringify(['Hiti (bordtolva_hiti_a) value', 'Hiti (bordtolva_hiti_b) value'])
+    && /^Hiti \(bordtolva_hiti_b\) value added to /.test(twins.said ?? ''), JSON.stringify(twins));
+  await click(sn, R, '.undo'); await click(sn, R, '.undo');
+  await sn.evaluate(settle);
 
   section('sensors: Reads in the settings swaps the reading, one undo step');
   const cpuNow = entityNodes(await design(sn)).find(e => e[1] === 'sensor.bordtolva_cpu_load')[0];
