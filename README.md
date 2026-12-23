@@ -907,7 +907,22 @@ something is not saved.
   a switch, with a brightness slider under them for lights that dim) or *Blank*. The tile stacks its parts top to bottom: a part added to
   it goes under what is there, and a **Row** is one more line of parts side by
   side. A **Grid** lays its parts out in columns (two to start; 1–6 in its
-  settings), filling each line before the next.
+  settings), filling each line before the next. A third start, *Canvas*, makes
+  the tile a grid of cells (see "A canvas" below) with the name, a switch beside
+  it, a brightness slider under them for lights that dim and a power reading
+  under that for devices that measure it.
+- **A canvas design** shows its cells as dots behind the tile. Drag a part onto a
+  cell to put its top left corner there, at its usual size (text 8 × 1 cells, a
+  value or Label 4 × 1, a switch 3 × 2, a slider or bar 12 × 2, an icon 2 × 2, a
+  Row, Column, Grid or Per channel block 6 × 4); a tap puts it at the first free
+  place. The amber box shows the cells it will take and turns red where it cannot
+  go, with the reason under the tile. Drag a part to move it (one undo step), or
+  use the outline's four move buttons (one cell left, right, up or down) or the
+  **Column** and **Row** fields in its settings. A part dropped on a Row, Column,
+  Grid or Per channel block on the canvas goes inside it. The outline lists the
+  parts in reading order, and there is no Space: an empty cell is the space.
+  Changing a part's size on the canvas is not in the designer yet; edit `at` in
+  YAML.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
   change it on the right, and remove it with Delete or Backspace (while the
@@ -1207,6 +1222,7 @@ designs:
 - A `canvas` is only ever the root. It takes `padding` and `background`; it has no
   `gap`, `align` or `justify`, since the cells place the parts. A `spacer` is not
   used on a canvas: an empty cell is the space.
+- The designer makes canvas designs too: New design's *Canvas* start.
 
 ### Roles
 

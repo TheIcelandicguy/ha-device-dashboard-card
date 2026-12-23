@@ -11,6 +11,42 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: a canvas you place parts on
+
+Three pairs from `npm run check:designer` (`--canvas-shot`), same viewport in
+each pair: New design at 1280 × 800 with the name *Eldhús ljós* and Dimmer
+ticked (`-new`); and a canvas design for a dimmer, *Ljós á striga* (name, a
+switch beside it, a brightness slider on row 3 and the brightness value under
+it), opened from "On this dashboard" at 1280 × 800 and at 412 × 915 (a phone,
+touch; `-phone`). The befores were captured before the change, on the bundle
+that could already draw a canvas design but not edit one.
+
+**What to look at:**
+
+- **New design** has a third start, **Canvas — a grid of cells; drag parts to
+  any place on it**, under Simple and Blank, chosen in the after.
+- **The tile.** Behind a canvas design the workbench draws the cells as faint
+  dots: 12 columns, and four empty rows past the last part, so there is room to
+  drop below. While a part is dragged, an amber box of its size marks the cells
+  it would take, red where it is refused (another part is there, or it is past
+  the edge), with the reason under the tile.
+- **Show layout** is gone beside the device picker for a canvas design: the
+  cells are the layout. It is still there for a Row / Column design.
+- **The outline** lists the parts in reading order (by row, then column) —
+  before, it showed only *Tile*.
+- **Parts** has no Space on a canvas: an empty cell is the space.
+- Not in the shots: a selected part's four move buttons (left, right, up, down
+  one cell), and its **Column** and **Row** fields in Settings in place of Size
+  and Grow.
+
+| Before | After |
+|---|---|
+| ![New design, before: Simple and Blank](images/editor/unreleased-designer-canvas-new-before.png) | ![New design, after: Canvas chosen beside Simple and Blank](images/editor/unreleased-designer-canvas-new-after.png) |
+| ![A canvas design at 1280 px, before: no cells, the outline only Tile](images/editor/unreleased-designer-canvas-before.png) | ![The same design after: cell dots behind the tile, the outline in reading order](images/editor/unreleased-designer-canvas-after.png) |
+| ![The phone, before](images/editor/unreleased-designer-canvas-phone-before.png) | ![The phone, after: cell dots behind the tile, no Space in Parts](images/editor/unreleased-designer-canvas-phone-after.png) |
+
+---
+
 ## Unreleased — the tile designer on a phone: a handle that hides the panels
 
 From `npm run check:designer`, all three at 412 × 915 (a phone, touch), with
