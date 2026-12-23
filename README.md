@@ -1176,10 +1176,10 @@ designs:
     root:
       type: canvas
       children:
-        - { type: text, source: name, at: { x: 1, y: 1, w: 9, h: 2 } }
+        - { type: text, source: name, at: { x: 1, y: 1, w: 9, h: 1 } }
         - { type: toggle, role: state, at: { x: 10, y: 1, w: 3, h: 2 } }
         - { type: slider, role: brightness, at: { x: 1, y: 3, w: 12, h: 2 } }
-        - { type: value, role: power, at: { x: 1, y: 5, w: 5, h: 2 } }
+        - { type: value, role: power, at: { x: 1, y: 5, w: 5, h: 1 } }
 ```
 
 - Every part on a canvas has `at`: `x` and `y` are the column and row of its top
@@ -1191,10 +1191,13 @@ designs:
   is as tall as the lowest row any part reaches (at least 4 rows).
 - A part fills its box: text, a value and a badge are one line at about 60 % of the
   box's height, never under 10 px, cut with an ellipsis when longer (`size` is not
-  used here); an icon is the smaller of the box's width and height; a switch is as
+  used here), so one row is the height for ordinary text; an icon is the smaller of the box's width and height; a switch is as
   tall as its box, or as wide in a narrow one; a bar fills its box; a slider is as
   long as its box. A switch or slider on a canvas has no 40 px minimum — the box
-  decides, so give controls two cells' height.
+  decides, so give controls two cells' height. A tap on the empty part of a wide
+  switch's box opens the device, as a tap anywhere else on the tile does.
+- Parts are drawn in reading order — row by row, left to right — so the keyboard
+  and a screen reader go the way the eye does, whatever order you list them in.
 - A `row`, `column`, `grid` or `each` placed on a canvas is one box, and inside it
   everything is laid out as anywhere else. An `each` stacks its repeats in equal
   shares of its box and clips what does not fit, so the tile is the same height

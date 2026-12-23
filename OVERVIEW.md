@@ -1082,7 +1082,8 @@ container and `dz-cv-grid` inside it has rows `100cqw / 12` tall. Every part sit
 in a `dz-cv-item`, itself a size container placed by `grid-column` / `grid-row`
 from whole numbers clamped again, and its content reads the box's `cqh` / `cqw`
 to fill it: text at 60 % of the box's height with a 10 px floor, an icon the
-smaller side, a switch as tall as the box, bars and sliders its length. A design
+smaller side, a switch as tall as the box (or as wide, when the box is narrower than
+the switch), bars and sliders its length. A design
 with no canvas gets the same markup as before.
 
 The designer's previews are real cards with `inert = true` — the platform's own

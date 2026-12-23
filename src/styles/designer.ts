@@ -47,10 +47,13 @@ import { css } from 'lit';
  *   a pill (3.2 : 1.7, at least) the same. A bar fills the box. A slider is the box's width
  *   (its height when vertical); its Thickness still sets the track.
  * - .dz-ctl drops its 40px minimum for a part placed straight on the canvas: the box decides.
+ *   It stops pointer events, so it is only as big as what it holds: a switch's own size, centred,
+ *   so a tap on the rest of a wide box is a tile tap; a slider's full length (dz-cv-vert: height).
  *   Inside a row, column or grid on a canvas everything is drawn as anywhere else.
  * - .dz-cv-box (a row, column or grid) and .dz-cv-each (a Per channel block) fill the box and
- *   clip what does not fit, with 4px to spare for a control's focus ring. A Per channel block's
- *   repeats share its height equally.
+ *   clip what does not fit. A Per channel block's repeats share its height equally.
+ * - Focus rings inside a canvas are drawn inside the control (outline-offset:-2px), so no clip
+ *   cuts them; overflow-clip-margin is not something every engine has.
  */
 export const designerStyles = css`
 .dz-root { display:flex; flex-direction:column; min-width:0; width:100%; box-sizing:border-box; color:var(--sc-text-primary); }
@@ -119,7 +122,9 @@ export const designerStyles = css`
 .dz-cv-item>.dz-badge{line-height:1;padding:.1em .35em;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 .dz-cv-icon,.dz-cv-toggle,.dz-cv-slider{justify-content:center}
 .dz-cv-item>.dz-icon{display:flex;width:min(100cqw,100cqh);height:min(100cqw,100cqh);--mdc-icon-size:min(100cqw,100cqh)}
-.dz-cv-item>.dz-ctl{min-width:0;min-height:0;width:100%;height:100%}
+.dz-cv-item>.dz-ctl{min-width:0;min-height:0;max-width:100%;max-height:100%}
+.dz-cv-slider>.dz-ctl{width:100%}
+.dz-cv-slider.dz-cv-vert>.dz-ctl{width:auto;height:100%}
 .dz-cv-item>.dz-ctl>.dz-toggle{font-size:min(100cqh / 1.3,100cqw / 2.4)}
 .dz-cv-item>.dz-ctl>.dz-toggle.dz-t-button{font-size:min(100cqh / 2.2,100cqw / 2.2)}
 .dz-cv-item>.dz-ctl>.dz-toggle.dz-t-pill{font-size:min(100cqh / 1.7,100cqw / 3.2);max-width:100%}
@@ -130,4 +135,5 @@ export const designerStyles = css`
 .dz-cv-box>.dz-box{flex:1 1 0;min-width:0}
 .dz-cv-each{flex-direction:column}
 .dz-cv-each>.dz-box{flex:1 1 0;min-height:0;overflow:clip;overflow-clip-margin:4px}
+.dz-cv-item .dz-toggle:focus-visible,.dz-cv-item .dz-slider:focus-visible{outline-offset:-2px}
 `;

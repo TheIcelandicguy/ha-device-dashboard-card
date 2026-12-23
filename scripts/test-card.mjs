@@ -3072,12 +3072,19 @@ try {
         typeMsg({ root: { type: 'bogus' } }).includes('each, canvas, text')
         && typeMsg(design(row({ type: 'bogus' }))).endsWith('expected one of row, column, grid, each, text, icon, value, bar, badge, toggle, slider, spacer'),
         JSON.stringify([typeMsg({ root: { type: 'bogus' } }), typeMsg(design(row({ type: 'bogus' })))]));
+      eq('a leaf with children below the root reads as before; at the root it names canvas', [
+        typeMsg(design(row({ type: 'text', text: 'x', children: [] }))),
+        typeMsg({ root: { type: 'text', text: 'x', children: [] } }),
+      ], [
+        'text cannot have children; only row, column, grid and each can',
+        'text cannot have children; only row, column, grid, each and canvas can',
+      ]);
       const wideCv = { root: { type: 'canvas', children: Array.from({ length: 199 }, (_, i) => ({ type: 'badge', text: 'x', at: at(1 + (i % 12), 1 + Math.floor(i / 12), 1, 1) })) } };
       ok('a canvas of 199 one-cell parts (200 nodes) validates', dv.validateDesign(wideCv).ok === true);
     }
 
     // a config carrying designs passes through migrateConfig unchanged
-    const withDesigns ={ designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
+    const withDesigns = { designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
     ok('migrateConfig leaves a config with designs alone', h.migrateConfig(withDesigns) === withDesigns);
     ok('and designs is a known config key', h.CONFIG_KEYS.includes('designs'));
   }
@@ -3572,6 +3579,15 @@ try {
       eq('the same canvas on an H&T: the battery is drawn, the switch and power leave holes, still 10 rows', [
         onHt.x.root?.children?.map(k => [k.type, k.path]), onHt.x.root?.rows, xp.shouldFallBack(onHt.c, onHt.x, 'sensor'),
       ], [[['text', 'root.children.0'], ['value', 'root.children.3']], 10, false]);
+      const mixed = cv(
+        { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
+        { type: 'value', role: 'power', at: at(1, 3, 5, 1) },
+        { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
+        { type: 'text', text: 'b', at: at(6, 3, 3, 1) });
+      eq('a canvas listed out of order draws in reading order (row, then column), each part keeping its own path',
+        ex(mixed, pm, pmS()).x.root?.children?.map(k => [k.type, k.path]), [
+          ['text', 'root.children.2'], ['toggle', 'root.children.0'], ['value', 'root.children.1'], ['text', 'root.children.3'],
+        ]);
       ok('…at is a copy on the drawn node, not the design\'s own object',
         onPm.x.root?.children?.[0]?.at !== d.root.children[0].at);
       eq('a short canvas is still 4 rows; an empty canvas draws, 4 rows, and does not fall back', [

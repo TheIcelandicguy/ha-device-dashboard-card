@@ -1050,16 +1050,23 @@ async function runOn(b, port) {
   // a canvas: parts placed on 12 columns of square cells
   const at = (x, y, w, h) => ({ x, y, w, h });
   const CANVAS = { name: 'Strigi', root: { type: 'canvas', children: [
-    { type: 'text', source: 'name', at: at(1, 1, 9, 2) },
+    { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
     { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
     { type: 'slider', role: 'brightness', at: at(1, 3, 12, 2) },
-    { type: 'value', role: 'power', at: at(1, 5, 5, 2) },
-    { type: 'badge', role: 'online', at: at(6, 5, 4, 2) },
+    { type: 'value', role: 'power', at: at(1, 5, 5, 1) },
+    { type: 'badge', role: 'online', at: at(6, 5, 4, 1) },
     { type: 'icon', role: 'state', at: at(11, 5, 2, 2) },
     { type: 'bar', role: 'power', max: 100, at: at(1, 7, 12, 1) },
     { type: 'each', of: 'channels', at: at(1, 8, 12, 4), children: [
       { type: 'row', style: { gap: 4 }, children: [{ type: 'badge', role: 'input' }, { type: 'value', role: 'power' }] }] },
     { type: 'row', at: at(1, 12, 12, 2), style: { gap: 4 }, children: [{ type: 'text', source: 'area' }, { type: 'toggle', role: 'state' }] },
+    { type: 'toggle', role: 'state', at: at(1, 14, 12, 2) },
+  ] } };
+  /** Listed out of order: the card draws, and so tabs, row by row, left to right. */
+  const CANVAS_ORDER = { root: { type: 'canvas', children: [
+    { type: 'toggle', role: 'state', channel: 2, at: at(7, 1, 3, 2) },
+    { type: 'toggle', role: 'state', at: at(1, 1, 3, 2) },
+    { type: 'text', source: 'name', at: at(1, 3, 12, 1) },
   ] } };
   /** Invalid: two parts on one cell, and an at that is text. Neither may reach a style. */
   const CANVAS_BAD = { root: { type: 'canvas', children: [
@@ -1068,7 +1075,7 @@ async function runOn(b, port) {
     { type: 'value', role: 'power', at: { x: '1; background:url(/probe)', y: 5, w: 2, h: 2 } },
   ] } };
   const CANVAS_CONFIG = { type: 'custom:ha-device-dashboard', show_rooms: false, design: 'cv',
-    designs: { cv: CANVAS, cv_bad: CANVAS_BAD }, device_styles: { spare: { design: 'cv_bad' } } };
+    designs: { cv: CANVAS, cv_bad: CANVAS_BAD, cv_order: CANVAS_ORDER }, device_styles: { spare: { design: 'cv_bad' }, ren: { design: 'cv_order' } } };
   const pC = await mount(CANVAS_CONFIG);
   await againstBaseline(pC, 'canvas');
   const cvInfo = () => J(pC, `(() => {
@@ -1084,6 +1091,7 @@ async function runOn(b, port) {
       const each = t.querySelector('.dz-cv-each');
       out[k] = {
         designed: t.classList.contains('tile--designed'),
+        tileH: R(t).h,
         grid: grid && { ...R(grid), p: grid.dataset.p, rows: getComputedStyle(grid).gridTemplateRows.split(' ').length },
         canvas: !!t.querySelector('.dz-canvas'),
         styles: items.map(i => i.getAttribute('style')),
@@ -1105,17 +1113,19 @@ async function runOn(b, port) {
   const near = (a, b, d = 1) => Math.abs(a - b) <= d;
   check('canvas: every device draws it on the canvas grid, carrying the root path; the H&T too',
     ['pm1', 'pm2', 'dim', 'i4', 'ht'].every(k => cv[k]?.designed && cv[k].canvas && cv[k].grid?.p === 'root'), JSON.stringify(Object.fromEntries(Object.entries(cv).map(([k, v]) => [k, v && [v.designed, v.grid?.p]]))));
-  check('canvas: 13 rows, the lowest row in the design, on every device',
-    ['pm1', 'pm2', 'dim', 'i4', 'ht'].every(k => cv[k].grid.rows === 13), JSON.stringify(['pm1', 'i4', 'ht'].map(k => cv[k].grid.rows)));
+  check('canvas: 15 rows, the lowest row in the design, on every device',
+    ['pm1', 'pm2', 'dim', 'i4', 'ht'].every(k => cv[k].grid.rows === 15), JSON.stringify(['pm1', 'i4', 'ht'].map(k => cv[k].grid.rows)));
   check('canvas: the same height on a device with a power reading (1PM) and without (i4, H&T), within 1 px',
     near(cv.pm1.grid.h, cv.i4.grid.h) && near(cv.pm1.grid.h, cv.ht.grid.h) && near(cv.pm1.grid.h, cv.pm2.grid.h) && near(cv.pm1.grid.h, cv.dim.grid.h),
     JSON.stringify(['pm1', 'pm2', 'dim', 'i4', 'ht'].map(k => cv[k].grid.h)));
+  check('canvas: …and the tiles are the same height too, within 1 px',
+    ['pm2', 'dim', 'i4', 'ht'].every(k => near(cv.pm1.tileH, cv[k].tileH)), JSON.stringify(['pm1', 'pm2', 'dim', 'i4', 'ht'].map(k => cv[k].tileH)));
   check('canvas: a part the device cannot draw leaves its cells empty and nothing else moves',
     !cv.ht.toggle && !cv.ht.slider && !cv.ht.value && !cv.ht.bar && !cv.i4.toggle && !cv.i4.value
     && ['root.children.0', 'root.children.4'].every(p => JSON.stringify(cv.ht.rel[p]) === JSON.stringify(cv.pm1.rel[p]) && JSON.stringify(cv.i4.rel[p]) === JSON.stringify(cv.pm1.rel[p])),
     JSON.stringify({ pm1: cv.pm1.rel, ht: cv.ht.rel, i4: cv.i4.rel }));
   check('canvas: every item is placed by grid-column / grid-row alone, as whole numbers',
-    cv.pm1.styles.length === 8 && cv.dim.styles.length === 9 && [cv.pm1, cv.ht, cv.i4].every(t => t.styles.every(s => /^grid-column: ?\d+ \/ span \d+; ?grid-row: ?\d+ \/ span \d+;?$/.test(s ?? ''))), JSON.stringify(cv.pm1.styles));
+    cv.pm1.styles.length === 9 && cv.dim.styles.length === 10 && [cv.pm1, cv.ht, cv.i4].every(t => t.styles.every(s => /^grid-column: ?\d+ \/ span \d+; ?grid-row: ?\d+ \/ span \d+;?$/.test(s ?? ''))), JSON.stringify(cv.pm1.styles));
   check('canvas: a Per channel block is one box: 1 repeat on a 1PM, 2 on a 2PM, 4 on an i4, none on an H&T',
     [cv.pm1, cv.pm2, cv.i4].every(t => t.eachCount === 1) && cv.pm1.each.reps.length === 1 && cv.pm2.each.reps.length === 2 && cv.i4.each.reps.length === 4
     && cv.ht.eachCount === 0, JSON.stringify([cv.pm1.each, cv.pm2.each, cv.i4.each]));
@@ -1142,7 +1152,7 @@ async function runOn(b, port) {
     const cell = pm1.grid.w / 12;
     check(`canvas at ${w} px: the tile is ${w} px; a 2×2 box is square and a 12-wide part spans the canvas (±1 px)`,
       near(tileW, Number(w)) && near(pm1.icon.item.w, pm1.icon.item.h) && near(pm1.icon.item.w, 2 * cell) && near(dim.slider.item.w, pm1.grid.w)
-      && near(pm1.bar.item.w, pm1.grid.w) && near(pm1.grid.h, 13 * cell, 1.5),
+      && near(pm1.bar.item.w, pm1.grid.w) && near(pm1.grid.h, 15 * cell, 1.5),
       JSON.stringify({ tileW, grid: pm1.grid, icon: pm1.icon.item, slider: dim.slider.item, cell }));
     check(`canvas at ${w} px: text is one line at about 60 % of its box, never under 10 px`,
       pm1.textFont >= 10 && (pm1.textFont === 10 ? 0.6 * pm1.text.item.ch <= 10.5 : near(pm1.textFont, 0.6 * pm1.text.item.ch, 0.6)), JSON.stringify({ font: pm1.textFont, text: pm1.text }));
@@ -1155,8 +1165,9 @@ async function runOn(b, port) {
       JSON.stringify(pm1.toggle));
     check(`canvas at ${w} px: the slider is as wide as its box`, near(dim.slider.w, dim.slider.item.cw, 1.5), JSON.stringify(dim.slider));
   }
-  check('canvas: a control placed on the canvas has no 40 px minimum — at 150 px the switch\'s box is under 40 px high',
-    widths[150].pm1.ctl.h < 40 && near(widths[150].pm1.ctl.h, widths[150].pm1.toggle.item.ch, 1), JSON.stringify(widths[150].pm1.ctl));
+  check('canvas: a control placed on the canvas has no 40 px minimum — at 150 px its wrapper is the switch\'s own size, under 40 px high',
+    widths[150].pm1.ctl.h < 40 && near(widths[150].pm1.ctl.h, widths[150].pm1.toggle.h, 1) && near(widths[150].pm1.ctl.w, widths[150].pm1.toggle.w, 1),
+    JSON.stringify({ ctl: widths[150].pm1.ctl, toggle: widths[150].pm1.toggle }));
   await pC.close();
 
   // a canvas acts like any designed tile: taps, a slider drag, the tile tap, inert
@@ -1187,10 +1198,43 @@ async function runOn(b, port) {
   await pA.evaluate(`window.__card.updateComplete.then(() => 1)`);
   const cvSheet = await J(pA, `({ dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet') })`);
   check('canvas: tapping its text opens the detail sheet, with no call', cvSheet.dev === 'pm1' && cvSheet.sheet && (await calls(pA)).length === 0, JSON.stringify(cvSheet));
+  // a switch in a 12-wide box: the box's empty part is the tile, the switch is the switch
+  await reset(pA);
+  const wide = await J(pA, `(() => { const t = window.__tile('Eldhús relay'); const item = [...t.querySelectorAll('.dz-cv-toggle')].at(-1);
+    item.scrollIntoView({ block: 'center' }); const b = item.getBoundingClientRect(); const s = item.querySelector('.dz-toggle').getBoundingClientRect();
+    return { edge: { x: b.x + 4, y: b.y + b.height / 2 }, sw: window.__center(item.querySelector('.dz-toggle')), boxW: b.width, swW: s.width, p: item.querySelector('[data-p]')?.dataset.p }; })()`);
+  await click(pA, wide.edge);
+  await pA.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const wideSheet = await J(pA, `({ dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet') })`);
+  check('canvas: a tap on the empty part of a wide switch\'s box opens the detail sheet, with no call',
+    wide.swW < wide.boxW / 2 && wideSheet.dev === 'pm1' && wideSheet.sheet && (await calls(pA)).length === 0, JSON.stringify({ wide, wideSheet }));
+  await reset(pA);
+  await click(pA, wide.sw);
+  c = await calls(pA);
+  check('canvas: a tap on that switch toggles the relay, no sheet', c.length === 1 && c[0].domain === 'switch'
+    && c[0].data.entity_id === 'switch.eldhus_relay_switch_0' && !(await J(pA, `window.__card._detailDevice`)), JSON.stringify(c));
+  await reset(pA);
+  // a canvas listed out of order tabs in reading order, its paths the design's
+  const tabbed = [];
+  await pA.evaluate(`(() => { const t = window.__tile('Herbergi 2PM'); t.scrollIntoView({ block: 'center' }); t.focus(); return 1; })()`);
+  for (let i = 0; i < 2; i++) {
+    await pA.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await pA.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await sleep(80);
+    tabbed.push(await J(pA, `(() => { const a = window.__card.shadowRoot.activeElement; return a ? [a.closest('[data-p]')?.dataset.p ?? null, a.closest('.tile')?.querySelector('[data-d]')?.dataset.d ?? null] : null; })()`));
+  }
+  check('canvas: parts listed out of order are tabbed in reading order, each keeping its own path',
+    JSON.stringify(tabbed) === JSON.stringify([['root.children.1', 'ren'], ['root.children.0', 'ren']]), JSON.stringify(tabbed));
+  const ring = await J(pA, `(() => { const a = window.__card.shadowRoot.activeElement; const cs = getComputedStyle(a);
+    return { visible: a.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset }; })()`);
+  check('canvas: a focused switch on a canvas draws its focus ring inside itself, where no clip can cut it',
+    ring.visible && ring.style === 'solid' && ring.offset === '-2px', JSON.stringify(ring));
   const cvRects = await J(pA, `window.__card.designRects().filter(r => r.deviceId === 'pm1').map(r => r.path)`);
-  check('canvas: designRects lists the canvas as root and each part by its own path',
-    ['root', 'root.children.0', 'root.children.1', 'root.children.3', 'root.children.4', 'root.children.6', 'root.children.7', 'root.children.8', 'root.children.8.children.1']
-      .every(p => cvRects.includes(p)) && cvRects.filter(p => p === 'root').length === 1, JSON.stringify(cvRects));
+  const RECT_PATHS = ['root', 'root.children.0', 'root.children.1', 'root.children.3', 'root.children.4', 'root.children.5', 'root.children.6',
+    'root.children.7', 'root.children.7.children.0', 'root.children.7.children.0.children.1',
+    'root.children.8', 'root.children.8.children.0', 'root.children.8.children.1', 'root.children.9'];
+  check('canvas: designRects lists the canvas as root and each part by its own path, and nothing else',
+    JSON.stringify([...new Set(cvRects)].sort()) === JSON.stringify([...RECT_PATHS].sort()) && cvRects.filter(p => p === 'root').length === 1, JSON.stringify(cvRects));
   await pA.evaluate(`(async () => { window.__card._detailDevice = null; window.__card.inert = true; await window.__card.updateComplete; return 1; })()`);
   await reset(pA);
   await click(pA, await J(pA, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-cv-toggle .dz-toggle'))`));

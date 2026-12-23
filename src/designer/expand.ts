@@ -31,7 +31,8 @@
  *   the lowest row any of its children reaches in the DESIGN (at least
  *   `CANVAS_EMPTY_ROWS`), so a part the device cannot draw leaves its cells empty
  *   and the canvas is the same height on every device. Each child drawn on it
- *   carries a copy of its `at`. An `each` on a canvas is ONE `column` with the
+ *   carries a copy of its `at`, and they are listed in reading order (row, then
+ *   column), whatever order the design lists them in. An `each` on a canvas is ONE `column` with the
  *   block's `at` and `perChannel: true`, holding the per-channel groups (it is
  *   dropped when no group draws); its groups and their parts carry no `at`.
  *
@@ -159,8 +160,8 @@ function matches(when: DesignState['when'], reading: RoleReading, raw: string | 
   return true;
 }
 
-/** The canvas's rows: the lowest row any child's `at` reaches, clamped. */
-function canvasRows(node: DesignNode): number {
+/** The canvas's rows from its design: the lowest row any child's `at` reaches, clamped. */
+function designRows(node: DesignNode): number {
   let rows = CANVAS_EMPTY_ROWS;
   for (const c of node.children ?? []) {
     if (c.at) rows = Math.max(rows, c.at.y + c.at.h - 1);
@@ -184,7 +185,10 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
       d.at = at;
       kids.push(d);
     });
-    out.push({ type: 'canvas', children: kids, style: node.style ?? EMPTY, path, rows: canvasRows(node) });
+    // Drawn in reading order (row, then column), so focus and a screen reader go
+    // the way the eye does; every path stays the design's own index.
+    kids.sort((a, b) => a.at!.y - b.at!.y || a.at!.x - b.at!.x);
+    out.push({ type: 'canvas', children: kids, style: node.style ?? EMPTY, path, rows: designRows(node) });
     return;
   }
   if (node.type === 'each') {

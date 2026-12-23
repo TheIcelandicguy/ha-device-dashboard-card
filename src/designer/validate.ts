@@ -223,7 +223,8 @@ export function validateDesign(raw: unknown):
     } else if (isContainer) {
       if (!Array.isArray(n.children) || n.children.length === 0) err(`${path}.children`, `${type} needs a non-empty children list`);
     } else if (n.children !== undefined) {
-      err(`${path}.children`, `${type} cannot have children; only row, column, grid, each and canvas can`);
+      // Only a root may be a canvas, so below the root the message reads as it always has.
+      err(`${path}.children`, `${type} cannot have children; only row, column, grid${path === 'root' ? ', each and canvas' : ' and each'} can`);
     }
     if (parent === 'canvas') {
       if (type === 'spacer') err(path, 'a spacer cannot go on a canvas; an empty cell is the space');

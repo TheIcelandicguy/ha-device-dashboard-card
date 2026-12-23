@@ -133,13 +133,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   block, as HA does: an unknown element is inline and no container query can
   measure it), order and overflow, Favourites and a glance view unchanged, a
   400 px compact tile, and the offline dimming under a text-coloured background;
-  then a canvas design on the fleet — the same grid height on devices with and
-  without a power reading, holes where a part does not draw, a Per channel box
+  then a canvas design on the fleet — the same grid and tile height on devices
+  with and without a power reading, holes where a part does not draw, a Per channel box
   with 1, 2 and 4 equal repeats, an invalid canvas's error tile with no `url(` in
   any style, and at 150, 280 and 400 px tile widths square cells, a 12-wide part
   across the canvas, text at 60 % of its box (10 px floor), the icon, bar, switch
-  and slider filling theirs, a switch box under 40 px at 150 px; then a tap, a
-  slider drag, the detail sheet and an inert card, on canvas tiles.
+  and slider filling theirs, a switch's wrapper its own size, under 40 px at
+  150 px; then a tap, a slider drag, the detail sheet, a tap beside the switch in
+  a 12-wide box opening the sheet and one on it toggling, a canvas listed out of
+  order tabbed in reading order (paths unchanged) with the focus ring drawn
+  inside, `designRects` giving exactly the design's paths, and an inert card, on
+  canvas tiles.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -363,8 +367,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `at` and no other node with one, no `spacer` on it, and one pass per canvas
     naming each child that shares a cell with an earlier one. `CANVAS_COLUMNS` 12,
     `CANVAS_MAX_ROWS` 48, `CANVAS_EMPTY_ROWS` 4; `atInBounds(at)` and
-    `atOverlap(a, b)` are exported for the designer. An unknown type's message
-    offers `canvas` at the root only, so a message below the root reads as before.
+    `atOverlap(a, b)` are exported for the designer. An unknown type's message,
+    and a leaf's "cannot have children", offer `canvas` at the root only, so a
+    message below the root reads as before.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
@@ -373,7 +378,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
     reaches (at least 4), so a part a device lacks leaves its cells empty and the
-    height holds; each child drawn on it carries a copy of its `at`, and an `each`
+    height holds; its children are drawn in reading order (row, then column,
+    whatever order the design lists them in; paths stay the design's), each with a
+    copy of its `at`, and an `each`
     on it is one `column` with the block's `at` and `perChannel: true` holding the
     repeats (none drawn: no box).
   - `render.ts` — the only Lit code: `renderDesign`, `renderDesignError`. Reads no
@@ -397,7 +404,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     again, 1 for anything not a number — with `canvasRows` the same for `rows`. The
     part inside keeps its own element and `data-p`; the canvas CSS makes it fill
     the box (text `max(10px, 60cqh)`, controls without `.dz-ctl`'s 40 px minimum;
-    inside a container on the canvas everything is as anywhere else).
+    inside a container on the canvas everything is as anywhere else). A toggle's
+    `.dz-ctl` stays the switch's own size, centred — it stops pointer events, so a
+    box-sized one would swallow the tile tap — and a slider's runs the box's length
+    (`dz-cv-vert`: its height). Focus rings in a canvas are inset (`outline-offset:
+    -2px`), so the box's clip never cuts them.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
     element's style (`--sc-tile-bg`; `--sc-accent` + `--sc-graph-line`, and
     `--sc-accent-glow` for a 6-digit hex only; `--tile-radius`, `padding`,

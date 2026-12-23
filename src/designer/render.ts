@@ -247,7 +247,9 @@ function drawBar(n: DrawNode): TemplateResult {
 /** One part on a canvas: an item placed on the grid, the part filling it. */
 function drawPlaced(n: DrawNode, a: DesignActions): TemplateResult {
   const kind = n.perChannel ? 'dz-cv-each' : has(CV_CLASS, n.type) ? CV_CLASS[n.type as keyof typeof CV_CLASS] : '';
-  return html`<div class="dz-cv-item ${kind}" style=${styleMap(canvasPlacement(n.at))}>${n.perChannel
+  // A vertical slider's control runs the box's height instead of its width.
+  const vert = n.type === 'slider' && n.orientation === 'vertical' ? ' dz-cv-vert' : '';
+  return html`<div class="dz-cv-item ${kind}${vert}" style=${styleMap(canvasPlacement(n.at))}>${n.perChannel
     ? (n.children ?? []).map((c) => drawNode(c, a)) : drawNode(n, a)}</div>`;
 }
 
