@@ -26,7 +26,7 @@ import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, atInBounds, atOverlap, validateDesign 
 import { nodeAt, removeNode, uiReason, type EditResult } from './model';
 import {
   PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove,
-  type MoveButton, type MoveDir, type OutlineRow,
+  type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
 
@@ -157,11 +157,11 @@ export function readingOrder(design: TileDesign | undefined): string[] {
 
 /** The outline of a canvas design: Tile, then its parts in reading order, each
  *  container's inside as the outline has always shown it. */
-export function canvasOutline(design: TileDesign | undefined): OutlineRow[] {
+export function canvasOutline(design: TileDesign | undefined, names?: EntityNames): OutlineRow[] {
   if (!isCanvas(design)) return [];
   const out: OutlineRow[] = [{ path: ROOT, depth: 0, label: 'Tile', container: true }];
   const walk = (node: DesignNode, path: string, depth: number): void => {
-    out.push({ path, depth, label: nodeLabel(node), container: isContainer(node) });
+    out.push({ path, depth, label: nodeLabel(node, names), container: isContainer(node) });
     if (isContainer(node)) (node.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`, depth + 1));
   };
   for (const p of readingOrder(design)) walk(nodeAt(design!, p)!, p, 1);
@@ -308,9 +308,9 @@ const CELL_DIRS: ReadonlyArray<{ dir: CanvasDir; glyph: string }> = [
  * container sits on it. Each is disabled with `canvasPartMove`'s reason when it
  * refuses — the same function the keys call.
  */
-export function canvasMoveButtons(design: TileDesign | undefined, path: string): CanvasMoveButton[] {
+export function canvasMoveButtons(design: TileDesign | undefined, path: string, names?: EntityNames): CanvasMoveButton[] {
   if (!design || !isCanvas(design) || parentOf(path) === undefined || !nodeAt(design, path)) return [];
-  const label = nodeLabel(nodeAt(design, path));
+  const label = nodeLabel(nodeAt(design, path), names);
   if (onCanvas(design, path)) {
     return CELL_DIRS.map(({ dir, glyph }) => {
       const r = nudge(design, path, dir);
@@ -320,7 +320,7 @@ export function canvasMoveButtons(design: TileDesign | undefined, path: string):
     });
   }
   const parent = parentOf(path)!;
-  return moveButtons(design, path).map((b): CanvasMoveButton => {
+  return moveButtons(design, path, names).map((b): CanvasMoveButton => {
     if (b.dir !== 'out' || parentOf(parent) !== ROOT) return b;
     const r = canvasPartMove(design, path, 'out');
     const name = `Move ${label} out of ${nodeLabel(nodeAt(design, parent))}`;
@@ -362,9 +362,9 @@ export function canvasDelete(design: TileDesign, path: string): EditResult {
 }
 
 /** The selected row's Remove and the settings' Remove part on a canvas design. */
-export function canvasRemoveButton(design: TileDesign | undefined, path: string): { name: string; disabled: boolean; reason?: string } | undefined {
+export function canvasRemoveButton(design: TileDesign | undefined, path: string, names?: EntityNames): { name: string; disabled: boolean; reason?: string } | undefined {
   if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return undefined;
-  const name = `Remove ${nodeLabel(nodeAt(design, path))}`;
+  const name = `Remove ${nodeLabel(nodeAt(design, path), names)}`;
   const r = canvasDelete(design, path);
   return 'reason' in r ? { name, disabled: true, reason: r.reason } : { name, disabled: false };
 }

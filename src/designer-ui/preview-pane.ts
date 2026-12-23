@@ -11,7 +11,9 @@
  * column is drawn on two columns, on the first device only, among the others'
  * one-column tiles (see `previewConfig`), and a plain caption above the card names
  * that device (`previewSpanNote`): the card orders the tiles itself, so the wide
- * one is not always drawn first. It is handed the new
+ * one is not always drawn first. A design that reads a device's own sensors by
+ * id (`designOwner`) is drawn on that device alone, pins aside, with a caption
+ * saying so: on any other device it would show that device's readings. It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *
@@ -56,7 +58,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { benchConfig, previewConfig, previewSpanNote } from './bench-model';
+import { benchConfig, designOwner, previewConfig, previewSpanNote } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
@@ -96,6 +98,8 @@ export class HddDzPreview extends LitElement {
   private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _shown: HADevice[] = [];
+  /** The device a design reading entities by id belongs to: the only one shown. */
+  private _owner?: HADevice;
   private _seenDesignId?: string;
 
   disconnectedCallback(): void {
@@ -119,6 +123,10 @@ export class HddDzPreview extends LitElement {
     // Already of the design's kinds (by the editor's override too): no type filter
     // here. Read on every push: which device is online is in the states.
     this._shown = pickPreviewDevices(this._kindDevices, (this.hass?.states ?? {}) as States, [], this._pinned, PREVIEW_MAX);
+    // A design that reads a device's own sensors by id is shown on that device
+    // alone: on any other it would show that device's readings.
+    this._owner = designOwner(this.design, this._fc.devices(this.hass, this.config));
+    if (this._owner) this._shown = [this._owner];
   }
 
   protected updated(): void {
@@ -278,6 +286,7 @@ export class HddDzPreview extends LitElement {
             <p class="sr" id="dz-prev-desc">The design on ${names}.${this._live ? ''
               : ' The preview cannot be read by a screen reader; the outline lists the design\'s parts.'}</p>
             ${wide ? html`<p class="note prev-wide">${wide}</p>` : nothing}
+            ${this._owner ? html`<p class="note prev-tied">Shown on ${this._owner.name} only: this design reads its own sensors.</p>` : nothing}
             <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>
             ${isCanvas(this.design) && this._shown.length ? html`
               <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${this._shown[0].name} on a narrow tile (${NARROW_TILE} px), as a wall panel shows it.</p>

@@ -262,7 +262,7 @@ export const workbenchStyles = css`
   ul { list-style: none; margin: 0; padding: 0; }
   .palette li + li { margin-top: 4px; }
   .part { width: 100%; text-align: left; touch-action: none; cursor: grab; user-select: none; }
-  .palette-note, .empty-group { margin: 4px 0 6px; }
+  .palette-note, .empty-group, .sensors-hint { margin: 4px 0 6px; }
   /* Held (the phone layout's hold completed) or being dragged. */
   .part.held { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.5); color: var(--teal); }
 

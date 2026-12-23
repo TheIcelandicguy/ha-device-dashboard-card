@@ -23,6 +23,11 @@
  * a natural range, an icon per role an icon can show and a Label (a badge with
  * its own text); the switch, the input button and a slider per slider role.
  *
+ * Below those, "This device's sensors": the chosen device's own sensors that no
+ * role reads (`deviceSensors`), each a value bound to that entity
+ * (`sensorPart`). A design holding one reads that device's entities by id, so it
+ * fits that device only; the workbench says so (`tiedNote`).
+ *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
 import type {
@@ -30,7 +35,8 @@ import type {
   HADeviceDashboardConfig, TileDesign,
 } from '../types';
 import type { States } from '../channels';
-import { nameWords } from '../helpers';
+import { entityLabel, nameWords } from '../helpers';
+import { isOwn } from '../attention';
 import { resolveRoles } from '../designer/roles';
 import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
 
@@ -46,7 +52,8 @@ export interface AvailableRoles {
 export interface PaletteItem {
   id: string;
   label: string;
-  group: 'layout' | 'show' | 'control';
+  /** `sensor`: one of the chosen device's own sensors (`sensorItems`). */
+  group: 'layout' | 'show' | 'control' | 'sensor';
   node: DesignNode;
 }
 
@@ -220,6 +227,89 @@ export function starterCanvas(roles: AvailableRoles): DesignNode {
   if (has(roles, 'brightness')) { children.push({ type: 'slider', role: 'brightness', at: { x: 1, y: row, w: 12, h: 2 } }); row += 2; }
   if (has(roles, 'power')) children.push({ type: 'value', role: 'power', at: { x: 1, y: row, w: 5, h: 1 } });
   return { type: 'canvas', children };
+}
+
+// ── the chosen device's own sensors ─────────────────────────────────────────
+
+/** One of a device's own sensors no role reads, as Parts lists it. */
+export interface DeviceSensor {
+  entityId: string;
+  /** Its name under the device (`entityLabel`): "CPU load" on "Borðtölva". */
+  label: string;
+  /** It has an `entity_category` (diagnostic or config): listed after the rest. */
+  diagnostic: boolean;
+}
+
+type SensorHass = { states?: States; entities?: Record<string, { entity_category?: string | null } | undefined> };
+
+/** A state a value can show: there, and not `unavailable` or `unknown`. */
+const hasReading = (s: States[string] | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
+
+/** Every entity a role resolves to on this device — its device roles and every
+ *  channel's (a relay's per-channel power and energy sensors included). */
+export function boundEntityIds(device: HADevice | undefined, hass: { states?: States } | undefined, config: HADeviceDashboardConfig | undefined): Set<string> {
+  const out = new Set<string>();
+  if (!device) return out;
+  const r = resolveRoles(device, (hass?.states ?? {}) as States, config ?? ({} as HADeviceDashboardConfig));
+  for (const b of Object.values(r.device)) if (b?.entityId) out.add(b.entityId);
+  for (const ch of r.channels) for (const b of Object.values(ch)) if (b?.entityId) out.add(b.entityId);
+  return out;
+}
+
+/**
+ * The device's own `sensor` / `binary_sensor` entities that have a reading and
+ * that no role reads (`bound`), named by `entityLabel` (the device's name taken
+ * off the front), primary ones before diagnostic ones, each by label. A borrowed
+ * entity is not the device's own. Empty for no device.
+ */
+export function deviceSensors(device: HADevice | undefined, hass: SensorHass | undefined, bound: ReadonlySet<string>): DeviceSensor[] {
+  if (!device) return [];
+  const states = (hass?.states ?? {}) as States;
+  const seen = new Set<string>();
+  const out: DeviceSensor[] = [];
+  for (const e of device.entities ?? []) {
+    const id = e.entity_id;
+    if ((e.domain !== 'sensor' && e.domain !== 'binary_sensor') || !isOwn(e) || seen.has(id) || bound?.has(id)) continue;
+    const s = states[id];
+    if (!hasReading(s)) continue;
+    seen.add(id);
+    const label = entityLabel(s?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id);
+    out.push({ entityId: id, label, diagnostic: !!(e.entity_category ?? hass?.entities?.[id]?.entity_category) });
+  }
+  return out.sort((a, b) => Number(a.diagnostic) - Number(b.diagnostic) || a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1));
+}
+
+/** The part a sensor adds: a value reading that entity, and nothing else. */
+export function sensorPart(entityId: string): DesignNode {
+  return { type: 'value', entity: entityId };
+}
+
+/** Parts items for the sensors, in their order. Fresh nodes each call. */
+export function sensorItems(sensors: readonly DeviceSensor[]): PaletteItem[] {
+  return (sensors ?? []).map(s => ({ id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+}
+
+/** For each entity, the device it is an own entity of; absent when none is. */
+export function entityOwners(ids: readonly string[], devices: readonly HADevice[]): Map<string, HADevice> {
+  const want = new Set(ids ?? []);
+  const out = new Map<string, HADevice>();
+  for (const d of devices ?? []) {
+    for (const e of d.entities ?? []) {
+      if (want.has(e.entity_id) && isOwn(e) && !out.has(e.entity_id)) out.set(e.entity_id, d);
+    }
+  }
+  return out;
+}
+
+/** What the outline and the announcements call each entity: its name under the
+ *  device that owns it (`entityLabel`), or its id when no device has it and no
+ *  state names it. In the order given. */
+export function entityNames(ids: readonly string[], hass: { states?: States } | undefined, devices: readonly HADevice[]): Map<string, string> {
+  const owners = entityOwners(ids, devices);
+  const states = (hass?.states ?? {}) as States;
+  const out = new Map<string, string>();
+  for (const id of ids ?? []) out.set(id, entityLabel(states[id]?.attributes?.friendly_name, owners.get(id)?.name, id));
+  return out;
 }
 
 /** The characters of the suffix an id gets while the account is unread. */

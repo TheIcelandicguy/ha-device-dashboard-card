@@ -28,14 +28,19 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type {
-  ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
+  ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADevice, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
 import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
-import { BARS, ICONS, SLIDERS, type AvailableRoles } from './palette';
+import { BARS, ICONS, SLIDERS, entityOwners, type AvailableRoles, type DeviceSensor } from './palette';
 import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
 
 type Config = HADeviceDashboardConfig;
+
+/** What a part bound to a fixed entity is called after: entity id → its name
+ *  under its device ("CPU load"), from `entityNames`. Without one such a part is
+ *  "Value" / "Bar", as before. */
+export type EntityNames = ReadonlyMap<string, string>;
 
 /** The `designs` key the draft goes under in the workbench's own card config. */
 export const DRAFT_ID = '__draft';
@@ -340,9 +345,9 @@ const MOVE_DIRS: ReadonlyArray<{ dir: MoveDir; glyph: string }> = [
  * tile itself or a path the design does not have. Out names the container the
  * part is in; In the one it would land in (just "in" when there is none).
  */
-export function moveButtons(design: TileDesign | undefined, path: string): MoveButton[] {
+export function moveButtons(design: TileDesign | undefined, path: string, names?: EntityNames): MoveButton[] {
   if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return [];
-  const label = nodeLabel(nodeAt(design, path));
+  const label = nodeLabel(nodeAt(design, path), names);
   return MOVE_DIRS.map(({ dir, glyph }) => {
     const r = partMove(design, path, dir);
     let name = `Move ${label} ${dir}`;
@@ -356,24 +361,25 @@ export function moveButtons(design: TileDesign | undefined, path: string): MoveB
 /** The selected outline row's Remove button and the Settings' "Remove part":
  *  what Delete does (`deletePart`), disabled with its reason where that is
  *  refused. Undefined for the tile itself or a path the design does not have. */
-export function removeButton(design: TileDesign | undefined, path: string): { name: string; disabled: boolean; reason?: string } | undefined {
+export function removeButton(design: TileDesign | undefined, path: string, names?: EntityNames): { name: string; disabled: boolean; reason?: string } | undefined {
   if (!design || parentOf(path) === undefined || !nodeAt(design, path)) return undefined;
-  const name = `Remove ${nodeLabel(nodeAt(design, path))}`;
+  const name = `Remove ${nodeLabel(nodeAt(design, path), names)}`;
   const r = deletePart(design, path);
   return 'reason' in r ? { name, disabled: true, reason: r.reason } : { name, disabled: false };
 }
 
 // ── what an edit says ───────────────────────────────────────────────────────
 
-/** The polite status after a part was added: "Room added to Row". */
-export function addedText(design: TileDesign, path: string): string {
-  return `${nodeLabel(nodeAt(design, path))} added to ${containerName(design, parentOf(path))}`;
+/** The polite status after a part was added: "Room added to Row", "CPU load
+ *  value added to Row". */
+export function addedText(design: TileDesign, path: string, names?: EntityNames): string {
+  return `${nodeLabel(nodeAt(design, path), names)} added to ${containerName(design, parentOf(path))}`;
 }
 
 /** The polite status after a part was removed: "Room removed". `before` is the
  *  design it was removed from. */
-export function removedText(before: TileDesign, path: string): string {
-  return `${nodeLabel(nodeAt(before, path)) || 'Part'} removed`;
+export function removedText(before: TileDesign, path: string, names?: EntityNames): string {
+  return `${nodeLabel(nodeAt(before, path), names) || 'Part'} removed`;
 }
 
 /**
@@ -475,9 +481,11 @@ const SOURCE_LABELS = { name: 'Name', area: 'Room', model: 'Model' } as const;
 /** The most characters of a label's own text the outline and breadcrumb show. */
 const BADGE_LABEL_MAX = 20;
 
-/** What the outline and breadcrumb call a node. */
-export function nodeLabel(node: DesignNode | undefined): string {
+/** What the outline and breadcrumb call a node. A value or bar reading a fixed
+ *  entity goes by that entity's name, when `names` has it: "CPU load value". */
+export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): string {
   if (!node) return '';
+  const named = node.entity !== undefined && node.role === undefined ? names?.get(node.entity) : undefined;
   const ch = node.channel ? ` ${node.channel}` : '';
   switch (node.type) {
     case 'row': return 'Row';
@@ -491,14 +499,14 @@ export function nodeLabel(node: DesignNode | undefined): string {
       const t = String(node.text ?? '');
       return `Text “${t.length > 18 ? `${t.slice(0, 17)}…` : t}”`;
     }
-    case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : 'Value';
+    case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : named ? `${named} value` : 'Value';
     case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
     case 'slider': {
       const named = SLIDERS.find(sl => sl.role === node.role);
       return named ? `${named.label}${ch}` : 'Slider';
     }
     case 'bar': {
-      if (!node.role) return 'Bar';
+      if (!node.role) return named ? `${named} bar` : 'Bar';
       return `${BARS.find(b => b.role === node.role)?.label ?? `${roleLabel(node.role)} bar`}${ch}`;
     }
     case 'icon': {
@@ -518,10 +526,10 @@ export function nodeLabel(node: DesignNode | undefined): string {
 export interface OutlineRow { path: string; depth: number; label: string; container: boolean }
 
 /** Every node, depth-first in design order; the root is "Tile". */
-export function outlineOf(design: TileDesign | undefined): OutlineRow[] {
+export function outlineOf(design: TileDesign | undefined, names?: EntityNames): OutlineRow[] {
   const out: OutlineRow[] = [];
   const walk = (node: DesignNode, path: string, depth: number): void => {
-    out.push({ path, depth, label: depth === 0 ? 'Tile' : nodeLabel(node), container: isContainer(node) });
+    out.push({ path, depth, label: depth === 0 ? 'Tile' : nodeLabel(node, names), container: isContainer(node) });
     if (isContainer(node)) (node.children ?? []).forEach((c, i) => walk(c, child(path, i), depth + 1));
   };
   if (design?.root) walk(design.root, 'root', 0);
@@ -530,20 +538,20 @@ export function outlineOf(design: TileDesign | undefined): OutlineRow[] {
 
 /** The node at `path` and its ancestors, root first ("Tile › Row › Value");
  *  empty when the path is not in the design. */
-export function crumbsOf(design: TileDesign | undefined, path: string): Array<{ path: string; label: string }> {
+export function crumbsOf(design: TileDesign | undefined, path: string, names?: EntityNames): Array<{ path: string; label: string }> {
   if (!design || !nodeAt(design, path)) return [];
   const chain: string[] = [];
   for (let p: string | undefined = path; p !== undefined; p = parentOf(p)) chain.unshift(p);
-  return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p)) }));
+  return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p), names) }));
 }
 
 /** The breadcrumb the workbench shows: the selection's crumbs, or — with
  *  nothing selected, which shows the Tile settings — the one crumb "Tile" with
  *  no path. Never empty while a design is open, so the crumb a person pressed
  *  is still there (and keeps focus) after it clears the selection. */
-export function breadcrumb(design: TileDesign | undefined, selected: string | undefined): Array<{ path: string; label: string }> {
+export function breadcrumb(design: TileDesign | undefined, selected: string | undefined, names?: EntityNames): Array<{ path: string; label: string }> {
   if (!design) return [];
-  const crumbs = selected ? crumbsOf(design, selected) : [];
+  const crumbs = selected ? crumbsOf(design, selected, names) : [];
   return crumbs.length ? crumbs : [{ path: '', label: 'Tile' }];
 }
 
@@ -876,6 +884,90 @@ export function missingLine(design: TileDesign | undefined, roles: ResolvedRoles
   if (readings.length) lacks.push(`${orList(readings)} reading`);
   const left = [...new Set(parts.map(p => p.label))];
   return `${deviceName || 'This device'} has no ${lacks.join(' and no ')}, so the card leaves out: ${left.join(', ')}.`;
+}
+
+// ── parts that read a fixed entity ──────────────────────────────────────────
+
+/** Every `entity` the design names, in tree order, once each — the parts that
+ *  read a sensor by id rather than by role. A canvas's parts included. */
+export function fixedEntities(design: TileDesign | undefined): string[] {
+  const out: string[] = [];
+  const walk = (node: DesignNode | undefined): void => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.entity === 'string' && !out.includes(node.entity)) out.push(node.entity);
+    for (const c of node.children ?? []) walk(c);
+  };
+  walk(design?.root);
+  return out;
+}
+
+/** The device the design's fixed entities belong to: the owner of the first
+ *  one a device has (`entityOwners`), or undefined. */
+export function designOwner<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): D | undefined {
+  const ids = fixedEntities(design);
+  if (!ids.length) return undefined;
+  const owners = entityOwners(ids, devices);
+  for (const id of ids) { const d = owners.get(id); if (d) return d as D; }
+  return undefined;
+}
+
+/** The line under the workbench tile (and above Use on's choices) for a design
+ *  that reads entities by id: it fits the device they belong to only. Undefined
+ *  for a design with none. */
+export function tiedNote(design: TileDesign | undefined, ownerName: string | undefined): string | undefined {
+  if (!fixedEntities(design).length) return undefined;
+  return ownerName
+    ? `This design reads ${ownerName}'s own sensors, so it fits that device only.`
+    : 'This design reads sensors by name, so it fits one device only.';
+}
+
+/**
+ * The line under the workbench tile when the device on it is not the one a
+ * part's entity belongs to: "CPU load value reads a sensor of Borðtölva." — one
+ * sentence per owner, in design order; for an entity no device has, that it is
+ * not this device's. The card still draws such a part (it reads the entity
+ * wherever the tile is), so this is said, not refused. Undefined with no device
+ * or nothing foreign.
+ */
+export function foreignSensorNote(design: TileDesign | undefined, device: { name: string; entities?: ReadonlyArray<{ entity_id: string }> } | undefined,
+  owners: ReadonlyMap<string, { name: string }>, names?: EntityNames): string | undefined {
+  if (!design?.root || !device) return undefined;
+  const own = new Set((device.entities ?? []).map(e => e.entity_id));
+  const byOwner = new Map<string, string[]>();
+  const walk = (node: DesignNode | undefined): void => {
+    if (!node || typeof node !== 'object') return;
+    if (typeof node.entity === 'string' && !own.has(node.entity)) {
+      const key = owners.get(node.entity)?.name ?? '';
+      const label = nodeLabel(node, names);
+      const list = byOwner.get(key) ?? [];
+      if (!list.includes(label)) list.push(label);
+      byOwner.set(key, list);
+    }
+    for (const c of node.children ?? []) walk(c);
+  };
+  walk(design.root);
+  if (!byOwner.size) return undefined;
+  const and = (xs: string[]): string => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0]);
+  return [...byOwner].map(([owner, labels]) => {
+    const verb = labels.length > 1 ? 'read sensors' : 'reads a sensor';
+    return owner ? `${and(labels)} ${verb} of ${owner}.` : `${and(labels)} ${verb} that ${labels.length > 1 ? 'are' : 'is'} not ${device.name}'s.`;
+  }).join(' ');
+}
+
+/** What a fixed-entity value's or bar's Reads offers: the device's sensors, and
+ *  the part's own entity, by id, when it is not one of them (gone, or another
+ *  device's), so the choice shows what is set and can be swapped. */
+export function readsChoices(sensors: readonly DeviceSensor[], current: string): Array<{ value: string; label: string }> {
+  const out = (sensors ?? []).map(s => ({ value: s.entityId, label: s.label }));
+  if (current && !out.some(o => o.value === current)) out.push({ value: current, label: current });
+  return out;
+}
+
+/** The settings line for a fixed-entity part inside a Per channel block: each
+ *  repeat reads the same entity. Undefined elsewhere. */
+export function readsNote(node: DesignNode | undefined, inEach: boolean): string | undefined {
+  return inEach && node && node.entity !== undefined && node.role === undefined
+    ? 'Every channel shows this same reading: a sensor has no channel.' : undefined;
 }
 
 // ── the workbench's card ────────────────────────────────────────────────────
