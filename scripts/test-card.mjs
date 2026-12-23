@@ -6840,27 +6840,59 @@ try {
     const dup = { ...pc, entities: [E('sensor.bordtolva_hiti_b'), E('sensor.bordtolva_hiti_a'), E('sensor.bordtolva_cpu_load'), E('sensor.bordtolva_ekkert_nafn')] };
     const dupSt = { states: { 'sensor.bordtolva_hiti_a': { state: '40', attributes: fn('Hiti') }, 'sensor.bordtolva_hiti_b': { state: '41', attributes: fn('Hiti') },
       'sensor.bordtolva_cpu_load': { state: '17', attributes: fn('CPU load') }, 'sensor.bordtolva_ekkert_nafn': { state: 'x', attributes: {} } } };
-    eq('two sensors with one label: each gets its object id after it; the others as they are; no name: the object id',
-      upl.deviceSensors(dup, dupSt, new Set()).map(s => s.label), ['bordtolva_ekkert_nafn', 'CPU load', 'Hiti (bordtolva_hiti_a)', 'Hiti (bordtolva_hiti_b)']);
-    eq('sensorLabels: every own sensor\'s name under its device, the twins with their object id',
+    eq('two sensors with one label: each gets what differs in their object ids after it; the others as they are; no name: the object id',
+      upl.deviceSensors(dup, dupSt, new Set()).map(s => s.label), ['bordtolva_ekkert_nafn', 'CPU load', 'Hiti (a)', 'Hiti (b)']);
+    eq('sensorLabels: every own sensor\'s name under its device, the twins with what tells them apart',
       [...upl.sensorLabels(dup, dupSt.states)].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
       [['sensor.bordtolva_cpu_load', 'CPU load'], ['sensor.bordtolva_ekkert_nafn', 'bordtolva_ekkert_nafn'],
-        ['sensor.bordtolva_hiti_a', 'Hiti (bordtolva_hiti_a)'], ['sensor.bordtolva_hiti_b', 'Hiti (bordtolva_hiti_b)']]);
+        ['sensor.bordtolva_hiti_a', 'Hiti (a)'], ['sensor.bordtolva_hiti_b', 'Hiti (b)']]);
     eq('…and no device gives an empty map', upl.sensorLabels(undefined, dupSt.states).size, 0);
     const twinNames = upl.entityNames(['sensor.bordtolva_hiti_a', 'sensor.bordtolva_hiti_b'], dupSt, [dup]);
     eq('entityNames: two sensors with one label are named as Parts names them',
       [...twinNames.values()], upl.deviceSensors(dup, dupSt, new Set()).filter(s => s.label.startsWith('Hiti')).map(s => s.label));
-    eq('…also with only one of them in the design', [...upl.entityNames(['sensor.bordtolva_hiti_b'], dupSt, [dup]).values()], ['Hiti (bordtolva_hiti_b)']);
+    eq('…also with only one of them in the design', [...upl.entityNames(['sensor.bordtolva_hiti_b'], dupSt, [dup]).values()], ['Hiti (b)']);
     const halfGone = { states: { ...dupSt.states, 'sensor.bordtolva_hiti_b': { state: 'unavailable', attributes: fn('Hiti') } } };
     eq('…and while its twin is unavailable: Parts, Reads and the outline keep the name they had',
       [upl.deviceSensors(dup, halfGone, new Set()).find(s => s.entityId === 'sensor.bordtolva_hiti_a')?.label,
         upl.entityNames(['sensor.bordtolva_hiti_a', 'sensor.bordtolva_hiti_b'], halfGone, [dup]).get('sensor.bordtolva_hiti_b')],
-      ['Hiti (bordtolva_hiti_a)', 'Hiti (bordtolva_hiti_b)']);
+      ['Hiti (a)', 'Hiti (b)']);
     const twins = dsn([{ type: 'row', children: [{ type: 'value', entity: 'sensor.bordtolva_hiti_a' }, { type: 'value', entity: 'sensor.bordtolva_hiti_b' }] }]);
     eq('…so the outline, the breadcrumb and what an add says tell them apart',
       [bm.outlineOf(twins, twinNames).map(r => r.label).slice(-2), bm.breadcrumb(twins, 'root.children.0.children.1', twinNames).at(-1).label,
         bm.addedText(twins, 'root.children.0.children.1', twinNames)],
-      [['Hiti (bordtolva_hiti_a) value', 'Hiti (bordtolva_hiti_b) value'], 'Hiti (bordtolva_hiti_b) value', 'Hiti (bordtolva_hiti_b) value added to Row']);
+      [['Hiti (a) value', 'Hiti (b) value'], 'Hiti (b) value', 'Hiti (b) value added to Row']);
+    // Twins told apart by what differs, short.
+    const HEX7 = ['5e0c1a9b7d3f42e8a6c4b2d0f8e6a4c2', '9a7f3e1c5b0d48f6a2e4c6b8d0f2a4e6', '2c4e6a8b0d1f43a5c7e9b1d3f5a7c9e1',
+      'f0e1d2c3b4a5469788a9bacbdcedfe0f', '6b5a4f3e2d1c40b9a8f7e6d5c4b3a291', 'b1c2d3e4f5a6478899aabbccddeeff10', '47e9c1a3b5d7409f2e4c6a8b0d2f4e63'];
+    const nic = { device_id: 'lap', name: 'Fartölva', integration: 'glances', isShelly: false,
+      entities: [...HEX7.map(h => E(`sensor.fartolva_network_${h}`)), E('sensor.fartolva_cpu_load')] };
+    const nicSt = Object.fromEntries([...HEX7.map((h, i) => [`sensor.fartolva_network_${h}`, { state: String(i), attributes: { friendly_name: 'Fartölva vEthernet (Default Switch)' } }]),
+      ['sensor.fartolva_cpu_load', { state: '5', attributes: { friendly_name: 'Fartölva CPU load' } }]]);
+    const nicNames = upl.sensorLabels(nic, nicSt);
+    eq('seven adapters of one name, ids ending in a 32-character hash: each told apart by the last six of its hash behind an ellipsis',
+      HEX7.map(h => nicNames.get(`sensor.fartolva_network_${h}`)),
+      HEX7.map(h => `vEthernet (Default Switch) (…${h.slice(-6)})`));
+    eq('…the one sensor of its name keeps its name alone', nicNames.get('sensor.fartolva_cpu_load'), 'CPU load');
+    const nicHalf = { ...nicSt, [`sensor.fartolva_network_${HEX7[3]}`]: { state: 'unavailable', attributes: { friendly_name: 'Fartölva vEthernet (Default Switch)' } } };
+    eq('…and the names hold while one of them is unavailable (Parts lists six, named as before)',
+      upl.deviceSensors(nic, { states: nicHalf }, new Set()).filter(s => s.label.startsWith('vEthernet')).map(s => s.label).sort(),
+      HEX7.filter((_, i) => i !== 3).map(h => `vEthernet (Default Switch) (…${h.slice(-6)})`).sort());
+    eq('twinSuffixes: short ids read naturally', upl.twinSuffixes(['bordtolva_hiti_a', 'bordtolva_hiti_b']), ['a', 'b']);
+    eq('…a part six long or shorter shown whole', upl.twinSuffixes(['stofa_ljos_loft', 'stofa_ljos_vegg']), ['loft', 'vegg']);
+    eq('…cut by character, mid-word or not', upl.twinSuffixes(['stofa_lampi_inni', 'stofa_lampi_uti']), ['inn', 'ut']);
+    eq('…what all share at the end is taken off too', upl.twinSuffixes(['eldhus_1_hiti', 'eldhus_2_hiti']), ['1', '2']);
+    eq('…one id the start of another: the empty one falls back to the tail of its own id',
+      upl.twinSuffixes(['bordtolva_netkort', 'bordtolva_netkort_2']), ['…etkort', '2']);
+    eq('…two whose tails read the same: the whole group gets a longer tail until all differ',
+      upl.twinSuffixes(['tolva_1_aaa111111', 'tolva_2_bbb111111', 'tolva_3_ccc222222']), ['…a111111', '…b111111', '…c222222']);
+    eq('…one sensor: no suffix', upl.twinSuffixes(['bordtolva_hiti']), ['']);
+    const both = { ...pc, entities: [E('sensor.bordtolva_tengt'), E('binary_sensor.bordtolva_tengt')] };
+    const bothSt = { 'sensor.bordtolva_tengt': { state: '1', attributes: fn('Tengt') }, 'binary_sensor.bordtolva_tengt': { state: 'on', attributes: fn('Tengt') } };
+    eq('…a sensor and a binary_sensor with one object id: told apart by their domains',
+      [...upl.sensorLabels(both, bothSt).values()], ['Tengt (sensor)', 'Tengt (binary_sensor)']);
+    eq('rowSplit: a twin\'s row cut before its bracketed part, which stays in view; none without one',
+      [bm.rowSplit('vEthernet (Default Switch) (…d2f4a8) value'), bm.rowSplit('Hiti (a) value'), bm.rowSplit('CPU load value'), bm.rowSplit('(a) value')],
+      [['vEthernet (Default Switch)', ' (…d2f4a8) value'], ['Hiti', ' (a) value'], undefined, undefined]);
     eq('nodeLabel: a slider still by its kind', [bm.nodeLabel({ type: 'slider', role: 'brightness' }), bm.nodeLabel({ type: 'slider' })], ['Brightness slider', 'Slider']);
     eq('readsNote: a fixed-entity part inside a Per channel block reads the same on every channel; nothing elsewhere',
       [bm.readsNote({ type: 'value', entity: 'sensor.x' }, true), bm.readsNote({ type: 'value', entity: 'sensor.x' }, false), bm.readsNote({ type: 'value', role: 'power' }, true)],
