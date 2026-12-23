@@ -11,6 +11,45 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: several sensors at once, as rows
+
+From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new
+sensor design *Tölvuyfirlit* (the Simple start: the name) on the invented PC
+*Borðtölva*, Parts scrolled to *This device's sensors*, at 1280 × 800 (`{v}`
+empty) and at 412 × 915 (a phone, touch; `-phone`, the Parts tab). The befores
+were captured before the change. The dialog is new, so its pictures have no
+before: at 1280 × 800 with CPU load, Disk use and Memory use ticked
+(`-dialog`), the same on the phone (`-dialog-phone`), and the workbench after
+Add (`-added`).
+
+**What to look at:**
+
+- **Parts.** Under the section's line, before the list, a full-width button
+  **Add several…** (40 px tall on the phone). It shows only when the section
+  lists two or more sensors. Nothing else in Parts moved down but the list.
+- **The dialog** sits over the designer, the page behind dimmed: *Add several
+  sensors*, a line saying each ticked sensor becomes a row, **Select all**,
+  **Clear** and the count at the right ("3 selected"), the section's sensors in
+  its order and with its names (the long object id wraps), and **Cancel** /
+  **Add**. The list scrolls inside the dialog. With nothing ticked, Add is
+  drawn faded and says why when pressed. On the phone it is the screen's width,
+  each row 40 px, Cancel and Add stacked full width.
+- **After Add.** One Column under the name, holding a Row per sensor: the
+  sensor's name as a Label (the pill, grown to the row's width) and its reading.
+  The Column is selected (outline, breadcrumb *Tile › Column*, its settings),
+  under the tile "3 sensors added to the tile" and the line that the design fits
+  Borðtölva only; Preview shows it on Borðtölva alone, as for one sensor.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: This device's sensors starts with its list](images/editor/unreleased-designer-sensor-rows-before.png) | ![After: Add several… above the list](images/editor/unreleased-designer-sensor-rows-after.png) |
+| ![Before on a phone: the sensors in two columns](images/editor/unreleased-designer-sensor-rows-phone-before.png) | ![After on a phone: Add several… full width above them](images/editor/unreleased-designer-sensor-rows-phone-after.png) |
+| | ![The dialog at 1280 × 800: three sensors ticked, 3 selected, Cancel and Add](images/editor/unreleased-designer-sensor-rows-dialog.png) |
+| | ![The dialog on a phone: full width, 40 px rows, Cancel and Add stacked](images/editor/unreleased-designer-sensor-rows-dialog-phone.png) |
+| | ![After Add: a Column of three rows, a label and a reading each, selected, with "3 sensors added to the tile"](images/editor/unreleased-designer-sensor-rows-added.png) |
+
+---
+
 ## Unreleased — the tile designer: twin sensors named short
 
 One pair from `npm run check:designer` (`--twins-shot`), 1280 × 800: a new

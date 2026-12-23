@@ -403,6 +403,41 @@ export const workbenchStyles = css`
   :host([narrow]) .outline .node { min-height: 40px; }
   :host([narrow]) .crumb { min-height: 40px; }
   .tabs { display: flex; background: var(--s1); border-bottom: 1px solid var(--border2); }
+  /* "Add several sensors": a modal dialog above the designer. Its list scrolls
+     inside it; a long object id wraps rather than widening it. On the phone
+     layout it is the screen's width (inside the safe area) with 40 px rows. */
+  .sensors-several { width: 100%; margin: 0 0 6px; text-align: left; }
+  dialog.sensor-rows {
+    background: var(--s1); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 16px;
+    width: min(440px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  }
+  dialog.sensor-rows[open] { display: flex; flex-direction: column; }
+  dialog.sensor-rows::backdrop { background: rgba(0, 0, 0, 0.55); }
+  dialog.sensor-rows h3 { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); margin: 0 0 6px; }
+  dialog.sensor-rows #dz-rows-help { margin: 0 0 10px; }
+  .rows-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .rows-count { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--t2); }
+  .rows-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--border2); border-radius: 4px; background: var(--bg); padding: 4px 0; }
+  .rows-item { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 10px; font-size: 13px; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
+  .rows-item:hover { background: var(--s2); }
+  .rows-item input { accent-color: var(--teal); margin: 0; flex: none; }
+  .rows-item span { min-width: 0; }
+  .rows-why { margin: 8px 0 0; min-height: 1.4em; color: var(--amber); font-size: 12px; }
+  dialog.sensor-rows .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .rows-add[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+  /* On a phone: the screen's width inside the side insets, centred in the
+     height between the top and bottom insets (8 px clear of each), never under
+     the status bar or the home indicator however long the list. */
+  :host([narrow]) dialog.sensor-rows {
+    width: calc(100vw - var(--dz-safe-left, 0px) - var(--dz-safe-right, 0px)); margin: auto var(--dz-safe-right, 0px) auto var(--dz-safe-left, 0px);
+    inset-block: calc(var(--dz-safe-top, 0px) + 8px) calc(var(--dz-safe-bottom, 0px) + 8px);
+    max-height: calc(100dvh - var(--dz-safe-top, 0px) - var(--dz-safe-bottom, 0px) - 16px); padding: 12px; border-radius: 0; border-left: 0; border-right: 0;
+  }
+  :host([narrow]) .rows-item { min-height: 40px; }
+  :host([narrow]) .rows-tools button, :host([narrow]) dialog.sensor-rows .acts button { min-height: 40px; }
+  :host([narrow]) dialog.sensor-rows .acts { flex-direction: column; align-items: stretch; }
+  :host([narrow]) .sensors-several { min-height: 40px; }
   /* The handle over the tab strip: a full-width button with a pill line in it.
      A finger on it drags (touch-action: none), it does not scroll the page. */
   .sheet-handle {

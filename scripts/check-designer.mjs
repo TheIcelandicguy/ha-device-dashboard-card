@@ -144,6 +144,7 @@ const RESIZE_SHOT = opt('--resize-shot');
 const SAFE_SHOT = opt('--safe-shot');
 const SENSORS_SHOT = opt('--sensors-shot');
 const TWINS_SHOT = opt('--twins-shot');
+const SENSOR_ROWS_SHOT = opt('--sensor-rows-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
@@ -5075,8 +5076,8 @@ try {
       const box = t.parentElement === b ? r : t.parentElement.getBoundingClientRect();
       for (let i = 0; i < t.length; i++) { rg.setStart(t, i); rg.setEnd(t, i + 1); const cr = rg.getBoundingClientRect();
         if (cr.right <= Math.min(right, box.right + 0.5) && cr.left >= box.left - 0.5) out += t.textContent[i]; } }
-    return { shown: out.trim(), full: b.textContent.trim(), title: b.title }; })()`);
-  const rowSel = (e) => `[...${WR}.querySelectorAll('.outline [data-path]')].find(b => b.title === ${JSON.stringify(e)})`;
+    return { shown: out.trim(), full: b.textContent.trim(), title: b.title || b.querySelector('[title]')?.title || '' }; })()`);
+  const rowSel = (e) => `[...${WR}.querySelectorAll('.outline [data-path]')].find(b => (b.title || b.querySelector('[title]')?.title) === ${JSON.stringify(e)})`;
   const twRows = [await visibleText(rowSel(lapIds[0])), await visibleText(rowSel(lapIds[1]))];
   check('the outline rows of two twins differ in the text they show, not only past the cut; each row\'s title is its entity id',
     !!twRows[0] && !!twRows[1] && twRows[0].shown !== twRows[1].shown && twRows[0].full.startsWith('vEthernet') && twRows[1].full.startsWith('vEthernet')
@@ -5085,7 +5086,7 @@ try {
     const crumbs = [...nav.querySelectorAll('.crumb')]; const sr = st.getBoundingClientRect();
     const h4 = ${SET}.querySelector('h4'); const hr = h4.getBoundingClientRect(), sd = side.getBoundingClientRect();
     return { right: Math.max(...crumbs.map(c => c.getBoundingClientRect().right)), stageRight: sr.right, stageWide: st.scrollWidth - st.clientWidth,
-      last: crumbs.at(-1)?.textContent.trim(), lastTitle: crumbs.at(-1)?.title ?? null, sideWide: side.scrollWidth - side.clientWidth,
+      last: crumbs.at(-1)?.textContent.trim(), lastTitle: crumbs.at(-1)?.querySelector('[title]')?.title || crumbs.at(-1)?.title || null, sideWide: side.scrollWidth - side.clientWidth,
       head: h4.textContent.trim(), headRight: hr.right, sideRight: sd.right }; })()`);
   check('the breadcrumb stays within the workbench\'s width, nothing scrolls sideways; the last crumb is the twin, its title the entity id',
     twFit.right <= twFit.stageRight + 0.5 && twFit.stageWide <= 0 && twFit.last === `vEthernet (Default Switch) (…${lapIds[0].slice(-6)}) value`
@@ -5251,6 +5252,484 @@ try {
   check('nothing on this page made a service call', (await actuations(sph)).length === 0);
   check('no uncaught exception on the page', sph.errors.length === 0, JSON.stringify(sph.errors));
   await sph.close();
+
+  /** A new design of `kind` (sensor: on the PC), the workbench on `device`. */
+  const newPcDesign = async (pg, name, start, kind = 'sensor', device = 'pc') => {
+    if (!(await pg.evaluate(`!!${D}`))) await openDesigner(pg);
+    await click(pg, R, '.new-design');
+    await setInput(pg, R, '#dz-new-name', name);
+    await click(pg, R, `.pill[data-kind="${kind}"]`);
+    if (start) await click(pg, R, `input[name="dz-start"][value="${start}"]`);
+    await click(pg, R, '.create');
+    await sleep(300); await pg.evaluate(settle);
+    await pickDevice(pg, device);
+  };
+
+  // ── twin rows: what a screen reader is given, and how a split row sits on a phone ──
+  {
+  section('sensors: a twin\'s outline row and crumb, as the accessibility tree gives them; a split row on a phone');
+  const lapIds2 = LAP_HASHES.slice(0, 2).map(h => `sensor.fartolva_network_${h}`);
+  const TVIBUR = { name: 'Tvíburar', applies_to: ['sensor'], root: { type: 'column', children: [
+    { type: 'text', source: 'name' }, ...lapIds2.map(e => ({ type: 'value', entity: e }))] } };
+  const twCfg = { ...pcCfg, designs: { ...pcCfg.designs, tvibur: TVIBUR } };
+  /** The accessible name and description Chrome computes for the element `expr`. */
+  const axOf = async (pg, expr) => {
+    await pg.S('Accessibility.enable');
+    const r = await pg.S('Runtime.evaluate', { expression: expr, returnByValue: false });
+    if (!r.result?.objectId) return null;
+    const t = await pg.S('Accessibility.getPartialAXTree', { objectId: r.result.objectId, fetchRelatives: false });
+    const n = t.nodes.find(x => !x.ignored) ?? t.nodes[0];
+    return { role: n?.role?.value ?? null, name: n?.name?.value ?? null, description: n?.description?.value ?? '' };
+  };
+  const ta = await newPage('dist', twCfg, [1280, 800], false, 'module', 'off', 2);
+  await openDesigner(ta);
+  await click(ta, R, '.dash .row[data-id="tvibur"] .open'); await sleep(400); await ta.evaluate(settle);
+  const twinRow = `[...${WR}.querySelectorAll('.outline .node.split')].find(b => b.textContent.startsWith('vEthernet'))`;
+  await ta.evaluate(`${twinRow}.click()`); await ta.evaluate(settle);
+  const rowVis = await ta.evaluate(`(() => { const b = ${twinRow}; return b ? { text: b.textContent, hover: b.title || b.querySelector('[title]')?.title || '' } : null; })()`);
+  const rowAx = await axOf(ta, twinRow);
+  const noId = (s) => !/fartolva_network|sensor\./.test(s ?? '');
+  check('a split twin row: its accessible name is its visible text, once, with no doubled space; no description; no entity id in either',
+    !!rowVis && !!rowAx && rowAx.name === rowVis.text && !/\s{2}/.test(rowAx.name) && rowAx.description === '' && noId(rowAx.name) && noId(rowAx.description),
+    JSON.stringify({ rowVis, rowAx }));
+  check('…the entity id is still a hover away on the row', !!rowVis && rowVis.hover === lapIds2[0], JSON.stringify(rowVis));
+  const crumb = `[...${WR}.querySelectorAll('.crumbs .crumb')].at(-1)`;
+  const crumbVis = await ta.evaluate(`(() => { const b = ${crumb}; return b ? { text: b.textContent.trim(), hover: b.title || b.querySelector('[title]')?.title || '' } : null; })()`);
+  const crumbAx = await axOf(ta, crumb);
+  check('…the crumb likewise: its name is its text, no description, the id only on hover',
+    !!crumbVis && !!crumbAx && crumbAx.name === crumbVis.text && crumbAx.description === '' && noId(crumbAx.name) && crumbVis.hover === lapIds2[0],
+    JSON.stringify({ crumbVis, crumbAx }));
+  check('no uncaught exception on the page', ta.errors.length === 0, JSON.stringify(ta.errors));
+  await ta.close();
+  const tp = await newPage('dist', twCfg, [412, 915], false, 'module', 'off', 2);
+  await tp.phone();
+  await openDesigner(tp);
+  await click(tp, R, '.dash .row[data-id="tvibur"] .open'); await sleep(400); await tp.evaluate(settle);
+  await tp.evaluate(`${D}._toast = undefined`);
+  await chooseTab(tp, 'outline');
+  const mid = await tp.evaluate(`(() => { const rows = [...${WR}.querySelectorAll('.outline .node')];
+    const off = (b) => { const r = b.getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(b);
+      const t = [...rg.getClientRects()].filter(c => c.width > 0); const top = Math.min(...t.map(c => c.top)), bottom = Math.max(...t.map(c => c.bottom));
+      return { h: Math.round(r.height), off: Math.round(((top + bottom) / 2 - (r.top + r.height / 2)) * 10) / 10 }; };
+    const split = rows.find(b => b.classList.contains('split')), plain = rows.find(b => !b.classList.contains('split') && !b.classList.contains('box'));
+    return split && plain ? { split: off(split), plain: off(plain) } : null; })()`);
+  check('on the phone a split row is 40 px and its text centred as a plain row\'s is (within 1 px)',
+    !!mid && mid.split.h >= 40 && Math.abs(mid.split.off - mid.plain.off) <= 1 && Math.abs(mid.split.off) <= 1.5, JSON.stringify(mid));
+  check('no uncaught exception on the page', tp.errors.length === 0, JSON.stringify(tp.errors));
+  await tp.close();
+  }
+
+  // ── several sensors at once: "Add several…" and its dialog ──
+  {
+  section('sensors: "Add several…" ticks sensors and adds rows of a caption and a reading (1280 × 800)');
+  const sr = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  const DLG = `${WR}.querySelector('dialog.sensor-rows')`;
+  /** Space as a person presses it: keyDown with its text, then keyUp. */
+  const space = async (pg) => {
+    await pg.S('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+    await pg.S('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await sleep(60);
+  };
+  const dlgState = (pg) => pg.evaluate(`(() => { const d = ${DLG}; const a = ${DEEP};
+    return { open: !!d?.open, count: d?.querySelector('.rows-count')?.textContent.trim() ?? null, why: d?.querySelector('.rows-why')?.textContent.trim() ?? null,
+      addAria: d?.querySelector('.rows-add')?.getAttribute('aria-disabled') ?? null,
+      addDesc: (() => { const b = d?.querySelector('.rows-add'); const id = b?.getAttribute('aria-describedby'); return id ? d.querySelector('#' + id)?.textContent.trim() ?? null : null; })(),
+      items: [...(d?.querySelectorAll('.rows-item') ?? [])].map(l => [l.querySelector('input').value, l.textContent.trim(), l.querySelector('input').checked]),
+      focusIn: !!d && d.contains(a), focusOnSeveral: !!a?.classList?.contains('sensors-several'), designer: !!${D}?.shadowRoot.querySelector('dialog')?.open,
+      prompt: !!${R}.querySelector('.prompt'), docEsc: window.__docEsc }; })()`);
+  await newPcDesign(sr, 'Tölvuyfirlit');
+  const sev = await sr.evaluate(`(() => { const b = ${WR}.querySelector('.sensors-several'); const list = ${WR}.querySelector('.palette .sensors');
+    return b ? { text: b.textContent.trim(), before: !!(b.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING), popup: b.getAttribute('aria-haspopup') } : null; })()`);
+  check('the PC\'s sensors section has "Add several…" at its head, before the list', !!sev && sev.text === 'Add several…' && sev.before && sev.popup === 'dialog', JSON.stringify(sev));
+  const d0 = await design(sr);
+  const st0 = await steps(sr);
+  await sr.evaluate(`${WR}.querySelector('.sensors-several').focus()`);
+  await sr.key('Enter', 'Enter', 13); await sr.evaluate(settle);
+  let ds = await dlgState(sr);
+  check('Enter on it opens the dialog: the section\'s sensors in its order and names, none ticked, "0 selected", focus on the first tick box',
+    ds.open && ds.count === '0 selected' && ds.focusIn && JSON.stringify(ds.items.map(i => [`sensor:${i[0]}`, i[1]])) === JSON.stringify(PC_LIST) && ds.items.every(i => !i[2]),
+    JSON.stringify(ds));
+  check('…Add looks disabled (aria-disabled) and its description says why', ds.addAria === 'true' && ds.addDesc === 'Tick at least one sensor to add.', JSON.stringify(ds));
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check('…pressed anyway: it says so in the dialog and adds nothing', ds.open && ds.why === 'Tick at least one sensor to add.' && JSON.stringify(await design(sr)) === JSON.stringify(d0), JSON.stringify(ds));
+  // From the first box (the long object id): Tab to CPU load, Space; on to Disk use, Space; to Memory use, Space.
+  await sr.key('Tab', 'Tab', 9); await space(sr);
+  await sr.key('Tab', 'Tab', 9); await sr.key('Tab', 'Tab', 9); await space(sr);
+  await sr.key('Tab', 'Tab', 9); await sr.key('Tab', 'Tab', 9); await sr.key('Tab', 'Tab', 9); await space(sr);
+  await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  const TICKED = ['cpu_load', 'disk_use', 'memory_use'].map(i => `sensor.bordtolva_${i}`);
+  check('three ticked by keyboard (Tab, Space): "3 selected", Add no longer disabled, the reason gone',
+    ds.count === '3 selected' && JSON.stringify(ds.items.filter(i => i[2]).map(i => i[0])) === JSON.stringify(TICKED) && ds.addAria === null && ds.why === '', JSON.stringify(ds));
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').focus()`);
+  await sr.key('Enter', 'Enter', 13); await sleep(200); await sr.evaluate(settle);
+  let sd2 = await design(sr);
+  ds = await dlgState(sr);
+  const ROWS = (ids, labels) => ({ type: 'column', style: { gap: 4 }, children: ids.map((e, i) => ({ type: 'row', style: { align: 'center', gap: 8 },
+    children: [{ type: 'badge', text: labels[i], style: { grow: 1 } }, { type: 'value', entity: e }] })) });
+  const want3 = ROWS(TICKED, ['CPU load', 'Disk use', 'Memory use']);
+  const blockPath = `root.children.${d0.root.children.length}`;
+  check('Enter on Add: the design gains exactly one Column of three Rows, each a Label with the sensor\'s name and a value of its entity, at the end of the tile',
+    sd2.root.children.length === d0.root.children.length + 1 && JSON.stringify(sd2.root.children.slice(0, -1)) === JSON.stringify(d0.root.children)
+    && JSON.stringify(sd2.root.children.at(-1)) === JSON.stringify(want3), JSON.stringify(sd2.root));
+  const drawn3 = await sr.evaluate(`(() => { const c = ${BCARD}.shadowRoot; return { block: !!c.querySelector('[data-p="${blockPath}"]'),
+    rows: [0, 1, 2].map(i => c.querySelector('[data-p="${blockPath}.children.' + i + '.children.1"]')?.textContent.trim() ?? null), error: !!c.querySelector('.dz-error') }; })()`);
+  check('…valid: the workbench card draws the block and its three readings, no error tile', drawn3.block && JSON.stringify(drawn3.rows) === '["17 %","71 %","62 %"]' && !drawn3.error && !(await text(sr, WR, '.tile-status.warn')),
+    JSON.stringify(drawn3));
+  check('…the dialog closed, focus back on "Add several…", the block selected, "3 sensors added to the tile" said; one undo step',
+    !ds.open && ds.focusOnSeveral && (await sr.evaluate(`${WB}._selected`)) === blockPath && (await text(sr, WR, '.refusal')) === '3 sensors added to the tile'
+    && (await steps(sr)) === st0 + 1, JSON.stringify({ ds, sel: await sr.evaluate(`${WB}._selected`), said: await text(sr, WR, '.refusal') }));
+  check('…under the tile: the design fits that device only', (await text(sr, WR, '.tile-tied')) === 'This design reads Borðtölva\'s own sensors, so it fits that device only.',
+    await text(sr, WR, '.tile-tied'));
+  const outl = await sr.evaluate(`[...${WR}.querySelectorAll('.outline [data-path^="${blockPath}"]')].map(b => b.textContent.trim())`);
+  check('…the outline names each row\'s parts as any part: "CPU load", "CPU load value"…', JSON.stringify(outl) === JSON.stringify(['Column', 'Row', 'CPU load', 'CPU load value', 'Row', 'Disk use', 'Disk use value', 'Row', 'Memory use', 'Memory use value']),
+    JSON.stringify(outl));
+  await sr.key('z', 'KeyZ', 90, 2); await sr.evaluate(settle);
+  check('one Ctrl+Z removes all of it', JSON.stringify(await design(sr)) === JSON.stringify(d0), JSON.stringify((await design(sr)).root));
+  await click(sr, R, '.redo');
+
+  section('sensors: Cancel and Escape add nothing; the designer stays open');
+  const d1 = await design(sr);
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('input[value="sensor.bordtolva_disk_free"]').click()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-cancel').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check('Cancel: closed, nothing added, focus on "Add several…", the designer open with no prompt', !ds.open && ds.focusOnSeveral && ds.designer && !ds.prompt
+    && JSON.stringify(await design(sr)) === JSON.stringify(d1), JSON.stringify(ds));
+  const esc0 = ds.docEsc;
+  await sr.key('Enter', 'Enter', 13); await sr.evaluate(settle);
+  check('…Enter opens it again, nothing ticked from before', (await dlgState(sr)).open && (await dlgState(sr)).count === '0 selected');
+  await space(sr); await sr.evaluate(settle);
+  check('…Space on the focused box ticks it', (await dlgState(sr)).count === '1 selected');
+  await sr.key('Escape', 'Escape', 27); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check('Escape: closed, nothing added, focus back on the button; it reached neither the designer (no leave prompt; still open) nor the page',
+    !ds.open && ds.focusOnSeveral && ds.designer && !ds.prompt && ds.docEsc === esc0 && JSON.stringify(await design(sr)) === JSON.stringify(d1), JSON.stringify(ds));
+
+  section('sensors: Select all on a device with 45, and the node cap');
+  await pickDevice(sr, 'srv');
+  // The tile's own column selected: a block goes at its end, not into the selected block.
+  await click(sr, WR, '.outline [data-path="root"]');
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-all').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  const box = await sr.evaluate(`(() => { const d = ${DLG}, l = d.querySelector('.rows-list'), r = d.getBoundingClientRect();
+    return { listScrolls: l.scrollHeight > l.clientHeight, inView: r.top >= 0 && r.bottom <= innerHeight, wide: d.scrollWidth - d.clientWidth, doc: document.documentElement.scrollWidth - innerWidth }; })()`);
+  check('Netþjónn: Select all ticks all 45, "45 selected"; the list scrolls inside the dialog, which fits the screen',
+    ds.count === '45 selected' && ds.items.length === 45 && ds.items.every(i => i[2]) && box.listScrolls && box.inView && box.wide <= 0 && box.doc <= 0, JSON.stringify({ count: ds.count, box }));
+  await sr.evaluate(`${DLG}.querySelector('.rows-clear').click()`); await sr.evaluate(settle);
+  check('…Clear unticks them', (await dlgState(sr)).count === '0 selected');
+  await sr.evaluate(`${DLG}.querySelector('.rows-all').click()`); await sr.evaluate(settle);
+  const d2 = await design(sr);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sleep(300); await sr.evaluate(settle);
+  sd2 = await design(sr);
+  const srvIds = (await sr.evaluate(`${WB}._sensors.map(s => [s.entityId, s.label])`));
+  check('…Add with the tile\'s column selected: one Column of 45 rows in the list\'s order, at the end of the tile',
+    !(await dlgState(sr)).open && sd2.root.children.length === d2.root.children.length + 1
+    && JSON.stringify(sd2.root.children.at(-1)) === JSON.stringify(ROWS(srvIds.map(s => s[0]), srvIds.map(s => s[1]))) && (await text(sr, WR, '.refusal')) === '45 sensors added to the tile',
+    JSON.stringify({ n: sd2.root.children.length, said: await text(sr, WR, '.refusal') }));
+  const nodes = (d) => { let n = 0; const w = (x) => { n++; (x.children ?? []).forEach(w); }; w(d.root); return n; };
+  const fitsNow = Math.floor((200 - nodes(sd2) - 1) / 3);
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-all').click()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check(`a design of ${nodes(sd2)} nodes and 45 ticked: Add refused in the dialog, "Only ${fitsNow} more sensors fit in this design.", nothing added, the dialog still open`,
+    fitsNow > 1 && fitsNow < 45 && ds.open && ds.why === `Only ${fitsNow} more sensors fit in this design.` && JSON.stringify(await design(sr)) === JSON.stringify(sd2), JSON.stringify(ds));
+  await sr.key('Escape', 'Escape', 27); await sr.evaluate(settle);
+  await click(sr, R, '.undo');
+  await pickDevice(sr, 'pc');
+
+  section('sensors: Save and reopen give the same JSON');
+  await sr.clickAt(await centre(sr, `${R}.querySelector('header .save')`)); await sleep(300); await sr.evaluate(settle);
+  const savedR = await sr.evaluate(`(() => { const d = (window.__userData.ha_device_dashboard_designs?.designs ?? []).find(x => x.id === 'tolvuyfirlit'); return d ? JSON.stringify(d.design) : null; })()`);
+  check('Save stores the design with its block as on the workbench', !!savedR && savedR === JSON.stringify(await design(sr)) && savedR.includes('"sensor.bordtolva_memory_use"'), savedR);
+  await click(sr, R, '.back');
+  await click(sr, R, '.mine .row[data-id="tolvuyfirlit"] .open'); await sleep(300); await sr.evaluate(settle);
+  check('…reopened it is the same JSON', JSON.stringify(await design(sr)) === savedR);
+
+  section('sensors: on a canvas the block is 12 wide and a cell high per row, at the first free place');
+  await click(sr, R, '.back');
+  if (await sr.evaluate(`!!${R}.querySelector('.discard')`)) await click(sr, R, '.discard');
+  await newPcDesign(sr, 'Tölvurúðunet', 'canvas');
+  const c0 = await design(sr);
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`(() => { const d = ${DLG}; for (const id of ${JSON.stringify(TICKED)}) d.querySelector('input[value="' + id + '"]').click(); return 1; })()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sleep(300); await sr.evaluate(settle);
+  const c1 = await design(sr);
+  const top = Math.max(...c0.root.children.map(c => c.at.y + c.at.h)), blk = c1.root.children.at(-1);
+  check('three on the canvas: one Column at column 1 under the starter, 12 wide and 6 high (two cells a row), the rows inside it',
+    c1.root.type === 'canvas' && c1.root.children.length === c0.root.children.length + 1 && JSON.stringify(blk.at) === JSON.stringify({ x: 1, y: top, w: 12, h: 6 })
+    && JSON.stringify({ ...blk, at: undefined }) === JSON.stringify({ ...want3, at: undefined }) && (await text(sr, WR, '.refusal')) === '3 sensors added to the tile', JSON.stringify(blk));
+  await pickDevice(sr, 'srv');
+  await click(sr, WR, '.outline [data-path="root"]');
+  const c2 = await design(sr);
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-all').click()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check('45 more, 90 rows high: taller than the canvas, so refused (never drawn shorter): "At most 24 sensors fit on a canvas as rows. Tick fewer." in the dialog, nothing added',
+    ds.open && ds.why === 'At most 24 sensors fit on a canvas as rows. Tick fewer.' && JSON.stringify(await design(sr)) === JSON.stringify(c2), JSON.stringify(ds));
+  await sr.evaluate(`${DLG}.querySelector('.rows-clear').click()`); await sr.evaluate(settle);
+  await sr.evaluate(`(() => { [...${DLG}.querySelectorAll('.rows-list input')].slice(0, 23).forEach(b => b.click()); return 1; })()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
+  ds = await dlgState(sr);
+  check('23 (46 rows high) with rows 1–8 already taken: "No free place that size. Make room or resize a part." in the dialog, nothing added',
+    ds.open && ds.count === '23 selected' && ds.why === 'No free place that size. Make room or resize a part.' && JSON.stringify(await design(sr)) === JSON.stringify(c2), JSON.stringify(ds));
+  await sr.evaluate(`${DLG}.querySelector('.rows-cancel').click()`); await sr.evaluate(settle);
+
+  section('sensors: a device with one sensor has no "Add several…"');
+  await click(sr, R, '.back');
+  if (await sr.evaluate(`!!${R}.querySelector('.discard')`)) await click(sr, R, '.discard');
+  await newPcDesign(sr, 'Skrifstofa spenna', 'blank', 'relay', 'pm4');
+  check('Skrifstofa 2PM, its Voltage alone: listed, and no "Add several…"', JSON.stringify(await sensorParts(sr)) === JSON.stringify([['sensor:sensor.skrifstofa_2pm_voltage', 'Voltage']])
+    && !(await sr.evaluate(`!!${WR}.querySelector('.sensors-several')`)), JSON.stringify(await sensorParts(sr)));
+  check('nothing on this page made a service call', (await actuations(sr)).length === 0, JSON.stringify(await actuations(sr)));
+  check('no uncaught exception on the page', sr.errors.length === 0, JSON.stringify(sr.errors));
+  await sr.close();
+
+  section('sensors: "Add several…" on a phone (412 × 915, touch)');
+  const sq = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
+  await sq.phone();
+  await newPcDesign(sq, 'Tölva í síma');
+  await chooseTab(sq, 'parts');
+  const sevP = await centre(sq, `${WR}.querySelector('.sensors-several')`);
+  check('the button is on Parts, at least 40 px high, within the screen', !!sevP && sevP.h >= 40 && sevP.r <= 412, JSON.stringify(sevP));
+  await sq.touch.tap(sevP); await sq.evaluate(settle);
+  const ph = await sq.evaluate(`(() => { const d = ${DLG}; const r = d.getBoundingClientRect(); const rows = [...d.querySelectorAll('.rows-item')].map(l => l.getBoundingClientRect());
+    const l = d.querySelector('.rows-list');
+    return { open: d.open, left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, minRow: Math.min(...rows.map(x => x.height)),
+      maxRight: Math.max(...rows.map(x => x.right)), wide: d.scrollWidth - d.clientWidth, listWide: l.scrollWidth - l.clientWidth, doc: document.documentElement.scrollWidth,
+      add: d.querySelector('.rows-add').getBoundingClientRect().height }; })()`);
+  check('the dialog on the phone: the screen\'s width (within 412 px), inside its height, every row at least 40 px, nothing sideways',
+    ph.open && ph.left >= 0 && ph.right <= 412 && ph.right - ph.left >= 400 && ph.top >= 0 && ph.bottom <= ph.vh && ph.minRow >= 40 && ph.maxRight <= 412
+    && ph.wide <= 0 && ph.listWide <= 0 && ph.doc <= 412 && ph.add >= 40, JSON.stringify(ph));
+  await sq.touch.tap(await centre(sq, `${DLG}.querySelector('input[value="sensor.bordtolva_cpu_load"]').closest('label')`));
+  await sq.touch.tap(await centre(sq, `${DLG}.querySelector('input[value="sensor.bordtolva_uptime"]').closest('label')`));
+  check('…two rows tapped by a finger: "2 selected"', (await dlgState(sq)).count === '2 selected', JSON.stringify(await dlgState(sq)));
+  await sq.touch.tap(await centre(sq, `${DLG}.querySelector('.rows-add')`)); await sq.evaluate(settle);
+  const pq = await design(sq);
+  check('…Add by a finger: the Column of two rows (CPU load, Uptime) at the end; the Parts tab still shown',
+    JSON.stringify(pq.root.children.at(-1)) === JSON.stringify(ROWS(['sensor.bordtolva_cpu_load', 'sensor.bordtolva_uptime'], ['CPU load', 'Uptime']))
+    && (await sq.evaluate(PANELS)).parts, JSON.stringify(pq.root.children.at(-1)));
+  check('nothing on this page made a service call', (await actuations(sq)).length === 0);
+  check('no uncaught exception on the page', sq.errors.length === 0, JSON.stringify(sq.errors));
+  await sq.close();
+  }
+  // ── "Add several…" lands where a single part would, and the dialog's edges ──
+  {
+  section('sensors: "Add several…" into a selected Row, a fresh Row (its placeholder replaced) and a chosen layout slot (1280 × 800)');
+  const sw = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  const DLG = `${WR}.querySelector('dialog.sensor-rows')`;
+  const ROWS = (ids, labels) => ({ type: 'column', style: { gap: 4 }, children: ids.map((e, i) => ({ type: 'row', style: { align: 'center', gap: 8 },
+    children: [{ type: 'badge', text: labels[i], style: { grow: 1 } }, { type: 'value', entity: e }] })) });
+  const labelsOf = async (pg, ids) => { const all = new Map(await pg.evaluate(`${WB}._sensors.map(s => [s.entityId, s.label])`)); return ids.map(i => all.get(i)); };
+  /** "Add several…" opened, `ids` ticked, Add pressed. */
+  const addSeveral = async (pg, ids) => {
+    await pg.evaluate(`${WR}.querySelector('.sensors-several').click()`); await pg.evaluate(settle);
+    await pg.evaluate(`(() => { const d = ${DLG}; for (const id of ${JSON.stringify(ids)}) d.querySelector('input[value="' + id + '"]').click(); return 1; })()`); await pg.evaluate(settle);
+    await pg.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sleep(200); await pg.evaluate(settle);
+  };
+  const TWO = ['sensor.bordtolva_cpu_load', 'sensor.bordtolva_uptime'];
+  await newPcDesign(sw, 'Tölvuraðir');
+  const w0 = await design(sw);
+  check('(Simple\'s first line is a Row)', w0.root.children[0]?.type === 'row', JSON.stringify(w0.root));
+  await click(sw, WR, '.outline [data-path="root.children.0"]');
+  await addSeveral(sw, TWO);
+  const w1 = await design(sw);
+  const two = ROWS(TWO, await labelsOf(sw, TWO));
+  check('the Row selected: the block lands at the end of that Row, the rest of the design unchanged, the block selected',
+    JSON.stringify(w1.root.children[0].children) === JSON.stringify([...w0.root.children[0].children, two]) && JSON.stringify(w1.root.children.slice(1)) === JSON.stringify(w0.root.children.slice(1))
+    && (await sw.evaluate(`${WB}._selected`)) === `root.children.0.children.${w0.root.children[0].children.length}`, JSON.stringify(w1.root.children[0]));
+  await click(sw, WR, '.outline [data-path="root"]');
+  await click(sw, WR, '[data-part="row"]');
+  const w2 = await design(sw);
+  const freshPath = `root.children.${w2.root.children.length - 1}`;
+  check('(a fresh Row added and selected, holding only its placeholder)', JSON.stringify(w2.root.children.at(-1).children) === '[{"type":"spacer"}]' && (await sw.evaluate(`${WB}._selected`)) === freshPath,
+    JSON.stringify(w2.root.children.at(-1)));
+  await addSeveral(sw, TWO);
+  const w3 = await design(sw);
+  check('…"Add several…" into it: the placeholder replaced by the block, "2 sensors added to Row"',
+    JSON.stringify(w3.root.children.at(-1).children) === JSON.stringify([two]) && w3.root.children.length === w2.root.children.length && (await text(sw, WR, '.refusal')) === '2 sensors added to Row',
+    JSON.stringify({ row: w3.root.children.at(-1), said: await text(sw, WR, '.refusal') }));
+  // A chosen slot wins over the selection, as for a single part.
+  await sw.evaluate(`${WR}.querySelector('#dz-layout').click()`); await sw.evaluate(settle);
+  await click(sw, WR, '.outline [data-path="root.children.0.children.0"]');
+  const w4 = await design(sw);
+  await sw.clickAt(await centre(sw, `${WR}.querySelector('.overlay .slot[data-parent="root"]')`)); await sw.evaluate(settle);
+  const slot0 = await sw.evaluate(`[...${WR}.querySelectorAll('.overlay .slot[aria-pressed="true"]')].map(b => b.dataset.parent + '@' + b.dataset.index)`);
+  await addSeveral(sw, TWO);
+  const w5 = await design(sw);
+  const slot1 = await sw.evaluate(`[...${WR}.querySelectorAll('.overlay .slot[aria-pressed="true"]')].map(b => b.dataset.parent + '@' + b.dataset.index)`);
+  check('the tile\'s slot chosen with a part in the first Row selected: the block lands at the slot (the end of the tile), not after that part; the slot moves on past it',
+    JSON.stringify(slot0) === JSON.stringify([`root@${w4.root.children.length}`]) && w5.root.children.length === w4.root.children.length + 1
+    && JSON.stringify(w5.root.children.at(-1)) === JSON.stringify(two) && JSON.stringify(w5.root.children[0]) === JSON.stringify(w4.root.children[0])
+    && JSON.stringify(slot1) === JSON.stringify([`root@${w5.root.children.length}`]), JSON.stringify({ slot0, slot1, n: [w4.root.children.length, w5.root.children.length] }));
+  check('…the design the layout view drew is the design, no stand-in in it', !JSON.stringify(w5).includes('__slot') && JSON.stringify(w5) === JSON.stringify(await design(sw)));
+  await sw.evaluate(`${WR}.querySelector('#dz-layout').click()`); await sw.evaluate(settle);
+
+  section('sensors: the dialog\'s status line says a refusal again; the dialog closes when the design changes under it');
+  await sw.evaluate(`${WR}.querySelector('.sensors-several').click()`); await sw.evaluate(settle);
+  await sw.evaluate(`(() => { const p = ${DLG}.querySelector('.rows-why'); window.__whys = []; new MutationObserver(() => window.__whys.push(p.textContent.trim())).observe(p, { childList: true, characterData: true, subtree: true }); return 1; })()`);
+  await sw.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sw.evaluate(settle);
+  await sw.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sw.evaluate(settle);
+  const whys = (await sw.evaluate('window.__whys')).filter((t, i, a) => i === 0 || t !== a[i - 1]);
+  check('Add pressed twice with nothing ticked: the line is emptied and set again, so the reason is said twice',
+    JSON.stringify(whys) === JSON.stringify(['Tick at least one sensor to add.', '', 'Tick at least one sensor to add.']), JSON.stringify(whys));
+  const w6 = await design(sw);
+  await sw.evaluate(`${WB}.design = JSON.parse(JSON.stringify(${WB}.design))`); await sw.evaluate(settle);
+  const gone = await sw.evaluate(`(() => { const a = ${DEEP}; return { open: !!${DLG}?.open, onSeveral: !!a?.classList?.contains('sensors-several') }; })()`);
+  check('another design object arriving (an undo, a new design): the dialog closes, focus on "Add several…", nothing added',
+    !gone.open && gone.onSeveral && JSON.stringify(await design(sw)) === JSON.stringify(w6), JSON.stringify(gone));
+
+  section('sensors: "Add several…" into a Per channel block on the 2-channel relay');
+  // The relay gains a second reading of its own (invented), so it has the button.
+  await sw.evaluate(`(() => { const h = window.__hass, id = 'sensor.skrifstofa_2pm_tidni';
+    const n = { ...h, entities: { ...h.entities, [id]: { entity_id: id, device_id: 'pm4', platform: 'shelly' } },
+      states: { ...h.states, [id]: { entity_id: id, state: '50', attributes: { friendly_name: 'Skrifstofa 2PM Tíðni', device_class: 'frequency', unit_of_measurement: 'Hz' } } } };
+    window.__hass = n; ${D}.hass = n; return 1; })()`); await sleep(300); await sw.evaluate(settle);
+  await click(sw, R, '.back');
+  if (await sw.evaluate(`!!${R}.querySelector('.discard')`)) await click(sw, R, '.discard');
+  await newPcDesign(sw, 'Skrifstofa raðir', 'blank', 'relay', 'pm4');
+  const RELAY = ['sensor.skrifstofa_2pm_tidni', 'sensor.skrifstofa_2pm_voltage'];
+  check('(Skrifstofa 2PM lists Tíðni and Voltage, and has "Add several…")', JSON.stringify((await sw.evaluate(`${WB}._sensors.map(s => s.entityId)`)).sort()) === JSON.stringify(RELAY)
+    && (await sw.evaluate(`!!${WR}.querySelector('.sensors-several')`)));
+  await click(sw, WR, '[data-part="each"]');
+  const e0 = await design(sw);
+  const eachPath = await sw.evaluate(`${WB}._selected`);
+  const eachNode = eachPath.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), e0.root);
+  check('(a Per channel block added and selected, holding its placeholder)', eachNode?.type === 'each' && JSON.stringify(eachNode.children) === '[{"type":"spacer"}]', JSON.stringify({ eachPath, eachNode }));
+  const order = (await sw.evaluate(`${WB}._sensors.map(s => s.entityId)`));
+  await addSeveral(sw, order);
+  const e1 = await design(sw);
+  const eachNow = eachPath.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), e1.root);
+  const relayRows = ROWS(order, await labelsOf(sw, order));
+  check('…the block replaces the placeholder inside it, its values keeping their entities (a sensor has no channel)',
+    JSON.stringify(eachNow?.children) === JSON.stringify([relayRows]), JSON.stringify(eachNow));
+  const vPath = `${eachPath}.children.0.children.0.children.1`;
+  await click(sw, WR, `.outline [data-path="${vPath}"]`);
+  const rel = await sw.evaluate(`({ line: ${SET}.querySelector('.reads-each')?.textContent.trim() ?? null,
+    tile: [...${BCARD}.shadowRoot.querySelectorAll('[data-p="${vPath}"]')].map(e => e.textContent.trim()), error: !!${BCARD}.shadowRoot.querySelector('.dz-error') })`);
+  check('…a value in it selected: Settings says every channel shows the same reading; the tile draws it once per channel, no error tile',
+    rel.line === 'Every channel shows this same reading: a sensor has no channel.' && rel.tile.length === 2 && rel.tile[0] === rel.tile[1] && !rel.error, JSON.stringify(rel));
+
+  section('sensors: the list dropping below two while the dialog is open closes it, focus on the sensor part left');
+  const r0 = await design(sw);
+  await sw.evaluate(`${WR}.querySelector('.sensors-several').click()`); await sw.evaluate(settle);
+  await sw.evaluate(`${DLG}.querySelector('input').click()`); await sw.evaluate(settle);
+  await sw.evaluate(`(() => { const h = window.__hass, id = 'sensor.skrifstofa_2pm_tidni';
+    const n = { ...h, states: { ...h.states, [id]: { ...h.states[id], state: 'unavailable' } } }; window.__hass = n; ${D}.hass = n; return 1; })()`); await sleep(300); await sw.evaluate(settle);
+  const drop = await sw.evaluate(`(() => { const a = ${DEEP}; return { open: !!${DLG}?.open, button: !!${WR}.querySelector('.sensors-several'), focus: a?.dataset?.part ?? a?.tagName ?? null }; })()`);
+  check('Tíðni unavailable: the button gone, the dialog closed, focus on Voltage (the section\'s first part), not on the page; nothing added',
+    !drop.open && !drop.button && drop.focus === 'sensor:sensor.skrifstofa_2pm_voltage' && JSON.stringify(await design(sw)) === JSON.stringify(r0), JSON.stringify(drop));
+
+  section('sensors: on a canvas the block\'s rows draw inside its box, one under another, on a 280 px tile');
+  await click(sw, R, '.back');
+  if (await sw.evaluate(`!!${R}.querySelector('.discard')`)) await click(sw, R, '.discard');
+  await newPcDesign(sw, 'Tölvurúður', 'canvas');
+  const THREE = ['cpu_load', 'disk_use', 'memory_use'].map(i => `sensor.bordtolva_${i}`);
+  await click(sw, WR, '.outline [data-path="root"]');
+  await addSeveral(sw, THREE);
+  const cvD = await design(sw);
+  const bp = `root.children.${cvD.root.children.length - 1}`;
+  check('(the block is on the canvas, 12 × 6)', cvD.root.children.at(-1)?.type === 'column' && cvD.root.children.at(-1).at?.w === 12 && cvD.root.children.at(-1).at?.h === 6, JSON.stringify(cvD.root.children.at(-1)));
+  await sw.evaluate(`(() => { const t = ${BCARD}.shadowRoot.querySelector('.tile'); t.style.boxSizing = 'border-box'; t.style.width = '280px'; t.style.justifySelf = 'start';
+    return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))); })()`);
+  await sleep(150);
+  const geo = await sw.evaluate(`(() => { const c = ${BCARD}.shadowRoot; const rb = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    const blk = c.querySelector('[data-p="${bp}"]'); const box = blk?.closest('.dz-cv-item');
+    const rows = [0, 1, 2].map(i => ({ row: rb(c.querySelector('[data-p="${bp}.children.' + i + '"]')), cap: rb(c.querySelector('[data-p="${bp}.children.' + i + '.children.0"]')),
+      val: rb(c.querySelector('[data-p="${bp}.children.' + i + '.children.1"]')), text: c.querySelector('[data-p="${bp}.children.' + i + '.children.1"]')?.textContent.trim() ?? null }));
+    return { tile: c.querySelector('.tile').getBoundingClientRect().width, box: rb(box), rows }; })()`);
+  const inBox = (r, b) => !!r && !!b && r.l >= b.l - 0.5 && r.r <= b.r + 0.5 && r.t >= b.t - 0.5 && r.b <= b.b + 0.5;
+  check('at a 280 px tile: every row\'s caption and value inside the block\'s 12 × 6 box, each row under the one before (no overlap), all three readings drawn',
+    Math.abs(geo.tile - 280) <= 1 && !!geo.box && geo.rows.every(x => inBox(x.cap, geo.box) && inBox(x.val, geo.box) && inBox(x.row, geo.box))
+    && geo.rows.every((x, i) => i === 0 || x.row.t >= geo.rows[i - 1].row.b - 0.5) && JSON.stringify(geo.rows.map(x => x.text)) === '["17 %","71 %","62 %"]', JSON.stringify(geo));
+  check('nothing on this page made a service call', (await actuations(sw)).length === 0, JSON.stringify(await actuations(sw)));
+  check('no uncaught exception on the page', sw.errors.length === 0, JSON.stringify(sw.errors));
+  await sw.close();
+
+  section('sensors: "Add several…" on a phone with safe-area insets (top 59, bottom 34; then on its side, 47 each side, bottom 21)');
+  const ss = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
+  await ss.phone();
+  let viaCdp = true;
+  const insets = async (top, right, bottom, left) => {
+    if (viaCdp) {
+      try { await ss.S('Emulation.setSafeAreaInsetsOverride', { insets: { top, right, bottom, left } }); }
+      catch { viaCdp = false; }
+    }
+    if (!viaCdp) await ss.evaluate(`(() => { const d = ${R}?.querySelector('dialog'); if (!d) return 0;
+      for (const [k, v] of Object.entries({ top: ${top}, right: ${right}, bottom: ${bottom}, left: ${left} })) d.style.setProperty('--dz-safe-' + k, v + 'px'); return 1; })()`);
+    await sleep(150); await ss.evaluate(settle);
+  };
+  await insets(59, 0, 34, 0);
+  await newPcDesign(ss, 'Netþjónn í síma', undefined, 'sensor', 'srv');
+  await insets(59, 0, 34, 0);
+  console.log(`(insets emulated by ${viaCdp ? 'CDP Emulation.setSafeAreaInsetsOverride' : 'the dialog\'s --dz-safe-* properties'})`);
+  await chooseTab(ss, 'parts');
+  await ss.evaluate(`${WR}.querySelector('.sensors-several').click()`); await ss.evaluate(settle);
+  const sbox = () => ss.evaluate(`(() => { const d = ${DLG}; const r = d.getBoundingClientRect(); const l = d.querySelector('.rows-list');
+    return { open: d.open, l: r.left, t: r.top, r: r.right, b: r.bottom, vw: innerWidth, vh: innerHeight, scrolls: l.scrollHeight > l.clientHeight }; })()`);
+  const s1 = await sbox();
+  check('upright, 45 sensors: the dialog starts 8 px below the 59 px top inset and ends 8 px above the 34 px bottom one, the list scrolling inside it, the screen\'s width',
+    s1.open && s1.scrolls && s1.t >= 59 + 8 - 0.5 && s1.b <= s1.vh - 34 - 8 + 0.5 && s1.l >= -0.5 && s1.r <= s1.vw + 0.5 && s1.r - s1.l >= s1.vw - 1, JSON.stringify(s1));
+  await ss.evaluate(`${DLG}.querySelector('.rows-cancel').click()`); await ss.evaluate(settle);
+  await ss.S('Emulation.setDeviceMetricsOverride', { width: 915, height: 412, deviceScaleFactor: DPR, mobile: true });
+  await insets(0, 47, 21, 47);
+  await sleep(300); await ss.evaluate(settle);
+  await chooseTab(ss, 'parts');
+  await ss.evaluate(`${WR}.querySelector('.sensors-several').click()`); await ss.evaluate(settle);
+  const s2 = await sbox();
+  check('on its side (915 × 412, the phone layout): inside the 47 px side insets, 8 px clear of the top and of the 21 px bottom inset',
+    s2.open && s2.l >= 47 - 0.5 && s2.r <= s2.vw - 47 + 0.5 && s2.t >= 8 - 0.5 && s2.b <= s2.vh - 21 - 8 + 0.5 && s2.r - s2.l >= s2.vw - 94 - 1, JSON.stringify(s2));
+  await ss.evaluate(`${DLG}.querySelector('.rows-cancel').click()`); await ss.evaluate(settle);
+  check('nothing on this page made a service call', (await actuations(ss)).length === 0);
+  check('no uncaught exception on the page', ss.errors.length === 0, JSON.stringify(ss.errors));
+  await ss.close();
+  }
+  if (SENSOR_ROWS_SHOT) {
+    // Parts with the sensors section at the top of its scroll, at 1280 × 800 and on a
+    // phone; then, when the designer has it, the dialog with three ticked, and the
+    // tile after Add. The first two are the pictures a "before" is taken of.
+    const shotOf = (v) => SENSOR_ROWS_SHOT.replace('{v}', v);
+    const quiet = async (pg, y) => { await pg.mouse.move(2, y, false); await pg.evaluate(`${D}._toast = undefined`); await sleep(200); };
+    const TICK = ['cpu_load', 'disk_use', 'memory_use'];
+    const tickThree = (pg) => pg.evaluate(`(() => { const d = ${WR}.querySelector('dialog.sensor-rows');
+      for (const id of ${JSON.stringify(TICK)}) d.querySelector('input[value="sensor.bordtolva_' + id + '"]')?.click(); return 1; })()`).then(() => pg.evaluate(settle));
+    const ra = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+    await newPcDesign(ra, 'Tölvuyfirlit');
+    await ra.evaluate(`${WR}.querySelector('#dz-sensors-h')?.scrollIntoView({ block: 'start' })`);
+    await quiet(ra, 790);
+    await ra.shot(shotOf(''));
+    if (await ra.evaluate(`!!${WR}.querySelector('.sensors-several')`)) {
+      await click(ra, WR, '.sensors-several');
+      await tickThree(ra);
+      await quiet(ra, 790);
+      await ra.shot(shotOf('-dialog'));
+      await click(ra, WR, 'dialog.sensor-rows .rows-add');
+      await sleep(300); await ra.evaluate(settle);
+      await quiet(ra, 790);
+      await ra.shot(shotOf('-added'));
+    }
+    await ra.close();
+    const rb = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
+    await rb.phone();
+    await newPcDesign(rb, 'Tölvuyfirlit');
+    await chooseTab(rb, 'parts');
+    await rb.evaluate(`${WR}.querySelector('#dz-sensors-h')?.scrollIntoView({ block: 'center' })`);
+    await quiet(rb, 900);
+    await rb.shot(shotOf('-phone'));
+    if (await rb.evaluate(`!!${WR}.querySelector('.sensors-several')`)) {
+      await rb.touch.tap(await centre(rb, `${WR}.querySelector('.sensors-several')`));
+      await rb.evaluate(settle);
+      await tickThree(rb);
+      await quiet(rb, 900);
+      await rb.shot(shotOf('-dialog-phone'));
+    }
+    await rb.close();
+    console.log(`(sensor rows screenshots saved beside ${shotOf('')})`);
+  }
   }
 } finally {
   browser.close();
