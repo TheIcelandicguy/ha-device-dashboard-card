@@ -277,6 +277,18 @@ export const workbenchStyles = css`
   }
   .marker.cells { background: rgba(251, 191, 36, 0.18); outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 3px; box-shadow: none; }
   .marker.cells.refused { background: rgba(248, 113, 113, 0.18); outline-color: var(--red); }
+  /* The selected canvas part's corner handles: 12 px drawn, centred on the
+     corner, inside a 24 px area that takes the press — 28 px in the phone
+     layout or under a finger. Above the selection outline. */
+  .handle { position: absolute; z-index: 3; width: 24px; height: 24px; margin: -12px 0 0 -12px; touch-action: none; }
+  .handle::before {
+    content: ''; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box;
+    background: var(--teal); border: 2px solid var(--bg); border-radius: 2px;
+  }
+  .handle.nw, .handle.se { cursor: nwse-resize; }
+  .handle.ne, .handle.sw { cursor: nesw-resize; }
+  :host([narrow]) .handle { width: 28px; height: 28px; margin: -14px 0 0 -14px; }
+  @media (pointer: coarse) { .handle { width: 28px; height: 28px; margin: -14px 0 0 -14px; } }
   .picker { flex-wrap: wrap; }
   .layout-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
   .layout-switch input { accent-color: var(--teal); margin: 0; }
@@ -408,6 +420,9 @@ export const previewStyles = css`
   .prev-host { width: 380px; max-width: 100%; border-radius: 4px; }
   .prev-host.live { outline: 1px dashed rgba(251, 191, 36, 0.6); outline-offset: 4px; }
   .prev-fit { max-width: 380px; }
+  /* A canvas design's narrow tile: its width is set from the card's measured tile. */
+  .prev-narrow-cap { margin: 6px 0 0; max-width: 380px; }
+  .prev-narrow-host { flex: none; max-width: 100%; border-radius: 4px; }
 `;
 
 /** `hdd-dz-settings`: one labelled control per row. */

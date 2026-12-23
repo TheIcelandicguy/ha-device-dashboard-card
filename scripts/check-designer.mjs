@@ -40,6 +40,11 @@
  *                            also save New design with Canvas chosen ({v}
  *                            '-new'), and a canvas design on the workbench at
  *                            1280×800 ({v} '') and on a phone ({v} '-phone')
+ *   npm run check:designer -- --resize-shot <name{v}.png>
+ *                            also save that canvas design with its switch
+ *                            selected at 1280×800 ({v} '') and on a phone
+ *                            ({v} '-phone'), and the phone's Preview tab
+ *                            ({v} '-preview')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -126,6 +131,7 @@ const LIST_SHOT = opt('--list-shot');
 const LAYOUT_SHOT = opt('--layout-shot');
 const SHEET_SHOT = opt('--sheet-shot');
 const CANVAS_SHOT = opt('--canvas-shot');
+const RESIZE_SHOT = opt('--resize-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -4175,6 +4181,188 @@ try {
   check('no service call, and no uncaught exception', (await actuations(cp)).length === 0 && cp.errors.length === 0, JSON.stringify(cp.errors));
   await cp.close();
 
+  section('canvas resize (1280 × 800): the corner handles, by mouse');
+  const LITID = { name: 'Lítið á striga', applies_to: ['dimmer'], root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: { x: 1, y: 1, w: 9, h: 1 } }, { type: 'toggle', role: 'state', at: { x: 10, y: 1, w: 3, h: 2 } }] } };
+  const rzCfg = { ...cvCfg, designs: { ...cvCfg.designs, litid_a_striga: LITID } };
+  const rs = await newPage('dist', rzCfg);
+  await openDesigner(rs);
+  await click(rs, R, '.dash .row[data-id="ljos_a_striga"] .open'); await sleep(300); await rs.evaluate(settle);
+  /** The four handles: corner, centre, the area that takes a press, the square drawn. */
+  const handlesOf = (pg) => pg.evaluate(`[...${WR}.querySelectorAll('.handle')].map(h => { const b = h.getBoundingClientRect(); const s = getComputedStyle(h, '::before');
+    return { c: h.dataset.corner, x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height, dw: parseFloat(s.width), hidden: h.getAttribute('aria-hidden') }; })`);
+  const selBox = (pg) => pg.evaluate(`(() => { const s = ${WR}.querySelector('.sel'); if (!s) return null; const b = s.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`);
+  const corner = (g, col, row) => ({ x: g.x + col * g.cell, y: g.y + row * g.cell });
+  const handleAt = async (pg, c) => (await handlesOf(pg)).find(h => h.c === c);
+  const say = (pg) => text(pg, WR, '.refusal');
+  const small0 = await text(rs, WR, '.too-small');
+  check('the advice line under the tile: the starter\'s 3 × 2 switch is 20 px high on a 150 px tile',
+    small0 === 'On a narrow tile (150 px) Switch is 20 px high, small to press.', small0);
+  check('nothing selected: no handles', (await handlesOf(rs)).length === 0);
+  await click(rs, WR, '.outline [data-path="root.children.3"]');
+  await rs.evaluate(settle);
+  let rg = await grid(rs);
+  let hs = await handlesOf(rs);
+  check('the Brightness value selected: four handles on its corners, 24 px to press, 12 px drawn, hidden from assistive technology',
+    JSON.stringify(hs.map(h => h.c)) === '["nw","ne","sw","se"]' && hs.every(h => Math.abs(h.w - 24) < 0.5 && Math.abs(h.h - 24) < 0.5 && Math.abs(h.dw - 12) < 0.5 && h.hidden === 'true')
+    && Math.abs(hs[0].x - rg.x) <= 1 && Math.abs(hs[0].y - (rg.y + 4 * rg.cell)) <= 1 && Math.abs(hs[3].x - (rg.x + 4 * rg.cell)) <= 1 && Math.abs(hs[3].y - (rg.y + 5 * rg.cell)) <= 1,
+    JSON.stringify({ hs, rg }));
+  let r0 = await undoSteps(rs);
+  let mid = null;
+  await rs.drag(await handleAt(rs, 'se'), corner(rg, 6, 6), { steps: 10, beforeRelease: async () => { await rs.evaluate(settle); mid = await selBox(rs); } });
+  await rs.evaluate(settle);
+  check('the bottom right handle dragged two cells right and one down: a live outline 6 × 2 while dragging',
+    !!mid && Math.abs(mid.w - 6 * rg.cell) <= 1 && Math.abs(mid.h - 2 * rg.cell) <= 1 && Math.abs(mid.x - rg.x) <= 1, JSON.stringify({ mid, rg }));
+  check('…let go: 6 × 2 at column 1, row 5 (the top left kept), one undo step, said',
+    atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 6, h: 2 }) && (await undoSteps(rs)) === r0 + 1 && (await say(rs)) === 'Brightness value is now 6 wide, 2 high',
+    JSON.stringify({ at: atOf(await design(rs), 3), why: await say(rs) }));
+  // The top left handle dragged up over the slider (rows 3–4) and back.
+  rg = await grid(rs);
+  const keepR = JSON.stringify(await design(rs));
+  r0 = await undoSteps(rs);
+  let over = null, overWhy = null;
+  {
+    const a = await handleAt(rs, 'nw'), b = corner(rg, 0, 3);
+    await rs.mouse.move(a.x, a.y, false); await rs.mouse.down(a.x, a.y);
+    for (let i = 1; i <= 6; i++) await rs.mouse.move(a.x, a.y + (b.y - a.y) * i / 6, true);
+    await sleep(60); await rs.evaluate(settle);
+    over = await selBox(rs); overWhy = await say(rs);
+    for (let i = 5; i >= 0; i--) await rs.mouse.move(a.x, a.y + (b.y - a.y) * i / 6, true);
+    await sleep(60); await rs.mouse.up(a.x, a.y); await sleep(60);
+  }
+  await rs.evaluate(settle);
+  check('the top left handle dragged up over the slider: the outline keeps the last size that fits (rows 5–6), the reason said',
+    !!over && Math.abs(over.y - (rg.y + 4 * rg.cell)) <= 1 && Math.abs(over.h - 2 * rg.cell) <= 1 && overWhy === 'Another part is there.', JSON.stringify({ over, overWhy, rg }));
+  check('…and back to where it began: no edit, no undo step', JSON.stringify(await design(rs)) === keepR && (await undoSteps(rs)) === r0);
+  rg = await grid(rs);
+  await rs.drag(await handleAt(rs, 'se'), { x: rg.x + rg.w + 200, y: corner(rg, 0, 6).y }, { steps: 10 });
+  await rs.evaluate(settle);
+  check('the bottom right handle dragged far past the right edge: 12 wide, flush with it', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 12, h: 2 }), atOf(await design(rs), 3));
+  rg = await grid(rs);
+  await rs.drag(await handleAt(rs, 'se'), { x: rg.x - 100, y: rg.y + 2 * rg.cell }, { steps: 12 });
+  await rs.evaluate(settle);
+  check('…and up past its own top left: least 1 × 1, at its top left cell', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 1, h: 1 }), atOf(await design(rs), 3));
+  rg = await grid(rs);
+  await rs.drag(await handleAt(rs, 'ne'), corner(rg, 4, 4), { steps: 8 });
+  await rs.evaluate(settle);
+  check('the top right handle: the bottom left kept — 4 wide',
+    atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 4, h: 1 }), atOf(await design(rs), 3));
+  rg = await grid(rs);
+  await rs.drag(await handleAt(rs, 'sw'), corner(rg, 0, 6), { steps: 8 });
+  await rs.evaluate(settle);
+  check('the bottom left handle: the top right kept — 2 high', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 4, h: 2 }), atOf(await design(rs), 3));
+
+  section('canvas resize: arrow keys move, Shift+arrows size, and keep their own meaning elsewhere');
+  await rs.evaluate(`${WR}.querySelector('.overlay').focus()`);
+  r0 = await undoSteps(rs);
+  await rs.key('ArrowRight', 'ArrowRight', 39); await rs.evaluate(settle);
+  check('Right (focus on the tile): one cell right, said', atOf(await design(rs), 3) === JSON.stringify({ x: 2, y: 5, w: 4, h: 2 }) && (await say(rs)) === 'Brightness value moved to column 2, row 5',
+    JSON.stringify({ at: atOf(await design(rs), 3), why: await say(rs) }));
+  await rs.key('ArrowRight', 'ArrowRight', 39, 8); await rs.evaluate(settle);
+  check('Shift+Right: one cell wider, the top left kept, said', atOf(await design(rs), 3) === JSON.stringify({ x: 2, y: 5, w: 5, h: 2 }) && (await say(rs)) === 'Brightness value is now 5 wide, 2 high',
+    JSON.stringify({ at: atOf(await design(rs), 3), why: await say(rs) }));
+  await rs.key('ArrowUp', 'ArrowUp', 38, 8); await rs.evaluate(settle);
+  check('Shift+Up: one cell lower', atOf(await design(rs), 3) === JSON.stringify({ x: 2, y: 5, w: 5, h: 1 }), atOf(await design(rs), 3));
+  await rs.key('ArrowUp', 'ArrowUp', 38, 8); await rs.evaluate(settle);
+  check('Shift+Up at one cell high: refused, said', atOf(await design(rs), 3) === JSON.stringify({ x: 2, y: 5, w: 5, h: 1 }) && (await say(rs)) === 'It is already one cell high.', await say(rs));
+  await rs.key('ArrowUp', 'ArrowUp', 38); await rs.evaluate(settle);
+  check('Up onto the slider: refused, said', atOf(await design(rs), 3) === JSON.stringify({ x: 2, y: 5, w: 5, h: 1 }) && (await say(rs)) === 'Another part is there.', await say(rs));
+  check('…three edits, three undo steps', (await undoSteps(rs)) === r0 + 3);
+  await click(rs, WR, '.outline [data-path="root.children.3"]');
+  await rs.evaluate(`${WR}.querySelector('.outline [data-path="root.children.3"]').focus()`);
+  await rs.key('ArrowLeft', 'ArrowLeft', 37); await rs.evaluate(settle);
+  check('Left with focus on its outline row: one cell left, and focus stays on that row',
+    atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 5, h: 1 }) && (await rs.evaluate(`${DEEP}?.dataset?.path`)) === 'root.children.3', atOf(await design(rs), 3));
+  await rs.key('ArrowDown', 'ArrowDown', 40, 8); await rs.evaluate(settle);
+  check('Shift+Down there: one cell higher', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 5, h: 2 }), atOf(await design(rs), 3));
+  const keepK = JSON.stringify(await design(rs));
+  await rs.evaluate(`${WR}.querySelector('.outline .moves [data-dir="down"]').focus()`);
+  await rs.key('ArrowRight', 'ArrowRight', 39); await rs.key('ArrowRight', 'ArrowRight', 39, 8);
+  await rs.evaluate(`${SET}.querySelector('#dz-set-unit').focus()`);
+  await rs.key('ArrowLeft', 'ArrowLeft', 37); await rs.key('ArrowLeft', 'ArrowLeft', 37, 8);
+  await rs.evaluate(`${WR}.querySelector('#dz-device').focus()`);
+  await rs.key('ArrowDown', 'ArrowDown', 40, 8);
+  await rs.evaluate(settle);
+  check('arrows on a move button, in a text field and on the device picker (with Shift) move or size nothing', JSON.stringify(await design(rs)) === keepK);
+  await click(rs, WR, '.outline [data-path="root.children.3"]');
+
+  section('canvas resize: Width and Height in a part\'s settings');
+  const fieldVals = () => rs.evaluate(`['x', 'y', 'w', 'h'].map(k => [${SET}.querySelector('#dz-set-at-' + k)?.value ?? null, ${SET}.querySelector('label[for="dz-set-at-' + k + '"]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null])`);
+  const fv = await fieldVals();
+  check('Column, Row, Width and Height, with their ranges', JSON.stringify(fv) === JSON.stringify([['1', 'Column 1–8'], ['5', 'Row 1–47'], ['5', 'Width cells, 1–12'], ['2', 'Height cells, 1–44']]), JSON.stringify(fv));
+  r0 = await undoSteps(rs);
+  await setInput(rs, SET, '#dz-set-at-w', '3', 'change');
+  check('Width 3: one undo step, said', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 3, h: 2 }) && (await undoSteps(rs)) === r0 + 1 && (await say(rs)) === 'Brightness value is now 3 wide, 2 high',
+    JSON.stringify({ at: atOf(await design(rs), 3), why: await say(rs) }));
+  await setInput(rs, SET, '#dz-set-at-w', '40', 'change');
+  check('Width 40: kept inside the 12 columns, and the field says 12', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 12, h: 2 }) && (await rs.evaluate(`${SET}.querySelector('#dz-set-at-w').value`)) === '12', atOf(await design(rs), 3));
+  await setInput(rs, SET, '#dz-set-at-h', '1', 'change');
+  check('Height 1', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 12, h: 1 }), atOf(await design(rs), 3));
+  await setInput(rs, SET, '#dz-set-at-y', '3', 'change');
+  check('(Row 3, onto the slider: refused, the field back at 5)', atOf(await design(rs), 3) === JSON.stringify({ x: 1, y: 5, w: 12, h: 1 }) && (await rs.evaluate(`${SET}.querySelector('#dz-set-at-y').value`)) === '5');
+  await rs.clickAt(await centre(rs, `${R}.querySelector('header .save')`)); await sleep(300); await rs.evaluate(settle);
+  const savedRz = await rs.evaluate(`(() => { const d = (window.__userData.ha_device_dashboard_designs?.designs ?? []).find(x => x.id === 'ljos_a_striga'); return d ? JSON.stringify(d.design) : null; })()`);
+  check('Save stores the resized design as it is on the workbench', savedRz === JSON.stringify(await design(rs)), savedRz);
+
+  section('canvas resize: the narrow-tile advice comes and goes; Preview\'s 150 px tile');
+  await click(rs, R, '.back');
+  await click(rs, R, '.dash .row[data-id="litid_a_striga"] .open'); await sleep(300); await rs.evaluate(settle); await sleep(200); await rs.evaluate(settle);
+  check('a 3 × 2 switch: the line', (await text(rs, WR, '.too-small')) === 'On a narrow tile (150 px) Switch is 20 px high, small to press.', await text(rs, WR, '.too-small'));
+  const nw = await rs.evaluate(`(() => { const h = ${PR}.querySelector('.prev-narrow-host'); const c = h?.querySelector('ha-device-dashboard'); const t = c?.shadowRoot?.querySelector('.tile');
+    const root = c?.designRects?.().find(r => r.path === 'root'); return h ? { tile: t?.getBoundingClientRect().width ?? null, inert: c?.inert, cell: root ? root.rect.width / 12 : null,
+      cap: ${PR}.querySelector('.prev-narrow-cap')?.textContent.trim(), main: ${PCARD} !== c } : null; })()`);
+  check('Preview: one more tile, 150 px wide, inert, captioned; the cells it draws make the switch\'s box the 20 px the line says',
+    !!nw && Math.abs(nw.tile - 150) <= 1 && nw.inert === true && nw.main && /^(Herbergi dimmer|Stofa loftljós) on a narrow tile \(150 px\), as a wall panel shows it\.$/.test(nw.cap ?? '')
+    && Math.abs(2 * nw.cell - 20.33) <= 1, JSON.stringify(nw));
+  await click(rs, WR, '.outline [data-path="root.children.1"]');
+  await rs.evaluate(`${WR}.querySelector('.outline [data-path="root.children.1"]').focus()`);
+  await rs.key('ArrowDown', 'ArrowDown', 40, 8); await rs.evaluate(settle);
+  check('Shift+Down on the switch: 3 × 3, 30 px, and the line goes', atOf(await design(rs), 1) === JSON.stringify({ x: 10, y: 1, w: 3, h: 3 }) && !(await rs.evaluate(`!!${WR}.querySelector('.too-small')`)));
+  rg = await grid(rs);
+  await rs.drag(await centre(rs, `${WR}.querySelector('[data-part="row"]')`), { x: rg.x + 3.5 * rg.cell, y: rg.y + 4.5 * rg.cell }, { steps: 10 });
+  await rs.evaluate(settle);
+  let lz = await design(rs);
+  const rowI = lz.root.children.findIndex(c => c.type === 'row');
+  await rs.clickAt(await centre(rs, `${WR}.querySelector('[data-part="switch"]')`)); await rs.evaluate(settle);
+  lz = await design(rs);
+  check('(a Row 6 × 4 on the canvas, a Switch tapped into it: 40 px, no line)', rowI >= 0 && lz.root.children[rowI]?.children?.[0]?.type === 'toggle' && !(await rs.evaluate(`!!${WR}.querySelector('.too-small')`)),
+    JSON.stringify(lz.root.children));
+  await click(rs, WR, `.outline [data-path="root.children.${rowI}"]`);
+  await setInput(rs, SET, '#dz-set-at-h', '2', 'change'); await rs.evaluate(settle);
+  check('the Row made 2 high: the line names the Row and the switch in it', (await text(rs, WR, '.too-small')) === 'On a narrow tile (150 px) Row, which holds Switch, is 20 px high, small to press.', await text(rs, WR, '.too-small'));
+  check('a part inside the Row selected: no handles (its Row sizes it)', await (async () => {
+    await click(rs, WR, `.outline [data-path="root.children.${rowI}.children.0"]`); return (await handlesOf(rs)).length === 0; })());
+  await rs.clickAt(await centre(rs, `${R}.querySelector('header .save')`)); await sleep(300); await rs.evaluate(settle);
+  await click(rs, R, '.back');
+  await click(rs, R, '.dash .row[data-id="afl_i_linu"] .open'); await sleep(300); await rs.evaluate(settle);
+  await click(rs, WR, '.outline [data-path="root.children.1"]');
+  check('a column design: no handles, no advice line, no 150 px tile in Preview',
+    await rs.evaluate(`!${WR}.querySelector('.handle, .too-small') && !${PR}.querySelector('.prev-narrow-host, .prev-narrow-cap')`));
+  check('no service call, and no uncaught exception', (await actuations(rs)).length === 0 && rs.errors.length === 0, JSON.stringify(rs.errors));
+  await rs.close();
+
+  section('canvas resize on a phone (412 × 915, touch): 28 px handles, a corner dragged by a finger');
+  const rp = await newPage('dist', cvCfg, [412, 915]);
+  await rp.phone();
+  await openDesigner(rp);
+  await click(rp, R, '.dash .row[data-id="ljos_a_striga"] .open'); await sleep(400); await rp.evaluate(settle);
+  let pgr = await grid(rp);
+  await rp.touch.tap(cellXY(pgr, 2, 5)); await rp.evaluate(settle);
+  hs = await handlesOf(rp);
+  check('a tap selects the value: four handles, 28 px to press', hs.length === 4 && hs.every(h => Math.abs(h.w - 28) < 0.5 && Math.abs(h.h - 28) < 0.5), JSON.stringify(hs));
+  const rp0 = await undoSteps(rp);
+  pgr = await grid(rp);
+  await rp.touch.drag(await handleAt(rp, 'se'), corner(pgr, 7, 6), 12);
+  await rp.evaluate(settle);
+  check('a finger drags the bottom right handle: 7 × 2, one undo step',
+    atOf(await design(rp), 3) === JSON.stringify({ x: 1, y: 5, w: 7, h: 2 }) && (await undoSteps(rp)) === rp0 + 1, atOf(await design(rp), 3));
+  pgr = await grid(rp);
+  await rp.touch.drag(cellXY(pgr, 3, 5), cellXY(pgr, 6, 5), 12);
+  await rp.evaluate(settle);
+  check('…and a finger inside the part still moves it: column 4', atOf(await design(rp), 3) === JSON.stringify({ x: 4, y: 5, w: 7, h: 2 }), atOf(await design(rp), 3));
+  check('no service call, and no uncaught exception', (await actuations(rp)).length === 0 && rp.errors.length === 0, JSON.stringify(rp.errors));
+  await rp.close();
+
   if (CANVAS_SHOT) {
     // The same design as YAML gives it, opened from the dashboard, desktop and phone.
     const sa = await newPage('dist', cvCfg);
@@ -4191,6 +4379,33 @@ try {
     await sb.shot(CANVAS_SHOT.replace('{v}', '-phone'));
     await sb.close();
     console.log(`(canvas screenshots saved beside ${CANVAS_SHOT.replace('{v}', '')})`);
+  }
+  if (RESIZE_SHOT) {
+    // The same design with its switch selected, desktop and phone, and the phone's Preview tab.
+    const sa = await newPage('dist', cvCfg);
+    await openDesigner(sa);
+    await click(sa, R, '.dash .row[data-id="ljos_a_striga"] .open');
+    await sleep(400); await sa.evaluate(settle);
+    await click(sa, WR, '.outline [data-path="root.children.1"]');
+    await sleep(300); await sa.evaluate(settle); await sa.mouse.move(2, 790, false);
+    await sa.evaluate(`${D}._toast = undefined`); await sleep(150);
+    await sa.shot(RESIZE_SHOT.replace('{v}', ''));
+    await sa.close();
+    const sb = await newPage('dist', cvCfg, [412, 915]);
+    await sb.phone();
+    await openDesigner(sb);
+    await click(sb, R, '.dash .row[data-id="ljos_a_striga"] .open');
+    await sleep(400); await sb.evaluate(settle);
+    await chooseTab(sb, 'outline');
+    await sb.touch.tap(await centre(sb, `${WR}.querySelector('.outline [data-path="root.children.1"]')`));
+    await sleep(300); await sb.evaluate(settle); await sb.mouse.move(2, 900, false);
+    await sb.evaluate(`${D}._toast = undefined`); await sleep(150);
+    await sb.shot(RESIZE_SHOT.replace('{v}', '-phone'));
+    await chooseTab(sb, 'preview');
+    await sleep(400); await sb.evaluate(settle); await sleep(300); await sb.evaluate(settle);
+    await sb.shot(RESIZE_SHOT.replace('{v}', '-preview'));
+    await sb.close();
+    console.log(`(resize screenshots saved beside ${RESIZE_SHOT.replace('{v}', '')})`);
   }
   }
 } finally {

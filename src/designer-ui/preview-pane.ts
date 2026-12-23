@@ -24,6 +24,13 @@
  * stopped at the pane: Home Assistant would open that dialog beneath the
  * designer, out of sight.
  *
+ * A canvas design also gets one more tile, 150 px wide (`NARROW_TILE`), on the
+ * first device: a wall panel's tile, where its cells are smallest, so a
+ * switch too small to press is seen before publishing. It is its own inert card
+ * with the workbench's one-device config (`benchConfig`), never live — Live
+ * controls is for the tiles above it — and the host's width is set so the
+ * card's tile, measured, is 150 px. A Row / Column design has no such tile.
+ *
  * In the phone layout the preview is a tab. When it is hidden (`shown` goes
  * false: another tab chosen, or the designer narrowed onto another tab) Live
  * controls turns off and the card is inert again — a hidden preview must not
@@ -46,7 +53,8 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { previewConfig, previewSpanNote } from './bench-model';
+import { benchConfig, previewConfig, previewSpanNote } from './bench-model';
+import { NARROW_TILE, isCanvas } from './canvas-model';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { controlStyles, previewStyles } from './styles';
 
@@ -73,6 +81,10 @@ export class HddDzPreview extends LitElement {
 
   /** The preview card (`syncCard`). Its `inert` is Live controls' alone. */
   private _cs = newCardSync();
+  /** The canvas design's narrow tile (`NARROW_TILE`), always inert. */
+  private _ns = newCardSync();
+  /** The narrow tile's host width, px, as last measured to give a 150 px tile. */
+  private _narrowW = NARROW_TILE + 32;
   private _settleTimer?: ReturnType<typeof setTimeout>;
   /** Discovery, worked out once per change that can alter it, not per `hass` push. */
   private _fc = createFleetCache();
@@ -105,6 +117,26 @@ export class HddDzPreview extends LitElement {
 
   protected updated(): void {
     void this._syncCard();
+    void this._syncNarrow();
+  }
+
+  /** The narrow tile: drawn on the first shown device for a canvas design only,
+   *  inert, and its host widened or narrowed until the card's tile is 150 px. */
+  private async _syncNarrow(): Promise<void> {
+    const host = this.renderRoot.querySelector<HTMLElement>('.prev-narrow-host');
+    const design = this.design, id = this._shown[0]?.device_id;
+    if (host) host.style.width = `${this._narrowW}px`;
+    const drawn = await syncCard(host && design && id && isCanvas(design) ? host : null, this._ns, () => benchConfig(this.config, id!, design!),
+      { key: [design, this.config, id], hass: this.hass });
+    if (!drawn || !host) return;
+    for (let i = 0; i < 3; i++) {
+      const tile = this._ns.card?.shadowRoot?.querySelector('.tile')?.getBoundingClientRect().width;
+      if (!tile || Math.abs(tile - NARROW_TILE) <= 0.5) return;
+      this._narrowW = Math.max(NARROW_TILE, Math.round((this._narrowW + NARROW_TILE - tile) * 2) / 2);
+      host.style.width = `${this._narrowW}px`;
+      await this._ns.card?.updateComplete;
+      await new Promise(r => requestAnimationFrame(() => r(undefined)));
+    }
   }
 
   // ── the card ────────────────────────────────────────────────────────────
@@ -226,7 +258,10 @@ export class HddDzPreview extends LitElement {
             <p class="sr" id="dz-prev-desc">The design on ${names}.${this._live ? ''
               : ' The preview cannot be read by a screen reader; the outline lists the design\'s parts.'}</p>
             ${wide ? html`<p class="note prev-wide">${wide}</p>` : nothing}
-            <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>`}
+            <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>
+            ${isCanvas(this.design) && this._shown.length ? html`
+              <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${this._shown[0].name} on a narrow tile (${NARROW_TILE} px), as a wall panel shows it.</p>
+              <div class="prev-narrow-host" role="group" aria-labelledby="dz-prev-narrow-h"></div>` : nothing}`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;
   }

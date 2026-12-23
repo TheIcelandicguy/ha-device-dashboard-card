@@ -378,3 +378,147 @@ export function atNumberPatch(at: At, key: 'x' | 'y', raw: string): At {
   const hi = key === 'x' ? CANVAS_COLUMNS - at.w + 1 : CANVAS_MAX_ROWS - at.h + 1;
   return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
 }
+
+// ── resizing ────────────────────────────────────────────────────────────────
+
+/** A corner of a part's box: north-west, north-east, south-west, south-east. */
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+export const CORNERS: ReadonlyArray<Corner> = ['nw', 'ne', 'sw', 'se'];
+
+const NOT_PLACED = 'Only a part placed on the canvas has a size of its own.';
+const LEAST_W = 'It is already one cell wide.';
+const LEAST_H = 'It is already one cell high.';
+
+/**
+ * The place a part takes while its `corner` is dragged over `cell`: the
+ * opposite corner stays where it is, the dragged one follows the cell, never
+ * past the opposite one (least 1 × 1), and inside the 12 columns and 48 rows.
+ */
+export function resizeFrom(at: At, corner: Corner, cell: { x: number; y: number }): At {
+  const cx = clamp(Math.round(cell.x), 1, CANVAS_COLUMNS), cy = clamp(Math.round(cell.y), 1, CANVAS_MAX_ROWS);
+  let x1 = at.x, y1 = at.y, x2 = at.x + at.w - 1, y2 = at.y + at.h - 1;
+  if (corner === 'nw' || corner === 'sw') x1 = Math.min(cx, x2); else x2 = Math.max(cx, x1);
+  if (corner === 'nw' || corner === 'ne') y1 = Math.min(cy, y2); else y2 = Math.max(cy, y1);
+  return { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 };
+}
+
+/** The cell a corner dragged to `point` stands for, on a canvas drawn at
+ *  `rect`: the grid line nearest the point, taken as the last column and row of
+ *  the box (`se`), the first (`nw`), or one of each — so a corner snaps at half
+ *  a cell, and a corner pressed where it is drawn stands for the cell it has.
+ *  `resizeFrom` keeps the result inside the canvas. */
+export function cornerCell(rect: Rect, point: { x: number; y: number }, corner: Corner): { x: number; y: number } {
+  const cell = rect.width / CANVAS_COLUMNS;
+  if (!(cell > 0)) return { x: 1, y: 1 };
+  const lx = Math.round((point.x - rect.x) / cell), ly = Math.round((point.y - rect.y) / cell);
+  return { x: corner.endsWith('w') ? lx + 1 : lx, y: corner.startsWith('n') ? ly + 1 : ly };
+}
+
+/** The canvas part at `path` given the place `at` — a new size, and with a
+ *  corner other than the bottom right dragged, a new top left. Refused on
+ *  another part or past the edge; the size it has is the same design. Only a
+ *  part placed on the canvas has a size: a part inside a container is sized by
+ *  that container. */
+export function resizePart(design: TileDesign, path: string, at: At): EditResult {
+  if (!onCanvas(design, path)) return { ok: false, reason: path === ROOT ? TILE_MOVE : NOT_PLACED };
+  return movePartTo(design, path, at);
+}
+
+/** The canvas part at `path` made `dw` cells wider and `dh` higher (negative:
+ *  narrower, lower), its top left cell kept — Shift with an arrow key. */
+export function resizeBy(design: TileDesign, path: string, dw: number, dh: number): EditResult {
+  const at = onCanvas(design, path) ? nodeAt(design, path)?.at : undefined;
+  if (!at) return { ok: false, reason: NOT_PLACED };
+  if (at.w + dw < 1) return { ok: false, reason: LEAST_W };
+  if (at.h + dh < 1) return { ok: false, reason: LEAST_H };
+  return resizePart(design, path, { ...at, w: at.w + dw, h: at.h + dh });
+}
+
+/** A Width (`w`) or Height (`h`) field's value as the part's new place: its top
+ *  left kept, rounded, at least 1 and kept inside the canvas from where it
+ *  starts; empty or not a number leaves it as it is. */
+export function atSizePatch(at: At, key: 'w' | 'h', raw: string): At {
+  const v = Number(String(raw ?? '').trim());
+  if (String(raw ?? '').trim() === '' || !Number.isFinite(v)) return { ...at };
+  const hi = key === 'w' ? CANVAS_COLUMNS - at.x + 1 : CANVAS_MAX_ROWS - at.y + 1;
+  return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
+}
+
+/** What a resize says: "Name is now 6 wide, 2 high". */
+export function sizedText(name: string, at: At): string {
+  return `${name} is now ${at.w} wide, ${at.h} high`;
+}
+
+// ── the narrow-tile advice ──────────────────────────────────────────────────
+
+/** The narrow tile the advice is about (a wall panel's), px. */
+export const NARROW_TILE = 150;
+/** The least height, px, of a box a finger presses easily. */
+export const PRESS_MIN = 24;
+/** The card's tile: 1 px border and 13 px padding at each side, unless the
+ *  design's tile block sets its padding (`src/styles/main.ts`, `tile-look.ts`). */
+const TILE_BORDER = 1;
+const TILE_PAD_X = 13;
+
+const num = (v: unknown, lo: number, hi: number): number | undefined =>
+  (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : undefined);
+
+/** A canvas cell's size, px, on a tile `tileWidth` wide: the tile's border and
+ *  padding and the canvas's own padding taken off, the rest in 12. */
+export function canvasCellPx(design: TileDesign, tileWidth: number): number {
+  const pad = num(design.tile?.padding, 0, 32) ?? TILE_PAD_X;
+  const own = num(design.root?.style?.padding, 0, 32) ?? 0;
+  return Math.max(0, tileWidth - 2 * (TILE_BORDER + pad + own)) / CANVAS_COLUMNS;
+}
+
+const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider']);
+
+/** The first switch or slider in `node` or inside it, in the design's order. */
+function pressedIn(node: DesignNode): DesignNode | undefined {
+  if (PRESSED.has(node.type)) return node;
+  for (const c of node.children ?? []) {
+    const hit = pressedIn(c);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * Advice, not a refusal: the line under the tile when the canvas part at `path`
+ * is a switch or slider — or a Row, Column, Grid or Per channel block holding
+ * one — whose box is under `PRESS_MIN` px high on a tile `tileWidth` wide
+ * (`NARROW_TILE`). A canvas drops the 40 px a control has in a Row or Column, so
+ * the box decides; this says when it is small. Only a part placed on the canvas
+ * is judged (a part inside a container by that container); undefined otherwise.
+ */
+export function tooSmallLine(design: TileDesign | undefined, path: string | undefined, tileWidth = NARROW_TILE): string | undefined {
+  if (!design || !onCanvas(design, path)) return undefined;
+  const node = nodeAt(design, path!)!;
+  const inner = node.at ? pressedIn(node) : undefined;
+  if (!inner) return undefined;
+  const px = node.at!.h * canvasCellPx(design, tileWidth);
+  if (!(px < PRESS_MIN)) return undefined;
+  const shown = Math.floor(px);
+  const what = inner === node ? nodeLabel(node) : `${nodeLabel(node)}, which holds ${nodeLabel(inner)},`;
+  return `On a narrow tile (${tileWidth} px) ${what} is ${shown} px high, small to press.`;
+}
+
+/** The canvas part a path is on or inside: the root's child it starts with. */
+function canvasPartOf(path: string | undefined): string | undefined {
+  const m = path ? /^root\.children\.\d+/.exec(path) : null;
+  return m ? m[0] : undefined;
+}
+
+/** The workbench's advice line: for the selected part (or the canvas part it
+ *  is inside) when that one is too small, else the first too small in reading
+ *  order; undefined when none is. */
+export function tooSmallFirst(design: TileDesign | undefined, selected: string | undefined, tileWidth = NARROW_TILE): string | undefined {
+  if (!isCanvas(design)) return undefined;
+  const own = tooSmallLine(design, canvasPartOf(selected), tileWidth);
+  if (own) return own;
+  for (const p of readingOrder(design)) {
+    const line = tooSmallLine(design, p, tileWidth);
+    if (line) return line;
+  }
+  return undefined;
+}
