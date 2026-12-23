@@ -933,12 +933,14 @@ something is not saved.
   part's outline row focused, an arrow key moves it a cell and Shift with an
   arrow makes it a cell wider, narrower, higher or lower; its settings have
   **Width** and **Height** too. Each change is one undo step and is said under
-  the tile ("Name is now 6 wide, 2 high"). A switch or slider whose box would
-  be under 24 px high on a 150 px wall-panel tile — or a Row, Column, Grid or
-  Per channel block holding one — gets a line under the tile saying how high it
-  would be there; it is advice, nothing is refused. Preview shows a canvas
-  design on one more tile, 150 px wide, so the narrow case is seen before
-  publishing.
+  the tile ("Name is now 6 wide, 2 high"). A handle reaches into the part by at
+  most a quarter of its size, so pressing the middle of even a one-cell part
+  moves it. Preview shows a canvas design on one more tile, 150 px wide, so the
+  narrow case is seen before publishing, and under it names up to three
+  switches or sliders drawn under 24 px high there — "On a tile this narrow,
+  Switch is 16 px high: hard to press." A switch keeps its shape, so a wide, low
+  box gives a low switch; a Per channel block shares its height among the
+  channels. It is advice, nothing is refused.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
   change it on the right, and remove it with Delete or Backspace (while the

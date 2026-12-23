@@ -287,17 +287,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   and on a phone (touch) a held drag from Parts onto the tile, a finger moving the
   selected part, and a finger on a part that is not selected dragging that part
   (as on any design), not the selected one. The canvas resize sections after it
-  check the four corner handles (24 px to press, 12 px drawn; 28 px on a phone),
-  each corner by mouse with the opposite corner kept, a live outline, the right
-  edge and the 1 × 1 floor, a corner dragged over the slider and back (the outline
-  at the last size that fits, the reason said, no edit, no undo step), arrows and
-  Shift+arrows from the tile and from the outline row (focus kept there), arrows
-  on a move button, in a text field and on the device picker changing nothing,
-  Width and Height (clamped, a refused Row set back), Save giving the same JSON,
-  the advice line coming and going (a switch, then a Row holding one), Preview's
-  150 px tile (measured, inert, its cells giving the 20 px the line says), no
-  handles inside a Row, none of it on a column design, and on a phone a corner
-  dragged by a finger. `--canvas-shot <name{v}.png>` saves New design with Canvas
+  check the four corner handles (their press areas as `handleHitBox` gives them,
+  12 px drawn on the corner; 28 px on a phone), with the starter's name selected
+  a press on the switch's centre selecting the switch, each corner by mouse with
+  the opposite corner kept (nw, ne and sw also moving the top left cell), a live
+  outline, the right edge and the 1 × 1 floor, a corner dragged over the slider
+  and back (the outline at the last size that fits, the reason said, no edit, no
+  undo step), Escape, Ctrl+Z and a selection change mid-resize committing nothing
+  (and a resize then working), arrows and Shift+arrows from the tile and from the
+  outline row (focus kept there; Shift+Right at column 12 and Shift+Down on row 48
+  refused), arrows on a move button, in a text field and on the device picker
+  changing nothing, Width and Height (clamped, refused ones set back, empty ones
+  changing nothing), a 1 × 1 part moved from its centre and sized from 2 px inside
+  its corner, Save giving the same JSON, Preview's note under its 150 px tile
+  coming and going (a switch, wider, higher, then a Row holding one) and the
+  switch drawn there measured against it, that tile staying inert with Live
+  controls on (a scripted press, no call), no handles inside a Row, none of it on
+  a column design, and on a phone every corner by a finger, a cancelled touch and
+  a second finger on the tile mid-resize, a 1 × 1 part by touch, and arrows on the
+  tab strip still changing tabs. `--canvas-shot <name{v}.png>` saves New design with Canvas
   chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
   (`-phone`); `--resize-shot <name{v}.png>` that design with its switch selected
   at 1280×800 (`''`) and on a phone (`-phone`), and the phone's Preview tab
@@ -548,12 +556,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   design), `resizeBy` (Shift+arrows, the top left kept; "It is already one cell
   wide." / "…high."), `atSizePatch` (Width / Height, the same event) and
   `sizedText` ("Name is now 6 wide, 2 high"). The advice: `tooSmallLine(design,
-  path, tileWidth = NARROW_TILE)` — a switch or slider on the canvas, or a
-  container on it holding one, whose box is under `PRESS_MIN` (24 px) on a 150 px
-  tile, the cell from `canvasCellPx` (the tile's 1 px border and 13 px padding or
+  path, { tileWidth = NARROW_TILE, channels })` — a switch or slider on the canvas,
+  or a container on it holding one, drawn under `PRESS_MIN` (24 px) high on a
+  150 px tile ("On a tile this narrow, Switch is 16 px high: hard to press."), the
+  cell from `canvasCellPx` (the tile's 1 px border and 13 px padding or
   `tile.padding`, and the canvas's own padding, taken off; a config's `tile_size`
-  is not seen) — and `tooSmallFirst` (the selected part's canvas part first, else
-  the first in reading order), shown as `.too-small` under the tile. New design's third start is `starterCanvas(roles)`
+  is not seen, about 1.3 px on a two-cell switch). It judges the control as the
+  card draws it: a toggle placed on the canvas is `min(H, W × a / b)` of its box
+  less the item's 8 % inset, `a` × `b` from `TOGGLE_RATIO` (the `.dz-toggle` em
+  sizes in `src/styles/designer.ts`: switch 1.3 × 2.4, Round button 2.2 × 2.2,
+  Pill 1.7 × 3.2); a slider, or a control inside a box, is the box's height; a Per
+  channel box's height is divided by the channel count of the device the narrow
+  tile shows ("…for each channel"). `tooSmallLines` gives up to three in reading
+  order, which Preview shows as a plain `.note.prev-small` under its 150 px tile —
+  never under the workbench tile. New design's third start is `starterCanvas(roles)`
   in `palette.ts`, and `paletteFor(roles, { canvas: true })` drops Space. The
   workbench on a canvas: cell dots drawn over the tile (in the overlay) and 48 px
   of room under it, a box per placed part computed from `at` (the drawn element
@@ -565,9 +581,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   it), either clamped into the 12 columns and below row 1, so only another part
   or the last row refuses —, no Show layout and no layout draft, and Alt+Arrow on
   a part one cell. The selected canvas part has four `.handle`s (aria-hidden,
-  pointer only): a press starts `_resizing` (never a move), the outline follows
-  the last size `fits` allows, a refused size is said once, the release is one
-  `resizePart`, Escape or a lost pointer none. With focus on the overlay or the
+  pointer only, not focusable). Each one's press area is `handleHitBox(box,
+  corner, size)`: centred on its corner, `HANDLE_HIT` (24 px) or
+  `HANDLE_HIT_COARSE` (28 px, phone layout or a coarse pointer) across outward,
+  but reaching into the part by at most a quarter of its width and of its height,
+  so the middle half of any part, a 1 × 1 one included, always moves it and a
+  neighbour's centre selects the neighbour. A press starts `_resizing` (never a
+  move), the outline follows the last size `fits` allows, a refused size is said
+  once, the release is one `resizePart`. Escape, pointercancel, a lost capture,
+  a change of `design` (an undo mid-drag) or of the selection, and the
+  workbench leaving the page end it with no edit; a handle that left the page
+  (its lostpointercapture reaches only the document, where a capturing listener
+  takes it) ends it too, and `_press` starts nothing while one is held, so a
+  second finger on the tile moves no part. With focus on the overlay or the
   selected part's outline row (`arrowKeyHere`), a plain arrow is `nudge` and
   Shift+arrow `resizeBy`; elsewhere arrows are left alone. Preview draws a canvas
   design on a second inert card too (`.prev-narrow-host`, `benchConfig` on the

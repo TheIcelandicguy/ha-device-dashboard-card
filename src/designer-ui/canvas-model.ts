@@ -449,16 +449,62 @@ export function sizedText(name: string, at: At): string {
   return `${name} is now ${at.w} wide, ${at.h} high`;
 }
 
+// ── the corner handles ──────────────────────────────────────────────────────
+
+/** A corner handle's area that takes a press, px: 24, or 28 in the phone layout
+ *  or under a coarse pointer. */
+export const HANDLE_HIT = 24;
+export const HANDLE_HIT_COARSE = 28;
+
+/**
+ * Where a corner handle takes presses, for a part whose box is `box` (overlay
+ * coordinates) and a hit size `size`: centred on the corner outward (half of
+ * `size` beyond the box each way), but reaching into the box by at most a
+ * quarter of its width and of its height — so the middle half of any part,
+ * however small, is the part's own and a press there moves it. `dot` is the
+ * corner inside that area, where the drawn square goes.
+ */
+export function handleHitBox(box: Rect, corner: Corner, size: number): { rect: Rect; dot: { x: number; y: number } } {
+  const half = size / 2;
+  const inX = Math.max(0, Math.min(half, box.width / 4)), inY = Math.max(0, Math.min(half, box.height / 4));
+  const east = corner.endsWith('e'), south = corner.startsWith('s');
+  const cx = east ? box.x + box.width : box.x, cy = south ? box.y + box.height : box.y;
+  const x = east ? cx - inX : cx - half, y = south ? cy - inY : cy - half;
+  return {
+    rect: { x, y, width: half + inX, height: half + inY },
+    dot: { x: cx - x, y: cy - y },
+  };
+}
+
 // ── the narrow-tile advice ──────────────────────────────────────────────────
 
 /** The narrow tile the advice is about (a wall panel's), px. */
 export const NARROW_TILE = 150;
-/** The least height, px, of a box a finger presses easily. */
+/** The least height, px, of a control a finger presses easily. */
 export const PRESS_MIN = 24;
-/** The card's tile: 1 px border and 13 px padding at each side, unless the
- *  design's tile block sets its padding (`src/styles/main.ts`, `tile-look.ts`). */
+/**
+ * The card's tile: 1 px border (`--sc-tile-border-width`) and 13 px padding at
+ * each side (`.tile` in `src/styles/main.ts`), unless the design's tile block
+ * sets its padding (`tile-look.ts`). A config's `tile_size` is not counted:
+ * `tile-sm` pads 9 px and `tile-lg` 17 px a side, which moves a cell by
+ * ±0.67 px on a 150 px tile — about 1.3 px on a 2-cell switch — so on a large
+ * tile the line can say a control is fine that is just under 24 px.
+ */
 const TILE_BORDER = 1;
 const TILE_PAD_X = 13;
+/** A part's inset inside its box on a canvas: `.dz-cv-item`'s padding,
+ *  `calc(8cqw / 12)` of the canvas, i.e. 8 % of a cell (`src/styles/designer.ts`). */
+const ITEM_INSET = 0.08;
+/**
+ * A switch on a canvas is drawn from its box's content (`src/styles/designer.ts`,
+ * `.dz-cv-item>.dz-ctl>.dz-toggle` and its shapes): font-size min(H / a, W / b),
+ * the toggle a em high and b em wide (`.dz-toggle`: 1.3em × 2.4em; Round button
+ * 2.2em × 2.2em; Pill 1.7em high, at least 3.2em wide). So its height is
+ * min(H, W × a / b).
+ */
+const TOGGLE_RATIO: Readonly<Record<string, { a: number; b: number }>> = {
+  switch: { a: 1.3, b: 2.4 }, button: { a: 2.2, b: 2.2 }, pill: { a: 1.7, b: 3.2 },
+};
 
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
   (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : undefined);
@@ -483,42 +529,59 @@ function pressedIn(node: DesignNode): DesignNode | undefined {
   return undefined;
 }
 
-/**
- * Advice, not a refusal: the line under the tile when the canvas part at `path`
- * is a switch or slider — or a Row, Column, Grid or Per channel block holding
- * one — whose box is under `PRESS_MIN` px high on a tile `tileWidth` wide
- * (`NARROW_TILE`). A canvas drops the 40 px a control has in a Row or Column, so
- * the box decides; this says when it is small. Only a part placed on the canvas
- * is judged (a part inside a container by that container); undefined otherwise.
- */
-export function tooSmallLine(design: TileDesign | undefined, path: string | undefined, tileWidth = NARROW_TILE): string | undefined {
-  if (!design || !onCanvas(design, path)) return undefined;
-  const node = nodeAt(design, path!)!;
-  const inner = node.at ? pressedIn(node) : undefined;
-  if (!inner) return undefined;
-  const px = node.at!.h * canvasCellPx(design, tileWidth);
-  if (!(px < PRESS_MIN)) return undefined;
-  const shown = Math.floor(px);
-  const what = inner === node ? nodeLabel(node) : `${nodeLabel(node)}, which holds ${nodeLabel(inner)},`;
-  return `On a narrow tile (${tileWidth} px) ${what} is ${shown} px high, small to press.`;
-}
+/** What the advice is worked out on: the tile's width, and the channels of the
+ *  device it is drawn for (a Per channel box shares its height among them). */
+export interface NarrowTile { tileWidth?: number; channels?: number }
 
-/** The canvas part a path is on or inside: the root's child it starts with. */
-function canvasPartOf(path: string | undefined): string | undefined {
-  const m = path ? /^root\.children\.\d+/.exec(path) : null;
-  return m ? m[0] : undefined;
-}
-
-/** The workbench's advice line: for the selected part (or the canvas part it
- *  is inside) when that one is too small, else the first too small in reading
- *  order; undefined when none is. */
-export function tooSmallFirst(design: TileDesign | undefined, selected: string | undefined, tileWidth = NARROW_TILE): string | undefined {
-  if (!isCanvas(design)) return undefined;
-  const own = tooSmallLine(design, canvasPartOf(selected), tileWidth);
-  if (own) return own;
-  for (const p of readingOrder(design)) {
-    const line = tooSmallLine(design, p, tileWidth);
-    if (line) return line;
+/** How high, px, the control the canvas part at `path` gives a finger on a
+ *  narrow tile, with what to call it; undefined when it holds none. */
+function pressHeight(design: TileDesign, path: string, tile: NarrowTile): { px: number; what: string } | undefined {
+  const node = nodeAt(design, path);
+  const at = node?.at;
+  const inner = node && at ? pressedIn(node) : undefined;
+  if (!node || !at || !inner) return undefined;
+  const cell = canvasCellPx(design, tile.tileWidth ?? NARROW_TILE);
+  const boxH = at.h * cell;
+  if (inner === node && node.type === 'toggle') {
+    // Drawn from the box's content, at the shape's own ratio.
+    const r = TOGGLE_RATIO[node.shape ?? 'switch'] ?? TOGGLE_RATIO.switch;
+    const h = boxH - 2 * ITEM_INSET * cell, w = at.w * cell - 2 * ITEM_INSET * cell;
+    return { px: Math.max(0, Math.min(h, (w * r.a) / r.b)), what: nodeLabel(node) };
   }
-  return undefined;
+  if (inner === node) return { px: boxH, what: nodeLabel(node) };
+  const n = node.type === 'each' ? Math.max(1, Math.floor(tile.channels ?? 1)) : 1;
+  return { px: boxH / n, what: `${nodeLabel(node)} (with ${nodeLabel(inner)} in it)` };
+}
+
+/**
+ * Advice, not a refusal: one sentence when the canvas part at `path` gives a
+ * finger less than `PRESS_MIN` px on a narrow tile (`NARROW_TILE` unless
+ * `tile.tileWidth` says otherwise). A switch on the canvas is judged as drawn
+ * (`TOGGLE_RATIO`); a slider by its box's height; a Row, Column, Grid or Per
+ * channel block holding either by its box's height, a Per channel block's
+ * shared among `tile.channels`. A canvas drops the 40 px a control has in a
+ * Row or Column, so the box decides. Only a part placed on the canvas is
+ * judged; undefined otherwise, and when the control is big enough.
+ */
+export function tooSmallLine(design: TileDesign | undefined, path: string | undefined, tile: NarrowTile = {}): string | undefined {
+  if (!design || !onCanvas(design, path)) return undefined;
+  const p = pressHeight(design, path!, tile);
+  if (!p) return undefined;
+  const shown = Math.round(p.px);
+  if (shown >= PRESS_MIN) return undefined;
+  const node = nodeAt(design, path!)!;
+  const each = node.type === 'each' && Math.floor(tile.channels ?? 1) > 1;
+  return `On a tile this narrow, ${p.what} is ${shown} px high${each ? ' for each channel' : ''}: hard to press.`;
+}
+
+/** Preview's advice under its narrow tile: up to `max` lines, in reading order. */
+export function tooSmallLines(design: TileDesign | undefined, tile: NarrowTile = {}, max = 3): string[] {
+  if (!isCanvas(design)) return [];
+  const out: string[] = [];
+  for (const p of readingOrder(design)) {
+    const line = tooSmallLine(design, p, tile);
+    if (line) out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
 }

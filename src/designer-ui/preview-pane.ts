@@ -29,7 +29,10 @@
  * switch too small to press is seen before publishing. It is its own inert card
  * with the workbench's one-device config (`benchConfig`), never live — Live
  * controls is for the tiles above it — and the host's width is set so the
- * card's tile, measured, is 150 px. A Row / Column design has no such tile.
+ * card's tile, measured, is 150 px. Under it, a plain note names up to three
+ * parts a finger would find hard to press at that size (`tooSmallLines`, a
+ * Per channel block judged on that device's channels). A Row / Column design
+ * has no such tile.
  *
  * In the phone layout the preview is a tab. When it is hidden (`shown` goes
  * false: another tab chosen, or the designer narrowed onto another tab) Live
@@ -54,7 +57,8 @@ import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { benchConfig, previewConfig, previewSpanNote } from './bench-model';
-import { NARROW_TILE, isCanvas } from './canvas-model';
+import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
+import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { controlStyles, previewStyles } from './styles';
 
@@ -85,6 +89,8 @@ export class HddDzPreview extends LitElement {
   private _ns = newCardSync();
   /** The narrow tile's host width, px, as last measured to give a 150 px tile. */
   private _narrowW = NARROW_TILE + 32;
+  /** The narrow tile's advice, for what it was worked out from. */
+  private _small?: { key: unknown[]; lines: string[] };
   private _settleTimer?: ReturnType<typeof setTimeout>;
   /** Discovery, worked out once per change that can alter it, not per `hass` push. */
   private _fc = createFleetCache();
@@ -232,6 +238,20 @@ export class HddDzPreview extends LitElement {
       : '';
   }
 
+  /** The advice under the narrow tile: worked out again only when the design,
+   *  the device, its states or the config change. */
+  private _smallLines(): string[] {
+    const design = this.design, device = this._shown[0];
+    if (!design || !device || !isCanvas(design)) return [];
+    const key = [design, device, this.hass?.states, this.config];
+    const m = this._small;
+    if (m && m.key.every((v, i) => v === key[i])) return m.lines;
+    const channels = resolveRoles(device, (this.hass?.states ?? {}) as States, this.config ?? ({} as Config)).channels.length;
+    const lines = tooSmallLines(design, { tileWidth: NARROW_TILE, channels });
+    this._small = { key, lines };
+    return lines;
+  }
+
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
     const names = this._shown.map(d => d.name).join(', ');
@@ -261,7 +281,8 @@ export class HddDzPreview extends LitElement {
             <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-label="Preview tiles" aria-describedby="dz-prev-desc"></div>
             ${isCanvas(this.design) && this._shown.length ? html`
               <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${this._shown[0].name} on a narrow tile (${NARROW_TILE} px), as a wall panel shows it.</p>
-              <div class="prev-narrow-host" role="group" aria-labelledby="dz-prev-narrow-h"></div>` : nothing}`}
+              <div class="prev-narrow-host" role="group" aria-labelledby="dz-prev-narrow-h"></div>
+              ${this._smallLines().length ? html`<p class="note prev-small">${this._smallLines().join(' ')}</p>` : nothing}` : nothing}`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;
   }

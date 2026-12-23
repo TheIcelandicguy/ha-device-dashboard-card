@@ -6617,7 +6617,7 @@ try {
       eq('sizedText', cm.sizedText('Name', at(1, 1, 6, 2)), 'Name is now 6 wide, 2 high');
     }
 
-    // the narrow-tile advice: a switch or slider whose box is under 24 px high on a 150 px tile
+    // the narrow-tile advice: a control a finger would find hard to press on a 150 px tile
     {
       // A 150 px tile: 1 px border and 13 px padding each side leave a 122 px canvas, cells of 10.17 px.
       ok('canvasCellPx: 150 px tile, the card\'s own padding', Math.abs(cm.canvasCellPx(cv([]), 150) - 122 / 12) < 1e-9, String(cm.canvasCellPx(cv([]), 150)));
@@ -6625,29 +6625,60 @@ try {
         Math.abs(cm.canvasCellPx(cv([], { tile: { padding: 4 } }), 150) - 140 / 12) < 1e-9
         && Math.abs(cm.canvasCellPx({ name: 'x', root: { type: 'canvas', style: { padding: 6 }, children: [] } }, 150) - 110 / 12) < 1e-9);
       const st = cv([nameAt(1, 1, 9, 1), swAt(10, 1, 3, 2), { type: 'slider', role: 'brightness', at: at(1, 3, 12, 3) }]);
-      eq('tooSmallLine: a 3 × 2 switch is 20 px high there', cm.tooSmallLine(st, 'root.children.1'), 'On a narrow tile (150 px) Switch is 20 px high, small to press.');
+      // The switch as drawn: its box less 8 % of a cell each side (18.7 × 28.9 px), at 1.3 : 2.4 — 15.6 px.
+      eq('tooSmallLine: the starter\'s 3 × 2 switch is drawn 16 px high there', cm.tooSmallLine(st, 'root.children.1'), 'On a tile this narrow, Switch is 16 px high: hard to press.');
       ok('…a 12 × 3 slider is 30 px high: no line', cm.tooSmallLine(st, 'root.children.2') === undefined);
       ok('…a name is never pressed: no line', cm.tooSmallLine(st, 'root.children.0') === undefined);
-      ok('…a wider tile: the same switch is big enough', cm.tooSmallLine(st, 'root.children.1', 400) === undefined);
-      eq('…a slider 1 high', cm.tooSmallLine(cv([{ type: 'slider', role: 'brightness', at: at(1, 1, 12, 1) }]), 'root.children.0'),
-        'On a narrow tile (150 px) Brightness slider is 10 px high, small to press.');
+      ok('…a wider tile: the same switch is big enough', cm.tooSmallLine(st, 'root.children.1', { tileWidth: 400 }) === undefined);
+      eq('…a 3 × 3 switch is still 16 px: a switch 3 cells wide is held back by its width',
+        cm.tooSmallLine(cv([swAt(1, 1, 3, 3)]), 'root.children.0'), 'On a tile this narrow, Switch is 16 px high: hard to press.');
+      ok('…a 5 × 3 switch is 27 px: no line', cm.tooSmallLine(cv([swAt(1, 1, 5, 3)]), 'root.children.0') === undefined);
+      eq('…a Round button 2 × 2 is as high as its box\'s content (19 px); a Pill 4 × 2 too',
+        [cm.tooSmallLine(cv([{ ...swAt(1, 1, 2, 2), shape: 'button' }]), 'root.children.0'), cm.tooSmallLine(cv([{ ...swAt(1, 1, 4, 2), shape: 'pill' }]), 'root.children.0')],
+        ['On a tile this narrow, Switch is 19 px high: hard to press.', 'On a tile this narrow, Switch is 19 px high: hard to press.']);
+      eq('…a slider 1 high is its box\'s height', cm.tooSmallLine(cv([{ type: 'slider', role: 'brightness', at: at(1, 1, 12, 1) }]), 'root.children.0'),
+        'On a tile this narrow, Brightness slider is 10 px high: hard to press.');
       const inRow = cv([{ type: 'row', at: at(1, 1, 12, 2), children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] }]);
       eq('…a Row on the canvas holding a switch, its box 20 px high', cm.tooSmallLine(inRow, 'root.children.0'),
-        'On a narrow tile (150 px) Row, which holds Switch, is 20 px high, small to press.');
+        'On a tile this narrow, Row (with Switch in it) is 20 px high: hard to press.');
       const deep = cv([{ type: 'each', of: 'channels', at: at(1, 1, 6, 2), children: [{ type: 'grid', columns: 2, children: [{ type: 'slider', role: 'brightness' }] }] }]);
-      eq('…a Per channel block with a slider deeper inside', cm.tooSmallLine(deep, 'root.children.0'),
-        'On a narrow tile (150 px) Per channel, which holds Brightness slider, is 20 px high, small to press.');
-      ok('…a Row 4 high holding a switch: 40 px, no line', cm.tooSmallLine(cv([{ type: 'row', at: at(1, 1, 12, 4), children: [{ type: 'toggle', role: 'state' }] }]), 'root.children.0') === undefined);
+      eq('…a Per channel block with a slider deeper inside, on one channel', cm.tooSmallLine(deep, 'root.children.0'),
+        'On a tile this narrow, Per channel (with Brightness slider in it) is 20 px high: hard to press.');
+      const each4 = cv([{ type: 'each', of: 'channels', at: at(1, 1, 12, 4), children: [{ type: 'toggle', role: 'state' }] }]);
+      ok('…a Per channel block 4 high: 40 px on one channel, no line', cm.tooSmallLine(each4, 'root.children.0', { channels: 1 }) === undefined);
+      eq('…the same block on a 4-channel device: 10 px for each channel', cm.tooSmallLine(each4, 'root.children.0', { channels: 4 }),
+        'On a tile this narrow, Per channel (with Switch in it) is 10 px high for each channel: hard to press.');
+      ok('…a Row 4 high holding a switch: 40 px, no line (channels do not divide a Row)',
+        cm.tooSmallLine(cv([{ type: 'row', at: at(1, 1, 12, 4), children: [{ type: 'toggle', role: 'state' }] }]), 'root.children.0', { channels: 4 }) === undefined);
       ok('…a Row holding no switch or slider: no line', cm.tooSmallLine(cv([{ type: 'row', at: at(1, 1, 12, 1), children: [{ type: 'text', source: 'name' }] }]), 'root.children.0') === undefined);
       ok('…a part inside a Row is judged by its Row, not on its own', cm.tooSmallLine(inRow, 'root.children.0.children.1') === undefined);
       ok('…a Row / Column design: never', cm.tooSmallLine({ name: 'x', root: { type: 'column', children: [{ type: 'toggle', role: 'state' }] } }, 'root.children.0') === undefined);
       ok('…a path the design lacks, or none', cm.tooSmallLine(st, 'root.children.9') === undefined && cm.tooSmallLine(st, undefined) === undefined);
-      eq('tooSmallFirst: the selected part when it is too small, else the first in reading order',
-        [cm.tooSmallFirst(cv([swAt(1, 3, 3, 1), swAt(10, 1, 3, 2)]), 'root.children.0'), cm.tooSmallFirst(cv([swAt(1, 3, 3, 1), swAt(10, 1, 3, 2)]), undefined)],
-        ['On a narrow tile (150 px) Switch is 10 px high, small to press.', 'On a narrow tile (150 px) Switch is 20 px high, small to press.']);
-      eq('…a part inside a Row selected: its Row', cm.tooSmallFirst(inRow, 'root.children.0.children.1'),
-        'On a narrow tile (150 px) Row, which holds Switch, is 20 px high, small to press.');
-      ok('…nothing too small: none', cm.tooSmallFirst(cv([nameAt(1, 1, 9, 1), swAt(10, 1, 3, 3)]), undefined) === undefined);
+      const four = cv([swAt(1, 5, 3, 2), swAt(10, 1, 3, 2), { type: 'slider', role: 'brightness', at: at(1, 3, 12, 1) }, swAt(5, 5, 3, 2), nameAt(1, 1, 8, 1)]);
+      eq('tooSmallLines: up to three, in reading order', cm.tooSmallLines(four).length === 3 && cm.tooSmallLines(four)[1], 'On a tile this narrow, Brightness slider is 10 px high: hard to press.');
+      eq('…as many as asked', cm.tooSmallLines(four, {}, 5).length, 4);
+      eq('…none too small, or a Row design: none', [cm.tooSmallLines(cv([nameAt(1, 1, 9, 1), swAt(1, 2, 5, 3)])), cm.tooSmallLines({ name: 'x', root: { type: 'column', children: [] } })], [[], []]);
+    }
+
+    // where a corner handle takes presses
+    {
+      const b = { x: 100, y: 50, width: 40, height: 20 };
+      eq('handleHitBox nw on a small box: half the size outward, a quarter of the box inward', cm.handleHitBox(b, 'nw', 24),
+        { rect: { x: 88, y: 38, width: 22, height: 17 }, dot: { x: 12, y: 12 } });
+      eq('…se', cm.handleHitBox(b, 'se', 24), { rect: { x: 130, y: 65, width: 22, height: 17 }, dot: { x: 10, y: 5 } });
+      eq('…ne and sw', [cm.handleHitBox(b, 'ne', 24).rect, cm.handleHitBox(b, 'sw', 24).rect],
+        [{ x: 130, y: 38, width: 22, height: 17 }, { x: 88, y: 65, width: 22, height: 17 }]);
+      eq('…on a big box it is centred on the corner, the full size', cm.handleHitBox({ x: 100, y: 50, width: 200, height: 100 }, 'nw', 28),
+        { rect: { x: 86, y: 36, width: 28, height: 28 }, dot: { x: 14, y: 14 } });
+      const mid = [];
+      for (const box of [{ x: 0, y: 0, width: 30, height: 30 }, { x: 10, y: 10, width: 12, height: 60 }, { x: 0, y: 0, width: 300, height: 30 }]) {
+        for (const c of cm.CORNERS) for (const s of [24, 28]) {
+          const r = cm.handleHitBox(box, c, s).rect;
+          const cx0 = box.x + box.width / 4, cx1 = box.x + 3 * box.width / 4, cy0 = box.y + box.height / 4, cy1 = box.y + 3 * box.height / 4;
+          if (r.x < cx1 - 1e-9 && r.x + r.width > cx0 + 1e-9 && r.y < cy1 - 1e-9 && r.y + r.height > cy0 + 1e-9) mid.push(`${JSON.stringify(box)} ${c} ${s}`);
+        }
+      }
+      ok('…never over the middle half of the part, whatever its size', mid.length === 0, mid.join('; '));
     }
   }
 
