@@ -11,6 +11,34 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: twin sensors named short
+
+One pair from `npm run check:designer` (`--twins-shot`), 1280 × 800: a new
+sensor design on the invented laptop *Fartölva*, whose seven network adapters
+all have the name *vEthernet (Default Switch)* and ids ending in an invented
+32-character hash; two of them added, the first selected, Parts scrolled to
+*This device's sensors*.
+
+**What to look at:**
+
+- **Parts** (left). Before, each adapter carried its whole object id in
+  brackets, seven lines of hex per button. After, two lines each: the name and
+  the last six characters of the hash, "(…d2f4a8)". The whole id is in the
+  button's tooltip.
+- **Breadcrumb** (above the tile). Before, a line of hex running past the tile
+  into the outline. After, "Tile › vEthernet (Default Switch) (…d2f4a8) value".
+- **Outline** (middle). Before, both rows read "vEthernet (Default Switch)
+  (fartolva_net" — cut before the part that differs. After, the name is cut and
+  "(…d2f4a8) value" / "(…e1d2c9) value" stay in view.
+- **Settings heading.** Before, three lines and running out of its panel.
+  After, two lines inside it.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: each adapter's Parts button seven lines of hex, the breadcrumb running past the tile, both outline rows cut before the hash](images/editor/unreleased-designer-sensor-twins-before.png) | ![After: two-line Parts buttons ending in the hash's last six, the breadcrumb on one line, the outline rows ending in (…d2f4a8) value and (…e1d2c9) value](images/editor/unreleased-designer-sensor-twins-after.png) |
+
+---
+
 ## Unreleased — the tile designer: a device's own sensors as parts
 
 Three pairs from `npm run check:designer` (`--sensors-shot`), same viewports: a
@@ -28,7 +56,8 @@ the Parts tab, scrolled to its end, and on the Settings tab.
   Uptime. The CPU temperature is not there (Temperature value reads it), nor
   the GPU load, which has no reading. A reading with no name shows its object
   id, one long word, wrapped inside the button rather than widening Parts; the
-  two named *Hiti* carry their object ids. Before, the PC had nothing past the
+  two named *Hiti* carry their object ids (since shortened to what differs, see
+  the entry above). Before, the PC had nothing past the
   role parts.
 - **Settings** (middle column; the phone's third picture). Before: *Value* and
   "Reads a fixed entity, sensor.bordtolva_cpu_load. Edit it in YAML." After:

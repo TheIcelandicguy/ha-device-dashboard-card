@@ -137,7 +137,7 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   addedText, axisOf, benchConfig, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
-  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
+  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
@@ -182,6 +182,9 @@ interface Drag {
 const REFUSAL_MS = 4000;
 /** The reason a move button gives when the move would change nothing. */
 const NO_CHANGE = 'That move would change nothing.';
+
+/** A part's tooltip in Parts; a sensor's has its entity id on the line above. */
+const PART_TITLE = 'Drag onto the tile, or press Enter to add it';
 type RemoveButton = NonNullable<ReturnType<typeof removeButton>>;
 /** A move: among siblings, out or in (`MoveDir`), or one cell on a canvas. */
 type AnyDir = MoveDir | CanvasDir;
@@ -1402,7 +1405,7 @@ export class HddDzWorkbench extends LitElement {
               <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
                 data-part=${i.id} aria-describedby=${no ? `dz-parts-help dz-why-part-${i.id}` : 'dz-parts-help'}
                 aria-disabled=${no ? 'true' : nothing}
-                title="Drag onto the tile, or press Enter to add it"
+                title=${i.group === 'sensor' && i.node.entity ? `${i.node.entity}\n${PART_TITLE}` : PART_TITLE}
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
@@ -1445,6 +1448,12 @@ export class HddDzWorkbench extends LitElement {
         ${this._canvas ? nothing : html`<label class="layout-switch"><input type="checkbox" id="dz-layout" .checked=${this._layout}
           @change=${this._onLayoutSwitch}>Show layout</label>`}
       </div>`;
+  }
+
+  /** The entity id a part reads by id, for its row's and crumb's tooltip: the
+   *  visible name may be cut, so the whole id stays one hover away. */
+  private _entityAt(path: string): string | undefined {
+    return this.design ? nodeAt(this.design, path)?.entity : undefined;
   }
 
   /** The device on the workbench. */
@@ -1531,7 +1540,7 @@ export class HddDzWorkbench extends LitElement {
         <nav class="crumbs" aria-label="Selected part">
           <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
-              data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
+              data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'} title=${this._entityAt(c.path) ?? nothing}
               @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
@@ -1678,10 +1687,11 @@ export class HddDzWorkbench extends LitElement {
           ?hidden=${!panelShown('outline', this.tab, narrow, shut)}>
         <h3 id="dz-outline-h">Outline</h3>
         <ul class="outline" aria-labelledby="dz-outline-h">
-          ${rows.map(r => html`
-            <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
-              style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
-              @click=${() => { this._pick(r.path); this._tabEvent({ kind: 'outline' }); }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
+          ${rows.map(r => { const two = rowSplit(r.label); return html`
+            <li><button type="button" class="quiet node ${r.container ? 'box' : ''} ${two ? 'split' : ''}" data-path=${r.path}
+              style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'} title=${this._entityAt(r.path) ?? nothing}
+              @click=${() => { this._pick(r.path); this._tabEvent({ kind: 'outline' }); }}>${two
+                ? html`<span class="head">${two[0]}</span><span class="tail">${two[1]}</span>` : r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`; })}
         </ul>
         </div>
         <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}

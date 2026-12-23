@@ -275,10 +275,11 @@ export const workbenchStyles = css`
     background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px;
     max-width: 320px;
   }
-  .crumbs { min-height: 26px; display: flex; align-items: center; }
-  .crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; }
-  .crumbs li { display: flex; align-items: center; }
-  .crumb { padding: 3px 6px; font-family: var(--mono); font-size: 11px; }
+  .crumbs { min-height: 26px; display: flex; align-items: center; max-width: 100%; }
+  .crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; min-width: 0; max-width: 100%; }
+  .crumbs li { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+  /* A long name is cut on one line; the crumb's title has a sensor's whole id. */
+  .crumb { padding: 3px 6px; font-family: var(--mono); font-size: 11px; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .crumb[aria-current='true'] { color: var(--teal); }
   .crumb-sep { color: var(--t3); padding: 0 2px; }
 
@@ -350,7 +351,16 @@ export const workbenchStyles = css`
   }
   .ghost.no-drop { color: var(--t2); border-color: var(--border2); }
 
-  .outline .node { width: 100%; text-align: left; border-radius: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; color: var(--text); }
+  .outline .node { width: 100%; text-align: left; border-radius: 3px; padding-top: 3px; padding-bottom: 3px; font-size: 12px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; }
+  /* A label with a bracketed part: the text before it is cut first, so a twin's
+     "(…d2f4a8) value" stays in view (rowSplit). */
+  .outline .node.split { display: flex; justify-content: flex-start; }
+  .outline .node.split > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  .outline .node.split > .head { flex: 0 1 auto; }
+  /* Never shrunk by the flex sum (a fraction of a pixel would draw its ellipsis);
+     only a tail wider than the whole row is cut. */
+  .outline .node.split > .tail { flex: none; max-width: 100%; }
   .outline .node.box { color: var(--t2); }
   .outline .node[aria-current='true'] { background: var(--tealbg); color: var(--teal); }
   /* Only the selected row has them, so the other rows keep their height. */
@@ -454,7 +464,7 @@ export const previewStyles = css`
 export const settingsStyles = css`
   :host { display: block; }
   form { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-  h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
+  h4 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .field { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 8px; }
   label { font-size: 12px; color: var(--t2); }
   .hint { display: block; font-size: 10px; color: var(--t2); }
