@@ -346,8 +346,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   step, one Ctrl+Z removing it all; Cancel and Escape adding nothing with the
   designer open, no leave prompt and no Escape at the page; Select all, Clear and
   Add on the 45-sensor device; the node-cap sentence on the design that leaves;
-  Save and reopen the same JSON; on a canvas `at` 12 × 3 under the starter and
-  `FULL` for 45 more; on a phone the button and rows 40 px, the dialog within
+  Save and reopen the same JSON; on a canvas `at` 12 × 6 under the starter,
+  "At most 24…" for 45 more and `FULL` for 23; then into a selected Row, a fresh
+  Row (its placeholder replaced), a chosen layout slot (over the selection; the
+  slot moving on) and a Per channel block on the 2-channel relay given a second
+  reading (Settings' every-channel line, two repeats drawn); a refusal said
+  twice; the dialog closing on a new design object and on the list dropping to
+  one (focus on the sensor part left); on a canvas at a 280 px tile every row's
+  caption and value inside the block's box, rows not overlapping; on a phone
+  with insets 59 / 34 and on its side 47 / 47 / 21 the dialog 8 px clear of
+  each; on a phone the button and rows 40 px, the dialog within
   412 px, two tapped and added. `--sensor-rows-shot <name{v}.png>` saves Parts
   at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
   button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
@@ -524,7 +532,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
-  message that names the format (`uiReason`; `designErrorLine` is the line under
+  message that names the format — the block-in-block one, and "nested deeper
+  than 12 levels" as "That is too many levels of rows and columns inside each
+  other." (`uiReason`; `designErrorLine` is the line under
   a tile whose design is invalid, never a path); and `updateTile`, the one design-level edit:
   the `tile` block merged, `undefined` keys removed, the block dropped when
   empty), `history.ts` (undo / redo / dirty),
@@ -1313,8 +1323,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   share, cut by character, end underscores dropped, a part over `TWIN_TAIL` (6)
   shown as its last six behind "…", longer for the whole group when two would
   read the same, an empty part the id's own tail — "Hiti (a)", "vEthernet
-  (Default Switch) (…d2f4a8)"; only the members of a group sharing an object id
-  (a sensor and a binary_sensor) by their domains, the rest as usual; counted
+  (Default Switch) (…d2f4a8)"; what differs is worked out over the group's
+  distinct object ids, and the members sharing one (a sensor and a
+  binary_sensor) add their domain — alone when theirs is the group's only
+  object id ("Tengt (sensor)"), else after it ("Tengt (tengt, sensor)", "Net
+  (…d2f4a8, binary_sensor)"), so the others keep their short tails; counted
   over every own sensor so a name holds while its twin is unavailable; a twin
   joining or leaving a group can change the others' names — "(a)" / "(b)" become
   "(hiti_a)" / "(hiti_b)" beside "(…hiti_a)" —, pinned by `test:card`);
@@ -1346,15 +1359,26 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   name>, style: { grow: 1 } }, { type: 'value', entity }] }, …] }` — put where a
   single part goes (the chosen slot, the selected container, after the selected
   part, else the end of the root; on a canvas the same inside a container, else
-  `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 × n capped at 48),
+  `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 wide and
+  `SENSOR_ROW_CELLS` (2) high per row — the rows draw at their own size inside
+  it, about 22 px each, which two cells hold on a tile down to about 160 px —,
+  never cut to fit: past 48 rows `ROWS_TOO_TALL` ("At most 24 sensors fit on a
+  canvas as rows. Tick fewer."), else no place is `FULL`; the routing is the
+  workbench's `_whereToAdd`, which a palette tap shares, and `_addWhere` makes
+  the edit for both),
   one edit, the block selected, said as `sensorsAddedText(n, containerName(…))`
   ("3 sensors added to the tile"). Refused in the dialog, nothing added: past the
   node cap (`sensorRowsRoom(design, n)`, a block 1 + 3n nodes against
   `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`: "Only 12 more sensors fit in
   this design." / "Only 1 more sensor fits…" / "No more sensors fit…"), no free
-  place on a canvas (`FULL`), or the validator's reason. On the phone layout the
-  dialog is the screen's width inside the safe area, rows and buttons 40 px, the
-  list scrolling inside it.
+  place on a canvas (`FULL` / `ROWS_TOO_TALL`), or the validator's reason (in
+  `UI_REASONS`' words); the status line is emptied and set again
+  (`_setRowsWhy`), so a reason given twice is said twice. The dialog closes, as
+  on Cancel, when the list drops below two (focus then on the first sensor part,
+  else the first part), or the design or the workbench device changes under it.
+  On the phone layout the dialog is the screen's width inside the side insets
+  and centred between the top and bottom ones, 8 px clear of each
+  (`inset-block`), rows and buttons 40 px, the list scrolling inside it.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

@@ -322,13 +322,21 @@ export function sensorLabels(device: HADevice | undefined, states: States | unde
   for (const [id, label] of out) groups.set(label, [...(groups.get(label) ?? []), id]);
   for (const [label, ids] of groups) {
     if (ids.length < 2) continue;
-    // A sensor and a binary_sensor can share an object id: those two (and only
-    // those) are told apart by their domains; the rest of the group as usual.
+    // What differs is worked out over the distinct object ids, so a pair sharing
+    // one does not lengthen the others'. A sensor and a binary_sensor sharing an
+    // object id (and only those) add their domain: alone when theirs is the
+    // group's only object id, else after what differs ("Tengt (tengt, sensor)").
     const objects = ids.map(id => id.split('.')[1] ?? id);
-    const tails = twinSuffixes(objects);
+    const unique = [...new Set(objects)];
+    const uniqueTails = twinSuffixes(unique);
+    const tailOfObject = new Map(unique.map((o, k) => [o, uniqueTails[k]] as const));
     const seen = new Map<string, number>();
     for (const o of objects) seen.set(o, (seen.get(o) ?? 0) + 1);
-    ids.forEach((id, k) => out.set(id, `${label} (${(seen.get(objects[k]) ?? 0) > 1 ? id.split('.')[0] : tails[k]})`));
+    ids.forEach((id, k) => {
+      const tail = tailOfObject.get(objects[k]) ?? '';
+      const shared = (seen.get(objects[k]) ?? 0) > 1;
+      out.set(id, `${label} (${shared ? (tail ? `${tail}, ${id.split('.')[0]}` : id.split('.')[0]) : tail})`);
+    });
   }
   return out;
 }

@@ -426,8 +426,12 @@ export const workbenchStyles = css`
   .rows-why { margin: 8px 0 0; min-height: 1.4em; color: var(--amber); font-size: 12px; }
   dialog.sensor-rows .acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
   .rows-add[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+  /* On a phone: the screen's width inside the side insets, centred in the
+     height between the top and bottom insets (8 px clear of each), never under
+     the status bar or the home indicator however long the list. */
   :host([narrow]) dialog.sensor-rows {
     width: calc(100vw - var(--dz-safe-left, 0px) - var(--dz-safe-right, 0px)); margin: auto var(--dz-safe-right, 0px) auto var(--dz-safe-left, 0px);
+    inset-block: calc(var(--dz-safe-top, 0px) + 8px) calc(var(--dz-safe-bottom, 0px) + 8px);
     max-height: calc(100dvh - var(--dz-safe-top, 0px) - var(--dz-safe-bottom, 0px) - 16px); padding: 12px; border-radius: 0; border-left: 0; border-right: 0;
   }
   :host([narrow]) .rows-item { min-height: 40px; }

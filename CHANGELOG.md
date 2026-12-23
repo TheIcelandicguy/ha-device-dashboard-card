@@ -14,12 +14,17 @@ Clear and a count ("5 selected"). **Add** puts one Column holding a Row per
 ticked sensor — a Label with the sensor's name and its reading — where a single
 part would go: the chosen slot, the selected container, after the selected
 part, else the end of the tile; on a canvas, the first free place 12 cells wide
-and a cell high per row. It is one edit and one undo step, said as "3 sensors
+and two cells high per row (rows keep their own size inside the block, and two
+cells hold one on a tile down to about 160 px wide). It is one edit and one undo step, said as "3 sensors
 added to the tile", and every row is ordinary parts afterwards: rename the
 Label, give the value a unit, move or remove a row. A block that would pass the
 200-part limit is refused in the dialog with how many still fit ("Only 12 more
-sensors fit in this design."), and on a canvas with no free place that size
-the canvas's own reason is given; nothing is added. Space ticks, Enter on Add
+sensors fit in this design."); on a canvas a block is never drawn shorter
+than its rows, so with no free place that size the canvas's own reason is
+given, and past 24 rows "At most 24 sensors fit on a canvas as rows. Tick
+fewer."; nothing is added. Adding into a part already nested ten deep says
+"That is too many levels of rows and columns inside each other.", for a single
+part too. Space ticks, Enter on Add
 adds, Escape closes the dialog without reaching the designer. On a phone it is
 the screen's width with 40 px rows.
 
@@ -40,8 +45,9 @@ and in what an edit says; the whole entity id shows on hover. A long outline
 row is cut on one line, keeping the part that tells twins apart in view, and a
 long name with no space wraps rather than widen Parts. A screen reader hears an outline row
 or crumb by its name alone: the entity id is hover text only. A sensor and a
-binary sensor sharing an object id go by their domains; others of the same name
-beside them keep what differs.
+binary sensor sharing an object id add their domain ("Tengt (sensor)"), after
+what differs when others of the same name are beside them ("Tengt (tengt,
+sensor)"); the others keep their short names.
 **Reads** in its settings swaps it for another of the device's sensors (a
 fixed-entity bar has it too, offering only readings that are numbers), and
 keeps showing the entity it reads — by its name when it is the device's own,

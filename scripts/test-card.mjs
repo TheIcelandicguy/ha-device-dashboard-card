@@ -3873,14 +3873,14 @@ try {
     const d13 = um.insertNode(deepD, leafParent + '.children.0', 0, T('x'));
     ok('wrapping at depth 12 is still refused as a leaf', d13.ok === false);
     const d13b = um.insertNode(deepD, leafParent, 0, { type: 'row', children: [T('x')] });
-    eq('a node at depth 13 is refused', [d13b.ok, d13b.reason], [false, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
+    eq('a node at depth 13 is refused, in the designer\'s words', [d13b.ok, d13b.reason], [false, 'That is too many levels of rows and columns inside each other.']);
     ok('a refused edit hands back no design', !('design' in d13b));
     let ten = T('leaf');
     for (let i = 0; i < 10; i++) ten = { type: 'column', children: [ten] }; // under a row: leaf at depth 12
     const tenD = { root: { type: 'row', children: [ten, { type: 'row', children: [T('y')] }] } };
     ok('the move fixture is valid', dv.validateDesign(tenD).ok);
     const moveDeep = um.moveNode(tenD, 'root.children.1', 'root' + '.children.0'.repeat(10), 0);
-    eq('a move past the depth limit is refused', [moveDeep.ok, moveDeep.reason], [false, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
+    eq('a move past the depth limit is refused', [moveDeep.ok, moveDeep.reason], [false, 'That is too many levels of rows and columns inside each other.']);
 
     eq('no edit ever mutated its input', JSON.stringify(d0), frozen);
     const inserted = T('shared');
@@ -5337,10 +5337,10 @@ try {
     ok('(the deep fixture is valid)', !('errors' in dv.validateDesign(deepD)));
     const innermost = 'root.children.0' + '.children.0'.repeat(9);
     const tooDeep = bm.insertPart(deepD, innermost, 0, { type: 'column', children: [{ type: 'spacer' }] });
-    ok('a drop past the depth limit is refused with a reason', !tooDeep.ok && /deeper than 12/.test(tooDeep.reason), tooDeep.reason);
+    eq('a drop past the depth limit is refused with a reason', [tooDeep.ok, tooDeep.reason], [false, 'That is too many levels of rows and columns inside each other.']);
     const deepTwo = D({ type: 'row', children: [deep, { type: 'row', children: [text('area'), text('model')] }] });
     const tooDeepMove = bm.movePart(deepTwo, 'root.children.1', innermost, 0);
-    ok('…and a move past it', !tooDeepMove.ok && /deeper than 12/.test(tooDeepMove.reason), tooDeepMove.reason);
+    eq('…and a move past it', [tooDeepMove.ok, tooDeepMove.reason], [false, 'That is too many levels of rows and columns inside each other.']);
     const many = D({ type: 'row', children: Array.from({ length: 199 }, () => text('name')) });
     const tooMany = bm.insertPart(many, 'root', 0, text('area'));
     ok('a drop past the node limit is refused with a reason', !tooMany.ok && /more than 200/.test(tooMany.reason), tooMany.reason);
@@ -6892,8 +6892,13 @@ try {
       [...upl.sensorLabels(both, bothSt).values()], ['Tengt (sensor)', 'Tengt (binary_sensor)']);
     const three = { ...pc, entities: [E('sensor.bordtolva_tengt'), E('binary_sensor.bordtolva_tengt'), E('sensor.bordtolva_annad')] };
     const threeSt = { ...bothSt, 'sensor.bordtolva_annad': { state: '2', attributes: fn('Tengt') } };
-    eq('…with a third of that name: only the two sharing an object id go by their domains, the third by what differs',
-      [...upl.sensorLabels(three, threeSt).values()], ['Tengt (sensor)', 'Tengt (binary_sensor)', 'Tengt (annad)']);
+    eq('…with a third of that name: all by what differs, and the two sharing an object id add their domain',
+      [...upl.sensorLabels(three, threeSt).values()], ['Tengt (tengt, sensor)', 'Tengt (tengt, binary_sensor)', 'Tengt (annad)']);
+    const hA = '3f1a9c07d2b84e6f9a05c1e7b3d2f4a8', hB = '8b02e4c6a9f14d3e8c7b6a5f40e1d2c9';
+    const hashes = { ...pc, entities: [E(`sensor.bordtolva_net_${hA}`), E(`sensor.bordtolva_net_${hB}`), E(`binary_sensor.bordtolva_net_${hA}`)] };
+    const hashSt = Object.fromEntries(hashes.entities.map(e => [e.entity_id, { state: '1', attributes: fn('Net') }]));
+    eq('…hashes: what differs is worked out over the distinct object ids, so the short tails hold; only the pair sharing one adds its domain',
+      [...upl.sensorLabels(hashes, hashSt).values()], ['Net (…d2f4a8, sensor)', 'Net (…e1d2c9)', 'Net (…d2f4a8, binary_sensor)']);
     // A twin that joins a group can change the others' names: each name is worked
     // out from the whole group (pinned here, not a promise that they never move).
     eq('twinSuffixes: hiti_a and hiti_b read a and b…', upl.twinSuffixes(['bordtolva_hiti_a', 'bordtolva_hiti_b']), ['a', 'b']);
@@ -6981,17 +6986,34 @@ try {
       ['5 sensors added to Tile', '1 sensor added to Tile', '3 sensors added to Row']);
 
     // on a canvas
-    eq('sensorRowsSize: 12 wide, a row a cell; at most the canvas\'s 48 rows', [cm.sensorRowsSize(3), cm.sensorRowsSize(1), cm.sensorRowsSize(60)],
-      [{ w: 12, h: 3 }, { w: 12, h: 1 }, { w: 12, h: 48 }]);
+    eq('sensorRowsSize: 12 wide, two cells a row, never cut to the canvas\'s 48 rows', [cm.sensorRowsSize(3), cm.sensorRowsSize(1), cm.sensorRowsSize(24), cm.sensorRowsSize(25)],
+      [{ w: 12, h: 6 }, { w: 12, h: 2 }, { w: 12, h: 48 }, { w: 12, h: 50 }]);
+    eq('…25 rows have no place even on an empty canvas, and the reason says how many fit', [cm.firstFree({ name: 'C', root: { type: 'canvas', children: [] } }, 12, 50), cm.ROWS_TOO_TALL],
+      [undefined, 'At most 24 sensors fit on a canvas as rows. Tick fewer.']);
     const cv = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
     const sz = cm.sensorRowsSize(3);
     const cat = cm.firstFree(cv, sz.w, sz.h);
     const placed = cm.placePart(cv, upl.sensorRows(three), cat);
-    ok('…placed with firstFree / placePart under the starter (row 3), 12 × 3, the design valid',
-      placed.ok && JSON.stringify(placed.design.root.children.at(-1).at) === JSON.stringify({ x: 1, y: 3, w: 12, h: 3 }) && dv.validateDesign(placed.design).ok,
+    ok('…placed with firstFree / placePart under the starter (row 3), 12 × 6, the design valid',
+      placed.ok && JSON.stringify(placed.design.root.children.at(-1).at) === JSON.stringify({ x: 1, y: 3, w: 12, h: 6 }) && dv.validateDesign(placed.design).ok,
       JSON.stringify(placed.ok ? placed.design.root.children.at(-1).at : placed));
     const fullCv = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 1, y: 1, w: 12, h: 46 } }] } };
-    eq('…no place 12 × 3 on a canvas filled to row 46: firstFree finds none (the workbench says FULL)', cm.firstFree(fullCv, 12, 3), undefined);
+    eq('…no place 12 × 6 on a canvas filled to row 46: firstFree finds none (the workbench says FULL)', cm.firstFree(fullCv, 12, 6), undefined);
+
+    // depth: a block is three levels (Column > Row > Label and value)
+    const DEEP_WHY = 'That is too many levels of rows and columns inside each other.';
+    let deep10 = { type: 'column', children: [{ type: 'spacer' }] };
+    for (let i = 0; i < 9; i++) deep10 = { type: 'column', children: [deep10] }; // the innermost column at depth 10
+    const d10 = { name: 'D', root: deep10 };
+    ok('(a design whose innermost column is 10 deep is valid)', dv.validateDesign(d10).ok);
+    const in10 = 'root' + '.children.0'.repeat(9);
+    const deepRows = bm.insertPart(d10, in10, 0, upl.sensorRows(three));
+    eq('rows into a container 10 deep: refused (their values would be 13 deep), in the designer\'s words, no design',
+      [deepRows.ok, deepRows.reason, 'design' in deepRows], [false, DEEP_WHY, false]);
+    ok('…one sensor there still fits (11 deep)', bm.insertPart(d10, in10, 0, upl.sensorPart('sensor.bordtolva_cpu_load')).ok);
+    eq('uiReason: the validator\'s depth message in the designer\'s words; the validator\'s own unchanged',
+      [um.uiReason(`nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`), dv.validateDesign({ root: (() => { let n = { type: 'text', source: 'name' }; for (let i = 0; i < 12; i++) n = { type: 'column', children: [n] }; return n; })() }).errors?.[0]?.message],
+      [DEEP_WHY, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
   }
 
   console.log('\ndesigner shell — the workbench device\'s sensors, per hass push');

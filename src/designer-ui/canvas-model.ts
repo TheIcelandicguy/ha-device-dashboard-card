@@ -123,10 +123,20 @@ export function sizeOf(node: DesignNode | undefined): { w: number; h: number } {
   return DEFAULT_SIZE[node?.type as DesignNodeType] ?? { w: 4, h: 1 };
 }
 
-/** A sensors block's size on the canvas ("Add several…"): 12 wide, a cell high
- *  per row, at most the canvas's 48 rows. */
+/** The cells a sensors block gives each of its rows on the canvas. A row (a
+ *  Label and a value, drawn at their own size inside the block) is about 22 px
+ *  high with the gap; one cell is that only on a tile of about 290 px, two on
+ *  one of about 160 px. */
+export const SENSOR_ROW_CELLS = 2;
+
+/** Why a sensors block taller than the canvas is refused (it is never drawn shorter). */
+export const ROWS_TOO_TALL = `At most ${Math.floor(CANVAS_MAX_ROWS / SENSOR_ROW_CELLS)} sensors fit on a canvas as rows. Tick fewer.`;
+
+/** A sensors block's size on the canvas ("Add several…"): 12 wide and
+ *  `SENSOR_ROW_CELLS` high per row, never cut to fit — past the canvas's 48 rows
+ *  `firstFree` finds no place for it (`ROWS_TOO_TALL` says why). */
 export function sensorRowsSize(count: number): { w: number; h: number } {
-  return { w: CANVAS_COLUMNS, h: clamp(Math.floor(count) || 1, 1, CANVAS_MAX_ROWS) };
+  return { w: CANVAS_COLUMNS, h: Math.max(1, Math.floor(count) || 1) * SENSOR_ROW_CELLS };
 }
 
 /** Whether `at` is a free place on the canvas: inside its 12 columns and 48 rows
