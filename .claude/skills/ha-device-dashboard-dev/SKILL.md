@@ -308,8 +308,16 @@ moved part keeping its `grabOffset`, both clamped into the 12 columns). The
 workbench draws cell dots over the tile, an amber cell marker (red when refused),
 boxes from `at` rather than drawn rects, and no Show layout; `missingFor` walks a
 canvas's children;
-`paletteFor(roles, { canvas: true })` has no Space. Resizing a part is YAML-only
-for now.
+`paletteFor(roles, { canvas: true })` has no Space. Resizing: four corner handles
+on the selected canvas part (24 px hit, 12 px drawn, 28 px on the phone layout or
+a coarse pointer), `cornerCell` + `resizeFrom` (opposite corner fixed, least
+1 × 1), the outline kept at the last size `fits` allows, one `resizePart` on
+release; arrows move and Shift+arrows size (`resizeBy`) with focus on the tile or
+the selected outline row only; Settings' Width / Height (`atSizePatch`);
+`sizedText` ("Name is now 6 wide, 2 high"). `tooSmallLine` / `tooSmallFirst`:
+the advice line for a switch or slider box (or a container on the canvas holding
+one) under 24 px on a 150 px tile (`canvasCellPx`); Preview adds a 150 px inert
+tile for canvas designs only.
 `states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as
 a whole (channel 1 unless named) and every leaf bound to the same role whose own
 reading matches. Quote `"on"` / `"off"` in YAML. An empty `applies_to` means every

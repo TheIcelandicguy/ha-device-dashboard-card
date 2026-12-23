@@ -286,9 +286,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   channel-bound value dragged into a Per channel block losing `channel` and `at`,
   and on a phone (touch) a held drag from Parts onto the tile, a finger moving the
   selected part, and a finger on a part that is not selected dragging that part
-  (as on any design), not the selected one. `--canvas-shot <name{v}.png>` saves New design with Canvas
+  (as on any design), not the selected one. The canvas resize sections after it
+  check the four corner handles (24 px to press, 12 px drawn; 28 px on a phone),
+  each corner by mouse with the opposite corner kept, a live outline, the right
+  edge and the 1 × 1 floor, a corner dragged over the slider and back (the outline
+  at the last size that fits, the reason said, no edit, no undo step), arrows and
+  Shift+arrows from the tile and from the outline row (focus kept there), arrows
+  on a move button, in a text field and on the device picker changing nothing,
+  Width and Height (clamped, a refused Row set back), Save giving the same JSON,
+  the advice line coming and going (a switch, then a Row holding one), Preview's
+  150 px tile (measured, inert, its cells giving the 20 px the line says), no
+  handles inside a Row, none of it on a column design, and on a phone a corner
+  dragged by a finger. `--canvas-shot <name{v}.png>` saves New design with Canvas
   chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
-  (`-phone`). Not in `npm test`; run it after touching `src/designer-ui/`.
+  (`-phone`); `--resize-shot <name{v}.png>` that design with its switch selected
+  at 1280×800 (`''`) and on a phone (`-phone`), and the phone's Preview tab
+  (`-preview`). Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
   runs). CI runs it with `--no-pixels`; a local run without it is the full check.
@@ -528,7 +541,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   losing `at`), `canvasDelete`, `readingOrder` / `canvasOutline`, `movedToText`
   ("Name moved to column 3, row 1") and `atNumberPatch` (Settings' Column / Row,
   clamped so the part stays inside; sent as a cancelable `hdd-dz-place`, the
-  field set back on a refusal). New design's third start is `starterCanvas(roles)`
+  field set back on a refusal). Resizing: `resizeFrom(at, corner, cell)` (the
+  opposite corner fixed, least 1 × 1, inside the columns and rows), `cornerCell`
+  (the grid line nearest a dragged corner, so it snaps at half a cell),
+  `resizePart` (a part placed on the canvas only; its own size is the same
+  design), `resizeBy` (Shift+arrows, the top left kept; "It is already one cell
+  wide." / "…high."), `atSizePatch` (Width / Height, the same event) and
+  `sizedText` ("Name is now 6 wide, 2 high"). The advice: `tooSmallLine(design,
+  path, tileWidth = NARROW_TILE)` — a switch or slider on the canvas, or a
+  container on it holding one, whose box is under `PRESS_MIN` (24 px) on a 150 px
+  tile, the cell from `canvasCellPx` (the tile's 1 px border and 13 px padding or
+  `tile.padding`, and the canvas's own padding, taken off; a config's `tile_size`
+  is not seen) — and `tooSmallFirst` (the selected part's canvas part first, else
+  the first in reading order), shown as `.too-small` under the tile. New design's third start is `starterCanvas(roles)`
   in `palette.ts`, and `paletteFor(roles, { canvas: true })` drops Space. The
   workbench on a canvas: cell dots drawn over the tile (in the overlay) and 48 px
   of room under it, a box per placed part computed from `at` (the drawn element
@@ -539,7 +564,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`grabOffset`, taken in cells at the press, so a scroll mid-drag cannot shift
   it), either clamped into the 12 columns and below row 1, so only another part
   or the last row refuses —, no Show layout and no layout draft, and Alt+Arrow on
-  a part one cell. A tap adds into a selected Row, Column, Grid or Per channel
+  a part one cell. The selected canvas part has four `.handle`s (aria-hidden,
+  pointer only): a press starts `_resizing` (never a move), the outline follows
+  the last size `fits` allows, a refused size is said once, the release is one
+  `resizePart`, Escape or a lost pointer none. With focus on the overlay or the
+  selected part's outline row (`arrowKeyHere`), a plain arrow is `nudge` and
+  Shift+arrow `resizeBy`; elsewhere arrows are left alone. Preview draws a canvas
+  design on a second inert card too (`.prev-narrow-host`, `benchConfig` on the
+  first shown device, never live), its host width corrected until the card's
+  `.tile` measures 150 px; a Row / Column design has none. A tap adds into a selected Row, Column, Grid or Per channel
   block (or after a selected part in one), else at `firstFree`. Out on a fresh
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which

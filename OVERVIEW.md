@@ -1104,6 +1104,21 @@ are `canvasMoveButtons` (one cell each way); Settings shows Column and Row
 Grow. New design's third start is `starterCanvas(roles)` in `palette.ts`, and
 `paletteFor(roles, { canvas: true })` leaves out Space.
 
+Sizing works the same way. The selected part on the canvas has a handle on each
+corner; a press there starts a resize instead of a move, `cornerCell` turns the
+pointer into the cell the corner stands for (the nearest grid line, so it snaps
+at half a cell) and `resizeFrom` keeps the opposite corner where it was, at least
+one cell, inside the canvas. While the size would cover another part the outline
+stays at the last one that fits; the release is one `resizePart`, and a size
+equal to the start is no edit. Shift with an arrow key (`resizeBy`) and Settings'
+Width and Height (`atSizePatch`) are the same edit without a pointer; a plain
+arrow moves a cell, from the tile or the part's outline row only, so a field, a
+select or the tab strip keep their arrows. A canvas drops the 40 px a control
+has in a Row or Column, so `tooSmallLine` says, under the tile, when a switch or
+slider box — or a container on the canvas holding one — would be under 24 px on
+a 150 px wall-panel tile; Preview draws such a tile, a second inert card whose
+host width is corrected until the card's tile measures 150 px.
+
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every
 user interaction with an inert subtree (embedded cards and native controls

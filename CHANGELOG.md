@@ -34,8 +34,21 @@ the tile." below the last row). Drag a part to move it (against an edge it stops
 there), or use the outline's four buttons (one cell left, right, up or down)
 or **Column** and **Row** in its settings; a part dropped on a Row, Column, Grid
 or Per channel block on the canvas goes inside it. The outline lists the parts in
-reading order. On a canvas there is no Space part and no Show layout. A part's
-size is set in YAML for now.
+reading order. On a canvas there is no Space part and no Show layout.
+
+The selected part has a handle on each corner: drag one to resize the part in
+whole cells, the opposite corner staying put, down to one cell. Dragged over
+another part the outline stays at the last size that fits, and letting go keeps
+that size; dragged there and back, nothing changes and nothing is added to undo.
+On a phone the handles take a 28 px touch. With the tile or the part's outline
+row focused, an arrow key moves the part a cell and Shift with an arrow makes it
+a cell wider, narrower, higher or lower; its settings have **Width** and
+**Height** beside Column and Row. Each is one undo step and is said ("Name is
+now 6 wide, 2 high"). A switch or slider whose box would be under 24 px high on
+a 150 px wall-panel tile — on the canvas, or in a Row, Column, Grid or Per
+channel block there whose box is that low — gets a line under the tile ("On a
+narrow tile (150 px) Switch is 20 px high, small to press."); it is advice, not
+a refusal. Preview draws a canvas design on one more tile, 150 px wide.
 
 ### The tile designer
 

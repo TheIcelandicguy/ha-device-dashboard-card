@@ -11,6 +11,42 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: sizing parts on a canvas
+
+Three pairs from `npm run check:designer` (`--resize-shot`), same viewport in
+each pair: the canvas design *Ljós á striga* for a dimmer (name, a switch beside
+it, a brightness slider on row 3 and the brightness value under it), opened from
+"On this dashboard" with its switch selected, at 1280 × 800 and at 412 × 915 (a
+phone, touch; `-phone`, the Outline tab), and the phone's Preview tab
+(`-preview`). The befores were captured before the change, on the bundle that
+could place and move canvas parts but not size them. The afters have the
+"private copy" toast dismissed, so it does not cover the narrow tile.
+
+**What to look at:**
+
+- **The selected switch** has a teal handle on each corner. Dragging one sizes
+  the part in whole cells, the opposite corner staying put; on the phone the
+  handles take a 28 px touch.
+- **Under the tile**, a new line: "On a narrow tile (150 px) Switch is 20 px
+  high, small to press." The starter's switch is two cells high, which is 20 px
+  on a wall panel's tile. It is advice; nothing is refused.
+- **Settings** (desktop) has **Width** and **Height**, in cells, under Column and
+  Row, each with its range.
+- **Preview** has one more tile under the others, 150 px wide and captioned
+  "Herbergi dimmer on a narrow tile (150 px), as a wall panel shows it." It is
+  drawn only for a canvas design.
+- Not in the shots: arrow keys move the selected part a cell and Shift+arrows
+  size it, from the tile or its outline row, and each change is said under the
+  tile ("Brightness value is now 6 wide, 2 high").
+
+| Before | After |
+|---|---|
+| ![The switch selected at 1280 px, before: an outline, no handles, Column and Row only](images/editor/unreleased-designer-canvas-resize-before.png) | ![After: four corner handles, the narrow-tile line, Width and Height, a 150 px tile in Preview](images/editor/unreleased-designer-canvas-resize-after.png) |
+| ![The phone, before](images/editor/unreleased-designer-canvas-resize-phone-before.png) | ![The phone, after: 28 px handles and the narrow-tile line](images/editor/unreleased-designer-canvas-resize-phone-after.png) |
+| ![The phone's Preview, before](images/editor/unreleased-designer-canvas-resize-preview-before.png) | ![The phone's Preview, after: the 150 px tile under the others](images/editor/unreleased-designer-canvas-resize-preview-after.png) |
+
+---
+
 ## Unreleased — the tile designer: a canvas you place parts on
 
 Three pairs from `npm run check:designer` (`--canvas-shot`), same viewport in
@@ -38,7 +74,7 @@ that could already draw a canvas design but not edit one.
 - **Parts** has no Space on a canvas: an empty cell is the space.
 - Not in the shots: a selected part's four move buttons (left, right, up, down
   one cell), and its **Column** and **Row** fields in Settings in place of Size
-  and Grow.
+  and Grow. Sizing came after; see the entry above.
 
 | Before | After |
 |---|---|
