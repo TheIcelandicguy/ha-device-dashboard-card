@@ -5,6 +5,24 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Several of a device's sensors at once, as rows
+
+A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no
+caption. When **This device's sensors** lists two or more, it starts with
+**Add several…**: a dialog with the same sensors, a tick box each, Select all,
+Clear and a count ("5 selected"). **Add** puts one Column holding a Row per
+ticked sensor — a Label with the sensor's name and its reading — where a single
+part would go: the chosen slot, the selected container, after the selected
+part, else the end of the tile; on a canvas, the first free place 12 cells wide
+and a cell high per row. It is one edit and one undo step, said as "3 sensors
+added to the tile", and every row is ordinary parts afterwards: rename the
+Label, give the value a unit, move or remove a row. A block that would pass the
+200-part limit is refused in the dialog with how many still fit ("Only 12 more
+sensors fit in this design."), and on a canvas with no free place that size
+the canvas's own reason is given; nothing is added. Space ticks, Enter on Add
+adds, Escape closes the dialog without reaching the designer. On a phone it is
+the screen's width with 40 px rows.
+
 ### The designer offers a device's own sensors
 
 A device whose readings have no role — a PC's CPU load, memory use, disk — had

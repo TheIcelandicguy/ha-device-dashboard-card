@@ -334,7 +334,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   1280 px with the entity id in its title, the outline rows of two twins show
   different text (a row cut before its bracketed part), the breadcrumb stays in
   the workbench's width, the Settings heading in its panel, and Reads' options
-  carry the ids as titles. `--sensors-shot <name{v}.png>` saves it at
+  carry the ids as titles. Then "Add several…": present with two or more
+  sensors and absent with one, opened by Enter with focus on its first box,
+  Add aria-disabled with its reason, three ticked by Tab and Space and added by
+  Enter as exactly one Column of three Rows (Label with the name, value with the
+  entity), drawn by the card, the block selected, said, the tied note, one undo
+  step, one Ctrl+Z removing it all; Cancel and Escape adding nothing with the
+  designer open, no leave prompt and no Escape at the page; Select all, Clear and
+  Add on the 45-sensor device; the node-cap sentence on the design that leaves;
+  Save and reopen the same JSON; on a canvas `at` 12 × 3 under the starter and
+  `FULL` for 45 more; on a phone the button and rows 40 px, the dialog within
+  412 px, two tapped and added. `--sensor-rows-shot <name{v}.png>` saves Parts
+  at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
+  button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
+  (`-added`). `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
   (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
   added and the first selected; `--sensors-only` runs that section alone, and
@@ -1307,6 +1320,31 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
   (`_sensorMemo`), the names and owners (kept while equal) as the same objects
   between edits, so a drag's pointer moves and a state push rebuild none of them.
+- **Several sensors at once are ordinary parts.** With two or more listed,
+  "This device's sensors" starts with **Add several…** (`.sensors-several`): a
+  native modal `<dialog class="sensor-rows">` in the workbench's shadow root, so
+  it is top layer above the designer's dialog. The section's sensors in its
+  order and names, a tick box each (none ticked on open, focus on the first),
+  Select all, Clear, "5 selected", Cancel and Add (`aria-disabled` with "Tick at
+  least one sensor to add." while none is ticked; pressed, it says that). Its
+  keydown stops every key, so Escape closes it there and reaches neither the
+  designer's leave prompt nor HA's dialog, and Ctrl+Z / Delete / Alt+arrows do
+  nothing behind it; `cancel` is prevented and closes it the same way; focus goes
+  back to the button on every close. Add is `sensorRows(ticked)` in `palette.ts`
+  — `{ type: 'column', style: { gap: 4 }, children: [{ type: 'row', style: {
+  align: 'center', gap: 8 }, children: [{ type: 'badge', text: <sensorLabels
+  name>, style: { grow: 1 } }, { type: 'value', entity }] }, …] }` — put where a
+  single part goes (the chosen slot, the selected container, after the selected
+  part, else the end of the root; on a canvas the same inside a container, else
+  `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 × n capped at 48),
+  one edit, the block selected, said as `sensorsAddedText(n, containerName(…))`
+  ("3 sensors added to the tile"). Refused in the dialog, nothing added: past the
+  node cap (`sensorRowsRoom(design, n)`, a block 1 + 3n nodes against
+  `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`: "Only 12 more sensors fit in
+  this design." / "Only 1 more sensor fits…" / "No more sensors fit…"), no free
+  place on a canvas (`FULL`), or the validator's reason. On the phone layout the
+  dialog is the screen's width inside the safe area, rows and buttons 40 px, the
+  list scrolling inside it.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

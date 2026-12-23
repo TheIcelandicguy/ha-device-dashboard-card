@@ -1167,6 +1167,24 @@ to `nodeLabel`), a device's own sensor by `sensorLabels` as Parts does, so twins
 read apart there too. The card is unchanged: it already drew such a part, with that
 entity's reading, on whatever tile it met.
 
+A wall of bare numbers is what one-at-a-time gives a PC with sixteen disks, so
+with two or more listed the section starts with **Add several…**: a native modal
+`<dialog>` in the workbench's shadow root (top layer, above the designer's own
+dialog) with the same sensors, a tick box each, Select all, Clear and a count.
+Add builds ordinary parts — `sensorRows(sensors)`, one Column (`gap: 4`) of a
+Row (the palette Row's style) per sensor holding a Label with its `sensorLabels`
+name (`grow: 1`) and `sensorPart` — and inserts it as one edit where a single
+part would go: the chosen slot, the selected container, after the selected
+part, else the end of the root; on a canvas `firstFree` / `placePart` at
+`sensorRowsSize(n)`, 12 wide and a cell per row. The node cap is checked first
+(`sensorRowsRoom`: a block is 1 + 3n nodes against `MAX_DESIGN_NODES`), so a
+refusal says how many still fit (`sensorRowsRefusal`); a canvas with no place
+gives `FULL`; either is said in the dialog and nothing is added. Every key stops
+at the dialog: Escape closes it there, so the designer's leave prompt and Home
+Assistant's dialog never see it. A list that lists a device's sensors by itself
+on any device would be a new format node; this one is chosen and ordered by the
+user and edits row by row.
+
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every
 user interaction with an inert subtree (embedded cards and native controls
