@@ -45,6 +45,11 @@
  *                            selected at 1280×800 ({v} '') and on a phone
  *                            ({v} '-phone'), and the phone's Preview tab
  *                            ({v} '-preview')
+ *   npm run check:designer -- --safe-shot <name{v}.png>
+ *                            also save a new relay design on a phone (412×915)
+ *                            with an iPhone's safe-area insets (top 59, bottom
+ *                            34), the status bar and home indicator marked in
+ *                            red ({v} '')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -106,6 +111,10 @@
  * the missing-reading line, a column design after a canvas one keeping Show
  * layout, and on a phone a held drag from Parts and a finger moving the part
  * under it, selected or not);
+ * a phone with safe-area insets (the list, New design and edit bars below the
+ * status bar, the bottom reserve open and collapsed at an inset of 34 and of 0,
+ * a toast, the leave prompt, a notch on either side of a phone on its side, and
+ * nothing moved at 0);
  * and that the whole session makes no service call while Live controls is off.
  *
  * Safety: callService / callApi are spies; callWS keeps the designer's user data
@@ -132,6 +141,7 @@ const LAYOUT_SHOT = opt('--layout-shot');
 const SHEET_SHOT = opt('--sheet-shot');
 const CANVAS_SHOT = opt('--canvas-shot');
 const RESIZE_SHOT = opt('--resize-shot');
+const SAFE_SHOT = opt('--safe-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -3852,6 +3862,109 @@ try {
   check('nothing on this page made a service call', (await actuations(sp)).length === 0);
   check('no uncaught exception on the page', sp.errors.length === 0, JSON.stringify(sp.errors));
   await sp.close();
+  }
+  {
+  // ── a phone that draws the page under its status bar and home indicator ──
+  section('phone (412 × 915, touch) with safe-area insets: top 59, bottom 34 (an iPhone in the Home Assistant app)');
+  const sa = await newPage('dist', CONFIG, [412, 915], false, 'module', 'unset');
+  await sa.phone();
+  // Chrome's own override of env(safe-area-inset-*); where Chrome lacks it, the
+  // designer's --dz-safe-* properties are set on its dialog instead.
+  let viaCdp = true;
+  const insets = async (top, right, bottom, left) => {
+    if (viaCdp) {
+      try { await sa.S('Emulation.setSafeAreaInsetsOverride', { insets: { top, right, bottom, left } }); }
+      catch { viaCdp = false; }
+    }
+    if (!viaCdp) await sa.evaluate(`(() => { const d = ${R}?.querySelector('dialog'); if (!d) return 0;
+      for (const [k, v] of Object.entries({ top: ${top}, right: ${right}, bottom: ${bottom}, left: ${left} })) d.style.setProperty('--dz-safe-' + k, v + 'px'); return 1; })()`);
+    await sleep(150); await sa.evaluate(settle);
+  };
+  await insets(59, 0, 34, 0);
+  await openDesigner(sa);
+  await insets(59, 0, 34, 0);
+  console.log(`(insets emulated by ${viaCdp ? 'CDP Emulation.setSafeAreaInsetsOverride' : 'the dialog\'s --dz-safe-* properties'})`);
+  const HEAD = `(() => { const h = ${R}.querySelector('header'); const first = h.querySelector('.bar1') ?? h;
+    const kids = [...first.children].filter(e => e.getBoundingClientRect().width > 0).map(e => e.getBoundingClientRect());
+    const rb = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+    const save = h.querySelector('.save');
+    return { header: rb(h), rowTop: Math.min(...kids.map(k => k.top)), rowLeft: Math.min(...kids.map(k => k.left)), rowRight: Math.max(...kids.map(k => k.right)),
+      save: save ? rb(save) : null, vw: innerWidth, vh: innerHeight }; })()`;
+  const l1 = await sa.evaluate(HEAD);
+  check('the design list: its top bar and the first row in it start at or below 59 px', l1.header.t >= 58.5 && l1.rowTop >= 59, JSON.stringify(l1));
+  await click(sa, R, '.new-design');
+  const n1 = await sa.evaluate(HEAD);
+  check('New design: its top bar and the first row in it start at or below 59 px', n1.header.t >= 58.5 && n1.rowTop >= 59, JSON.stringify(n1));
+  const mainPad = await sa.evaluate(`parseFloat(getComputedStyle(${R}.querySelector('main')).paddingBottom)`);
+  check('…its body is padded 42 px at the bottom (the inset + 8), clear of the home indicator', Math.abs(mainPad - 42) <= 0.5, String(mainPad));
+  await setInput(sa, R, '#dz-new-name', 'Skjöldur');
+  await click(sa, R, '.pill[data-kind="relay"]');
+  await click(sa, R, '.create');
+  await sleep(300); await sa.evaluate(settle);
+  const e1 = await sa.evaluate(HEAD);
+  check('the edit view: back, the name and Save start at or below 59 px', e1.rowTop >= 59 && e1.header.t >= 58.5, JSON.stringify(e1));
+  check('…Save is wholly below 59 px, and inside the screen', !!e1.save && e1.save.t >= 59 && e1.save.r <= e1.vw + 0.5, JSON.stringify(e1.save));
+  if (SAFE_SHOT) {
+    // The status bar and the home indicator drawn over the picture (red, in the
+    // top layer above the dialog), so where they fall can be seen; then removed.
+    await sa.evaluate(`(() => { for (const [cls, css] of [['t', 'top:0;height:59px'], ['b', 'bottom:0;height:34px']]) {
+      const m = document.createElement('div'); m.className = 'safe-mark'; m.popover = 'manual';
+      m.style.cssText = 'position:fixed;inset:auto 0;margin:0;padding:0;border:0;width:100%;background:rgba(248,113,113,0.35);pointer-events:none;' + css;
+      document.body.append(m); m.showPopover(); } return 1; })()`);
+    await sleep(100);
+    await sa.shot(SAFE_SHOT.replace('{v}', ''));
+    await sa.evaluate(`(() => { document.querySelectorAll('.safe-mark').forEach(m => m.remove()); return 1; })()`);
+    console.log(`(safe-area screenshot saved to ${SAFE_SHOT.replace('{v}', '')})`);
+  }
+  const STRIP = `(() => { const w = ${WR}; const strip = w.querySelector('.sheet-bar') ?? w.querySelector('.tabs'); const dlg = ${R}.querySelector('dialog');
+    return { stripBottom: strip.getBoundingClientRect().bottom, dlgBottom: dlg.getBoundingClientRect().bottom, vh: innerHeight,
+      reserve: parseFloat(getComputedStyle(${R}.querySelector('.workbench')).paddingBottom),
+      exp: w.querySelector('.sheet-handle')?.getAttribute('aria-expanded') ?? null }; })()`;
+  const o1 = await sa.evaluate(STRIP);
+  check('open: the scrolling column\'s bottom reserve is 42 px (the inset + 8)', Math.abs(o1.reserve - 42) <= 0.5, JSON.stringify(o1));
+  await sa.touch.tap(await centre(sa, `${WR}.querySelector('.sheet-handle')`));
+  await sa.evaluate(settle);
+  const c1 = await sa.evaluate(STRIP);
+  check('collapsed: the tab strip ends 42 px (± 2) above the designer\'s bottom', c1.exp === 'false' && Math.abs(c1.dlgBottom - c1.stripBottom - 42) <= 2 && c1.dlgBottom <= c1.vh + 0.5, JSON.stringify(c1));
+  await insets(59, 0, 0, 0);
+  const c0 = await sa.evaluate(STRIP);
+  check('…with no bottom inset it ends 72 px (± 2) above, as before', c0.exp === 'false' && Math.abs(c0.dlgBottom - c0.stripBottom - 72) <= 2, JSON.stringify(c0));
+  // Toast and prompt: inside the safe area.
+  await insets(59, 0, 34, 0);
+  await sa.touch.tap(await centre(sa, `${WR}.querySelector('.sheet-handle')`));
+  await sa.evaluate(settle);
+  await click(sa, R, '.save');
+  await sleep(200); await sa.evaluate(settle);
+  const toast = await sa.evaluate(`(() => { const t = ${R}.querySelector('.toast'); if (!t) return null; const r = t.getBoundingClientRect(); return { t: r.top, b: r.bottom, vh: innerHeight }; })()`);
+  check('a toast ends at least 34 px above the screen\'s bottom', !!toast && toast.b <= toast.vh - 34, JSON.stringify(toast));
+  await sa.touch.tap(await centre(sa, `${WR}.querySelector('[data-part="value-power"]')`)); await sa.evaluate(settle);
+  await sa.evaluate(`(() => { ${R}.querySelector('.more .close').click(); return 1; })()`); await sa.evaluate(settle);
+  const pr = await sa.evaluate(`(() => { const s = ${R}.querySelector('.scrim'), p = ${R}.querySelector('.prompt'); if (!s || !p) return null;
+    const a = s.getBoundingClientRect(), b = p.getBoundingClientRect(); return { scrimTop: a.top, scrimBottom: a.bottom, top: b.top, bottom: b.bottom, vh: innerHeight }; })()`);
+  check('the leave prompt and its scrim start below 59 px; the prompt ends above the home indicator', !!pr && pr.scrimTop >= 58.5 && pr.top >= 59 && pr.bottom <= pr.vh - 34, JSON.stringify(pr));
+  await sa.evaluate(`(() => { [...${R}.querySelectorAll('.prompt button')].find(b => /cancel/i.test(b.textContent)).click(); return 1; })()`); await sa.evaluate(settle);
+  // On its side: the notch on the left.
+  await sa.S('Emulation.setDeviceMetricsOverride', { width: 915, height: 412, deviceScaleFactor: DPR, mobile: true });
+  await insets(0, 0, 21, 59);
+  await sleep(300); await sa.evaluate(settle);
+  const s1 = await sa.evaluate(HEAD);
+  check('915 × 412, notch on the left (59 px): the bar and its content start at or right of 59 px', s1.header.l >= 58.5 && s1.rowLeft >= 59, JSON.stringify(s1));
+  const wbL = await sa.evaluate(`${R}.querySelector('main').getBoundingClientRect().left`);
+  check('…and so does the body under it', wbL >= 58.5, String(wbL));
+  await sa.S('Emulation.setDeviceMetricsOverride', { width: 915, height: 412, deviceScaleFactor: DPR, mobile: true });
+  await insets(0, 59, 21, 0);
+  const s2 = await sa.evaluate(HEAD);
+  check('…notch on the right: the bar\'s content ends at or left of 59 px from the right edge', s2.header.r <= s2.vw - 58.5 && s2.rowRight <= s2.vw - 59, JSON.stringify(s2));
+  // No insets: nothing moves.
+  await sa.S('Emulation.setDeviceMetricsOverride', { width: 412, height: 915, deviceScaleFactor: DPR, mobile: true });
+  await insets(0, 0, 0, 0);
+  await sleep(300); await sa.evaluate(settle);
+  const z = await sa.evaluate(HEAD);
+  const zr = await sa.evaluate(STRIP);
+  check('all insets 0: the bar starts at 0, the reserve is 72 px', z.header.t === 0 && z.header.l === 0 && Math.abs(zr.reserve - 72) <= 0.5, JSON.stringify({ z, zr }));
+  check('nothing on this page made a service call', (await actuations(sa)).length === 0);
+  check('no uncaught exception on the page', sa.errors.length === 0, JSON.stringify(sa.errors));
+  await sa.close();
   }
 
   // ── a canvas design: New design → Canvas, place, move, the outline, Column / Row ──

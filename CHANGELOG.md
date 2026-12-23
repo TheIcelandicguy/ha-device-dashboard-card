@@ -162,7 +162,13 @@ cannot collide with another card loaded the same way.
   the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
   them, a tap adds a part, and a part held for a moment can be dragged up onto
   the tile. A finger that slides off a part before lifting adds nothing, even
-  sideways, and a hold counts on a busy phone that runs late. The last control clears the phone's navigation bar, and a settings
+  sideways, and a hold counts on a busy phone that runs late. Where the app
+  draws the page under the status bar, a notch or the home indicator (the Home
+  Assistant app on an iPhone), every view of the designer keeps clear of them:
+  the top bar starts below the status bar, and on its side the notch is left
+  free. The last control, and the tabs with the panels hidden, stay 8 px above
+  the home indicator; a phone that reports none (an Android app drawn under the
+  three-button navigation bar) keeps 72 px free. A settings
   field is scrolled into view when the keyboard opens. Leaving the Preview tab
   turns Live controls off. A short line over the tabs hides the panels for more
   room for the tile: tap it, or drag it down, and only the tabs are left, at

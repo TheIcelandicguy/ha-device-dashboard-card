@@ -11,6 +11,31 @@ difference.
 
 ---
 
+## Unreleased — the tile designer keeps clear of a phone's status bar and home indicator
+
+One pair from `npm run check:designer` (`--safe-shot`), same viewport: a new
+relay design *Skjöldur* at 412 × 915 (a phone, touch) with the safe-area insets
+of an iPhone in the Home Assistant app emulated — 59 px at the top, 34 px at the
+bottom. The red bands are drawn over the picture by the check to show where the
+status bar and the home indicator fall; they are not part of the designer.
+
+**What to look at:**
+
+- **The top bar.** Before, back, the name and Save sat under the status bar
+  (top red band), where they cannot be read or pressed. After, the bar starts
+  below it, and the strip above it is drawn in the bar's colour. The design
+  list and New design do the same, and on its side the notch is left free.
+- **The bottom** (not in the picture, which shows the top of the scroll). The
+  open panels' end, and the tab strip with the panels hidden, now stay 8 px
+  above the home indicator: 42 px at the bottom where there were 90. A phone
+  that reports no inset keeps the 72 px it had.
+
+| Before | After |
+|---|---|
+| ![The phone before: the top bar under the red status-bar band](images/editor/unreleased-designer-safe-area-before.png) | ![After: the top bar below the band, the strip above it in the bar's colour](images/editor/unreleased-designer-safe-area-after.png) |
+
+---
+
 ## Unreleased — the tile designer: sizing parts on a canvas
 
 Three pairs from `npm run check:designer` (`--resize-shot`), same viewport in
