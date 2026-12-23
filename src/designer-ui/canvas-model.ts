@@ -25,7 +25,7 @@ import type { DesignAt, DesignNode, DesignNodeType, TileDesign } from '../types'
 import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, atInBounds, atOverlap, validateDesign } from '../designer/validate';
 import { nodeAt, removeNode, uiReason, type EditResult } from './model';
 import {
-  deletePart, indexOf, insertPart, isContainer, movePart, moveButtons, nodeLabel, parentOf, partMove,
+  PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove,
   type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
@@ -48,12 +48,11 @@ const BY_CELLS = 'A part on the canvas moves by cells.';
 
 /** A part's size when it is first put on a canvas, by kind: text one cell
  *  high, a switch and the long controls two, containers 6 × 4. A spacer is not
- *  offered on a canvas, nor is a canvas inside one; theirs are never used. */
-export const DEFAULT_SIZE: Readonly<Record<DesignNodeType, { w: number; h: number }>> = {
+ *  offered on a canvas, nor is a canvas inside one, so they have none. */
+export const DEFAULT_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
   text: { w: 8, h: 1 }, value: { w: 4, h: 1 }, badge: { w: 4, h: 1 },
   toggle: { w: 3, h: 2 }, slider: { w: 12, h: 2 }, bar: { w: 12, h: 2 }, icon: { w: 2, h: 2 },
   row: { w: 6, h: 4 }, column: { w: 6, h: 4 }, grid: { w: 6, h: 4 }, each: { w: 6, h: 4 },
-  spacer: { w: 1, h: 1 }, canvas: { w: CANVAS_COLUMNS, h: 4 },
 };
 
 const ROOT = 'root';
@@ -92,6 +91,30 @@ export function cellAt(rect: Rect, point: { x: number; y: number }): { x: number
 export function boxOf(at: At, rect: Rect): Rect {
   const cell = rect.width / CANVAS_COLUMNS;
   return { x: rect.x + (at.x - 1) * cell, y: rect.y + (at.y - 1) * cell, width: at.w * cell, height: at.h * cell };
+}
+
+/** Where a part held at cell `grab` (counted from its own top left cell, 0
+ *  based) was picked up, from the cell pressed and the part's place: kept
+ *  inside the part. Taken once, when the drag starts, so a scroll during the
+ *  drag cannot change it. */
+export function grabOffset(at: At, pressed: { x: number; y: number }): { dx: number; dy: number } {
+  return { dx: clamp(pressed.x - at.x, 0, at.w - 1), dy: clamp(pressed.y - at.y, 0, at.h - 1) };
+}
+
+/**
+ * The place a part dragged over cell `cell` would take, `w` × `h`. A part from
+ * Parts (no `grab`) is centred on the pointer's column — its left column is
+ * the pointer's minus half its width, rounded down — with its top row on the
+ * pointer's row; a moved part keeps the cell it was picked up by (`grab`).
+ * Either way it is then kept inside the 12 columns and below the first row, so
+ * a wide part dropped near the right edge ends flush with it. Only another part
+ * or the last row (`fits`) can refuse the place.
+ */
+export function dropPlace(cell: { x: number; y: number }, size: { w: number; h: number }, grab?: { dx: number; dy: number }): At {
+  const { w, h } = size;
+  const x = grab ? cell.x - grab.dx : cell.x - Math.floor(w / 2);
+  const y = grab ? cell.y - grab.dy : cell.y;
+  return { x: clamp(x, 1, Math.max(1, CANVAS_COLUMNS - w + 1)), y: Math.max(1, y), w, h };
 }
 
 /** A part's size on the canvas: its own when it has an `at`, else its kind's. */
@@ -236,7 +259,9 @@ const STEP: Record<CanvasDir, { dx: number; dy: number }> = {
 /** The canvas part at `path` moved one cell. */
 export function nudge(design: TileDesign, path: string, dir: CanvasDir): EditResult {
   const node = nodeAt(design, path);
-  if (!onCanvas(design, path) || !node?.at) return node ? { ok: false, reason: NOT_CANVAS } : { ok: false, reason: GONE };
+  if (!node) return { ok: false, reason: GONE };
+  // A part on the canvas always has `at` (the validator requires it).
+  if (!onCanvas(design, path) || !node.at) return { ok: false, reason: NOT_CANVAS };
   const s = STEP[dir];
   return movePartTo(design, path, { ...node.at, x: node.at.x + s.dx, y: node.at.y + s.dy });
 }
@@ -263,7 +288,10 @@ export function canvasPartMove(design: TileDesign, path: string, dir: MoveDir | 
   }
   const parent = parentOf(path);
   if (dir === 'out' && parent !== undefined && parent !== ROOT && parentOf(parent) === ROOT && isCanvas(design)) {
-    return nodeAt(design, path) ? outToCanvas(design, path) : { ok: false, reason: GONE };
+    const node = nodeAt(design, path);
+    if (!node) return { ok: false, reason: GONE };
+    // A fresh container's placeholder stays, in the words a Row design uses.
+    return isPlaceholder(node) ? { ok: false, reason: PLACEHOLDER_STAYS } : outToCanvas(design, path);
   }
   if (dir === 'left' || dir === 'right') return { ok: false, reason: BY_CELLS };
   return partMove(design, path, dir);
@@ -272,8 +300,6 @@ export function canvasPartMove(design: TileDesign, path: string, dir: MoveDir | 
 const CELL_DIRS: ReadonlyArray<{ dir: CanvasDir; glyph: string }> = [
   { dir: 'up', glyph: '↑' }, { dir: 'down', glyph: '↓' }, { dir: 'left', glyph: '←' }, { dir: 'right', glyph: '→' },
 ];
-
-const sameAs = (a: TileDesign, b: TileDesign): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The selected outline row's move buttons on a canvas design: up, down, left
@@ -289,7 +315,8 @@ export function canvasMoveButtons(design: TileDesign | undefined, path: string):
     return CELL_DIRS.map(({ dir, glyph }) => {
       const r = nudge(design, path, dir);
       const name = `Move ${label} ${dir} one cell`;
-      return 'reason' in r ? { dir, glyph, name, disabled: true, reason: r.reason } : { dir, glyph, name, disabled: sameAs(r.design, design) };
+      // A one-cell move always changes the place, so one that is not refused acts.
+      return 'reason' in r ? { dir, glyph, name, disabled: true, reason: r.reason } : { dir, glyph, name, disabled: false };
     });
   }
   const parent = parentOf(path)!;

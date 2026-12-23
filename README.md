@@ -911,12 +911,17 @@ something is not saved.
   the tile a grid of cells (see "A canvas" below) with the name, a switch beside
   it, a brightness slider under them for lights that dim and a power reading
   under that for devices that measure it.
-- **A canvas design** shows its cells as dots behind the tile. Drag a part onto a
-  cell to put its top left corner there, at its usual size (text 8 × 1 cells, a
-  value or Label 4 × 1, a switch 3 × 2, a slider or bar 12 × 2, an icon 2 × 2, a
-  Row, Column, Grid or Per channel block 6 × 4); a tap puts it at the first free
-  place. The amber box shows the cells it will take and turns red where it cannot
-  go, with the reason under the tile. Drag a part to move it (one undo step), or
+- **A canvas design** shows its cells as dots over the tile, and room under the
+  last row to drop a part on a new one. Drag a part onto the tile and it lands at
+  its usual size (text 8 × 1 cells, a value or Label 4 × 1, a switch 3 × 2, a
+  slider or bar 12 × 2, an icon 2 × 2, a Row, Column, Grid or Per channel block
+  6 × 4), centred on the column under the pointer with its top on the row under
+  it, and kept inside the 12 columns — so a slider lands across the whole width
+  wherever you let go. A tap puts it at the first free place; with a Row, Column,
+  Grid or Per channel block selected (or a part in one) it goes into that block
+  instead. The amber box shows the cells it will take and turns red where another
+  part is in the way, with the reason under the tile. Drag a part to move it (one
+  undo step; dragged against an edge it stops there), or
   use the outline's four move buttons (one cell left, right, up or down) or the
   **Column** and **Row** fields in its settings. A part dropped on a Row, Column,
   Grid or Per channel block on the canvas goes inside it. The outline lists the

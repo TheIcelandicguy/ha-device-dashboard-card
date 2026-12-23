@@ -112,7 +112,7 @@ import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
-import { validateDesign } from '../designer/validate';
+import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
@@ -132,8 +132,8 @@ import {
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import {
-  FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, firstFree, fits,
-  isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, sizeOf,
+  FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, dropPlace, firstFree, fits,
+  grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, sizeOf,
   type At, type CanvasDir, type CanvasMoveButton,
 } from './canvas-model';
 import { controlStyles, workbenchStyles } from './styles';
@@ -158,6 +158,10 @@ interface Drag {
   held: boolean;
   /** How far it is from where it went down, at the last move. */
   moved: number;
+  /** A part on a canvas: the cell it was picked up by, counted from its own top
+   *  left, taken when it was pressed (`grabOffset`), so a scroll during the
+   *  drag does not shift it. */
+  grab?: { dx: number; dy: number };
 }
 /** How long a refusal (or what an edit did) stays under the tile. */
 const REFUSAL_MS = 4000;
@@ -715,9 +719,9 @@ export class HddDzWorkbench extends LitElement {
   }
 
   /** A palette part added on a canvas design without a pointer (a tap, Enter):
-   *  into a selected container, or after a selected part inside one, as on any
-   *  design; else on the canvas at the first free place of its size, in reading
-   *  order. */
+   *  into a selected Row, Column, Grid or Per channel block, or after a selected
+   *  part inside one, as on any design; else on the canvas at the first free
+   *  place of its size, in reading order. */
   private _addOnCanvas(node: DesignNode): void {
     const d = this.design!;
     const sel = this._sel;
@@ -890,7 +894,17 @@ export class HddDzWorkbench extends LitElement {
     this._drag = {
       ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false,
       pointerType: e.pointerType || 'mouse', t0: performance.now(), held: false, moved: 0,
+      grab: this._grabAt(d, e.clientX, e.clientY),
     };
+  }
+
+  /** For a press on a part placed on a canvas, the cell of it under the press
+   *  (`grabOffset`), from the canvas as it is drawn now. */
+  private _grabAt(d: Pick<Drag, 'kind' | 'from'>, x: number, y: number): { dx: number; dy: number } | undefined {
+    if (d.kind !== 'move' || !d.from || !this._canvas || !onCanvas(this.design, d.from)) return undefined;
+    const at = nodeAt(this.design!, d.from)?.at;
+    const root = this._viewportRects().find(r => r.path === 'root')?.rect;
+    return at && root ? grabOffset(at, cellAt(root, { x, y })) : undefined;
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
@@ -962,9 +976,10 @@ export class HddDzWorkbench extends LitElement {
    * Where a drag over a canvas design would land. Over a container that sits on
    * the canvas (not the one being dragged, nor inside it) it goes into that
    * container as on any design (`dropTarget`). Elsewhere on the tile — or in the
-   * room under it, which is new rows — at the cells under the pointer: a palette
-   * part at its kind's size with its top left cell there, a moved part at its own
-   * size, held where it was picked up. `reason` is why that place is refused
+   * room under it, which is new rows — at the cells under the pointer
+   * (`dropPlace`): a palette part at its kind's size centred on the pointer's
+   * column, a moved part at its own size, held where it was picked up, either
+   * kept inside the 12 columns. `reason` is why that place is refused
    * (`fits`; for a part leaving a container, `movePartTo`, since the container
    * it empties frees its cells). Outside the tile, null.
    */
@@ -979,15 +994,10 @@ export class HddDzWorkbench extends LitElement {
     if (!root) return null;
     const node = d.kind === 'new' ? d.item?.node : d.from ? nodeAt(design, d.from) : undefined;
     if (!node) return null;
-    const { w, h } = sizeOf(node);
-    const cell = cellAt(root, { x, y });
-    let dx = 0, dy = 0;
-    if (d.kind === 'move' && node.at) {
-      const c0 = cellAt(root, { x: d.x0, y: d.y0 });
-      dx = Math.max(0, Math.min(w - 1, c0.x - node.at.x));
-      dy = Math.max(0, Math.min(h - 1, c0.y - node.at.y));
-    }
-    const at = { x: cell.x - dx, y: cell.y - dy, w, h };
+    // From Parts, or out of a container, the part is centred on the pointer's
+    // column; a part already on the canvas keeps the cell it was picked up by.
+    // Either is kept inside the columns (`dropPlace`).
+    const at = dropPlace(cellAt(root, { x, y }), sizeOf(node), d.kind === 'move' && node.at ? d.grab : undefined);
     let reason: string | undefined;
     if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
       const r = movePartTo(design, d.from, at);
@@ -1286,7 +1296,7 @@ export class HddDzWorkbench extends LitElement {
         ${canvas ? html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the
           outline, which lists them row by row; Delete removes the selected part; Alt with an arrow key moves a part on the
           canvas one cell, and its Column and Row settings place it; and Enter on a part in the list adds it at the first free
-          place.</p>` : html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
+          place, or into the selected row, column, grid or Per channel block.</p>` : html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
           Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>`}
@@ -1303,7 +1313,7 @@ export class HddDzWorkbench extends LitElement {
     const root = this._rects.find(r => r.path === 'root')?.rect;
     const box = this._tileBox;
     if (!root || !(root.width > 0)) return nothing;
-    const cell = root.width / 12;
+    const cell = root.width / CANVAS_COLUMNS;
     const bottom = Math.max(root.y + root.height, box ? box.height : 0);
     return html`<div class="cells" aria-hidden="true"
       style="left:${root.x}px;top:${root.y}px;width:${root.width}px;height:${bottom - root.y}px;--cell:${cell}px"></div>`;

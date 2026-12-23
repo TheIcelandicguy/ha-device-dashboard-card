@@ -303,8 +303,11 @@ edge of the tile."), `firstFree` (a tap; full: "No free place that size. Make ro
 or resize a part."), `placePart`, `movePartTo` (same place = same design, no undo
 step), `readingOrder` / `canvasOutline`, `canvasMoveButtons` (one cell each way),
 `movedToText`, `atNumberPatch` (Settings' Column / Row, sent as cancelable
-`hdd-dz-place`). The workbench draws cell dots, an amber cell marker (red when
-refused), boxes from `at` rather than drawn rects, and no Show layout;
+`hdd-dz-place`), `dropPlace` (a palette part centred on the pointer's column, a
+moved part keeping its `grabOffset`, both clamped into the 12 columns). The
+workbench draws cell dots over the tile, an amber cell marker (red when refused),
+boxes from `at` rather than drawn rects, and no Show layout; `missingFor` walks a
+canvas's children;
 `paletteFor(roles, { canvas: true })` has no Space. Resizing a part is YAML-only
 for now.
 `states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as

@@ -94,6 +94,7 @@ import { live } from 'lit/directives/live.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { DesignAt, DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
 import type { AvailableRoles } from './palette';
+import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
@@ -338,7 +339,7 @@ export class HddDzSettings extends LitElement {
   private _place(n: DesignNode): TemplateResult | typeof nothing {
     const at = n.at;
     if (!at) return nothing;
-    const fields = [{ key: 'x' as const, label: 'Column', hi: 13 - at.w }, { key: 'y' as const, label: 'Row', hi: 49 - at.h }];
+    const fields = [{ key: 'x' as const, label: 'Column', hi: CANVAS_COLUMNS - at.w + 1 }, { key: 'y' as const, label: 'Row', hi: CANVAS_MAX_ROWS - at.h + 1 }];
     return html`${fields.map(f => html`
       <div class="field">
         <label for="dz-set-at-${f.key}">${f.label} <span class="hint">1–${Math.max(1, f.hi)}</span></label>

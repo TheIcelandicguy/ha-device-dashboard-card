@@ -275,11 +275,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   checks the cell dots, no Show layout and no Space, a tap placing at the first
   free place, a drag onto a cell, a drop on a part refused (red marker, the
   reason, no edit), a move by drag as one undo step, a drag ending where it began
-  making none, the outline in reading order, the four move buttons (a blocked one
-  saying why), Column and Row (a refused value set back, undo and redo), a part
-  dropped into a Row and into a Per channel block on the canvas, Save and reopen
-  giving the same JSON, and on a phone (touch) a held drag from Parts onto the
-  tile and a finger moving a placed part. `--canvas-shot <name{v}.png>` saves New design with Canvas
+  making none, a move past the right edge ending flush with it, the outline in
+  reading order, the four move buttons (a blocked one saying why), Column and Row
+  (a refused value set back, undo and redo), a part dropped into a Row and into a
+  Per channel block on the canvas, a slider let go over column 9 landing at
+  column 1 and a Name over column 11 at column 5, a part dragged out of a Row
+  onto free cells, Alt+Left out of a Row, Delete, Save and reopen giving the same
+  JSON, the missing-reading line (the same as a column design's), a column design
+  opened after canvas ones keeping Show layout and its remembered choice, a
+  channel-bound value dragged into a Per channel block losing `channel` and `at`,
+  and on a phone (touch) a held drag from Parts onto the tile, a finger moving the
+  selected part, and a finger on a part that is not selected dragging that part
+  (as on any design), not the selected one. `--canvas-shot <name{v}.png>` saves New design with Canvas
   chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
   (`-phone`). Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
@@ -523,12 +530,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   clamped so the part stays inside; sent as a cancelable `hdd-dz-place`, the
   field set back on a refusal). New design's third start is `starterCanvas(roles)`
   in `palette.ts`, and `paletteFor(roles, { canvas: true })` drops Space. The
-  workbench on a canvas: cell dots behind the tile and 48 px of room under it, a
-  box per placed part computed from `at` (the drawn element can be smaller), an
-  amber `.marker.cells` of the part's size (`.refused`, red, with the reason under
-  the tile and no drop), a palette part's top left on the pointer's cell, a move
-  keeping the grab offset, no Show layout and no layout draft, and Alt+Arrow on a
-  part one cell. Settings hides Size and Grow on canvas parts.
+  workbench on a canvas: cell dots drawn over the tile (in the overlay) and 48 px
+  of room under it, a box per placed part computed from `at` (the drawn element
+  can be smaller), an amber `.marker.cells` of the part's size (`.refused`, red,
+  with the reason under the tile and no drop), the place from `dropPlace(cell,
+  size, grab?)` — a palette part (or one leaving a container) centred on the
+  pointer's column, a moved part keeping the cell it was picked up by
+  (`grabOffset`, taken in cells at the press, so a scroll mid-drag cannot shift
+  it), either clamped into the 12 columns and below row 1, so only another part
+  or the last row refuses —, no Show layout and no layout draft, and Alt+Arrow on
+  a part one cell. A tap adds into a selected Row, Column, Grid or Per channel
+  block (or after a selected part in one), else at `firstFree`. Out on a fresh
+  container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
+  `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
+  drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,

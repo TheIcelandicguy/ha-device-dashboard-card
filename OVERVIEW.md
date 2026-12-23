@@ -1096,7 +1096,7 @@ edits (a move to the same place returns the same design, so it is no undo
 step), and `canvasMove` / `canvasDelete` / `canvasPartMove` handle what crosses
 between the canvas and a container on it. The workbench computes each placed
 part's box from its `at` and the root's rect, not from the drawn element (a
-switch is narrower than its box), draws the cells as a dot pattern behind the
+switch is narrower than its box), draws the cells as a dot pattern over the
 tile, and leaves 48 px under it so a part can be dropped on a new row. The
 outline is `canvasOutline`, in `readingOrder`; the selected part's move buttons
 are `canvasMoveButtons` (one cell each way); Settings shows Column and Row

@@ -25,11 +25,12 @@ that could already draw a canvas design but not edit one.
 
 - **New design** has a third start, **Canvas — a grid of cells; drag parts to
   any place on it**, under Simple and Blank, chosen in the after.
-- **The tile.** Behind a canvas design the workbench draws the cells as faint
-  dots: 12 columns, and four empty rows past the last part, so there is room to
-  drop below. While a part is dragged, an amber box of its size marks the cells
-  it would take, red where it is refused (another part is there, or it is past
-  the edge), with the reason under the tile.
+- **The tile.** Over a canvas design the workbench draws the cells as faint
+  dots: 12 columns and as many rows as the canvas has (at least four), plus
+  room under the last row so a part can be dropped on a new one. While a part is
+  dragged, an amber box of its size marks the cells it would take, red where it
+  is refused (another part is there, or it is below the last row), with the
+  reason under the tile.
 - **Show layout** is gone beside the device picker for a canvas design: the
   cells are the layout. It is still there for a Row / Column design.
 - **The outline** lists the parts in reading order (by row, then column) —
@@ -42,8 +43,8 @@ that could already draw a canvas design but not edit one.
 | Before | After |
 |---|---|
 | ![New design, before: Simple and Blank](images/editor/unreleased-designer-canvas-new-before.png) | ![New design, after: Canvas chosen beside Simple and Blank](images/editor/unreleased-designer-canvas-new-after.png) |
-| ![A canvas design at 1280 px, before: no cells, the outline only Tile](images/editor/unreleased-designer-canvas-before.png) | ![The same design after: cell dots behind the tile, the outline in reading order](images/editor/unreleased-designer-canvas-after.png) |
-| ![The phone, before](images/editor/unreleased-designer-canvas-phone-before.png) | ![The phone, after: cell dots behind the tile, no Space in Parts](images/editor/unreleased-designer-canvas-phone-after.png) |
+| ![A canvas design at 1280 px, before: no cells, the outline only Tile](images/editor/unreleased-designer-canvas-before.png) | ![The same design after: cell dots over the tile, the outline in reading order](images/editor/unreleased-designer-canvas-after.png) |
+| ![The phone, before](images/editor/unreleased-designer-canvas-phone-before.png) | ![The phone, after: cell dots over the tile, no Space in Parts](images/editor/unreleased-designer-canvas-phone-after.png) |
 
 ---
 

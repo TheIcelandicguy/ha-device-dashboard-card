@@ -6508,6 +6508,47 @@ try {
       return !r.ok;
     }).map(i => i.id);
     ok('…every part it offers can be placed on an empty canvas at its default size', palBad.length === 0, palBad.join(', '));
+
+    // where a drag lands: centred from Parts, the grab kept on a move, kept inside the columns
+    eq('dropPlace from Parts: centred on the pointer\'s column, its top row on the pointer\'s row',
+      cm.dropPlace({ x: 6, y: 3 }, { w: 4, h: 1 }), at(4, 3, 4, 1));
+    eq('…a slider 12 wide with the pointer at column 9 lands at column 1', cm.dropPlace({ x: 9, y: 5 }, { w: 12, h: 2 }), at(1, 5, 12, 2));
+    eq('…a name 8 wide at column 11 lands at column 5 (13 − 8)', cm.dropPlace({ x: 11, y: 2 }, { w: 8, h: 1 }), at(5, 2, 8, 1));
+    eq('…near the left edge it stops at column 1', cm.dropPlace({ x: 1, y: 2 }, { w: 6, h: 4 }), at(1, 2, 6, 4));
+    eq('…a part 1 wide sits on the pointer\'s own column', cm.dropPlace({ x: 12, y: 1 }, { w: 1, h: 1 }), at(12, 1, 1, 1));
+    eq('…the rows are not clamped at the bottom: fits refuses past row 48',
+      cm.fits(cv([]), cm.dropPlace({ x: 1, y: 48 }, { w: 2, h: 2 })), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('dropPlace for a move: the cell it was picked up by stays under the pointer', cm.dropPlace({ x: 7, y: 4 }, { w: 4, h: 1 }, { dx: 1, dy: 0 }), at(6, 4, 4, 1));
+    eq('…dragged past the right edge it ends flush with it', cm.dropPlace({ x: 12, y: 4 }, { w: 4, h: 1 }, { dx: 0, dy: 0 }), at(9, 4, 4, 1));
+    eq('…and past the left edge, at column 1', cm.dropPlace({ x: 1, y: 4 }, { w: 4, h: 1 }, { dx: 3, dy: 0 }), at(1, 4, 4, 1));
+    eq('…never above row 1', cm.dropPlace({ x: 3, y: 1 }, { w: 2, h: 2 }, { dx: 0, dy: 1 }), at(3, 1, 2, 2));
+    eq('grabOffset: the pressed cell counted from the part\'s top left', cm.grabOffset(at(3, 2, 4, 2), { x: 5, y: 3 }), { dx: 2, dy: 1 });
+    eq('…kept inside the part', cm.grabOffset(at(3, 2, 4, 2), { x: 12, y: 1 }), { dx: 3, dy: 0 });
+
+    // Out on a fresh Row's placeholder: the words a Row design uses
+    eq('canvasPartMove: Out on the placeholder of a fresh Row on the canvas stays, in the Row design\'s words',
+      cm.canvasPartMove(cv([nameAt(1, 1, 8, 1), { type: 'row', at: at(1, 2, 6, 4), children: [{ type: 'spacer' }] }]), 'root.children.1.children.0', 'out'),
+      { ok: false, reason: 'This space only keeps its container open, so it stays where it is.' });
+    {
+      const fr = cv([nameAt(1, 1, 8, 1), { type: 'row', at: at(1, 2, 6, 4), children: [{ type: 'spacer' }] }]);
+      const ob = cm.canvasMoveButtons(fr, 'root.children.1.children.0').find(b => b.dir === 'out');
+      ok('…and its Out button says the same', ob?.disabled === true && ob.reason === 'This space only keeps its container open, so it stays where it is.', JSON.stringify(ob));
+    }
+
+    // the missing-reading line looks inside a canvas
+    {
+      // A dimmer as resolveRoles gives it: on/off and brightness on its one channel, no power.
+      const dr = { device: { online: { entity: 'light.herb_dim' } }, channels: [{ state: { entity: 'light.herb_dim' }, brightness: { entity: 'light.herb_dim' } }] };
+      const parts = [{ type: 'text', source: 'name' }, { type: 'value', role: 'power' }];
+      const onCv = { name: 'x', applies_to: ['dimmer'], root: { type: 'canvas', children: [{ ...parts[0], at: at(1, 1, 8, 1) }, { ...parts[1], at: at(1, 2, 4, 1) }] } };
+      const inCol = { name: 'x', applies_to: ['dimmer'], root: { type: 'column', children: parts } };
+      eq('missingFor on a canvas: a Power value the dimmer cannot draw is named', bm.missingFor(onCv, dr), [{ path: 'root.children.1', role: 'power', label: 'Power value' }]);
+      ok('missingLine on a canvas: the same line as the same parts in a column',
+        bm.missingLine(onCv, dr, 'Herbergi dimmer') !== undefined && bm.missingLine(onCv, dr, 'Herbergi dimmer') === bm.missingLine(inCol, dr, 'Herbergi dimmer'),
+        `${bm.missingLine(onCv, dr, 'Herbergi dimmer')} / ${bm.missingLine(inCol, dr, 'Herbergi dimmer')}`);
+      const nested = { name: 'x', applies_to: ['dimmer'], root: { type: 'canvas', children: [{ type: 'row', at: at(1, 1, 6, 4), children: [{ type: 'value', role: 'power' }] }] } };
+      eq('…and inside a Row on the canvas', bm.missingFor(nested, dr).map(m => m.path), ['root.children.0.children.0']);
+    }
   }
 
 } finally {
