@@ -12,7 +12,7 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, TileDesign,
+  ChannelRole, DesignAt, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -25,6 +25,13 @@ export const MAX_DESIGN_NODES = 200;
 /** The error list never grows past this, whatever it is fed. */
 export const MAX_DESIGN_ERRORS = 50;
 
+/** A canvas is this many columns wide; its cells are square. */
+export const CANVAS_COLUMNS = 12;
+/** A part on a canvas ends on this row or above. */
+export const CANVAS_MAX_ROWS = 48;
+/** The least height of a canvas, in rows: an empty one, or one whose parts end higher up. */
+export const CANVAS_EMPTY_ROWS = 4;
+
 // Keyed by the unions so a role added to a type cannot be forgotten here.
 const DEVICE_ROLE_SET: Record<DeviceRole, true> = {
   battery: true, signal: true, online: true, update: true, temperature: true, humidity: true,
@@ -33,7 +40,7 @@ const CHANNEL_ROLE_SET: Record<ChannelRole, true> = {
   state: true, power: true, energy: true, brightness: true, cover: true, climate: true, input: true,
 };
 const NODE_TYPE_SET: Record<DesignNodeType, true> = {
-  row: true, column: true, grid: true, each: true, text: true, icon: true, value: true,
+  row: true, column: true, grid: true, each: true, canvas: true, text: true, icon: true, value: true,
   bar: true, badge: true, toggle: true, slider: true, spacer: true,
 };
 const TOKEN_SET: Record<DesignToken, true> = {
@@ -47,7 +54,9 @@ export const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 export const DEVICE_ROLES = Object.keys(DEVICE_ROLE_SET) as DeviceRole[];
 export const CHANNEL_ROLES = Object.keys(CHANNEL_ROLE_SET) as ChannelRole[];
 
-const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
+const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each', 'canvas']);
+/** Style keys a canvas does not take: its cells place and space the parts. */
+const NOT_ON_CANVAS = ['gap', 'align', 'justify'] as const;
 const SLIDER_ROLES = new Set<string>(['brightness', 'cover', 'climate']);
 const ENUMS: Record<string, readonly string[]> = {
   align: ['start', 'center', 'end', 'stretch'],
@@ -62,7 +71,7 @@ const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Obj
 // (and then to the expander and render.ts) before a design can use it. An unknown
 // key is an error rather than ignored: a misspelt `orientaton` used to vanish.
 const NODE_KEY_SET: Record<keyof DesignNode, true> = {
-  type: true, children: true, of: true, columns: true, role: true, channel: true, entity: true,
+  type: true, children: true, at: true, of: true, columns: true, role: true, channel: true, entity: true,
   source: true, text: true, unit: true, icon: true, shape: true, thickness: true, orientation: true, min: true, max: true, style: true,
 };
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
@@ -77,6 +86,9 @@ export const TILE_NUMBERS: Record<'radius' | 'padding' | 'min_height', [number, 
 };
 export const MAX_TILE_SPAN = 4;
 const STATE_KEY_SET: Record<keyof DesignState, true> = { when: true, style: true };
+const AT_KEY_SET: Record<keyof DesignAt, true> = { x: true, y: true, w: true, h: true };
+/** Each `at` number's range, and the edge it may not pass with its size. */
+const AT_RANGE: Record<keyof DesignAt, number> = { x: CANVAS_COLUMNS, w: CANVAS_COLUMNS, y: CANVAS_MAX_ROWS, h: CANVAS_MAX_ROWS };
 const WHEN_KEY_SET: Record<keyof DesignState['when'], true> = { role: true, channel: true, is: true, above: true, below: true };
 
 /**
@@ -94,6 +106,23 @@ const isRole = (v: unknown): v is DesignRole =>
   typeof v === 'string' && (own(DEVICE_ROLE_SET, v) || own(CHANNEL_ROLE_SET, v));
 const isDeviceRole = (v: unknown): boolean => typeof v === 'string' && own(DEVICE_ROLE_SET, v);
 const isFiniteNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+const isWhole = (v: unknown, lo: number, hi: number): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+
+/** True when `at` is a place on a canvas: four whole numbers, inside the
+ *  12 columns and 48 rows. Nothing else is read, so any value is safe to pass. */
+export function atInBounds(at: unknown): at is DesignAt {
+  if (!isObj(at)) return false;
+  const { x, y, w, h } = at;
+  return isWhole(x, 1, CANVAS_COLUMNS) && isWhole(w, 1, CANVAS_COLUMNS) && x + w - 1 <= CANVAS_COLUMNS
+    && isWhole(y, 1, CANVAS_MAX_ROWS) && isWhole(h, 1, CANVAS_MAX_ROWS) && y + h - 1 <= CANVAS_MAX_ROWS;
+}
+
+/** True when two places share at least one cell. Touching edges do not. */
+export function atOverlap(a: DesignAt, b: DesignAt): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
 
 /** A token or a hex colour (`HEX_COLOR`). */
 export function isDesignColor(v: unknown): v is DesignColor {
@@ -154,18 +183,54 @@ export function validateDesign(raw: unknown):
     }
   };
 
-  const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean): void => {
+  /** A canvas child's `at`: an object of four whole numbers inside the canvas. */
+  const checkAt = (at: unknown, path: string): void => {
+    const p = `${path}.at`;
+    if (!isObj(at)) { err(p, 'at must be an object with x, y, w and h, in cells'); return; }
+    checkKeys(at, AT_KEY_SET, p, 'at');
+    for (const k of Object.keys(AT_KEY_SET) as Array<keyof DesignAt>) {
+      if (!isWhole(at[k], 1, AT_RANGE[k])) err(`${p}.${k}`, `${k} must be a whole number from 1 to ${AT_RANGE[k]}`);
+    }
+    const { x, y, w, h } = at;
+    if (isWhole(x, 1, CANVAS_COLUMNS) && isWhole(w, 1, CANVAS_COLUMNS) && x + w - 1 > CANVAS_COLUMNS) {
+      err(`${p}.w`, `a part ${w} wide from column ${x} goes past column ${CANVAS_COLUMNS}, the right edge of the canvas`);
+    }
+    if (isWhole(y, 1, CANVAS_MAX_ROWS) && isWhole(h, 1, CANVAS_MAX_ROWS) && y + h - 1 > CANVAS_MAX_ROWS) {
+      err(`${p}.h`, `a part ${h} high from row ${y} goes past row ${CANVAS_MAX_ROWS}, the last row of a canvas`);
+    }
+  };
+
+  /** `parent` is the type of the node holding this one; the root has none. */
+  const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean, parent: string | undefined): void => {
     checkKeys(n, NODE_KEY_SET, path, 'a node');
     const type = n.type;
     if (typeof type !== 'string' || !own(NODE_TYPE_SET, type)) {
-      err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${Object.keys(NODE_TYPE_SET).join(', ')}`);
+      // A canvas is offered only where it may go: at the root.
+      const types = Object.keys(NODE_TYPE_SET).filter(t => t !== 'canvas' || path === 'root');
+      err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${types.join(', ')}`);
       return;
     }
     const isContainer = CONTAINERS.has(type);
-    if (isContainer) {
+    if (type === 'canvas') {
+      // A canvas may be empty: that is where a design made on one starts.
+      if (!Array.isArray(n.children)) err(`${path}.children`, 'canvas needs a children list, which may be empty');
+      if (parent !== undefined) err(path, 'a canvas can only be the root of a design, the whole tile');
+      if (isObj(n.style)) {
+        for (const k of NOT_ON_CANVAS) {
+          if (n.style[k] !== undefined) err(`${path}.style.${k}`, `a canvas has no ${k}; its cells place and space the parts`);
+        }
+      }
+    } else if (isContainer) {
       if (!Array.isArray(n.children) || n.children.length === 0) err(`${path}.children`, `${type} needs a non-empty children list`);
     } else if (n.children !== undefined) {
-      err(`${path}.children`, `${type} cannot have children; only row, column, grid and each can`);
+      err(`${path}.children`, `${type} cannot have children; only row, column, grid, each and canvas can`);
+    }
+    if (parent === 'canvas') {
+      if (type === 'spacer') err(path, 'a spacer cannot go on a canvas; an empty cell is the space');
+      if (n.at === undefined) err(path, 'a part on a canvas needs at: its column x, row y, width w and height h, in cells');
+      else checkAt(n.at, path);
+    } else if (n.at !== undefined) {
+      err(`${path}.at`, 'at applies only to a part placed on a canvas');
     }
     if (type === 'each') {
       if (n.of !== 'channels') err(`${path}.of`, 'each needs of: channels');
@@ -235,6 +300,21 @@ export function validateDesign(raw: unknown):
       err(`${path}.max`, `max (${n.max}) must be greater than min (${n.min})`);
     }
     checkStyle(n.style, `${path}.style`);
+  };
+
+  /** One error for each child of a canvas that shares a cell with an earlier
+   *  one, at the later child, naming the earlier. Only places that are themselves valid are compared,
+   *  so a part past the edge is reported once, for that. Bounded: the node cap
+   *  limits the list, and the error cap stops it. */
+  const checkOverlap = (children: unknown[], path: string): void => {
+    const placed: Array<{ i: number; at: DesignAt }> = [];
+    for (let i = 0; i < children.length && i < MAX_DESIGN_NODES && !full(); i++) {
+      const c = children[i];
+      if (!isObj(c) || !atInBounds(c.at)) continue;
+      const clash = placed.find(p => atOverlap(p.at, c.at as DesignAt));
+      if (clash) err(`${path}.children[${i}].at`, `shares a cell with ${path}.children[${clash.i}]; two parts on a canvas cannot overlap`);
+      placed.push({ i, at: c.at });
+    }
   };
 
   try {
@@ -310,19 +390,20 @@ export function validateDesign(raw: unknown):
     else {
       // Explicit stack: depth and node count are checked before a node is queued,
       // so the walk is bounded however the input is shaped.
-      interface Item { node: unknown; path: string; depth: number; inEach: boolean }
-      const stack: Item[] = [{ node: raw.root, path: 'root', depth: 1, inEach: false }];
+      interface Item { node: unknown; path: string; depth: number; inEach: boolean; parent: string | undefined }
+      const stack: Item[] = [{ node: raw.root, path: 'root', depth: 1, inEach: false, parent: undefined }];
       let count = 1;
       let tooMany = false;
       while (stack.length && !full()) {
-        const { node, path, depth, inEach } = stack.pop()!;
+        const { node, path, depth, inEach, parent } = stack.pop()!;
         if (depth > MAX_DESIGN_DEPTH) {
           err(path, `nested deeper than ${MAX_DESIGN_DEPTH} levels`);
           continue;
         }
         if (!isObj(node)) { err(path, 'a node must be an object with a type'); continue; }
-        checkNode(node, path, inEach);
+        checkNode(node, path, inEach, parent);
         if (!Array.isArray(node.children) || !CONTAINERS.has(String(node.type))) continue;
+        if (node.type === 'canvas') checkOverlap(node.children, path);
         const childInEach = inEach || node.type === 'each';
         const queued: Item[] = [];
         for (let i = 0; i < node.children.length; i++) {
@@ -332,7 +413,7 @@ export function validateDesign(raw: unknown):
             break;
           }
           count++;
-          queued.push({ node: node.children[i], path: `${path}.children[${i}]`, depth: depth + 1, inEach: childInEach });
+          queued.push({ node: node.children[i], path: `${path}.children[${i}]`, depth: depth + 1, inEach: childInEach, parent: String(node.type) });
         }
         for (let i = queued.length - 1; i >= 0; i--) stack.push(queued[i]);
       }

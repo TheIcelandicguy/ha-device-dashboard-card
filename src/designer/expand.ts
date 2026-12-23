@@ -27,6 +27,13 @@
  * - Every drawn node carries `path`, the source node's place in the design
  *   (`root.children.1.children.0`). The index is the source's, so a dropped
  *   sibling does not shift it, and every repeat of an `each` shares it.
+ * - A `canvas` root is always drawn, even with nothing on it, and carries `rows`:
+ *   the lowest row any of its children reaches in the DESIGN (at least
+ *   `CANVAS_EMPTY_ROWS`), so a part the device cannot draw leaves its cells empty
+ *   and the canvas is the same height on every device. Each child drawn on it
+ *   carries a copy of its `at`. An `each` on a canvas is ONE `column` with the
+ *   block's `at` and `perChannel: true`, holding the per-channel groups (it is
+ *   dropped when no group draws); its groups and their parts carry no `at`.
  *
  * What a `states[].style` applies to:
  * - `tileStyle` is every state whose `when` matches at device level — a channel
@@ -49,12 +56,12 @@
  * merged into it is the design's own object, or a frozen empty one.
  */
 import type {
-  ChannelRole, DesignNode, DesignNodeType, DesignRole, DesignState, DesignStyle,
+  ChannelRole, DesignAt, DesignNode, DesignNodeType, DesignRole, DesignState, DesignStyle,
   DeviceProfile, DeviceRole, HADevice, ResolvedRoles, RoleBinding, RoleReading,
 } from '../types';
 import type { States } from '../channels';
 import type { CompiledDesign } from './compile';
-import { DEVICE_ROLES } from './validate';
+import { CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES } from './validate';
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 
 /** What the card passes in so a design reads in the dashboard's language and
@@ -73,6 +80,13 @@ export interface DrawNode {
    *  as `data-p`, which is how the designer maps the preview back to the design. */
   path: string;
   children?: DrawNode[];
+  /** A node drawn on a canvas: its cells, copied from the design. */
+  at?: DesignAt;
+  /** canvas: how many rows it is tall — the lowest row its design reaches,
+   *  at least `CANVAS_EMPTY_ROWS`, whatever this device draws. */
+  rows?: number;
+  /** The Per channel block on a canvas: one box whose children are its repeats. */
+  perChannel?: true;
   /** The entity a leaf reads and acts on. */
   entityId?: string;
   role?: DesignRole;
@@ -145,8 +159,34 @@ function matches(when: DesignState['when'], reading: RoleReading, raw: string | 
   return true;
 }
 
+/** The canvas's rows: the lowest row any child's `at` reaches, clamped. */
+function canvasRows(node: DesignNode): number {
+  let rows = CANVAS_EMPTY_ROWS;
+  for (const c of node.children ?? []) {
+    if (c.at) rows = Math.max(rows, c.at.y + c.at.h - 1);
+  }
+  return Math.min(CANVAS_MAX_ROWS, rows);
+}
+
 function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined, path: string): void {
   const sub = path + '.children.';
+  if (node.type === 'canvas') {
+    const kids: DrawNode[] = [];
+    (node.children ?? []).forEach((c, i) => {
+      const placed: DrawNode[] = [];
+      expandInto(c, ctx, placed, eachChannel, sub + i);
+      if (!placed.length || !c.at) return;
+      const at = { x: c.at.x, y: c.at.y, w: c.at.w, h: c.at.h };
+      // An each yields a group per channel; on a canvas they share one box.
+      const d: DrawNode = c.type === 'each'
+        ? { type: 'column', children: placed, style: EMPTY, path: sub + i, perChannel: true }
+        : placed[0];
+      d.at = at;
+      kids.push(d);
+    });
+    out.push({ type: 'canvas', children: kids, style: node.style ?? EMPTY, path, rows: canvasRows(node) });
+    return;
+  }
   if (node.type === 'each') {
     const style = node.style ?? EMPTY;
     for (let ch = 1; ch <= ctx.roles.channels.length; ch++) {

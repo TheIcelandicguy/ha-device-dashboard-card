@@ -2991,8 +2991,93 @@ try {
     const bad = design(row(...Array.from({ length: 150 }, () => ({ type: 'bogus' }))));
     eq('the error list is capped', paths(bad).length, dv.MAX_DESIGN_ERRORS);
 
+    // a canvas: parts placed on a 12-column grid of square cells
+    {
+      const at = (x, y, w, h) => ({ x, y, w, h });
+      const cv = (...children) => ({ root: { type: 'canvas', children } });
+      const msgs = d => { const r = dv.validateDesign(d); return r.ok ? [] : r.errors.map(e => `${e.path}: ${e.message}`); };
+      eq('the canvas numbers: 12 columns, at most 48 rows, 4 rows when empty',
+        [dv.CANVAS_COLUMNS, dv.CANVAS_MAX_ROWS, dv.CANVAS_EMPTY_ROWS], [12, 48, 4]);
+      const dimmer = cv(
+        { type: 'text', source: 'name', at: at(1, 1, 9, 2) },
+        { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
+        { type: 'slider', role: 'brightness', at: at(1, 3, 12, 2) },
+        { type: 'value', role: 'power', at: at(1, 5, 5, 2) });
+      accepts('accepts a canvas root whose parts each have at', dimmer);
+      const json = JSON.stringify(dimmer);
+      eq('a canvas design round-trips through JSON unchanged and still validates',
+        [JSON.stringify(JSON.parse(json)) === json, dv.validateDesign(JSON.parse(json)).ok], [true, true]);
+      accepts('accepts an empty canvas', cv());
+      accepts('accepts a canvas filled to its last cell', cv({ type: 'badge', text: 'x', at: at(1, 1, 12, 48) }));
+      accepts('accepts padding and background on a canvas', { root: { type: 'canvas', style: { padding: 8, background: 'surface' }, children: [] } });
+      accepts('accepts a row, a grid and a Per channel block placed on a canvas, their insides without at', cv(
+        { type: 'row', at: at(1, 1, 6, 4), children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] },
+        { type: 'grid', columns: 2, at: at(7, 1, 6, 4), children: [{ type: 'value', role: 'power' }, { type: 'badge', text: 'x' }] },
+        { type: 'each', of: 'channels', at: at(1, 5, 12, 4), children: [{ type: 'toggle', role: 'state' }] }));
+      accepts('parts that touch edge to edge do not overlap', cv(
+        { type: 'text', text: 'a', at: at(1, 1, 6, 2) }, { type: 'text', text: 'b', at: at(7, 1, 6, 2) }, { type: 'text', text: 'c', at: at(1, 3, 12, 1) }));
+
+      // at from YAML the designer never writes
+      rejects('a fraction in at', cv({ type: 'text', text: 'x', at: at(1.5, 1, 2, 2) }), 'root.children[0].at.x');
+      rejects('a string in at', cv({ type: 'text', text: 'x', at: at(1, '1', 2, 2) }), 'root.children[0].at.y');
+      rejects('a zero width', cv({ type: 'text', text: 'x', at: at(1, 1, 0, 2) }), 'root.children[0].at.w');
+      rejects('a zero height', cv({ type: 'text', text: 'x', at: at(1, 1, 2, 0) }), 'root.children[0].at.h');
+      rejects('column 0', cv({ type: 'text', text: 'x', at: at(0, 1, 2, 2) }), 'root.children[0].at.x');
+      rejects('column 13', cv({ type: 'text', text: 'x', at: at(13, 1, 1, 1) }), 'root.children[0].at.x');
+      rejects('row 49', cv({ type: 'text', text: 'x', at: at(1, 49, 1, 1) }), 'root.children[0].at.y');
+      rejects('x + w past 13: column 10, 4 wide', cv({ type: 'text', text: 'x', at: at(10, 1, 4, 2) }), 'root.children[0].at.w');
+      rejects('y + h past 49: row 47, 3 high', cv({ type: 'text', text: 'x', at: at(1, 47, 2, 3) }), 'root.children[0].at.h');
+      rejects('NaN and Infinity', cv({ type: 'text', text: 'x', at: at(NaN, 1, Infinity, 2) }), 'root.children[0].at.w');
+      rejects('a missing number in at', cv({ type: 'text', text: 'x', at: { x: 1, y: 1, w: 2 } }), 'root.children[0].at.h');
+      rejects('an unknown key in at, by name', cv({ type: 'text', text: 'x', at: { ...at(1, 1, 2, 2), z: 1 } }), 'root.children[0].at.z');
+      rejects('at that is not an object', cv({ type: 'text', text: 'x', at: '1 1 2 2' }), 'root.children[0].at');
+      rejects('a canvas child without at', cv({ type: 'text', text: 'x' }), 'root.children[0]');
+      rejects('at on a part in a row', design(row({ type: 'text', text: 'x', at: at(1, 1, 2, 2) })), 'root.children[0].at');
+      rejects('at on a part inside a row that sits on a canvas', cv({ type: 'row', at: at(1, 1, 6, 2), children: [{ type: 'text', text: 'x', at: at(1, 1, 2, 2) }] }),
+        'root.children[0].children[0].at');
+      rejects('at on the canvas itself', { root: { type: 'canvas', at: at(1, 1, 2, 2), children: [] } }, 'root.at');
+      rejects('at on a root that is not a canvas', { root: { type: 'text', text: 'x', at: at(1, 1, 2, 2) } }, 'root.at');
+      rejects('a canvas inside a row', design(row({ type: 'canvas', children: [] })), 'root.children[0]');
+      rejects('a canvas on a canvas', cv({ type: 'canvas', at: at(1, 1, 4, 4), children: [] }), 'root.children[0]');
+      rejects('a canvas with no children list', { root: { type: 'canvas' } }, 'root.children');
+      rejects('a Space on a canvas', cv({ type: 'spacer', at: at(1, 1, 2, 2) }), 'root.children[0]');
+      for (const k of ['gap', 'align', 'justify']) {
+        const v = k === 'gap' ? 4 : 'center';
+        rejects(`${k} on a canvas, by name`, { root: { type: 'canvas', style: { [k]: v }, children: [] } }, `root.style.${k}`);
+      }
+      const two = msgs(cv({ type: 'text', text: 'a', at: at(1, 1, 6, 2) }, { type: 'toggle', role: 'state', at: at(6, 2, 3, 2) }));
+      ok('two parts on one cell: one error at the second, naming the first', two.length === 1
+        && two[0].startsWith('root.children[1].at: ') && two[0].includes('root.children[0]'), JSON.stringify(two));
+      const three = msgs(cv({ type: 'text', text: 'a', at: at(1, 1, 12, 2) }, { type: 'text', text: 'b', at: at(3, 2, 2, 2) }, { type: 'text', text: 'c', at: at(5, 1, 2, 1) }));
+      ok('every overlapping pair is named', three.length === 2 && three.some(m => m.startsWith('root.children[1].at: ') && m.includes('root.children[0]'))
+        && three.some(m => m.startsWith('root.children[2].at: ') && m.includes('root.children[0]')), JSON.stringify(three));
+      eq('an out-of-bounds part is not also reported as overlapping',
+        msgs(cv({ type: 'text', text: 'a', at: at(1, 1, 12, 2) }, { type: 'text', text: 'b', at: at(12, 1, 2, 1) })).length, 1);
+      const sentences = [
+        ...msgs(cv({ type: 'text', text: 'x', at: at(10, 1, 4, 2) })), ...msgs(cv({ type: 'text', text: 'x' })),
+        ...msgs(design(row({ type: 'canvas', children: [] }))), ...msgs(cv({ type: 'spacer', at: at(1, 1, 1, 1) })),
+        ...msgs({ root: { type: 'canvas', style: { gap: 4 }, children: [] } }), ...msgs(design(row({ type: 'text', text: 'x', at: at(1, 1, 1, 1) }))),
+      ];
+      ok('every canvas message is a plain sentence with no braces or code', sentences.length === 6
+        && sentences.every(m => !/[{}]/.test(m.split(': ').slice(1).join(': '))), JSON.stringify(sentences));
+      ok('atInBounds: inside the 12 columns and 48 rows, whole numbers only',
+        dv.atInBounds(at(1, 1, 12, 48)) && dv.atInBounds(at(12, 48, 1, 1)) && !dv.atInBounds(at(12, 1, 2, 1))
+        && !dv.atInBounds(at(1, 48, 1, 2)) && !dv.atInBounds(at(0, 1, 1, 1)) && !dv.atInBounds(at(1, 1, 1.5, 1))
+        && !dv.atInBounds({ x: 1, y: 1, w: 1 }) && !dv.atInBounds(null) && !dv.atInBounds('x') && !dv.atInBounds(at('1', 1, 1, 1)));
+      ok('atOverlap: sharing a cell overlaps, touching an edge does not',
+        dv.atOverlap(at(1, 1, 2, 2), at(2, 2, 2, 2)) && dv.atOverlap(at(1, 1, 12, 1), at(5, 1, 1, 1)) && dv.atOverlap(at(3, 3, 1, 1), at(1, 1, 4, 4))
+        && !dv.atOverlap(at(1, 1, 2, 2), at(3, 1, 2, 2)) && !dv.atOverlap(at(1, 1, 2, 2), at(1, 3, 2, 2)));
+      const typeMsg = d => { const r = dv.validateDesign(d); return r.ok ? '' : r.errors[0].message; };
+      ok('an unknown type offers canvas at the root only, so a message below the root reads as before',
+        typeMsg({ root: { type: 'bogus' } }).includes('each, canvas, text')
+        && typeMsg(design(row({ type: 'bogus' }))).endsWith('expected one of row, column, grid, each, text, icon, value, bar, badge, toggle, slider, spacer'),
+        JSON.stringify([typeMsg({ root: { type: 'bogus' } }), typeMsg(design(row({ type: 'bogus' })))]));
+      const wideCv = { root: { type: 'canvas', children: Array.from({ length: 199 }, (_, i) => ({ type: 'badge', text: 'x', at: at(1 + (i % 12), 1 + Math.floor(i / 12), 1, 1) })) } };
+      ok('a canvas of 199 one-cell parts (200 nodes) validates', dv.validateDesign(wideCv).ok === true);
+    }
+
     // a config carrying designs passes through migrateConfig unchanged
-    const withDesigns = { designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
+    const withDesigns ={ designs: { mine: { root: row({ type: 'spacer' }) } }, columns: 3 };
     ok('migrateConfig leaves a config with designs alone', h.migrateConfig(withDesigns) === withDesigns);
     ok('and designs is a known config key', h.CONFIG_KEYS.includes('designs'));
   }
@@ -3464,6 +3549,90 @@ try {
       const gap = ex({ root: row({ type: 'value', role: 'battery' }, { type: 'toggle', role: 'state' }) }, pm, pmS()).x;
       eq('a path is the source index, not the drawn one, when an earlier sibling drops',
         gap.root?.children?.map(k => [k.type, k.path]), [['toggle', 'root.children.1']]);
+    }
+
+    {
+      // A canvas: every part keeps its at; a part the device cannot draw leaves a hole
+      // and the canvas keeps the rows of the whole design.
+      const at = (x, y, w, h) => ({ x, y, w, h });
+      const cv = (...children) => ({ root: { type: 'canvas', children } });
+      const d = cv(
+        { type: 'text', source: 'name', at: at(1, 1, 9, 2) },
+        { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
+        { type: 'value', role: 'power', at: at(1, 3, 5, 2) },
+        { type: 'value', role: 'battery', at: at(1, 9, 4, 2) });
+      const onPm = ex(d, pm, pmS());
+      eq('a canvas on a 1PM: the canvas, its parts with their at and paths, the hole for battery, 10 rows', [
+        onPm.x.root?.type, onPm.x.root?.path, onPm.x.root?.rows,
+        onPm.x.root?.children?.map(k => [k.type, k.path, k.at]), onPm.x.bound, xp.shouldFallBack(onPm.c, onPm.x, 'relay'),
+      ], ['canvas', 'root', 10, [
+        ['text', 'root.children.0', at(1, 1, 9, 2)], ['toggle', 'root.children.1', at(10, 1, 3, 2)], ['value', 'root.children.2', at(1, 3, 5, 2)],
+      ], 2, false]);
+      const onHt = ex(d, ht, htS);
+      eq('the same canvas on an H&T: the battery is drawn, the switch and power leave holes, still 10 rows', [
+        onHt.x.root?.children?.map(k => [k.type, k.path]), onHt.x.root?.rows, xp.shouldFallBack(onHt.c, onHt.x, 'sensor'),
+      ], [[['text', 'root.children.0'], ['value', 'root.children.3']], 10, false]);
+      ok('…at is a copy on the drawn node, not the design\'s own object',
+        onPm.x.root?.children?.[0]?.at !== d.root.children[0].at);
+      eq('a short canvas is still 4 rows; an empty canvas draws, 4 rows, and does not fall back', [
+        ex(cv({ type: 'text', text: 'x', at: at(1, 1, 3, 1) }), pm, pmS()).x.root?.rows,
+        (() => { const e = ex(cv(), pm, pmS()); return [e.x.root?.type, e.x.root?.children, e.x.root?.rows, xp.shouldFallBack(e.c, e.x, 'relay')]; })(),
+      ], [4, ['canvas', [], 4, false]]);
+      eq('a canvas filled to row 48 is 48 rows', ex(cv({ type: 'badge', text: 'x', at: at(1, 1, 12, 48) }), pm, pmS()).x.root?.rows, 48);
+      const powerOnly = cv({ type: 'value', role: 'power', at: at(1, 1, 6, 2) }, { type: 'text', text: 'x', at: at(7, 1, 6, 2) });
+      const po = ex(powerOnly, ht, htS);
+      eq('shouldFallBack is unchanged for a canvas: binding nothing falls back, text or not',
+        [po.x.bound, xp.shouldFallBack(po.c, po.x, 'sensor'), xp.shouldFallBack(ex(powerOnly, pm, pmS()).c, ex(powerOnly, pm, pmS()).x, 'relay'),
+          (() => { const e = ex({ ...powerOnly, applies_to: ['dimmer'] }, pm, pmS()); return xp.shouldFallBack(e.c, e.x, 'relay'); })()],
+        [0, true, false, true]);
+
+      // a Per channel block on a canvas is one box holding the repeats
+      const pc = cv({ type: 'text', source: 'name', at: at(1, 1, 12, 2) },
+        { type: 'each', of: 'channels', at: at(1, 3, 12, 6), style: { gap: 2 }, children: [{ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }] });
+      const box = x => x.root?.children?.find(k => k.path === 'root.children.1');
+      const one = box(ex(pc, pm, pmS()).x); const twoCh = box(ex(pc, p2, p2S).x);
+      const i4box = box(ex(cv({ type: 'each', of: 'channels', at: at(1, 1, 12, 8), children: [{ type: 'toggle', role: 'input' }] }), i4, i4S).x)
+        ?? ex(cv({ type: 'each', of: 'channels', at: at(1, 1, 12, 8), children: [{ type: 'toggle', role: 'input' }] }), i4, i4S).x.root?.children?.[0];
+      eq('Per channel on a canvas: one box with the block\'s at, one repeat per channel (1PM 1, 2PM 2, i4 4)', [
+        [one?.type, one?.perChannel, one?.at, one?.children?.length],
+        [twoCh?.type, twoCh?.perChannel, twoCh?.at, twoCh?.children?.length, twoCh?.children?.map(g => [g.type, g.path, g.style, 'at' in g])],
+        [i4box?.perChannel, i4box?.children?.length, i4box?.at],
+      ], [
+        ['column', true, at(1, 3, 12, 6), 1],
+        ['column', true, at(1, 3, 12, 6), 2, [['column', 'root.children.1', { gap: 2 }, false], ['column', 'root.children.1', { gap: 2 }, false]]],
+        [true, 4, at(1, 1, 12, 8)],
+      ]);
+      eq('…the repeats\' parts keep their own paths and carry no at',
+        twoCh?.children?.map(g => g.children?.map(k => [k.path, 'at' in k])),
+        [0, 1].map(() => [['root.children.1.children.0', false], ['root.children.1.children.1', false]]));
+      const noCh = ex(pc, ht, htS).x;
+      eq('on a device with no channels the block leaves its cells empty, and the rows stay 8',
+        [noCh.root?.children?.map(k => k.path), noCh.root?.rows], [['root.children.0'], 8]);
+      ok('a node off a canvas never carries at or perChannel', (() => {
+        const x = ex({ root: row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state' }] }, { type: 'text', text: 'x' }) }, p2, p2S).x;
+        const all = []; const walk = n => { all.push(n); (n.children ?? []).forEach(walk); }; walk(x.root);
+        return all.every(n => !('at' in n) && !('perChannel' in n) && !('rows' in n));
+      })());
+      // a container placed on a canvas keeps at and lays its children out as before
+      const boxed = ex(cv({ type: 'row', at: at(1, 1, 12, 3), style: { gap: 4 }, children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] }), pm, pmS()).x;
+      eq('a row on a canvas keeps its at; its children have none', [boxed.root?.children?.[0]?.type, boxed.root?.children?.[0]?.at,
+        boxed.root?.children?.[0]?.children?.map(k => [k.type, 'at' in k])], ['row', at(1, 1, 12, 3), [['text', false], ['toggle', false]]]);
+    }
+
+    {
+      // The renderer places a part from checked whole numbers, never from the design's text.
+      const pl = drn.canvasPlacement;
+      eq('canvasPlacement: grid-column and grid-row from at', pl({ x: 10, y: 1, w: 3, h: 2 }),
+        { 'grid-column': '10 / span 3', 'grid-row': '1 / span 2' });
+      eq('canvasPlacement: clamped into the 12 columns and 48 rows, rounded, junk read as 1', [
+        pl({ x: 13, y: 0, w: 4, h: 60 }), pl({ x: 10, y: 47, w: 9, h: 9 }), pl({ x: 2.6, y: 1.2, w: 1.4, h: 2.5 }),
+        pl({ x: '3; background:url(x)', y: NaN, w: Infinity, h: -2 }), pl(undefined), pl(null),
+      ], [
+        { 'grid-column': '12 / span 1', 'grid-row': '1 / span 48' }, { 'grid-column': '10 / span 3', 'grid-row': '47 / span 2' },
+        { 'grid-column': '3 / span 1', 'grid-row': '1 / span 3' }, { 'grid-column': '1 / span 1', 'grid-row': '1 / span 1' },
+        { 'grid-column': '1 / span 1', 'grid-row': '1 / span 1' }, { 'grid-column': '1 / span 1', 'grid-row': '1 / span 1' },
+      ]);
+      eq('canvasRows: 4 to 48 whole rows', [4, 1, 0, 48, 49, 7.6, 'x', NaN].map(drn.canvasRows), [4, 4, 4, 48, 48, 8, 4, 4]);
     }
   }
 
