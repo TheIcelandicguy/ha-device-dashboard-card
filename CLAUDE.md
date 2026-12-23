@@ -165,7 +165,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the handle over the tab strip — tapped, dragged 10 / 30 px down and 30 px up
   by touch and by mouse (a right-button drag doing nothing), Enter and Space,
   focus from Settings, focus reached by Shift+Tab not under the tile, the
-  collapsed strip clear of the navigation-bar reserve, Live controls going off
+  collapsed strip clear of the bottom reserve, Live controls going off
   with the preview card inert again and a scripted toggle calling nothing, a
   tile tap staying collapsed, none at 1280 px, open again after 412 → 1280 →
   412 —,
@@ -1247,8 +1247,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   passes `collapsed`: every panel `hidden` (`panelShown(…, collapsed)`), the
   preview not `shown` (`liveAllowed(…, collapsed)`, so Live controls goes off),
   the shell's `.workbench.collapsed` not scrolling but keeping its bottom
-  padding (the navigation-bar reserve, max(16 px, safe area) + 56 px: Home
-  Assistant's app can draw under a phone's 3-button bar with no inset), and the
+  padding (`--dz-bottom-reserve`, below), and the
   bench a flex column in which the tile block, neither sticky nor capped, takes
   the height above the strip. Only the primary button of the primary pointer
   presses the handle; it has the panels' `scroll-margin-top`, so focus on it
@@ -1290,6 +1289,26 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   At 700 px and wider the
   key rectangles are pinned by `check:designer` (`DESKTOP_RECTS`), so any change
   to them is a deliberate re-record.
+- **The designer keeps inside the safe area, read once on the dialog.** The
+  dialog sets `--dz-safe-top` / `-right` / `-bottom` / `-left` from
+  `env(safe-area-inset-*, 0px)` (Home Assistant's iPhone app draws under the
+  status bar and home indicator and reports them) and every rule names those,
+  never `env()`. The dialog's padding is the top, right and left insets, so every
+  view, its toast, the leave prompt and Use on's panel sit inside them; the strip
+  above the bar is drawn in the bar's colour. The bottom is each view's own:
+  `main` pads `max(16px, inset + 8px)`, the toast sits as high, the scrim centres
+  the prompt above the inset, the wide edit view's `main.edit` pads the inset,
+  and the phone layout's `.workbench` pads `--dz-bottom-reserve`, open and
+  collapsed: `max(calc(inset + 8px), calc(72px - inset * 3))` — the inset + 8
+  where one is reported (34 → 42 px), 72 px where none is (an Android app drawn
+  under the three-button navigation bar reports 0). The drag ghost's top and left
+  are clamped to the insets. With every inset 0 nothing moves, which is how
+  `DESKTOP_RECTS` and the other measurements stay. `check:designer`'s safe-area
+  section sets the insets with CDP `Emulation.setSafeAreaInsetsOverride` (or, in a
+  Chrome without it, the `--dz-safe-*` properties on the dialog) and measures the
+  list, New design and edit bars, the reserve open and collapsed at 34 and 0, a
+  toast, the leave prompt and both landscape notches; `--safe-shot <png{v}>`
+  saves the edit view with the status bar and home indicator marked in red.
 - **The designer writes the No room rung to `area_styles['No Area']`** — the key
   the cascade reads for unassigned devices — never to `''` (`NO_AREA`, the view
   filter's key). Use on (`setUseOn` in `config-ops.ts`) adds the id to a
