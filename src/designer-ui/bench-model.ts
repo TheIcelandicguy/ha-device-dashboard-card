@@ -254,7 +254,7 @@ export function shiftPart(design: TileDesign, path: string, delta: -1 | 1): Edit
 
 const TOP_LEVEL = 'Already at the top level.';
 const NOTHING_BESIDE = 'No row, column, grid or Per channel block beside it to move into.';
-const PLACEHOLDER_STAYS = 'This space only keeps its container open, so it stays where it is.';
+export const PLACEHOLDER_STAYS = 'This space only keeps its container open, so it stays where it is.';
 const TILE_MOVE = 'The tile itself cannot be moved.';
 
 /**
@@ -484,6 +484,7 @@ export function nodeLabel(node: DesignNode | undefined): string {
     case 'column': return 'Column';
     case 'grid': return 'Grid';
     case 'each': return 'Per channel';
+    case 'canvas': return 'Canvas';
     case 'spacer': return 'Space';
     case 'text': {
       if (node.source && node.source in SOURCE_LABELS) return SOURCE_LABELS[node.source];
@@ -843,7 +844,9 @@ export function missingFor(design: TileDesign | undefined, roles: ResolvedRoles 
   };
   const walk = (node: DesignNode, path: string, inEach: boolean): void => {
     if (!node || typeof node !== 'object') return;
-    if (isContainer(node)) {
+    // A canvas is not a container here (no drop boxes, no Direction), but its
+    // parts are parts like any other.
+    if (isContainer(node) || node.type === 'canvas') {
       (node.children ?? []).forEach((c, i) => walk(c, child(path, i), inEach || node.type === 'each'));
       return;
     }

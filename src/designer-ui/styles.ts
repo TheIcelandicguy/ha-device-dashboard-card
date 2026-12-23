@@ -266,6 +266,17 @@ export const workbenchStyles = css`
   .tile-wrap.no-drop .overlay { cursor: not-allowed; }
   .sel { position: absolute; z-index: 2; pointer-events: none; outline: 2px solid var(--teal); outline-offset: 1px; border-radius: 2px; }
   .marker { position: absolute; z-index: 2; pointer-events: none; background: var(--amber); border-radius: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+  /* A canvas design: room under the tile to drop onto new rows, the cells as
+     faint dots at their corners, and the cells a dragged part would take —
+     amber, red where it cannot go. */
+  .tile-wrap.canvas { padding-bottom: 48px; }
+  .cells {
+    position: absolute; pointer-events: none; border-radius: 2px;
+    background-image: radial-gradient(circle, rgba(255, 255, 255, 0.22) 1px, transparent 1.6px);
+    background-size: var(--cell) var(--cell); background-position: calc(var(--cell) / 2) calc(var(--cell) / 2);
+  }
+  .marker.cells { background: rgba(251, 191, 36, 0.18); outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 3px; box-shadow: none; }
+  .marker.cells.refused { background: rgba(248, 113, 113, 0.18); outline-color: var(--red); }
   .picker { flex-wrap: wrap; }
   .layout-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
   .layout-switch input { accent-color: var(--teal); margin: 0; }

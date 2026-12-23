@@ -294,6 +294,22 @@ draws `dz-canvas` (inline-size container, padding) holding `dz-cv-grid` (the
 `data-p`, rows `100cqw / 12`) and a `dz-cv-item` per part, a size container placed
 by `canvasPlacement` (integers clamped again); content fills the box (text at
 `max(10px, 60cqh)`, controls without `.dz-ctl`'s 40 px minimum).
+The designer edits a canvas through `src/designer-ui/canvas-model.ts` (pure; on
+only when `isCanvas(design)`, so Row / Column designs take the old paths):
+New design's third start `starterCanvas(roles)` (palette.ts); `DEFAULT_SIZE` per
+kind (text 8×1, value / Label 4×1, switch 3×2, slider / bar 12×2, icon 2×2,
+containers 6×4); `cellAt`, `fits` ("Another part is there." / "That is past the
+edge of the tile."), `firstFree` (a tap; full: "No free place that size. Make room
+or resize a part."), `placePart`, `movePartTo` (same place = same design, no undo
+step), `readingOrder` / `canvasOutline`, `canvasMoveButtons` (one cell each way),
+`movedToText`, `atNumberPatch` (Settings' Column / Row, sent as cancelable
+`hdd-dz-place`), `dropPlace` (a palette part centred on the pointer's column, a
+moved part keeping its `grabOffset`, both clamped into the 12 columns). The
+workbench draws cell dots over the tile, an amber cell marker (red when refused),
+boxes from `at` rather than drawn rects, and no Show layout; `missingFor` walks a
+canvas's children;
+`paletteFor(roles, { canvas: true })` has no Space. Resizing a part is YAML-only
+for now.
 `states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as
 a whole (channel 1 unless named) and every leaf bound to the same role whose own
 reading matches. Quote `"on"` / `"off"` in YAML. An empty `applies_to` means every

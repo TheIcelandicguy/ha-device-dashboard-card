@@ -112,7 +112,7 @@ import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
-import { validateDesign } from '../designer/validate';
+import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
@@ -123,7 +123,7 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   addedText, axisOf, benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
-  layoutMarks, missingLine, moveButtons, movePart, movedText, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
+  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
@@ -131,6 +131,11 @@ import {
   DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, handleGesture, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
+import {
+  FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, dropPlace, firstFree, fits,
+  grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, sizeOf,
+  type At, type CanvasDir, type CanvasMoveButton,
+} from './canvas-model';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -153,12 +158,22 @@ interface Drag {
   held: boolean;
   /** How far it is from where it went down, at the last move. */
   moved: number;
+  /** A part on a canvas: the cell it was picked up by, counted from its own top
+   *  left, taken when it was pressed (`grabOffset`), so a scroll during the
+   *  drag does not shift it. */
+  grab?: { dx: number; dy: number };
 }
 /** How long a refusal (or what an edit did) stays under the tile. */
 const REFUSAL_MS = 4000;
 /** The reason a move button gives when the move would change nothing. */
 const NO_CHANGE = 'That move would change nothing.';
 type RemoveButton = NonNullable<ReturnType<typeof removeButton>>;
+/** A move: among siblings, out or in (`MoveDir`), or one cell on a canvas. */
+type AnyDir = MoveDir | CanvasDir;
+/** Where a drag over a canvas design would land: into a container that sits
+ *  on it (the ordered drop, `dropTarget`), or at cells of the canvas itself —
+ *  `rect` the cells' box (viewport), `reason` why it cannot go there. */
+type CanvasTarget = { kind: 'into'; target: DropResult } | { kind: 'cell'; at: At; rect: Rect; reason?: string };
 
 /** Whether Delete / Backspace removes the selected part from where focus is:
  *  the outline's rows, the breadcrumb or the tile — not a move or Remove button,
@@ -181,6 +196,8 @@ const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
 /** Alt + an arrow key: up and down among the siblings, left out of the
  *  container, right into the one beside it. */
 const ARROW_MOVES = new Map<string, MoveDir>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'out'], ['ArrowRight', 'in']]);
+/** …and for a part placed on a canvas, one cell each way. */
+const ARROW_CELLS = new Map<string, CanvasDir>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'left'], ['ArrowRight', 'right']]);
 
 /** The nearest ancestor that scrolls vertically, through shadow roots. */
 function scrollParent(el: Element): HTMLElement | null {
@@ -240,6 +257,9 @@ export class HddDzWorkbench extends LitElement {
   @state() private _settled = false;
   @state() private _drag?: Drag;
   @state() private _marker?: Rect;
+  /** A drag over a canvas: the cells the part would take (overlay coordinates),
+   *  and whether it is refused there. */
+  @state() private _cellMarker?: { rect: Rect; refused: boolean };
   @state() private _overSelf = false;
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
@@ -284,9 +304,9 @@ export class HddDzWorkbench extends LitElement {
   private _focusSelection?: TileDesign;
   /** …or, after one of its move buttons was pressed, that button again (the row
    *  when the button is now disabled), so the next press moves the part on. */
-  private _focusDir?: MoveDir;
+  private _focusDir?: AnyDir;
   /** The selected row's move and Remove buttons, for the design and path they were made for. */
-  private _moves?: { design: TileDesign; path: string; buttons: MoveButton[]; remove?: RemoveButton };
+  private _moves?: { design: TileDesign; path: string; buttons: Array<MoveButton | CanvasMoveButton>; remove?: RemoveButton };
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
@@ -335,6 +355,11 @@ export class HddDzWorkbench extends LitElement {
   private _fleetNow(): void {
     this._kindDevices = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
     this._roles = this._fc.roles(this.hass, this.config, this.profiles ?? []);
+  }
+
+  /** The design is a canvas: parts are placed on cells (`canvas-model.ts`). */
+  private get _canvas(): boolean {
+    return isCanvas(this.design);
   }
 
   /** The selection, when it is still a part of the design. */
@@ -481,7 +506,7 @@ export class HddDzWorkbench extends LitElement {
    *  from `design`. */
   private _drawnDesign(): TileDesign | undefined {
     const d = this._draft ?? this.design;
-    if (!d || !this._layout) return d;
+    if (!d || !this._layout || isCanvas(d)) return d;
     const narrow = !!this.narrow;
     if (this._spaced?.from !== d || this._spaced.narrow !== narrow) {
       this._spaced = { from: d, narrow, out: narrow ? layoutDraft(d, LAYOUT_PAD_NARROW, LAYOUT_GAP_NARROW) : layoutDraft(d) };
@@ -528,11 +553,28 @@ export class HddDzWorkbench extends LitElement {
     return this._viewportRects().filter(r => !isSlotStandIn(d, r.path));
   }
 
+  /** On a canvas design, what is hit and outlined: the canvas, each part on it
+   *  as its box from its `at` — drawn or not, since a part the device cannot draw
+   *  keeps its cells — and the drawn parts inside its containers. A placed
+   *  part's own drawn element is not its box (a switch is drawn its own width). */
+  private _canvasRects(rects: ReadonlyArray<{ path: string; rect: Rect }>): Array<{ path: string; rect: Rect }> {
+    const d = this.design;
+    const root = rects.find(r => r.path === 'root')?.rect;
+    if (!d || !root) return rects.slice();
+    const out = [{ path: 'root', rect: root }];
+    for (const p of readingOrder(d)) {
+      const at = nodeAt(d, p)?.at;
+      if (at) out.push({ path: p, rect: boxOf(at, root) });
+    }
+    for (const r of rects) if (r.path !== 'root' && parentOf(r.path) !== 'root') out.push(r);
+    return out;
+  }
+
   // ── the layout view ─────────────────────────────────────────────────────
 
   /** Whether the outlines, labels and slots are drawn: the switch, or a drag. */
   private get _marksShown(): boolean {
-    return this._layout || !!this._drag?.active;
+    return !this._canvas && (this._layout || !!this._drag?.active);
   }
 
   /** The marks and slots for the rects drawn now (overlay coordinates). */
@@ -655,6 +697,7 @@ export class HddDzWorkbench extends LitElement {
 
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
+    if (this._canvas) { this._addOnCanvas(item.node); return; }
     // A chosen slot takes it over the usual place; one that refuses it says why.
     if (this._slot && (this._slot.on !== this.design || !slotStillThere(this.design, this._slot))) this._slot = undefined;
     const t = this._slot ?? this._addTarget();
@@ -675,32 +718,82 @@ export class HddDzWorkbench extends LitElement {
     this._tabEvent({ kind: 'add' });
   }
 
+  /** A palette part added on a canvas design without a pointer (a tap, Enter):
+   *  into a selected Row, Column, Grid or Per channel block, or after a selected
+   *  part inside one, as on any design; else on the canvas at the first free
+   *  place of its size, in reading order. */
+  private _addOnCanvas(node: DesignNode): void {
+    const d = this.design!;
+    const sel = this._sel;
+    if (sel && sel !== 'root') {
+      const n = nodeAt(d, sel);
+      if (isContainer(n)) { this._addAt(sel, n!.children?.length ?? 0, node); return; }
+      const parent = parentOf(sel);
+      if (parent !== undefined && parent !== 'root') { this._addAt(parent, indexOf(sel) + 1, node); return; }
+    }
+    const { w, h } = sizeOf(node);
+    const at = firstFree(d, w, h);
+    if (!at) { this._refuse(FULL); return; }
+    this._placeAt(node, at);
+  }
+
+  /** A palette part placed on the canvas at `at` (`placePart`). */
+  private _placeAt(node: DesignNode, at: At): void {
+    if (this._commit(placePart(this.design!, node, at), undefined, added)) this._tabEvent({ kind: 'add' });
+  }
+
+  /** Column or Row in a canvas part's settings (`hdd-dz-place`): one
+   *  `movePartTo`, so one undo step. A refused place is said under the tile, and
+   *  the event is cancelled so the field shows the place the part still has. */
+  private _onPlace = (e: Event): void => {
+    const d = (e as CustomEvent<{ path?: string; at?: At }>).detail;
+    if (!this.design || !d?.path || !d.at) return;
+    e.stopPropagation();
+    const at = d.at;
+    const r = movePartTo(this.design, d.path, at);
+    if (!r.ok) e.preventDefault();
+    this._commit(r, d.path, (dn, p) => movedToText(nodeLabel(nodeAt(dn, p ?? d.path!)), at));
+  };
+
   private _deleteSelected(): boolean {
     const sel = this._sel, before = this.design;
     if (!before || !sel) return false;
     // The parent is selected after a delete; after the root's last part goes, the tile.
-    return this._commit(deletePart(before, sel), undefined, () => removedText(before, sel));
+    const r = isCanvas(before) ? canvasDelete(before, sel) : deletePart(before, sel);
+    return this._commit(r, undefined, () => removedText(before, sel));
   }
 
   /** Up / down among its siblings, out of its container or into the one beside
    *  it (`partMove`); the selection follows the part to its new path. */
-  private _moveSelected(dir: MoveDir): boolean {
+  private _moveSelected(dir: AnyDir): boolean {
     const sel = this._sel, before = this.design;
     if (!before || !sel) return false;
+    if (isCanvas(before)) {
+      // A part on the canvas moves a cell; inside a container as it always has,
+      // Out of one that sits on the canvas landing on it.
+      const cell = onCanvas(before, sel);
+      return this._commit(canvasPartMove(before, sel, dir), undefined, (d, p) => {
+        const at = p ? nodeAt(d, p)?.at : undefined;
+        return cell && at ? movedToText(nodeLabel(nodeAt(d, p!)), at) : movedText(before, sel, d, p ?? sel, dir === 'left' || dir === 'right' ? undefined : dir);
+      });
+    }
+    if (dir === 'left' || dir === 'right') return false;
     return this._commit(partMove(before, sel, dir), undefined, (d, p) => movedText(before, sel, d, p ?? sel, dir));
   }
 
   /** The selected row's move and Remove buttons, made once per design and selection. */
-  private _moveButtons(path: string): { buttons: MoveButton[]; remove?: RemoveButton } {
+  private _moveButtons(path: string): { buttons: Array<MoveButton | CanvasMoveButton>; remove?: RemoveButton } {
     const d = this.design;
     if (!d) return { buttons: [] };
     if (this._moves?.design !== d || this._moves.path !== path) {
-      this._moves = { design: d, path, buttons: moveButtons(d, path), remove: removeButton(d, path) };
+      this._moves = isCanvas(d)
+        ? { design: d, path, buttons: canvasMoveButtons(d, path), remove: canvasRemoveButton(d, path) }
+        : { design: d, path, buttons: moveButtons(d, path), remove: removeButton(d, path) };
     }
     return this._moves;
   }
 
-  private _onMoveButton(dir: MoveDir): void {
+  private _onMoveButton(dir: AnyDir): void {
     if (this._moveSelected(dir)) {
       this._focusSelection = this._lastSent;
       this._focusDir = dir;
@@ -781,7 +874,8 @@ export class HddDzWorkbench extends LitElement {
   /** The smallest drawn node under a viewport point. */
   private _hit(x: number, y: number): string | undefined {
     let best: { path: string; a: number } | undefined;
-    for (const r0 of this._partRects()) {
+    const rects = this._canvas ? this._canvasRects(this._partRects()) : this._partRects();
+    for (const r0 of rects) {
       const r = { path: r0.path, rect: this._target(r0.path, r0.rect) };
       if (!contains(r.rect, x, y)) continue;
       const a = r.rect.width * r.rect.height;
@@ -800,7 +894,17 @@ export class HddDzWorkbench extends LitElement {
     this._drag = {
       ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false,
       pointerType: e.pointerType || 'mouse', t0: performance.now(), held: false, moved: 0,
+      grab: this._grabAt(d, e.clientX, e.clientY),
     };
+  }
+
+  /** For a press on a part placed on a canvas, the cell of it under the press
+   *  (`grabOffset`), from the canvas as it is drawn now. */
+  private _grabAt(d: Pick<Drag, 'kind' | 'from'>, x: number, y: number): { dx: number; dy: number } | undefined {
+    if (d.kind !== 'move' || !d.from || !this._canvas || !onCanvas(this.design, d.from)) return undefined;
+    const at = nodeAt(this.design!, d.from)?.at;
+    const root = this._viewportRects().find(r => r.path === 'root')?.rect;
+    return at && root ? grabOffset(at, cellAt(root, { x, y })) : undefined;
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
@@ -868,6 +972,43 @@ export class HddDzWorkbench extends LitElement {
     return { target: this._slotAt(x, y) ?? dropTarget({ x, y }, boxes), self: false };
   }
 
+  /**
+   * Where a drag over a canvas design would land. Over a container that sits on
+   * the canvas (not the one being dragged, nor inside it) it goes into that
+   * container as on any design (`dropTarget`). Elsewhere on the tile — or in the
+   * room under it, which is new rows — at the cells under the pointer
+   * (`dropPlace`): a palette part at its kind's size centred on the pointer's
+   * column, a moved part at its own size, held where it was picked up, either
+   * kept inside the 12 columns. `reason` is why that place is refused
+   * (`fits`; for a part leaving a container, `movePartTo`, since the container
+   * it empties frees its cells). Outside the tile, null.
+   */
+  private _canvasTargetAt(d: Drag, x: number, y: number): CanvasTarget | null {
+    const design = this.design;
+    const o = this._overlay?.getBoundingClientRect();
+    if (!design || !o || !contains({ x: o.x, y: o.y, width: o.width, height: o.height }, x, y)) return null;
+    const vr = this._viewportRects();
+    const root = vr.find(r => r.path === 'root')?.rect;
+    const into = dropTarget({ x, y }, boxesFor(design, vr.filter(r => r.path !== 'root')), d.kind === 'move' ? d.from : undefined);
+    if (into) return { kind: 'into', target: into };
+    if (!root) return null;
+    const node = d.kind === 'new' ? d.item?.node : d.from ? nodeAt(design, d.from) : undefined;
+    if (!node) return null;
+    // From Parts, or out of a container, the part is centred on the pointer's
+    // column; a part already on the canvas keeps the cell it was picked up by.
+    // Either is kept inside the columns (`dropPlace`).
+    const at = dropPlace(cellAt(root, { x, y }), sizeOf(node), d.kind === 'move' && node.at ? d.grab : undefined);
+    let reason: string | undefined;
+    if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
+      const r = movePartTo(design, d.from, at);
+      reason = 'reason' in r ? r.reason : undefined;
+    } else {
+      const f = fits(design, at, d.kind === 'move' ? d.from : undefined);
+      reason = 'reason' in f ? f.reason : undefined;
+    }
+    return { kind: 'cell', at, rect: boxOf(at, root), reason };
+  }
+
   /** The add-here slot under a viewport point, as a drop. Only with the layout
    *  view on: then each slot is the room the card gave its stand-in, beside the
    *  parts; during a drag with the switch off the slots are drawn over the
@@ -914,10 +1055,17 @@ export class HddDzWorkbench extends LitElement {
       this._drag = { ...d, active: true, label };
       if (d.kind === 'move') this._pick(d.from);
     }
+    this._ghost = { x: e.clientX, y: e.clientY };
+    if (this._canvas) {
+      const t = this._canvasTargetAt(d, e.clientX, e.clientY);
+      this._marker = t?.kind === 'into' ? this._toOverlay(t.target.marker) : undefined;
+      this._cellMarker = t?.kind === 'cell' ? { rect: this._toOverlay(t.rect), refused: !!t.reason } : undefined;
+      this._overSelf = t?.kind === 'cell' && !!t.reason;
+      return;
+    }
     const { target, self } = this._targetAt(d, e.clientX, e.clientY);
     this._overSelf = self;
     this._marker = target && !self ? this._toOverlay(target.marker) : undefined;
-    this._ghost = { x: e.clientX, y: e.clientY };
   };
 
   private _onPointerUp = (e: PointerEvent): void => {
@@ -939,12 +1087,30 @@ export class HddDzWorkbench extends LitElement {
     // The button's click follows this pointerup; it must not add the part again.
     if (d.kind === 'new') this._suppressClick = true;
     if (!this.design) return;
+    if (this._canvas) { this._dropOnCanvas(d, e.clientX, e.clientY); return; }
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
     const before = this.design;
     if (d.kind === 'new') this._addAt(target.parentPath, target.index, d.item!.node);
     else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, target.parentPath));
   };
+
+  /** A drag let go over a canvas design (`_canvasTargetAt`): into a container
+   *  as on any design, or onto cells — a refused place does nothing and says why
+   *  under the tile; a move that ends where it began is no edit. */
+  private _dropOnCanvas(d: Drag, x: number, y: number): void {
+    const t = this._canvasTargetAt(d, x, y);
+    const before = this.design;
+    if (!t || !before) return;   // dropped outside the tile: nothing happens
+    if (t.kind === 'into') {
+      const { parentPath, index } = t.target;
+      if (d.kind === 'new') this._addAt(parentPath, index, d.item!.node);
+      else this._commit(canvasMove(before, d.from!, parentPath, index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, parentPath));
+      return;
+    }
+    if (d.kind === 'new') { this._placeAt(d.item!.node, t.at); return; }
+    this._commit(movePartTo(before, d.from!, t.at), undefined, (dn, p) => movedToText(nodeLabel(nodeAt(dn, p ?? d.from!)), t.at));
+  }
 
   /** Capture lost without a pointerup (the element went away, or the browser
    *  took the pointer): the drag ends, so it cannot block every later press.
@@ -959,6 +1125,7 @@ export class HddDzWorkbench extends LitElement {
     clearTimeout(this._holdTimer);
     this._drag = undefined;
     this._marker = undefined;
+    this._cellMarker = undefined;
     this._ghost = undefined;
     this._overSelf = false;
   }
@@ -1001,7 +1168,7 @@ export class HddDzWorkbench extends LitElement {
       if (!this._sel) return;
       // Alt+Left / Right is Back / Forward in some browsers.
       e.preventDefault();
-      done = this._moveSelected(ARROW_MOVES.get(e.key)!);
+      done = this._moveSelected(onCanvas(this.design, this._sel) ? ARROW_CELLS.get(e.key)! : ARROW_MOVES.get(e.key)!);
     }
     if (done && follow) this._focusSelection = this._lastSent;
   };
@@ -1009,7 +1176,7 @@ export class HddDzWorkbench extends LitElement {
   // ── render ──────────────────────────────────────────────────────────────
 
   private _renderPalette(): TemplateResult {
-    const items = paletteFor(this._roles);
+    const items = paletteFor(this._roles, { canvas: this._canvas });
     const note = paletteNote(this._roles);
     return html`
       <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
@@ -1054,8 +1221,8 @@ export class HddDzWorkbench extends LitElement {
             <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
           : html`<option value="">No device of this kind</option>`}
         </select>
-        <label class="layout-switch"><input type="checkbox" id="dz-layout" .checked=${this._layout}
-          @change=${this._onLayoutSwitch}>Show layout</label>
+        ${this._canvas ? nothing : html`<label class="layout-switch"><input type="checkbox" id="dz-layout" .checked=${this._layout}
+          @change=${this._onLayoutSwitch}>Show layout</label>`}
       </div>`;
   }
 
@@ -1095,7 +1262,9 @@ export class HddDzWorkbench extends LitElement {
     // With nothing selected the one crumb "Tile" (the Tile settings), so the
     // crumb a person pressed to get there is still there, focused and current.
     const crumbs = breadcrumb(this.design, sel);
-    const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
+    const canvas = this._canvas;
+    const drawn = canvas ? this._canvasRects(this._rects) : this._rects;
+    const outlines = sel ? drawn.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
     // The tile stays one cell wide here; a wider design says how wide it is.
@@ -1110,26 +1279,44 @@ export class HddDzWorkbench extends LitElement {
               @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
-          <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
+          <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''} ${canvas ? 'canvas' : ''}">
             <div class="tile-host"></div>
             <div class="overlay" tabindex="0" role="group" aria-label="Tile preview" aria-describedby="dz-tile-help"
               @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
               @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
               @lostpointercapture=${this._onLostCapture}>
+              ${canvas ? this._renderCells() : nothing}
               ${this._marksShown && this.design ? this._renderLayout() : nothing}
               ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
               ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
+              ${this._cellMarker ? html`<div class="marker cells ${this._cellMarker.refused ? 'refused' : ''}"
+                style="left:${this._cellMarker.rect.x}px;top:${this._cellMarker.rect.y}px;width:${this._cellMarker.rect.width}px;height:${this._cellMarker.rect.height}px"></div>` : nothing}
             </div>
           </div>` : nothing}
-        <p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
+        ${canvas ? html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the
+          outline, which lists them row by row; Delete removes the selected part; Alt with an arrow key moves a part on the
+          canvas one cell, and its Column and Row settings place it; and Enter on a part in the list adds it at the first free
+          place, or into the selected row, column, grid or Per channel block.</p>` : html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
           Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
-          in the list adds it.</p>
+          in the list adds it.</p>`}
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
-        ${hasTile && this._layout ? html`<p class="note tile-status layout-note">Layout view adds space between parts. Preview shows the real tile.</p>` : nothing}
+        ${hasTile && this._layout && !canvas ? html`<p class="note tile-status layout-note">Layout view adds space between parts. Preview shows the real tile.</p>` : nothing}
         <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
+  }
+
+  /** A canvas's cells as faint dots, over the canvas and the room under it
+   *  (new rows), from the canvas's own rectangle: a dot at each cell corner. */
+  private _renderCells(): TemplateResult | typeof nothing {
+    const root = this._rects.find(r => r.path === 'root')?.rect;
+    const box = this._tileBox;
+    if (!root || !(root.width > 0)) return nothing;
+    const cell = root.width / CANVAS_COLUMNS;
+    const bottom = Math.max(root.y + root.height, box ? box.height : 0);
+    return html`<div class="cells" aria-hidden="true"
+      style="left:${root.x}px;top:${root.y}px;width:${root.width}px;height:${bottom - root.y}px;--cell:${cell}px"></div>`;
   }
 
   /**
@@ -1203,7 +1390,7 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderSide(): TemplateResult {
     const sel = this._sel;
-    const rows = outlineOf(this.design);
+    const rows = this._canvas ? canvasOutline(this.design) : outlineOf(this.design);
     const narrow = this.narrow, shut = this.collapsed;
     return html`
       <section class="side" aria-label="Outline and settings"
@@ -1226,7 +1413,7 @@ export class HddDzWorkbench extends LitElement {
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
-          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove}
+          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;
