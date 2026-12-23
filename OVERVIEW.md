@@ -1104,6 +1104,29 @@ are `canvasMoveButtons` (one cell each way); Settings shows Column and Row
 Grow. New design's third start is `starterCanvas(roles)` in `palette.ts`, and
 `paletteFor(roles, { canvas: true })` leaves out Space.
 
+Sizing works the same way. The selected part on the canvas has a handle on each
+corner; a press there starts a resize instead of a move, `cornerCell` turns the
+pointer into the cell the corner stands for (the nearest grid line, so it snaps
+at half a cell) and `resizeFrom` keeps the opposite corner where it was, at least
+one cell, inside the canvas. While the size would cover another part the outline
+stays at the last one that fits; the release is one `resizePart`, and a size
+equal to the start is no edit. Shift with an arrow key (`resizeBy`) and Settings'
+Width and Height (`atSizePatch`) are the same edit without a pointer; a plain
+arrow moves a cell, from the tile or the part's outline row only, so a field, a
+select or the tab strip keep their arrows. Each handle's press area
+(`handleHitBox`) is centred on its corner but reaches into the part by at most a
+quarter of its width and height, so the middle half of a part always moves it,
+however small; a resize ends with no edit on Escape, a cancelled pointer, an undo
+or another selection mid-drag, or when its handle leaves the page, and no press
+on the tile starts anything while one is held. A canvas drops the 40 px a
+control has in a Row or Column, so Preview draws the design on a second inert
+card whose host width is corrected until the card's tile measures 150 px, a wall
+panel's size, and `tooSmallLines` names under it up to three switches or sliders
+drawn under 24 px high there. It works out the control as the card draws it: a
+switch keeps its 1.3 × 2.4 em shape inside its box (`TOGGLE_RATIO`, from the
+card's CSS), a slider or a control inside a container takes the box's height,
+and a Per channel box shares its height among the device's channels.
+
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every
 user interaction with an inert subtree (embedded cards and native controls

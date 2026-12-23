@@ -378,3 +378,210 @@ export function atNumberPatch(at: At, key: 'x' | 'y', raw: string): At {
   const hi = key === 'x' ? CANVAS_COLUMNS - at.w + 1 : CANVAS_MAX_ROWS - at.h + 1;
   return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
 }
+
+// ── resizing ────────────────────────────────────────────────────────────────
+
+/** A corner of a part's box: north-west, north-east, south-west, south-east. */
+export type Corner = 'nw' | 'ne' | 'sw' | 'se';
+export const CORNERS: ReadonlyArray<Corner> = ['nw', 'ne', 'sw', 'se'];
+
+const NOT_PLACED = 'Only a part placed on the canvas has a size of its own.';
+const LEAST_W = 'It is already one cell wide.';
+const LEAST_H = 'It is already one cell high.';
+
+/**
+ * The place a part takes while its `corner` is dragged over `cell`: the
+ * opposite corner stays where it is, the dragged one follows the cell, never
+ * past the opposite one (least 1 × 1), and inside the 12 columns and 48 rows.
+ */
+export function resizeFrom(at: At, corner: Corner, cell: { x: number; y: number }): At {
+  const cx = clamp(Math.round(cell.x), 1, CANVAS_COLUMNS), cy = clamp(Math.round(cell.y), 1, CANVAS_MAX_ROWS);
+  let x1 = at.x, y1 = at.y, x2 = at.x + at.w - 1, y2 = at.y + at.h - 1;
+  if (corner === 'nw' || corner === 'sw') x1 = Math.min(cx, x2); else x2 = Math.max(cx, x1);
+  if (corner === 'nw' || corner === 'ne') y1 = Math.min(cy, y2); else y2 = Math.max(cy, y1);
+  return { x: x1, y: y1, w: x2 - x1 + 1, h: y2 - y1 + 1 };
+}
+
+/** The cell a corner dragged to `point` stands for, on a canvas drawn at
+ *  `rect`: the grid line nearest the point, taken as the last column and row of
+ *  the box (`se`), the first (`nw`), or one of each — so a corner snaps at half
+ *  a cell, and a corner pressed where it is drawn stands for the cell it has.
+ *  `resizeFrom` keeps the result inside the canvas. */
+export function cornerCell(rect: Rect, point: { x: number; y: number }, corner: Corner): { x: number; y: number } {
+  const cell = rect.width / CANVAS_COLUMNS;
+  if (!(cell > 0)) return { x: 1, y: 1 };
+  const lx = Math.round((point.x - rect.x) / cell), ly = Math.round((point.y - rect.y) / cell);
+  return { x: corner.endsWith('w') ? lx + 1 : lx, y: corner.startsWith('n') ? ly + 1 : ly };
+}
+
+/** The canvas part at `path` given the place `at` — a new size, and with a
+ *  corner other than the bottom right dragged, a new top left. Refused on
+ *  another part or past the edge; the size it has is the same design. Only a
+ *  part placed on the canvas has a size: a part inside a container is sized by
+ *  that container. */
+export function resizePart(design: TileDesign, path: string, at: At): EditResult {
+  if (!onCanvas(design, path)) return { ok: false, reason: path === ROOT ? TILE_MOVE : NOT_PLACED };
+  return movePartTo(design, path, at);
+}
+
+/** The canvas part at `path` made `dw` cells wider and `dh` higher (negative:
+ *  narrower, lower), its top left cell kept — Shift with an arrow key. */
+export function resizeBy(design: TileDesign, path: string, dw: number, dh: number): EditResult {
+  const at = onCanvas(design, path) ? nodeAt(design, path)?.at : undefined;
+  if (!at) return { ok: false, reason: NOT_PLACED };
+  if (at.w + dw < 1) return { ok: false, reason: LEAST_W };
+  if (at.h + dh < 1) return { ok: false, reason: LEAST_H };
+  return resizePart(design, path, { ...at, w: at.w + dw, h: at.h + dh });
+}
+
+/** A Width (`w`) or Height (`h`) field's value as the part's new place: its top
+ *  left kept, rounded, at least 1 and kept inside the canvas from where it
+ *  starts; empty or not a number leaves it as it is. */
+export function atSizePatch(at: At, key: 'w' | 'h', raw: string): At {
+  const v = Number(String(raw ?? '').trim());
+  if (String(raw ?? '').trim() === '' || !Number.isFinite(v)) return { ...at };
+  const hi = key === 'w' ? CANVAS_COLUMNS - at.x + 1 : CANVAS_MAX_ROWS - at.y + 1;
+  return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
+}
+
+/** What a resize says: "Name is now 6 wide, 2 high". */
+export function sizedText(name: string, at: At): string {
+  return `${name} is now ${at.w} wide, ${at.h} high`;
+}
+
+// ── the corner handles ──────────────────────────────────────────────────────
+
+/** A corner handle's area that takes a press, px: 24, or 28 in the phone layout
+ *  or under a coarse pointer. */
+export const HANDLE_HIT = 24;
+export const HANDLE_HIT_COARSE = 28;
+
+/**
+ * Where a corner handle takes presses, for a part whose box is `box` (overlay
+ * coordinates) and a hit size `size`: centred on the corner outward (half of
+ * `size` beyond the box each way), but reaching into the box by at most a
+ * quarter of its width and of its height — so the middle half of any part,
+ * however small, is the part's own and a press there moves it. `dot` is the
+ * corner inside that area, where the drawn square goes.
+ */
+export function handleHitBox(box: Rect, corner: Corner, size: number): { rect: Rect; dot: { x: number; y: number } } {
+  const half = size / 2;
+  const inX = Math.max(0, Math.min(half, box.width / 4)), inY = Math.max(0, Math.min(half, box.height / 4));
+  const east = corner.endsWith('e'), south = corner.startsWith('s');
+  const cx = east ? box.x + box.width : box.x, cy = south ? box.y + box.height : box.y;
+  const x = east ? cx - inX : cx - half, y = south ? cy - inY : cy - half;
+  return {
+    rect: { x, y, width: half + inX, height: half + inY },
+    dot: { x: cx - x, y: cy - y },
+  };
+}
+
+// ── the narrow-tile advice ──────────────────────────────────────────────────
+
+/** The narrow tile the advice is about (a wall panel's), px. */
+export const NARROW_TILE = 150;
+/** The least height, px, of a control a finger presses easily. */
+export const PRESS_MIN = 24;
+/**
+ * The card's tile: 1 px border (`--sc-tile-border-width`) and 13 px padding at
+ * each side (`.tile` in `src/styles/main.ts`), unless the design's tile block
+ * sets its padding (`tile-look.ts`). A config's `tile_size` is not counted:
+ * `tile-sm` pads 9 px and `tile-lg` 17 px a side, which moves a cell by
+ * ±0.67 px on a 150 px tile — about 1.3 px on a 2-cell switch — so on a large
+ * tile the line can say a control is fine that is just under 24 px.
+ */
+const TILE_BORDER = 1;
+const TILE_PAD_X = 13;
+/** A part's inset inside its box on a canvas: `.dz-cv-item`'s padding,
+ *  `calc(8cqw / 12)` of the canvas, i.e. 8 % of a cell (`src/styles/designer.ts`). */
+const ITEM_INSET = 0.08;
+/**
+ * A switch on a canvas is drawn from its box's content (`src/styles/designer.ts`,
+ * `.dz-cv-item>.dz-ctl>.dz-toggle` and its shapes): font-size min(H / a, W / b),
+ * the toggle a em high and b em wide (`.dz-toggle`: 1.3em × 2.4em; Round button
+ * 2.2em × 2.2em; Pill 1.7em high, at least 3.2em wide). So its height is
+ * min(H, W × a / b).
+ */
+const TOGGLE_RATIO: Readonly<Record<string, { a: number; b: number }>> = {
+  switch: { a: 1.3, b: 2.4 }, button: { a: 2.2, b: 2.2 }, pill: { a: 1.7, b: 3.2 },
+};
+
+const num = (v: unknown, lo: number, hi: number): number | undefined =>
+  (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : undefined);
+
+/** A canvas cell's size, px, on a tile `tileWidth` wide: the tile's border and
+ *  padding and the canvas's own padding taken off, the rest in 12. */
+export function canvasCellPx(design: TileDesign, tileWidth: number): number {
+  const pad = num(design.tile?.padding, 0, 32) ?? TILE_PAD_X;
+  const own = num(design.root?.style?.padding, 0, 32) ?? 0;
+  return Math.max(0, tileWidth - 2 * (TILE_BORDER + pad + own)) / CANVAS_COLUMNS;
+}
+
+const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider']);
+
+/** The first switch or slider in `node` or inside it, in the design's order. */
+function pressedIn(node: DesignNode): DesignNode | undefined {
+  if (PRESSED.has(node.type)) return node;
+  for (const c of node.children ?? []) {
+    const hit = pressedIn(c);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** What the advice is worked out on: the tile's width, and the channels of the
+ *  device it is drawn for (a Per channel box shares its height among them). */
+export interface NarrowTile { tileWidth?: number; channels?: number }
+
+/** How high, px, the control the canvas part at `path` gives a finger on a
+ *  narrow tile, with what to call it; undefined when it holds none. */
+function pressHeight(design: TileDesign, path: string, tile: NarrowTile): { px: number; what: string } | undefined {
+  const node = nodeAt(design, path);
+  const at = node?.at;
+  const inner = node && at ? pressedIn(node) : undefined;
+  if (!node || !at || !inner) return undefined;
+  const cell = canvasCellPx(design, tile.tileWidth ?? NARROW_TILE);
+  const boxH = at.h * cell;
+  if (inner === node && node.type === 'toggle') {
+    // Drawn from the box's content, at the shape's own ratio.
+    const r = TOGGLE_RATIO[node.shape ?? 'switch'] ?? TOGGLE_RATIO.switch;
+    const h = boxH - 2 * ITEM_INSET * cell, w = at.w * cell - 2 * ITEM_INSET * cell;
+    return { px: Math.max(0, Math.min(h, (w * r.a) / r.b)), what: nodeLabel(node) };
+  }
+  if (inner === node) return { px: boxH, what: nodeLabel(node) };
+  const n = node.type === 'each' ? Math.max(1, Math.floor(tile.channels ?? 1)) : 1;
+  return { px: boxH / n, what: `${nodeLabel(node)} (with ${nodeLabel(inner)} in it)` };
+}
+
+/**
+ * Advice, not a refusal: one sentence when the canvas part at `path` gives a
+ * finger less than `PRESS_MIN` px on a narrow tile (`NARROW_TILE` unless
+ * `tile.tileWidth` says otherwise). A switch on the canvas is judged as drawn
+ * (`TOGGLE_RATIO`); a slider by its box's height; a Row, Column, Grid or Per
+ * channel block holding either by its box's height, a Per channel block's
+ * shared among `tile.channels`. A canvas drops the 40 px a control has in a
+ * Row or Column, so the box decides. Only a part placed on the canvas is
+ * judged; undefined otherwise, and when the control is big enough.
+ */
+export function tooSmallLine(design: TileDesign | undefined, path: string | undefined, tile: NarrowTile = {}): string | undefined {
+  if (!design || !onCanvas(design, path)) return undefined;
+  const p = pressHeight(design, path!, tile);
+  if (!p) return undefined;
+  const shown = Math.round(p.px);
+  if (shown >= PRESS_MIN) return undefined;
+  const node = nodeAt(design, path!)!;
+  const each = node.type === 'each' && Math.floor(tile.channels ?? 1) > 1;
+  return `On a tile this narrow, ${p.what} is ${shown} px high${each ? ' for each channel' : ''}: hard to press.`;
+}
+
+/** Preview's advice under its narrow tile: up to `max` lines, in reading order. */
+export function tooSmallLines(design: TileDesign | undefined, tile: NarrowTile = {}, max = 3): string[] {
+  if (!isCanvas(design)) return [];
+  const out: string[] = [];
+  for (const p of readingOrder(design)) {
+    const line = tooSmallLine(design, p, tile);
+    if (line) out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
+}

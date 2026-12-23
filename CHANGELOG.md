@@ -34,8 +34,26 @@ the tile." below the last row). Drag a part to move it (against an edge it stops
 there), or use the outline's four buttons (one cell left, right, up or down)
 or **Column** and **Row** in its settings; a part dropped on a Row, Column, Grid
 or Per channel block on the canvas goes inside it. The outline lists the parts in
-reading order. On a canvas there is no Space part and no Show layout. A part's
-size is set in YAML for now.
+reading order. On a canvas there is no Space part and no Show layout.
+
+The selected part has a handle on each corner: drag one to resize the part in
+whole cells, the opposite corner staying put, down to one cell. Dragged over
+another part the outline stays at the last size that fits, and letting go keeps
+that size; dragged there and back, nothing changes and nothing is added to undo.
+A handle reaches into the part by at most a quarter of its width and height, so
+the middle of even a one-cell part moves it, and a press on a neighbour selects
+the neighbour. On a phone the handles take a 28 px touch. Escape, an undo, or
+choosing another part mid-resize leaves the part as it was. With the tile or the
+part's outline row focused, an arrow key moves the part a cell and Shift with an
+arrow makes it a cell wider, narrower, higher or lower; its settings have
+**Width** and **Height** beside Column and Row. Each is one undo step and is
+said ("Name is now 6 wide, 2 high"). Preview draws a canvas design on one more
+tile, 150 px wide, as a wall panel shows it, and under it names up to three
+switches or sliders drawn under 24 px high there ("On a tile this narrow, Switch
+is 16 px high: hard to press."). It measures the control as drawn — a switch
+keeps its shape, so a wide, low box gives a switch only as high as the box
+allows — and a Per channel block shares its height among the device's channels.
+It is advice, not a refusal.
 
 ### The tile designer
 

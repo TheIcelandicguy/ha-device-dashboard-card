@@ -6549,6 +6549,137 @@ try {
       const nested = { name: 'x', applies_to: ['dimmer'], root: { type: 'canvas', children: [{ type: 'row', at: at(1, 1, 6, 4), children: [{ type: 'value', role: 'power' }] }] } };
       eq('…and inside a Row on the canvas', bm.missingFor(nested, dr).map(m => m.path), ['root.children.0.children.0']);
     }
+
+    // resizing: from a corner, by a key, by a field
+    {
+      const box = at(4, 3, 4, 2);   // columns 4–7, rows 3–4
+      const CORNERS_OK = () => cm.CORNERS.every(c => {
+        const g = { x: 100, y: 50, width: 240, height: 80 };
+        const b = cm.boxOf(box, g);
+        const pt = { x: c.endsWith('e') ? b.x + b.width : b.x, y: c.startsWith('s') ? b.y + b.height : b.y };
+        return JSON.stringify(cm.resizeFrom(box, c, cm.cornerCell(g, pt, c))) === JSON.stringify(box);
+      });
+      eq('resizeFrom se: the top left stays, the corner follows the cell', cm.resizeFrom(box, 'se', { x: 9, y: 6 }), at(4, 3, 6, 4));
+      eq('…nw: the bottom right stays', cm.resizeFrom(box, 'nw', { x: 2, y: 1 }), at(2, 1, 6, 4));
+      eq('…ne: the bottom left stays', cm.resizeFrom(box, 'ne', { x: 10, y: 2 }), at(4, 2, 7, 3));
+      eq('…sw: the top right stays', cm.resizeFrom(box, 'sw', { x: 1, y: 5 }), at(1, 3, 7, 3));
+      eq('…dragged past the opposite corner: least 1 × 1 at that corner', [cm.resizeFrom(box, 'se', { x: 1, y: 1 }), cm.resizeFrom(box, 'nw', { x: 12, y: 9 })],
+        [at(4, 3, 1, 1), at(7, 4, 1, 1)]);
+      eq('…kept inside the 12 columns and 48 rows', [cm.resizeFrom(box, 'se', { x: 20, y: 60 }), cm.resizeFrom(box, 'nw', { x: -3, y: 0 })],
+        [at(4, 3, 9, 46), at(1, 1, 7, 4)]);
+      eq('…on its own corner cell: the same place', cm.resizeFrom(box, 'se', { x: 7, y: 4 }), box);
+      // the cell a dragged corner stands for: the grid line nearest the corner, so a corner moves at half a cell
+      const g20 = { x: 100, y: 50, width: 240, height: 80 };   // 20 px cells
+      eq('cornerCell se: on the corner of columns 4–7, rows 3–4 is column 7, row 4', cm.cornerCell(g20, { x: 240, y: 130 }, 'se'), { x: 7, y: 4 });
+      eq('…just over half a cell right is column 8', cm.cornerCell(g20, { x: 251, y: 130 }, 'se'), { x: 8, y: 4 });
+      eq('…just under half a cell, still column 7', cm.cornerCell(g20, { x: 249, y: 139 }, 'se'), { x: 7, y: 4 });
+      eq('…nw: the line before the box\'s first column and row', cm.cornerCell(g20, { x: 160, y: 90 }, 'nw'), { x: 4, y: 3 });
+      eq('…ne and sw', [cm.cornerCell(g20, { x: 240, y: 90 }, 'ne'), cm.cornerCell(g20, { x: 160, y: 130 }, 'sw')], [{ x: 7, y: 3 }, { x: 4, y: 4 }]);
+      eq('…with resizeFrom, the corner itself is the same place', CORNERS_OK(), true);
+
+      const pair = cv([nameAt(1, 1, 8, 1), swAt(10, 1, 3, 2)]);
+      const keepPair = JSON.stringify(pair);
+      const r1 = cm.resizePart(pair, 'root.children.0', at(1, 1, 9, 2));
+      ok('resizePart: a new size, the path kept, valid', r1.ok && r1.path === 'root.children.0' && JSON.stringify(r1.design.root.children[0].at) === JSON.stringify(at(1, 1, 9, 2)) && valid(r1.design), JSON.stringify(r1));
+      ok('…the design resized from is untouched', JSON.stringify(pair) === keepPair);
+      eq('…into the switch: refused, with the reason', cm.resizePart(pair, 'root.children.0', at(1, 1, 10, 1)), { ok: false, reason: 'Another part is there.' });
+      eq('…past the edge: refused', cm.resizePart(pair, 'root.children.1', at(10, 1, 4, 2)), { ok: false, reason: 'That is past the edge of the tile.' });
+      const same = cm.resizePart(pair, 'root.children.0', at(1, 1, 8, 1));
+      ok('…back to the size it has: the same design (no edit, no undo step)', same.ok && bm.sameDesign(same.design, pair), JSON.stringify(same));
+      ok('…a part inside a Row on the canvas has no size of its own: refused',
+        cm.resizePart(cv([{ type: 'row', at: at(1, 1, 6, 2), children: [{ type: 'value', role: 'power' }] }]), 'root.children.0.children.0', at(1, 1, 2, 2)).ok === false);
+      ok('…nor the tile', cm.resizePart(pair, 'root', at(1, 1, 2, 2)).ok === false);
+      // a resize dragged through an occupied cell and back, as the workbench does it: only the last valid size counts
+      {
+        let last = pair.root.children[0].at;
+        for (const c of [{ x: 9, y: 1 }, { x: 10, y: 1 }, { x: 11, y: 1 }, { x: 8, y: 1 }]) {
+          const next = cm.resizeFrom(pair.root.children[0].at, 'se', c);
+          if (cm.fits(pair, next, 'root.children.0').ok) last = next;
+        }
+        const back = cm.resizePart(pair, 'root.children.0', last);
+        ok('…dragged over the switch and back to its corner: the last valid size is its own, no edit', back.ok && bm.sameDesign(back.design, pair), JSON.stringify(last));
+      }
+
+      eq('resizeBy: one wider, the top left kept', (() => { const r = cm.resizeBy(pair, 'root.children.1', 0, 1); return r.ok && r.design.root.children[1].at; })(), at(10, 1, 3, 3));
+      eq('…one narrower', (() => { const r = cm.resizeBy(pair, 'root.children.0', -1, 0); return r.ok && r.design.root.children[0].at; })(), at(1, 1, 7, 1));
+      eq('…one cell wide already', cm.resizeBy(cv([nameAt(1, 1, 1, 1)]), 'root.children.0', -1, 0), { ok: false, reason: 'It is already one cell wide.' });
+      eq('…one cell high already', cm.resizeBy(pair, 'root.children.0', 0, -1), { ok: false, reason: 'It is already one cell high.' });
+      eq('…wider into the switch', cm.resizeBy(cv([nameAt(1, 1, 9, 1), swAt(10, 1, 3, 2)]), 'root.children.0', 1, 0), { ok: false, reason: 'Another part is there.' });
+      eq('…wider past the right edge', cm.resizeBy(pair, 'root.children.1', 1, 0), { ok: false, reason: 'That is past the edge of the tile.' });
+
+      eq('atSizePatch: Width 6', cm.atSizePatch(at(3, 2, 4, 1), 'w', '6'), at(3, 2, 6, 1));
+      eq('…rounded', cm.atSizePatch(at(3, 2, 4, 1), 'h', '2.4'), at(3, 2, 4, 2));
+      eq('…kept inside the 12 columns from where it starts', cm.atSizePatch(at(9, 2, 2, 1), 'w', '12'), at(9, 2, 4, 1));
+      eq('…and within 48 rows', cm.atSizePatch(at(1, 47, 2, 1), 'h', '9'), at(1, 47, 2, 2));
+      eq('…at least 1', cm.atSizePatch(at(3, 2, 4, 3), 'h', '0'), at(3, 2, 4, 1));
+      eq('…empty or not a number: unchanged', [cm.atSizePatch(at(3, 2, 4, 1), 'w', ''), cm.atSizePatch(at(3, 2, 4, 1), 'h', 'x')], [at(3, 2, 4, 1), at(3, 2, 4, 1)]);
+
+      eq('sizedText', cm.sizedText('Name', at(1, 1, 6, 2)), 'Name is now 6 wide, 2 high');
+    }
+
+    // the narrow-tile advice: a control a finger would find hard to press on a 150 px tile
+    {
+      // A 150 px tile: 1 px border and 13 px padding each side leave a 122 px canvas, cells of 10.17 px.
+      ok('canvasCellPx: 150 px tile, the card\'s own padding', Math.abs(cm.canvasCellPx(cv([]), 150) - 122 / 12) < 1e-9, String(cm.canvasCellPx(cv([]), 150)));
+      ok('…the design\'s tile padding and the canvas\'s own padding count',
+        Math.abs(cm.canvasCellPx(cv([], { tile: { padding: 4 } }), 150) - 140 / 12) < 1e-9
+        && Math.abs(cm.canvasCellPx({ name: 'x', root: { type: 'canvas', style: { padding: 6 }, children: [] } }, 150) - 110 / 12) < 1e-9);
+      const st = cv([nameAt(1, 1, 9, 1), swAt(10, 1, 3, 2), { type: 'slider', role: 'brightness', at: at(1, 3, 12, 3) }]);
+      // The switch as drawn: its box less 8 % of a cell each side (18.7 × 28.9 px), at 1.3 : 2.4 — 15.6 px.
+      eq('tooSmallLine: the starter\'s 3 × 2 switch is drawn 16 px high there', cm.tooSmallLine(st, 'root.children.1'), 'On a tile this narrow, Switch is 16 px high: hard to press.');
+      ok('…a 12 × 3 slider is 30 px high: no line', cm.tooSmallLine(st, 'root.children.2') === undefined);
+      ok('…a name is never pressed: no line', cm.tooSmallLine(st, 'root.children.0') === undefined);
+      ok('…a wider tile: the same switch is big enough', cm.tooSmallLine(st, 'root.children.1', { tileWidth: 400 }) === undefined);
+      eq('…a 3 × 3 switch is still 16 px: a switch 3 cells wide is held back by its width',
+        cm.tooSmallLine(cv([swAt(1, 1, 3, 3)]), 'root.children.0'), 'On a tile this narrow, Switch is 16 px high: hard to press.');
+      ok('…a 5 × 3 switch is 27 px: no line', cm.tooSmallLine(cv([swAt(1, 1, 5, 3)]), 'root.children.0') === undefined);
+      eq('…a Round button 2 × 2 is as high as its box\'s content (19 px); a Pill 4 × 2 too',
+        [cm.tooSmallLine(cv([{ ...swAt(1, 1, 2, 2), shape: 'button' }]), 'root.children.0'), cm.tooSmallLine(cv([{ ...swAt(1, 1, 4, 2), shape: 'pill' }]), 'root.children.0')],
+        ['On a tile this narrow, Switch is 19 px high: hard to press.', 'On a tile this narrow, Switch is 19 px high: hard to press.']);
+      eq('…a slider 1 high is its box\'s height', cm.tooSmallLine(cv([{ type: 'slider', role: 'brightness', at: at(1, 1, 12, 1) }]), 'root.children.0'),
+        'On a tile this narrow, Brightness slider is 10 px high: hard to press.');
+      const inRow = cv([{ type: 'row', at: at(1, 1, 12, 2), children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] }]);
+      eq('…a Row on the canvas holding a switch, its box 20 px high', cm.tooSmallLine(inRow, 'root.children.0'),
+        'On a tile this narrow, Row (with Switch in it) is 20 px high: hard to press.');
+      const deep = cv([{ type: 'each', of: 'channels', at: at(1, 1, 6, 2), children: [{ type: 'grid', columns: 2, children: [{ type: 'slider', role: 'brightness' }] }] }]);
+      eq('…a Per channel block with a slider deeper inside, on one channel', cm.tooSmallLine(deep, 'root.children.0'),
+        'On a tile this narrow, Per channel (with Brightness slider in it) is 20 px high: hard to press.');
+      const each4 = cv([{ type: 'each', of: 'channels', at: at(1, 1, 12, 4), children: [{ type: 'toggle', role: 'state' }] }]);
+      ok('…a Per channel block 4 high: 40 px on one channel, no line', cm.tooSmallLine(each4, 'root.children.0', { channels: 1 }) === undefined);
+      eq('…the same block on a 4-channel device: 10 px for each channel', cm.tooSmallLine(each4, 'root.children.0', { channels: 4 }),
+        'On a tile this narrow, Per channel (with Switch in it) is 10 px high for each channel: hard to press.');
+      ok('…a Row 4 high holding a switch: 40 px, no line (channels do not divide a Row)',
+        cm.tooSmallLine(cv([{ type: 'row', at: at(1, 1, 12, 4), children: [{ type: 'toggle', role: 'state' }] }]), 'root.children.0', { channels: 4 }) === undefined);
+      ok('…a Row holding no switch or slider: no line', cm.tooSmallLine(cv([{ type: 'row', at: at(1, 1, 12, 1), children: [{ type: 'text', source: 'name' }] }]), 'root.children.0') === undefined);
+      ok('…a part inside a Row is judged by its Row, not on its own', cm.tooSmallLine(inRow, 'root.children.0.children.1') === undefined);
+      ok('…a Row / Column design: never', cm.tooSmallLine({ name: 'x', root: { type: 'column', children: [{ type: 'toggle', role: 'state' }] } }, 'root.children.0') === undefined);
+      ok('…a path the design lacks, or none', cm.tooSmallLine(st, 'root.children.9') === undefined && cm.tooSmallLine(st, undefined) === undefined);
+      const four = cv([swAt(1, 5, 3, 2), swAt(10, 1, 3, 2), { type: 'slider', role: 'brightness', at: at(1, 3, 12, 1) }, swAt(5, 5, 3, 2), nameAt(1, 1, 8, 1)]);
+      eq('tooSmallLines: up to three, in reading order', cm.tooSmallLines(four).length === 3 && cm.tooSmallLines(four)[1], 'On a tile this narrow, Brightness slider is 10 px high: hard to press.');
+      eq('…as many as asked', cm.tooSmallLines(four, {}, 5).length, 4);
+      eq('…none too small, or a Row design: none', [cm.tooSmallLines(cv([nameAt(1, 1, 9, 1), swAt(1, 2, 5, 3)])), cm.tooSmallLines({ name: 'x', root: { type: 'column', children: [] } })], [[], []]);
+    }
+
+    // where a corner handle takes presses
+    {
+      const b = { x: 100, y: 50, width: 40, height: 20 };
+      eq('handleHitBox nw on a small box: half the size outward, a quarter of the box inward', cm.handleHitBox(b, 'nw', 24),
+        { rect: { x: 88, y: 38, width: 22, height: 17 }, dot: { x: 12, y: 12 } });
+      eq('…se', cm.handleHitBox(b, 'se', 24), { rect: { x: 130, y: 65, width: 22, height: 17 }, dot: { x: 10, y: 5 } });
+      eq('…ne and sw', [cm.handleHitBox(b, 'ne', 24).rect, cm.handleHitBox(b, 'sw', 24).rect],
+        [{ x: 130, y: 38, width: 22, height: 17 }, { x: 88, y: 65, width: 22, height: 17 }]);
+      eq('…on a big box it is centred on the corner, the full size', cm.handleHitBox({ x: 100, y: 50, width: 200, height: 100 }, 'nw', 28),
+        { rect: { x: 86, y: 36, width: 28, height: 28 }, dot: { x: 14, y: 14 } });
+      const mid = [];
+      for (const box of [{ x: 0, y: 0, width: 30, height: 30 }, { x: 10, y: 10, width: 12, height: 60 }, { x: 0, y: 0, width: 300, height: 30 }]) {
+        for (const c of cm.CORNERS) for (const s of [24, 28]) {
+          const r = cm.handleHitBox(box, c, s).rect;
+          const cx0 = box.x + box.width / 4, cx1 = box.x + 3 * box.width / 4, cy0 = box.y + box.height / 4, cy1 = box.y + 3 * box.height / 4;
+          if (r.x < cx1 - 1e-9 && r.x + r.width > cx0 + 1e-9 && r.y < cy1 - 1e-9 && r.y + r.height > cy0 + 1e-9) mid.push(`${JSON.stringify(box)} ${c} ${s}`);
+        }
+      }
+      ok('…never over the middle half of the part, whatever its size', mid.length === 0, mid.join('; '));
+    }
   }
 
 } finally {

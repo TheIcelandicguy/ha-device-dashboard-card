@@ -132,9 +132,10 @@ import {
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import {
-  FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, dropPlace, firstFree, fits,
-  grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, sizeOf,
-  type At, type CanvasDir, type CanvasMoveButton,
+  CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
+  firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, sizeOf, sizedText,
+  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox,
+  type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -174,6 +175,32 @@ type AnyDir = MoveDir | CanvasDir;
  *  on it (the ordered drop, `dropTarget`), or at cells of the canvas itself —
  *  `rect` the cells' box (viewport), `reason` why it cannot go there. */
 type CanvasTarget = { kind: 'into'; target: DropResult } | { kind: 'cell'; at: At; rect: Rect; reason?: string };
+
+/** A corner handle being dragged: the part, the corner, its place when the
+ *  drag began, the last place that fits (what is drawn, and what the release
+ *  commits), and the pointer's distance from the corner as it was pressed, so
+ *  the corner — not the finger — follows the cells. */
+interface Resizing {
+  path: string;
+  corner: Corner;
+  start: At;
+  last: At;
+  pointerId: number;
+  el: Element;
+  dx: number;
+  dy: number;
+  /** The reason last said for a refused size, so it is said once, not per move. */
+  said?: string;
+}
+
+/** Whether a plain or Shift arrow key moves or sizes the selected canvas part
+ *  from where focus is: the tile, or the selected part's own outline row — not
+ *  a move button, a field, a slider or the tab strip, whose arrows are theirs. */
+function arrowKeyHere(t: HTMLElement | undefined): boolean {
+  if (!t) return false;
+  if (t.classList.contains('overlay')) return true;
+  return t.matches('.outline [data-path]') && t.getAttribute('aria-current') === 'true';
+}
 
 /** Whether Delete / Backspace removes the selected part from where focus is:
  *  the outline's rows, the breadcrumb or the tile — not a move or Remove button,
@@ -260,6 +287,8 @@ export class HddDzWorkbench extends LitElement {
   /** A drag over a canvas: the cells the part would take (overlay coordinates),
    *  and whether it is refused there. */
   @state() private _cellMarker?: { rect: Rect; refused: boolean };
+  /** A corner handle being dragged (`Resizing`). */
+  @state() private _resizing?: Resizing;
   @state() private _overSelf = false;
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
@@ -330,11 +359,14 @@ export class HddDzWorkbench extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    document.addEventListener('lostpointercapture', this._onDocLostCapture, true);
     (window.visualViewport ?? window).addEventListener('resize', this._onViewportResize);
   }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    document.removeEventListener('lostpointercapture', this._onDocLostCapture, true);
+    this._resizing = undefined;
     (window.visualViewport ?? window).removeEventListener('resize', this._onViewportResize);
     clearTimeout(this._refusalTimer);
     clearTimeout(this._settleTimer);
@@ -373,6 +405,9 @@ export class HddDzWorkbench extends LitElement {
     if (changed.has('collapsed') && this.collapsed && this.narrow && this._focusInPanel()) this._focusHandle = true;
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
     if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
+    // A resize belongs to the design and the part it began on: an undo, a redo or
+    // another selection mid-drag ends it, and its release then commits nothing.
+    if (this._resizing && (changed.has('design') || changed.has('_selected'))) this._endResize();
     // A chosen slot holds only on the design it was chosen on, or its own add's.
     if (this._slot && changed.has('design') && this._slot.on !== this.design) this._slot = undefined;
     // A design with a per-channel block shows on the device with the most
@@ -750,10 +785,21 @@ export class HddDzWorkbench extends LitElement {
     if (!this.design || !d?.path || !d.at) return;
     e.stopPropagation();
     const at = d.at;
-    const r = movePartTo(this.design, d.path, at);
+    const was = nodeAt(this.design, d.path)?.at;
+    const sized = !!was && (was.w !== at.w || was.h !== at.h);
+    const r = sized ? resizePart(this.design, d.path, at) : movePartTo(this.design, d.path, at);
     if (!r.ok) e.preventDefault();
-    this._commit(r, d.path, (dn, p) => movedToText(nodeLabel(nodeAt(dn, p ?? d.path!)), at));
+    this._commit(r, d.path, (dn, p) => (sized ? sizedText : movedToText)(nodeLabel(nodeAt(dn, p ?? d.path!)), at));
   };
+
+  /** Shift with an arrow key on a canvas part: one cell wider or narrower
+   *  (Left / Right), higher or lower (Up / Down), its top left kept. */
+  private _resizeSelected(dir: CanvasDir): boolean {
+    const sel = this._sel, before = this.design;
+    if (!before || !sel) return false;
+    const dw = dir === 'right' ? 1 : dir === 'left' ? -1 : 0, dh = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
+    return this._commit(resizeBy(before, sel, dw, dh), sel, (d, p) => sizedText(nodeLabel(nodeAt(d, p ?? sel)), nodeAt(d, p ?? sel)!.at!));
+  }
 
   private _deleteSelected(): boolean {
     const sel = this._sel, before = this.design;
@@ -888,6 +934,10 @@ export class HddDzWorkbench extends LitElement {
     // A drag whose captured element left the DOM got its lostpointercapture at
     // the document, not here; it must not block this press.
     if (this._drag && !this._drag.el.isConnected) this._endDrag();
+    // The same for a resize whose handle left the page; one still going takes
+    // no second pointer (a second finger on the tile while a corner is held).
+    if (this._resizing && !this._resizing.el.isConnected) this._endResize();
+    if (this._resizing) return;
     if (e.button !== 0 || this._drag) return;
     const el = e.currentTarget as Element;
     try { el.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over it */ }
@@ -1130,6 +1180,79 @@ export class HddDzWorkbench extends LitElement {
     this._overSelf = false;
   }
 
+  // ── resizing from a corner ──────────────────────────────────────────────
+
+  /** The canvas as drawn now, in viewport coordinates. */
+  private _canvasRect(): Rect | undefined {
+    return this._viewportRects().find(r => r.path === 'root')?.rect;
+  }
+
+  /** A press on a corner handle of the selected canvas part: the resize begins.
+   *  It never reaches the overlay, which would start a move. */
+  private _onHandleDownCorner(e: PointerEvent, corner: Corner): void {
+    e.stopPropagation();
+    if (this._resizing && !this._resizing.el.isConnected) this._endResize();
+    if (e.button !== 0 || this._drag || this._resizing) return;
+    e.preventDefault();
+    const sel = this._sel, d = this.design;
+    const at = sel && d && onCanvas(d, sel) ? nodeAt(d, sel)?.at : undefined;
+    const root = this._canvasRect();
+    if (!sel || !at || !root) return;
+    const el = e.currentTarget as Element;
+    try { el.setPointerCapture(e.pointerId); } catch { /* moves still arrive while over it */ }
+    const b = boxOf(at, root);
+    const cx = corner.endsWith('e') ? b.x + b.width : b.x, cy = corner.startsWith('s') ? b.y + b.height : b.y;
+    this._resizing = { path: sel, corner, start: { ...at }, last: { ...at }, pointerId: e.pointerId, el, dx: cx - e.clientX, dy: cy - e.clientY };
+  }
+
+  /** The corner follows the pointer cell by cell (`cornerCell`, `resizeFrom`);
+   *  a size that would cover another part or leave the tile is not taken — the
+   *  last one that fits stays drawn — and its reason is said once. */
+  private _onHandleMoveCorner = (e: PointerEvent): void => {
+    const r = this._resizing, d = this.design;
+    if (!r || e.pointerId !== r.pointerId || !d) return;
+    const root = this._canvasRect();
+    if (!root) return;
+    const next = resizeFrom(r.start, r.corner, cornerCell(root, { x: e.clientX + r.dx, y: e.clientY + r.dy }, r.corner));
+    const f = fits(d, next, r.path);
+    if ('reason' in f) {
+      if (r.said !== f.reason) { this._resizing = { ...r, said: f.reason }; this._refuse(f.reason); }
+      return;
+    }
+    const l = r.last;
+    if (l.x !== next.x || l.y !== next.y || l.w !== next.w || l.h !== next.h) this._resizing = { ...r, last: next, said: undefined };
+    else if (r.said) this._resizing = { ...r, said: undefined };
+  };
+
+  /** Let go: the last size that fitted is one edit, one undo step; back where
+   *  it began is none. */
+  private _onHandleUpCorner = (e: PointerEvent): void => {
+    const r = this._resizing;
+    if (!r || e.pointerId !== r.pointerId) return;
+    this._endResize();
+    if (!this.design) return;
+    const at = r.last;
+    this._commit(resizePart(this.design, r.path, at), r.path, (dn, p) => sizedText(nodeLabel(nodeAt(dn, p ?? r.path)), at));
+  };
+
+  /** The pointer taken away (cancel, capture lost): no edit. */
+  private _onHandleCancelCorner = (e: PointerEvent): void => {
+    if (this._resizing && e.pointerId === this._resizing.pointerId) this._endResize();
+  };
+
+  /** A handle that left the page (the selection changed, a move hid the
+   *  handles) gets its lostpointercapture at the document: the resize ends. */
+  private _onDocLostCapture = (e: PointerEvent): void => {
+    const r = this._resizing;
+    if (r && e.pointerId === r.pointerId && !r.el.isConnected) this._endResize();
+  };
+
+  private _endResize(): void {
+    const r = this._resizing;
+    if (r) { try { r.el.releasePointerCapture(r.pointerId); } catch { /* already released */ } }
+    this._resizing = undefined;
+  }
+
   /** A finger's click can come a task or more after its pointerup, so the flag
    *  lasts until that click or the next press (`paletteClickAdds`). */
   private _onPaletteClick(e: MouseEvent, item: PaletteItem): void {
@@ -1145,6 +1268,13 @@ export class HddDzWorkbench extends LitElement {
       e.stopPropagation();
       e.preventDefault();
       this._endDrag();
+      return;
+    }
+    if (e.key === 'Escape' && this._resizing) {
+      // A resize let go of without its size.
+      e.stopPropagation();
+      e.preventDefault();
+      this._endResize();
       return;
     }
     if (e.key === 'Escape' && this._slot) {
@@ -1169,6 +1299,11 @@ export class HddDzWorkbench extends LitElement {
       // Alt+Left / Right is Back / Forward in some browsers.
       e.preventDefault();
       done = this._moveSelected(onCanvas(this.design, this._sel) ? ARROW_CELLS.get(e.key)! : ARROW_MOVES.get(e.key)!);
+    } else if (!e.altKey && !e.ctrlKey && !e.metaKey && ARROW_CELLS.has(e.key) && this._canvas && onCanvas(this.design, this._sel) && arrowKeyHere(t)) {
+      // A part placed on a canvas: an arrow moves it a cell, Shift+arrow sizes it.
+      e.preventDefault();
+      const dir = ARROW_CELLS.get(e.key)!;
+      done = e.shiftKey ? this._resizeSelected(dir) : this._moveSelected(dir);
     }
     if (done && follow) this._focusSelection = this._lastSent;
   };
@@ -1264,7 +1399,12 @@ export class HddDzWorkbench extends LitElement {
     const crumbs = breadcrumb(this.design, sel);
     const canvas = this._canvas;
     const drawn = canvas ? this._canvasRects(this._rects) : this._rects;
-    const outlines = sel ? drawn.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
+    const resizing = this._resizing;
+    const rootBox = canvas ? this._rootBox(this._rects) : undefined;
+    // While a corner is dragged the selection is drawn at the last size that fits.
+    const outlines = resizing && rootBox ? [{ path: resizing.path, rect: boxOf(resizing.last, rootBox) }]
+      : sel ? drawn.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
+    const handles = canvas && sel && onCanvas(this.design, sel) && !this._drag?.active ? outlines[0]?.rect : undefined;
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
     // The tile stays one cell wide here; a wider design says how wide it is.
@@ -1288,15 +1428,17 @@ export class HddDzWorkbench extends LitElement {
               ${canvas ? this._renderCells() : nothing}
               ${this._marksShown && this.design ? this._renderLayout() : nothing}
               ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
+              ${handles ? this._renderHandles(handles) : nothing}
               ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
               ${this._cellMarker ? html`<div class="marker cells ${this._cellMarker.refused ? 'refused' : ''}"
                 style="left:${this._cellMarker.rect.x}px;top:${this._cellMarker.rect.y}px;width:${this._cellMarker.rect.width}px;height:${this._cellMarker.rect.height}px"></div>` : nothing}
             </div>
           </div>` : nothing}
         ${canvas ? html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the
-          outline, which lists them row by row; Delete removes the selected part; Alt with an arrow key moves a part on the
-          canvas one cell, and its Column and Row settings place it; and Enter on a part in the list adds it at the first free
-          place, or into the selected row, column, grid or Per channel block.</p>` : html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
+          outline, which lists them row by row; Delete removes the selected part; an arrow key moves a part on the canvas one
+          cell and Shift with an arrow key makes it a cell wider, narrower, higher or lower, from the tile or the part's row in
+          the outline; its Column, Row, Width and Height settings place and size it; and Enter on a part in the list adds it at
+          the first free place, or into the selected row, column, grid or Per channel block.</p>` : html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
           Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>`}
@@ -1305,6 +1447,24 @@ export class HddDzWorkbench extends LitElement {
         ${hasTile && this._layout && !canvas ? html`<p class="note tile-status layout-note">Layout view adds space between parts. Preview shows the real tile.</p>` : nothing}
         <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
+  }
+
+  /** The selected canvas part's four corner handles, on its box (overlay
+   *  coordinates). Pointer only, and hidden from assistive technology: the keys
+   *  (Shift with an arrow) and the Width and Height settings size it too. Each
+   *  takes presses over `handleHitBox`: centred on its corner outward, but never
+   *  more than a quarter of the box inward, so the part's middle moves it. */
+  private _renderHandles(box: Rect): TemplateResult {
+    const coarse = !!window.matchMedia?.('(pointer: coarse)').matches;
+    const size = this.narrow || coarse ? HANDLE_HIT_COARSE : HANDLE_HIT;
+    return html`${CORNERS.map(c => {
+      const h = handleHitBox(box, c, size);
+      return html`<div class="handle ${c}" data-corner=${c} aria-hidden="true"
+      style="left:${h.rect.x}px;top:${h.rect.y}px;width:${h.rect.width}px;height:${h.rect.height}px;--dot-x:${h.dot.x}px;--dot-y:${h.dot.y}px"
+      @pointerdown=${(e: PointerEvent) => this._onHandleDownCorner(e, c)} @pointermove=${this._onHandleMoveCorner}
+      @pointerup=${this._onHandleUpCorner} @pointercancel=${this._onHandleCancelCorner}
+      @lostpointercapture=${this._onHandleCancelCorner}></div>`;
+    })}`;
   }
 
   /** A canvas's cells as faint dots, over the canvas and the room under it

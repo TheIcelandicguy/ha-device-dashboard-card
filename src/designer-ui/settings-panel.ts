@@ -43,10 +43,12 @@
  *   change to a role of the whole device drops the channel (`rolePatch`).
  * - a part placed on a canvas (it has `at`): **Column** and **Row**, number
  *   fields (`atNumberPatch`: rounded, kept inside the canvas with the part's
- *   size, empty leaves it), each one `hdd-dz-place` event — `detail: { path, at }`,
- *   cancelable — which the workbench turns into one `movePartTo`; when it is
- *   refused the workbench cancels the event and the field shows the place the
- *   part still has. No Size and no Grow there: its box sizes it. The canvas
+ *   size, empty leaves it), and **Width** and **Height** in cells
+ *   (`atSizePatch`: the top left kept, rounded, at least 1, kept inside the
+ *   canvas from where it starts), each one `hdd-dz-place` event — `detail:
+ *   { path, at }`, cancelable — which the workbench turns into one `movePartTo`
+ *   (a new size, `resizePart`); when it is refused the workbench cancels the
+ *   event and the field shows the value the part still has. No Size and no Grow there: its box sizes it. The canvas
  *   itself (the tile's root) has one line saying how parts sit on it, no Grow.
  * - every part: grow, then **Remove part** (`removal`, the workbench's
  *   `removeButton`): one `hdd-dz-remove` event — `detail: { path }` — which the
@@ -100,7 +102,7 @@ import {
   iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
   sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
-import { atNumberPatch } from './canvas-model';
+import { atNumberPatch, atSizePatch } from './canvas-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -333,20 +335,23 @@ export class HddDzSettings extends LitElement {
       </div>`;
   }
 
-  /** Column and Row of a part placed on a canvas: each change is one
-   *  `hdd-dz-place`. The field shows the place written, or — when the workbench
-   *  refused it and cancelled the event — the place the part still has. */
+  /** Column, Row, Width and Height of a part placed on a canvas: each change
+   *  is one `hdd-dz-place`. The field shows the value written, or — when the
+   *  workbench refused it and cancelled the event — the one the part still has. */
   private _place(n: DesignNode): TemplateResult | typeof nothing {
     const at = n.at;
     if (!at) return nothing;
-    const fields = [{ key: 'x' as const, label: 'Column', hi: CANVAS_COLUMNS - at.w + 1 }, { key: 'y' as const, label: 'Row', hi: CANVAS_MAX_ROWS - at.h + 1 }];
+    const fields = [
+      { key: 'x' as const, label: 'Column', hi: CANVAS_COLUMNS - at.w + 1 }, { key: 'y' as const, label: 'Row', hi: CANVAS_MAX_ROWS - at.h + 1 },
+      { key: 'w' as const, label: 'Width', hi: CANVAS_COLUMNS - at.x + 1 }, { key: 'h' as const, label: 'Height', hi: CANVAS_MAX_ROWS - at.y + 1 },
+    ];
     return html`${fields.map(f => html`
       <div class="field">
-        <label for="dz-set-at-${f.key}">${f.label} <span class="hint">1–${Math.max(1, f.hi)}</span></label>
+        <label for="dz-set-at-${f.key}">${f.label} <span class="hint">${f.key === 'w' || f.key === 'h' ? 'cells, ' : ''}1–${Math.max(1, f.hi)}</span></label>
         <input id="dz-set-at-${f.key}" type="number" min="1" max=${Math.max(1, f.hi)} step="1" .value=${live(String(at[f.key]))}
           @change=${(e: Event) => {
             const input = e.target as HTMLInputElement;
-            const next: DesignAt = atNumberPatch(at, f.key, input.value);
+            const next: DesignAt = f.key === 'w' || f.key === 'h' ? atSizePatch(at, f.key, input.value) : atNumberPatch(at, f.key, input.value);
             const ev = new CustomEvent('hdd-dz-place', { detail: { path: this.path, at: next }, bubbles: true, composed: true, cancelable: true });
             this.dispatchEvent(ev);
             input.value = String(ev.defaultPrevented ? at[f.key] : next[f.key]);
@@ -528,7 +533,7 @@ export class HddDzSettings extends LitElement {
     else if (n.type === 'icon') body = this._iconBody(n, roles);
     else if (n.type === 'badge') body = this._badgeBody(n, roles);
     else if (isContainer(n)) body = this._containerBody(n);
-    else if (n.type === 'canvas') body = html`<p class="note canvas-note">Parts sit on 12 columns of square cells. Drag a part to move it; a part's Column and Row place it exactly.</p>`;
+    else if (n.type === 'canvas') body = html`<p class="note canvas-note">Parts sit on 12 columns of square cells. Drag a part to move it and a corner of the selected part to size it; a part's Column, Row, Width and Height set them exactly.</p>`;
     // Grow means nothing to a canvas or to a part on one: cells give the size.
     const grows = n.type !== 'canvas' && !n.at;
     return html`
