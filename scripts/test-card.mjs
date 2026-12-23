@@ -220,6 +220,7 @@ try {
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
+    'src/designer-ui/canvas-model.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -259,6 +260,7 @@ try {
   const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
   const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
   const uc  = req(join(process.cwd(), OUT, 'designer-ui', 'colour.js'));
+  const cm  = req(join(process.cwd(), OUT, 'designer-ui', 'canvas-model.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -6312,6 +6314,200 @@ try {
     ok('a storage that cannot be read: on, and no error', bm.readLayoutView(broken) === true);
     ok('…nor written: no error', (() => { bm.writeLayoutView(broken, false); return true; })());
     ok('no storage at all: on', bm.readLayoutView(undefined) === true);
+  }
+
+  console.log('\ncanvas-model — a design whose root is a canvas: cells, free places, place and move');
+  {
+    const cv = (children, extra = {}) => ({ name: 'Striga', applies_to: ['relay'], root: { type: 'canvas', children }, ...extra });
+    const at = (x, y, w, h) => ({ x, y, w, h });
+    const nameAt = (x, y, w, h) => ({ type: 'text', source: 'name', at: at(x, y, w, h) });
+    const swAt = (x, y, w, h) => ({ type: 'toggle', role: 'state', at: at(x, y, w, h) });
+    const valid = (d) => !('errors' in dv.validateDesign(d));
+
+    // isCanvas
+    ok('isCanvas: a canvas root is', cm.isCanvas(cv([])) === true);
+    ok('…a Row / Column design is not, nor nothing',
+      cm.isCanvas({ name: 'x', root: { type: 'column', children: [{ type: 'spacer' }] } }) === false && cm.isCanvas(undefined) === false);
+
+    // cellAt: 12 columns, square cells, clamped to the canvas's columns and rows
+    const grid = { x: 100, y: 50, width: 240, height: 80 };   // 20 px cells, 4 rows drawn
+    eq('cellAt: the top left corner is column 1, row 1', cm.cellAt(grid, { x: 100, y: 50 }), { x: 1, y: 1 });
+    eq('…the last pixel of the first row is column 12', cm.cellAt(grid, { x: 339.9, y: 69.9 }), { x: 12, y: 1 });
+    eq('…one cell in and down', cm.cellAt(grid, { x: 121, y: 71 }), { x: 2, y: 2 });
+    eq('…left of and above the canvas clamps to 1, 1', cm.cellAt(grid, { x: 20, y: 0 }), { x: 1, y: 1 });
+    eq('…right of it clamps to column 12', cm.cellAt(grid, { x: 900, y: 60 }), { x: 12, y: 1 });
+    eq('…below the drawn rows is a new row (the canvas grows)', cm.cellAt(grid, { x: 101, y: 135 }), { x: 1, y: 5 });
+    eq('…far below clamps to row 48', cm.cellAt(grid, { x: 101, y: 5000 }), { x: 1, y: 48 });
+    eq('…a canvas drawn 0 wide is column 1, row 1', cm.cellAt({ x: 0, y: 0, width: 0, height: 0 }, { x: 5, y: 5 }), { x: 1, y: 1 });
+    eq('boxOf: a part\'s box from its at and the canvas rect', cm.boxOf(at(3, 2, 4, 2), grid), { x: 140, y: 70, width: 80, height: 40 });
+
+    // DEFAULT_SIZE: text one cell high
+    eq('DEFAULT_SIZE: text 8×1, value 4×1, label 4×1, switch 3×2, slider and bar 12×2, icon 2×2, containers 6×4',
+      ['text', 'value', 'badge', 'toggle', 'slider', 'bar', 'icon', 'row', 'column', 'grid', 'each'].map(t => [t, cm.DEFAULT_SIZE[t].w, cm.DEFAULT_SIZE[t].h]),
+      [['text', 8, 1], ['value', 4, 1], ['badge', 4, 1], ['toggle', 3, 2], ['slider', 12, 2], ['bar', 12, 2], ['icon', 2, 2],
+        ['row', 6, 4], ['column', 6, 4], ['grid', 6, 4], ['each', 6, 4]]);
+
+    // firstFree: reading order, within 48 rows
+    eq('firstFree: an empty canvas starts at 1, 1', cm.firstFree(cv([]), 8, 1), at(1, 1, 8, 1));
+    const two = cv([nameAt(1, 1, 8, 1), swAt(10, 1, 3, 2)]);
+    eq('…beside the name, where 1 cell is free on row 1', cm.firstFree(two, 1, 1), at(9, 1, 1, 1));
+    eq('…a value 4 wide goes on row 2, under the name', cm.firstFree(two, 4, 1), at(1, 2, 4, 1));
+    eq('…a slider 12 wide goes under the switch', cm.firstFree(two, 12, 2), at(1, 3, 12, 2));
+    const full = cv([nameAt(1, 1, 12, 48)]);
+    ok('…a full canvas has none', cm.firstFree(full, 1, 1) === undefined);
+    ok('…nor is there one wider than the canvas', cm.firstFree(cv([]), 13, 1) === undefined);
+    eq('…except the part named, which may move into its own cells', cm.firstFree(full, 4, 1, 'root.children.0'), at(1, 1, 4, 1));
+
+    // fits
+    eq('fits: a free place', cm.fits(two, at(1, 2, 4, 1)), { ok: true });
+    eq('…another part there', cm.fits(two, at(8, 1, 3, 1)), { ok: false, reason: 'Another part is there.' });
+    eq('…past the right edge', cm.fits(two, at(10, 3, 4, 1)), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…past the left edge (column 0)', cm.fits(two, at(0, 3, 2, 1)), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…past row 48', cm.fits(two, at(1, 48, 2, 2)), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…not whole numbers', cm.fits(two, at(1.5, 3, 2, 1)), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…its own cells do not count for the part named', cm.fits(two, at(2, 1, 8, 1), 'root.children.0'), { ok: true });
+    eq('…but another part\'s still do', cm.fits(two, at(3, 1, 8, 1), 'root.children.0'), { ok: false, reason: 'Another part is there.' });
+
+    // placePart
+    const before2 = JSON.stringify(two);
+    const pv = { type: 'value', role: 'power' };
+    const p1 = cm.placePart(two, pv, at(1, 2, 4, 1));
+    ok('placePart: placed, valid, path the new child', p1.ok && valid(p1.design) && p1.path === 'root.children.2', JSON.stringify(p1));
+    eq('…with its at, and the part given is not shared', p1.ok && p1.design.root.children[2], { type: 'value', role: 'power', at: at(1, 2, 4, 1) });
+    ok('…the node passed in is untouched, and so is the design', !('at' in pv) && JSON.stringify(two) === before2);
+    eq('…a palette part\'s grow is dropped: a box sizes it on a canvas',
+      (() => { const r = cm.placePart(cv([]), { type: 'slider', role: 'brightness', style: { grow: 1 } }, at(1, 1, 12, 2)); return r.ok && r.design.root.children[0]; })(),
+      { type: 'slider', role: 'brightness', at: at(1, 1, 12, 2) });
+    eq('…a style with more than grow keeps the rest',
+      (() => { const r = cm.placePart(cv([]), { type: 'bar', role: 'power', style: { grow: 1, color: 'accent' } }, at(1, 1, 12, 2)); return r.ok && r.design.root.children[0].style; })(),
+      { color: 'accent' });
+    eq('…onto another part: refused, with the reason', cm.placePart(two, pv, at(9, 1, 4, 1)), { ok: false, reason: 'Another part is there.' });
+    eq('…past the edge: refused', cm.placePart(two, pv, at(11, 3, 4, 1)), { ok: false, reason: 'That is past the edge of the tile.' });
+    ok('…a design that is not a canvas: refused', cm.placePart({ name: 'x', root: { type: 'column', children: [{ type: 'spacer' }] } }, pv, at(1, 1, 4, 1)).ok === false);
+    const rowPart = { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'spacer' }] };
+    const p2 = cm.placePart(two, rowPart, at(1, 3, 6, 4));
+    ok('…a Row with its placeholder is one box', p2.ok && valid(p2.design) && p2.design.root.children[2].type === 'row', JSON.stringify(p2));
+
+    // movePartTo
+    const m0 = cm.movePartTo(two, 'root.children.0', at(1, 1, 8, 1));
+    ok('movePartTo: to its own place is the same design (no edit)', m0.ok && bm.sameDesign(m0.design, two), JSON.stringify(m0));
+    const m1 = cm.movePartTo(two, 'root.children.1', at(10, 3, 3, 2));
+    ok('…a move: the part keeps its path and gets the new at', m1.ok && m1.path === 'root.children.1' && JSON.stringify(m1.design.root.children[1].at) === JSON.stringify(at(10, 3, 3, 2)) && valid(m1.design), JSON.stringify(m1));
+    ok('…the design moved from is untouched', JSON.stringify(two) === before2);
+    eq('…onto another part: refused, design unchanged', cm.movePartTo(two, 'root.children.1', at(7, 1, 3, 2)), { ok: false, reason: 'Another part is there.' });
+    eq('…past the right edge: refused', cm.movePartTo(two, 'root.children.1', at(11, 1, 3, 2)), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…a path the design lacks', cm.movePartTo(two, 'root.children.5', at(1, 5, 1, 1)), { ok: false, reason: 'That part is no longer in the design.' });
+    eq('…the tile itself', cm.movePartTo(two, 'root', at(1, 5, 1, 1)), { ok: false, reason: 'The tile itself cannot be moved.' });
+    // out of a container on the canvas
+    const withRow = cv([nameAt(1, 1, 8, 1), { type: 'row', at: at(1, 2, 6, 2), children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }]);
+    const m2 = cm.movePartTo(withRow, 'root.children.1.children.1', at(7, 2, 4, 1));
+    ok('…a part inside a Row on the canvas moves out onto it: the Row keeps the other',
+      m2.ok && valid(m2.design) && m2.path === 'root.children.2' && m2.design.root.children[1].children.length === 1
+      && JSON.stringify(m2.design.root.children[2]) === JSON.stringify({ type: 'value', role: 'energy', at: at(7, 2, 4, 1) }), JSON.stringify(m2));
+    const lone = cv([{ type: 'row', at: at(1, 1, 6, 2), children: [{ type: 'value', role: 'power' }] }]);
+    const m3 = cm.movePartTo(lone, 'root.children.0.children.0', at(1, 1, 4, 1));
+    ok('…its last part: the emptied Row goes in the same edit, and its cells are free',
+      m3.ok && valid(m3.design) && m3.design.root.children.length === 1 && m3.path === 'root.children.0'
+      && m3.design.root.children[0].type === 'value', JSON.stringify(m3));
+
+    // readingOrder and the outline
+    const mixed = cv([swAt(10, 1, 3, 2), { type: 'value', role: 'power', at: at(1, 3, 5, 1) }, nameAt(1, 1, 9, 1)]);
+    eq('readingOrder: by row, then column; paths keep the design\'s index', cm.readingOrder(mixed),
+      ['root.children.2', 'root.children.0', 'root.children.1']);
+    eq('canvasOutline: Tile, then the parts in reading order, a container\'s inside as before',
+      cm.canvasOutline(cv([{ type: 'row', at: at(1, 2, 6, 2), children: [{ type: 'value', role: 'power' }] }, nameAt(1, 1, 8, 1)])).map(r => [r.path, r.depth, r.label, r.container]),
+      [['root', 0, 'Tile', true], ['root.children.1', 1, 'Name', false], ['root.children.0', 1, 'Row', true], ['root.children.0.children.0', 2, 'Power value', false]]);
+    eq('movedToText', cm.movedToText('Name', at(3, 1, 8, 1)), 'Name moved to column 3, row 1');
+    eq('nodeLabel: a canvas is Canvas', bm.nodeLabel({ type: 'canvas', children: [] }), 'Canvas');
+
+    // one cell at a time, and the outline's buttons
+    eq('nudge: right one cell', (() => { const r = cm.nudge(two, 'root.children.0', 'right'); return r.ok && r.design.root.children[0].at; })(), at(2, 1, 8, 1));
+    eq('…left at column 1: past the edge', cm.nudge(two, 'root.children.0', 'left'), { ok: false, reason: 'That is past the edge of the tile.' });
+    eq('…right into the switch: another part', cm.nudge(cv([nameAt(1, 1, 9, 1), swAt(10, 1, 3, 2)]), 'root.children.0', 'right'), { ok: false, reason: 'Another part is there.' });
+    eq('…down one row', (() => { const r = cm.nudge(two, 'root.children.1', 'down'); return r.ok && r.design.root.children[1].at; })(), at(10, 2, 3, 2));
+    const btns = cm.canvasMoveButtons(two, 'root.children.0');
+    eq('canvasMoveButtons: up, down, left, right by one cell, each with its name; refused ones say why',
+      btns.map(b => [b.dir, b.glyph, b.name, b.disabled, b.reason ?? null]),
+      [['up', '↑', 'Move Name up one cell', true, 'That is past the edge of the tile.'],
+        ['down', '↓', 'Move Name down one cell', false, null],
+        ['left', '←', 'Move Name left one cell', true, 'That is past the edge of the tile.'],
+        ['right', '→', 'Move Name right one cell', false, null]]);
+    const inner = cm.canvasMoveButtons(withRow, 'root.children.1.children.0');
+    eq('…inside a Row on the canvas: the four moves as anywhere, Out lands on the canvas',
+      inner.map(b => [b.dir, b.disabled]), [['up', true], ['down', false], ['out', false], ['in', true]]);
+    ok('…and Out is named for the Row', inner.find(b => b.dir === 'out')?.name === 'Move Power value out of Row', JSON.stringify(inner));
+    const out = cm.canvasPartMove(withRow, 'root.children.1.children.0', 'out');
+    ok('canvasPartMove out of a Row on the canvas: at the first free place of its size',
+      out.ok && valid(out.design) && JSON.stringify(out.design.root.children[2].at) === JSON.stringify(at(9, 1, 4, 1)) && out.path === 'root.children.2', JSON.stringify(out));
+    eq('…the canvas full: refused with the reason', cm.canvasPartMove(cv([{ type: 'row', at: at(1, 1, 12, 48), children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] }]), 'root.children.0.children.0', 'out'),
+      { ok: false, reason: 'No free place that size. Make room or resize a part.' });
+    const upInRow = cm.canvasPartMove(withRow, 'root.children.1.children.1', 'up');
+    ok('…up inside the Row is the Row\'s own order, as before', upInRow.ok && upInRow.design.root.children[1].children[0].role === 'energy', JSON.stringify(upInRow));
+
+    // into a container on the canvas, and removing
+    const intoRow = cm.canvasMove(withRow, 'root.children.0', 'root.children.1', 2);
+    ok('canvasMove: a canvas part dragged into a Row on it loses its at, and lands at the gap',
+      intoRow.ok && valid(intoRow.design) && intoRow.design.root.children.length === 1
+      && JSON.stringify(intoRow.design.root.children[0].children[2]) === JSON.stringify({ type: 'text', source: 'name' }) && intoRow.path === 'root.children.0.children.2',
+      JSON.stringify(intoRow));
+    const fresh = cv([nameAt(1, 1, 8, 1), { type: 'row', at: at(1, 2, 6, 4), children: [{ type: 'spacer' }] }]);
+    const intoFresh = cm.canvasMove(fresh, 'root.children.0', 'root.children.1', 0);
+    ok('…into a fresh Row: it replaces the placeholder', intoFresh.ok && JSON.stringify(intoFresh.design.root.children[0].children) === JSON.stringify([{ type: 'text', source: 'name' }]), JSON.stringify(intoFresh));
+    eq('…into itself: refused', cm.canvasMove(withRow, 'root.children.1', 'root.children.1', 0), { ok: false, reason: 'A part cannot be moved into itself.' });
+    const eachIn = cm.canvasMove(cv([{ type: 'each', of: 'channels', at: at(1, 1, 6, 4), children: [{ type: 'spacer' }] }, { type: 'value', role: 'power', channel: 2, at: at(7, 1, 4, 1) }]), 'root.children.1', 'root.children.0', 0);
+    ok('…into a Per channel block: its channel goes too', eachIn.ok && JSON.stringify(eachIn.design.root.children[0].children) === JSON.stringify([{ type: 'value', role: 'power' }]), JSON.stringify(eachIn));
+    const across = cm.canvasMove(cv([{ type: 'row', at: at(1, 1, 6, 2), children: [{ type: 'value', role: 'power' }] }, { type: 'row', at: at(7, 1, 6, 2), children: [{ type: 'spacer' }] }]),
+      'root.children.0.children.0', 'root.children.1', 0);
+    ok('…a part from one Row to another on the canvas: the emptied Row goes', across.ok && valid(across.design) && across.design.root.children.length === 1
+      && across.design.root.children[0].children[0].role === 'power', JSON.stringify(across));
+    const del = cm.canvasDelete(two, 'root.children.0');
+    ok('canvasDelete: a canvas part goes, the canvas may be left with one; the selection goes to the tile',
+      del.ok && valid(del.design) && del.design.root.children.length === 1 && del.path === 'root', JSON.stringify(del));
+    const delLast = cm.canvasDelete(cv([nameAt(1, 1, 8, 1)]), 'root.children.0');
+    ok('…the last part too: an empty canvas, no spacer', delLast.ok && valid(delLast.design) && delLast.design.root.children.length === 0, JSON.stringify(delLast));
+    const delInner = cm.canvasDelete(lone, 'root.children.0.children.0');
+    ok('…a Row\'s last part: the Row goes with it, no spacer put on the canvas',
+      delInner.ok && valid(delInner.design) && delInner.design.root.children.length === 0 && delInner.path === 'root', JSON.stringify(delInner));
+    const delKeep = cm.canvasDelete(withRow, 'root.children.1.children.0');
+    ok('…a part beside others in a Row: as before', delKeep.ok && delKeep.design.root.children[1].children.length === 1 && delKeep.path === 'root.children.1', JSON.stringify(delKeep));
+    eq('canvasRemoveButton: Remove Name', cm.canvasRemoveButton(two, 'root.children.0'), { name: 'Remove Name', disabled: false });
+    ok('…none for the tile', cm.canvasRemoveButton(two, 'root') === undefined);
+
+    // Column and Row fields
+    eq('atNumberPatch: Column 3', cm.atNumberPatch(at(1, 1, 8, 1), 'x', '3'), at(3, 1, 8, 1));
+    eq('…rounded', cm.atNumberPatch(at(1, 1, 8, 1), 'y', '2.6'), at(1, 3, 8, 1));
+    eq('…clamped so the part stays inside the 12 columns', cm.atNumberPatch(at(1, 1, 8, 1), 'x', '12'), at(5, 1, 8, 1));
+    eq('…and to 1', cm.atNumberPatch(at(4, 2, 2, 1), 'x', '-3'), at(1, 2, 2, 1));
+    eq('…a Row past 48 stops where the part still fits', cm.atNumberPatch(at(1, 1, 2, 2), 'y', '99'), at(1, 47, 2, 2));
+    eq('…empty or not a number: unchanged', [cm.atNumberPatch(at(4, 2, 2, 1), 'x', ''), cm.atNumberPatch(at(4, 2, 2, 1), 'y', 'abc')], [at(4, 2, 2, 1), at(4, 2, 2, 1)]);
+
+    // the starter and the palette
+    const relayR = { device: ['online'], channel: ['state', 'power'], maxChannels: 1 };
+    const dimR = { device: ['online'], channel: ['state', 'brightness'], maxChannels: 1 };
+    const both = { device: ['online'], channel: ['state', 'power', 'brightness'], maxChannels: 1 };
+    eq('starterCanvas: name 9×1 at 1,1 beside a 3×2 switch, a 12×2 slider at row 3, a 5×1 power value under it',
+      upl.starterCanvas(both), { type: 'canvas', children: [
+        { type: 'text', source: 'name', at: at(1, 1, 9, 1) }, { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
+        { type: 'slider', role: 'brightness', at: at(1, 3, 12, 2) }, { type: 'value', role: 'power', at: at(1, 5, 5, 1) }] });
+    eq('…a relay: no slider, the value at row 3', upl.starterCanvas(relayR).children.map(c => [c.type, c.at.y]), [['text', 1], ['toggle', 1], ['value', 3]]);
+    eq('…a dimmer without power: name, switch, slider', upl.starterCanvas(dimR).children.map(c => c.type), ['text', 'toggle', 'slider']);
+    eq('…nothing to switch: the name across the tile', upl.starterCanvas({ device: ['online', 'temperature'], channel: [], maxChannels: 0 }).children,
+      [{ type: 'text', source: 'name', at: at(1, 1, 12, 1) }]);
+    const startBad = [];
+    for (const r of [relayR, dimR, both, { device: [], channel: [], maxChannels: 0 }]) {
+      const d = { name: 'S', applies_to: ['relay'], root: upl.starterCanvas(r) };
+      if (!valid(d)) startBad.push(JSON.stringify(dv.validateDesign(d)));
+    }
+    ok('…every starter passes validateDesign', startBad.length === 0, startBad.join('; '));
+    ok('paletteFor on a canvas: no Space (an empty cell is the space), the rest as before',
+      !upl.paletteFor(relayR, { canvas: true }).some(i => i.id === 'space')
+      && JSON.stringify(upl.paletteFor(relayR, { canvas: true }).map(i => i.id)) === JSON.stringify(upl.paletteFor(relayR).map(i => i.id).filter(id => id !== 'space')));
+    ok('…and without the option, Space is offered as before', upl.paletteFor(relayR).some(i => i.id === 'space'));
+    const palBad = upl.paletteFor(both, { canvas: true }).filter(i => {
+      const r = cm.placePart(cv([]), i.node, at(1, 1, cm.DEFAULT_SIZE[i.node.type].w, cm.DEFAULT_SIZE[i.node.type].h));
+      return !r.ok;
+    }).map(i => i.id);
+    ok('…every part it offers can be placed on an empty canvas at its default size', palBad.length === 0, palBad.join(', '));
   }
 
 } finally {

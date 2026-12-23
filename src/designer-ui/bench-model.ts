@@ -484,6 +484,7 @@ export function nodeLabel(node: DesignNode | undefined): string {
     case 'column': return 'Column';
     case 'grid': return 'Grid';
     case 'each': return 'Per channel';
+    case 'canvas': return 'Canvas';
     case 'spacer': return 'Space';
     case 'text': {
       if (node.source && node.source in SOURCE_LABELS) return SOURCE_LABELS[node.source];

@@ -36,6 +36,10 @@
  *                            also save the phone (412×915, layout view on) with
  *                            that design on Parts ({v} '') and with the panels
  *                            hidden by the handle ({v} '-collapsed')
+ *   npm run check:designer -- --canvas-shot <name{v}.png>
+ *                            also save New design with Canvas chosen ({v}
+ *                            '-new'), and a canvas design on the workbench at
+ *                            1280×800 ({v} '') and on a phone ({v} '-phone')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -87,6 +91,12 @@
  * the remembered choice, a phone's 24 px slots that overlap neither each other
  * nor a nested design's values, and that Save, Publish and a
  * forced close store the same JSON as the same design made with the view off;
+ * a canvas design (New design's Canvas start, a part placed by tap at the first
+ * free place and by drag on a cell, a drop on another part refused with its
+ * reason, a move by drag as one undo step, a drag ending where it began, the
+ * outline in reading order, the four move buttons, Column and Row, a part
+ * dropped into a Row and a Per channel block on the canvas, Save and reopen,
+ * and on a phone a held drag from Parts and a finger moving a placed part);
  * and that the whole session makes no service call while Live controls is off.
  *
  * Safety: callService / callApi are spies; callWS keeps the designer's user data
@@ -111,6 +121,7 @@ const TILE_SHOT = opt('--tile-shot');
 const LIST_SHOT = opt('--list-shot');
 const LAYOUT_SHOT = opt('--layout-shot');
 const SHEET_SHOT = opt('--sheet-shot');
+const CANVAS_SHOT = opt('--canvas-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -3831,6 +3842,263 @@ try {
   check('nothing on this page made a service call', (await actuations(sp)).length === 0);
   check('no uncaught exception on the page', sp.errors.length === 0, JSON.stringify(sp.errors));
   await sp.close();
+  }
+
+  // ── a canvas design: New design → Canvas, place, move, the outline, Column / Row ──
+  {
+  section('canvas (1280 × 800): New design offers Canvas; its starter on the tile; no Show layout');
+  /** The design used for the pictures, as YAML would give it. */
+  const KANVAS = { name: 'Ljós á striga', applies_to: ['dimmer'], root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: { x: 1, y: 1, w: 9, h: 1 } },
+    { type: 'toggle', role: 'state', at: { x: 10, y: 1, w: 3, h: 2 } },
+    { type: 'slider', role: 'brightness', at: { x: 1, y: 3, w: 12, h: 2 } },
+    { type: 'value', role: 'brightness', at: { x: 1, y: 5, w: 4, h: 1 } }] } };
+  const cvCfg = { ...CONFIG, designs: { ljos_a_striga: KANVAS } };
+  /** Undo steps the shell holds: stepped back and forward again, so nothing changes. */
+  const undoSteps = (pg) => pg.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } for (let i = 0; i < n; i++) h.redo(); return n; })()`);
+  /** The canvas's rectangle (the cells), a cell's size, and a cell's centre in viewport coordinates. */
+  const grid = async (pg) => { const r = (await rectsOf(pg, 'root'))[0]; return r ? { ...r, cell: r.w / 12 } : null; };
+  const cellXY = (g, x, y) => ({ x: g.x + (x - 0.5) * g.cell, y: g.y + (y - 0.5) * g.cell });
+  const refusal = (pg) => text(pg, WR, '.refusal');
+  const atOf = (d, i) => JSON.stringify(d.root.children[i]?.at ?? null);
+  const cv = await newPage('dist', cvCfg);
+  await openDesigner(cv);
+  await click(cv, R, '.new-design');
+  await setInput(cv, R, '#dz-new-name', 'Eldhús ljós');
+  await click(cv, R, '.pill[data-kind="dimmer"]');
+  const starts = await cv.evaluate(`[...${R}.querySelectorAll('input[name="dz-start"]')].map(i => [i.value, i.closest('label').textContent.trim()])`);
+  check('New design: Start from offers Simple, Blank and Canvas, in that order',
+    JSON.stringify(starts.map(s => s[0])) === '["simple","blank","canvas"]' && /^Canvas — /.test(starts[2]?.[1] ?? ''), JSON.stringify(starts));
+  await click(cv, R, 'input[name="dz-start"][value="canvas"]');
+  if (CANVAS_SHOT) { await cv.evaluate(settle); await cv.shot(CANVAS_SHOT.replace('{v}', '-new')); console.log(`(New design screenshot saved to ${CANVAS_SHOT.replace('{v}', '-new')})`); }
+  await click(cv, R, '.create');
+  await sleep(300); await cv.evaluate(settle);
+  const c0 = await design(cv);
+  check('Create with Canvas: a canvas root with the dimmer\'s starter — name 9 × 1 beside a 3 × 2 switch, a 12 × 2 slider on row 3',
+    JSON.stringify(c0.root) === JSON.stringify({ type: 'canvas', children: [
+      { type: 'text', source: 'name', at: { x: 1, y: 1, w: 9, h: 1 } }, { type: 'toggle', role: 'state', at: { x: 10, y: 1, w: 3, h: 2 } },
+      { type: 'slider', role: 'brightness', at: { x: 1, y: 3, w: 12, h: 2 } }] }) && JSON.stringify(c0.applies_to) === '["dimmer"]', JSON.stringify(c0));
+  check('no Show layout on a canvas, no layout line, no outlines or slots, and the tile draws the design as it is',
+    await cv.evaluate(`!${WR}.querySelector('#dz-layout') && !${WR}.querySelector('.layout-note, .lm, .slot')
+      && JSON.stringify(${BCARD}._config.designs.__draft) === JSON.stringify(${WB}.design)`));
+  const cvParts = await cv.evaluate(`[...${WR}.querySelectorAll('.part')].map(b => b.dataset.part)`);
+  check('Parts offers no Space on a canvas (an empty cell is the space), and the rest as on any design',
+    !cvParts.includes('space') && ['row', 'column', 'grid', 'name', 'room', 'value-brightness', 'switch', 'slider-brightness'].every(x => cvParts.includes(x)), JSON.stringify(cvParts));
+  let g = await grid(cv);
+  const nm0 = (await rectsOf(cv, 'root.children.0'))[0], sw0 = (await rectsOf(cv, 'root.children.1'))[0], sl0 = (await rectsOf(cv, 'root.children.2'))[0];
+  check('the starter on the tile: square cells, 4 rows; the name in the first 9 columns, the switch in the last 3, the slider from row 3',
+    !!g && Math.abs(g.h - 4 * g.cell) <= 1 && nm0 && nm0.x >= g.x - 1 && nm0.x + nm0.w <= g.x + 9 * g.cell + 1 && nm0.y < g.y + g.cell
+    && sw0 && sw0.x >= g.x + 9 * g.cell - 1 && sw0.x + sw0.w <= g.x + 12 * g.cell + 1 && sl0 && sl0.y >= g.y + 2 * g.cell - 1 && sl0.w >= 11 * g.cell,
+    JSON.stringify({ g, nm0, sw0, sl0 }));
+  const dots = await cv.evaluate(`(() => { const c = ${WR}.querySelector('.cells'); if (!c) return null; const b = c.getBoundingClientRect();
+    return { w: b.width, x: b.x, cell: parseFloat(getComputedStyle(c).getPropertyValue('--cell')), hidden: c.getAttribute('aria-hidden') }; })()`);
+  check('faint cell dots over the canvas, a cell apart, hidden from assistive technology',
+    !!dots && Math.abs(dots.w - g.w) <= 1 && Math.abs(dots.x - g.x) <= 1 && Math.abs(dots.cell - g.cell) <= 0.5 && dots.hidden === 'true', JSON.stringify({ dots, g }));
+  const outl = await cv.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].map(b => [b.dataset.path, b.textContent.trim()])`);
+  check('the outline: Tile, then the parts row by row', JSON.stringify(outl) === JSON.stringify([['root', 'Tile'], ['root.children.0', 'Name'], ['root.children.1', 'Switch'], ['root.children.2', 'Brightness slider']]), JSON.stringify(outl));
+  await click(cv, WR, '.outline [data-path="root"]');
+  check('the canvas selected: a line on how parts sit on it, no Direction, Gap, Align or Grow',
+    await cv.evaluate(`!!${SET}.querySelector('.canvas-note') && !${SET}.querySelector('#dz-set-dir, #dz-set-gap, #dz-set-align, #dz-set-grow')`));
+
+  section('canvas: a part dragged from Parts onto free cells, onto a part (refused), and tapped in');
+  const steps0 = await undoSteps(cv);
+  let cmid = {};
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="value-brightness"]')`), cellXY(g, 1, 5), { steps: 10, beforeRelease: async () => {
+    await cv.evaluate(settle);
+    cmid = await cv.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); const o = ${WR}.querySelector('.overlay').getBoundingClientRect();
+      if (!m) return null; const b = m.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, refused: m.classList.contains('refused'), line: !!${WR}.querySelector('.marker:not(.cells)') }; })()`);
+  } });
+  await cv.evaluate(settle);
+  check('mid-drag: a marker over the cells the part would take — 4 × 1 at column 1, row 5 (under the tile\'s rows) — not refused',
+    !!cmid && !cmid.refused && !cmid.line && Math.abs(cmid.x - g.x) <= 1 && Math.abs(cmid.y - (g.y + 4 * g.cell)) <= 1 && Math.abs(cmid.w - 4 * g.cell) <= 1 && Math.abs(cmid.h - g.cell) <= 1,
+    JSON.stringify({ cmid, g }));
+  let c1 = await design(cv);
+  check('dropped: a Brightness value at column 1, row 5, 4 × 1, one undo step, selected',
+    atOf(c1, 3) === JSON.stringify({ x: 1, y: 5, w: 4, h: 1 }) && c1.root.children[3].type === 'value' && (await undoSteps(cv)) === steps0 + 1
+    && (await cv.evaluate(`${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path`)) === 'root.children.3', JSON.stringify(c1.root.children[3]));
+  g = await grid(cv);
+  check('…the canvas grew to 5 rows, cells still square', Math.abs(g.h - 5 * g.cell) <= 1, JSON.stringify(g));
+  const keep1 = JSON.stringify(c1);
+  let rmid = {};
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="room"]')`), cellXY(g, 2, 1), { steps: 10, beforeRelease: async () => {
+    await cv.evaluate(settle);
+    rmid = await cv.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused'), colour: getComputedStyle(m).outlineColor } : null; })()`);
+  } });
+  await cv.evaluate(settle);
+  check('Room dragged onto the name: the marker is refused (red), the drop changes nothing and says why',
+    !!rmid?.refused && JSON.stringify(await design(cv)) === keep1 && (await refusal(cv)) === 'Another part is there.' && (await undoSteps(cv)) === steps0 + 1,
+    JSON.stringify({ rmid, why: await refusal(cv) }));
+  await cv.clickAt(await centre(cv, `${WR}.querySelector('[data-part="icon-state"]')`));
+  await cv.evaluate(settle);
+  c1 = await design(cv);
+  check('State icon tapped in: 2 × 2 at the first free place in reading order (column 5, row 5)',
+    atOf(c1, 4) === JSON.stringify({ x: 5, y: 5, w: 2, h: 2 }) && c1.root.children[4].type === 'icon', JSON.stringify(c1.root.children[4]));
+  check('…and said: "State icon added to the tile"', (await refusal(cv)) === 'State icon added to the tile', await refusal(cv));
+
+  section('canvas: a part moved by drag, a move ending where it began, and one refused at the right edge');
+  g = await grid(cv);
+  const s1 = await undoSteps(cv);
+  await cv.drag(cellXY(g, 1, 5), cellXY(g, 8, 6), { steps: 10 });
+  await cv.evaluate(settle);
+  c1 = await design(cv);
+  check('the Brightness value dragged from column 1, row 5 to column 8, row 6: it keeps its size and its path, one undo step',
+    atOf(c1, 3) === JSON.stringify({ x: 8, y: 6, w: 4, h: 1 }) && (await undoSteps(cv)) === s1 + 1, atOf(c1, 3));
+  check('…said as "Brightness value moved to column 8, row 6"', (await refusal(cv)) === 'Brightness value moved to column 8, row 6', await refusal(cv));
+  g = await grid(cv);
+  // Picked up by its second cell: the part keeps that hold while it moves.
+  const keep2 = JSON.stringify(c1);
+  const s2 = await undoSteps(cv);
+  {
+    const a0 = cellXY(g, 9, 6), a1 = cellXY(g, 9, 2);
+    await cv.mouse.move(a0.x, a0.y, false); await cv.mouse.down(a0.x, a0.y);
+    for (let i = 1; i <= 6; i++) await cv.mouse.move(a0.x, a0.y + (a1.y - a0.y) * i / 6, true);
+    for (let i = 5; i >= 0; i--) await cv.mouse.move(a0.x, a0.y + (a1.y - a0.y) * i / 6, true);
+    await sleep(60); await cv.mouse.up(a0.x, a0.y); await sleep(60);
+  }
+  await cv.evaluate(settle);
+  check('a move dragged away and back to where it began: no edit, no undo step', JSON.stringify(await design(cv)) === keep2 && (await undoSteps(cv)) === s2);
+  let emid = {};
+  await cv.drag(cellXY(g, 8, 6), cellXY(g, 12, 6), { steps: 8, beforeRelease: async () => {
+    await cv.evaluate(settle);
+    emid = await cv.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused') } : null; })()`);
+  } });
+  await cv.evaluate(settle);
+  check('a move to column 12 (4 wide): refused at the right edge — the marker red, no edit, no undo step, the reason said',
+    !!emid?.refused && JSON.stringify(await design(cv)) === keep2 && (await undoSteps(cv)) === s2 && (await refusal(cv)) === 'That is past the edge of the tile.',
+    JSON.stringify({ emid, why: await refusal(cv) }));
+
+  section('canvas: the outline\'s buttons move a part one cell; refused ones say why');
+  await click(cv, WR, '.outline [data-path="root.children.0"]');
+  const btn = () => cv.evaluate(`[...${WR}.querySelectorAll('.outline .moves .move')].map(b => [b.dataset.dir, b.getAttribute('aria-label'), b.getAttribute('aria-disabled') === 'true',
+    b.getAttribute('aria-describedby') ? ${WR}.getElementById(b.getAttribute('aria-describedby'))?.textContent.trim() ?? null : null])`);
+  const b0 = await btn();
+  check('Name selected: up, down, left, right by one cell and Remove; up and left past the edge, right onto the switch, each with its reason',
+    JSON.stringify(b0) === JSON.stringify([['up', 'Move Name up one cell', true, 'That is past the edge of the tile.'], ['down', 'Move Name down one cell', false, null],
+      ['left', 'Move Name left one cell', true, 'That is past the edge of the tile.'], ['right', 'Move Name right one cell', true, 'Another part is there.'],
+      ['remove', 'Remove Name', false, null]]), JSON.stringify(b0));
+  const b40 = await cv.evaluate(`[...${WR}.querySelectorAll('.outline .moves .move')].every(b => b.getBoundingClientRect().height >= 40)`);
+  check('…each 40 px tall', b40);
+  const keep3 = JSON.stringify(await design(cv));
+  await click(cv, WR, '.outline .moves [data-dir="left"]');
+  check('a disabled one pressed: the reason said, the design unchanged', JSON.stringify(await design(cv)) === keep3 && (await refusal(cv)) === 'That is past the edge of the tile.', await refusal(cv));
+  const downAt = await centre(cv, `${WR}.querySelector('.outline .moves [data-dir="down"]')`);
+  await cv.clickAt(downAt); await cv.evaluate(settle);
+  check('Down: the name one row down and said; Down is now refused (the slider is under it), so focus is on the Name row',
+    atOf(await design(cv), 0) === JSON.stringify({ x: 1, y: 2, w: 9, h: 1 }) && (await refusal(cv)) === 'Name moved to column 1, row 2'
+    && (await cv.evaluate(`${DEEP}?.dataset?.path`)) === 'root.children.0'
+    && (await cv.evaluate(`${WR}.querySelector('.outline .moves [data-dir="down"]')?.getAttribute('aria-disabled')`)) === 'true',
+    JSON.stringify({ at: atOf(await design(cv), 0), why: await refusal(cv), focus: await cv.evaluate(`${DEEP}?.dataset?.path ?? ${DEEP}?.dataset?.dir ?? null`) }));
+  await cv.key('ArrowUp', 'ArrowUp', 38, 1); await cv.evaluate(settle);
+  check('Alt+Up (focus in the outline) moves it back a row: the keys and the buttons are one move', atOf(await design(cv), 0) === JSON.stringify({ x: 1, y: 1, w: 9, h: 1 }), atOf(await design(cv), 0));
+
+  section('canvas: Column and Row in a part\'s settings; undo and redo');
+  await click(cv, WR, '.outline [data-path="root.children.3"]');
+  check('a canvas part\'s settings: Column and Row, no Size and no Grow',
+    await cv.evaluate(`!!${SET}.querySelector('#dz-set-at-x') && !!${SET}.querySelector('#dz-set-at-y') && !${SET}.querySelector('#dz-set-size, #dz-set-grow')
+      && ${SET}.querySelector('#dz-set-at-x').value === '8' && ${SET}.querySelector('#dz-set-at-y').value === '6'`));
+  const s3 = await undoSteps(cv);
+  await setInput(cv, SET, '#dz-set-at-x', '1', 'change');
+  check('Column 1: the value moves to column 1, one undo step', atOf(await design(cv), 3) === JSON.stringify({ x: 1, y: 6, w: 4, h: 1 }) && (await undoSteps(cv)) === s3 + 1, atOf(await design(cv), 3));
+  await setInput(cv, SET, '#dz-set-at-y', '1', 'change');
+  check('Row 1, onto the name: refused — the design unchanged, the field back at 6, the reason said',
+    atOf(await design(cv), 3) === JSON.stringify({ x: 1, y: 6, w: 4, h: 1 }) && (await cv.evaluate(`${SET}.querySelector('#dz-set-at-y').value`)) === '6'
+    && (await refusal(cv)) === 'Another part is there.' && (await undoSteps(cv)) === s3 + 1, JSON.stringify({ at: atOf(await design(cv), 3), why: await refusal(cv) }));
+  await setInput(cv, SET, '#dz-set-at-x', '20', 'change');
+  check('Column 20: kept inside the 12 columns — column 9 for a part 4 wide, and the field says 9',
+    atOf(await design(cv), 3) === JSON.stringify({ x: 9, y: 6, w: 4, h: 1 }) && (await cv.evaluate(`${SET}.querySelector('#dz-set-at-x').value`)) === '9', atOf(await design(cv), 3));
+  await click(cv, WR, '.outline [data-path="root.children.3"]');
+  await cv.key('z', 'KeyZ', 90, 2); await cv.evaluate(settle);
+  check('Ctrl+Z: back to column 1', atOf(await design(cv), 3) === JSON.stringify({ x: 1, y: 6, w: 4, h: 1 }), atOf(await design(cv), 3));
+  await cv.key('z', 'KeyZ', 90, 2 | 8); await cv.evaluate(settle);
+  check('Ctrl+Shift+Z: column 9 again', atOf(await design(cv), 3) === JSON.stringify({ x: 9, y: 6, w: 4, h: 1 }), atOf(await design(cv), 3));
+
+  section('canvas: a Row placed on it takes a part inside it; Save and reopen give the same design');
+  g = await grid(cv);
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="row"]')`), cellXY(g, 1, 7), { steps: 10 });
+  await cv.evaluate(settle);
+  c1 = await design(cv);
+  const ri = c1.root.children.findIndex(c => c.type === 'row');
+  check('the Row dropped at column 1, row 7: one box 6 × 4 holding its placeholder',
+    ri >= 0 && atOf(c1, ri) === JSON.stringify({ x: 1, y: 7, w: 6, h: 4 }) && JSON.stringify(c1.root.children[ri].children) === '[{"type":"spacer"}]', JSON.stringify(c1.root.children[ri]));
+  g = await grid(cv);
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="room"]')`), cellXY(g, 3, 8), { steps: 10, beforeRelease: async () => {
+    await cv.evaluate(settle);
+    rmid = await cv.evaluate(`({ cells: !!${WR}.querySelector('.marker.cells'), line: !!${WR}.querySelector('.marker:not(.cells)') })`);
+  } });
+  await cv.evaluate(settle);
+  c1 = await design(cv);
+  check('Room dropped over the Row goes into it (the drop line, no cell marker): it replaces the placeholder and has no at',
+    rmid.line && !rmid.cells && JSON.stringify(c1.root.children[ri].children) === JSON.stringify([{ type: 'text', source: 'area' }]) && c1.root.children.length === 6,
+    JSON.stringify({ rmid, row: c1.root.children[ri] }));
+  g = await grid(cv);
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="each"]')`), cellXY(g, 7, 7), { steps: 10 });
+  await cv.evaluate(settle);
+  g = await grid(cv);
+  await cv.drag(await centre(cv, `${WR}.querySelector('[data-part="switch"]')`), cellXY(g, 9, 8), { steps: 10 });
+  await cv.evaluate(settle);
+  c1 = await design(cv);
+  const ei = c1.root.children.findIndex(c => c.type === 'each');
+  check('a Per channel block placed at column 7, row 7 (6 × 4); a Switch dropped over it goes into the block, not onto the canvas',
+    ei >= 0 && atOf(c1, ei) === JSON.stringify({ x: 7, y: 7, w: 6, h: 4 }) && JSON.stringify(c1.root.children[ei].children) === JSON.stringify([{ type: 'toggle', role: 'state' }])
+    && c1.root.children.length === 7, JSON.stringify(c1.root.children[ei] ?? c1.root.children));
+  await cv.clickAt(await centre(cv, `${R}.querySelector('header .save')`)); await sleep(300); await cv.evaluate(settle);
+  const savedCv = await cv.evaluate(`(() => { const d = (window.__userData.ha_device_dashboard_designs?.designs ?? []).find(x => x.id === 'eldhus_ljos'); return d ? JSON.stringify(d.design) : null; })()`);
+  check('Save stores the design as it is on the workbench', savedCv === JSON.stringify(await design(cv)), savedCv);
+  await click(cv, R, '.back');
+  await click(cv, R, '.mine .row[data-id="eldhus_ljos"] .open'); await sleep(300); await cv.evaluate(settle);
+  check('…and reopened it is the same JSON, still a canvas, with no Show layout', JSON.stringify(await design(cv)) === savedCv && await cv.evaluate(`!${WR}.querySelector('#dz-layout')`));
+  check('no service call, and no uncaught exception', (await actuations(cv)).length === 0 && cv.errors.length === 0, JSON.stringify(cv.errors));
+  await cv.close();
+
+  section('canvas on a phone (412 × 915, touch): hold and drag a part from Parts; a touch move of the selected part');
+  const cp = await newPage('dist', CONFIG, [412, 915]);
+  await cp.phone();
+  await openDesigner(cp);
+  await click(cp, R, '.new-design');
+  await setInput(cp, R, '#dz-new-name', 'Striga');
+  await click(cp, R, '.pill[data-kind="dimmer"]');
+  await click(cp, R, 'input[name="dz-start"][value="canvas"]');
+  await click(cp, R, '.create');
+  await sleep(300); await cp.evaluate(settle);
+  check('(the phone layout: Parts shown, no Show layout)', (await cp.evaluate(PANELS)).parts && await cp.evaluate(`!${WR}.querySelector('#dz-layout')`));
+  let pg = await grid(cp);
+  const pPart = await centre(cp, `${WR}.querySelector('[data-part="value-brightness"]')`);
+  await cp.touch.drag(pPart, cellXY(pg, 1, 5), 14, { hold: 500 });
+  await cp.evaluate(settle);
+  let pd = await design(cp);
+  check('a Brightness value held and dragged onto the tile: placed at column 1, row 5',
+    atOf(pd, 3) === JSON.stringify({ x: 1, y: 5, w: 4, h: 1 }), JSON.stringify(pd.root.children));
+  pg = await grid(cp);
+  await cp.touch.tap(cellXY(pg, 2, 5)); await cp.evaluate(settle);
+  check('a tap on it selects it (and shows Settings)', (await cp.evaluate(`${WR}.querySelector('.outline [aria-current="true"]')?.dataset.path`)) === 'root.children.3'
+    && (await cp.evaluate(`${WB}.tab`)) === 'settings');
+  pg = await grid(cp);
+  await cp.touch.drag(cellXY(pg, 1, 5), cellXY(pg, 7, 5), 12);
+  await cp.evaluate(settle);
+  pd = await design(cp);
+  check('a finger dragging the selected part moves it: column 7, row 5', atOf(pd, 3) === JSON.stringify({ x: 7, y: 5, w: 4, h: 1 }), atOf(pd, 3));
+  const pwide = await cp.evaluate(`(() => { const w = ${R}.querySelector('.workbench') ?? ${R}.querySelector('main'); return w.scrollWidth - w.clientWidth; })()`);
+  check('nothing wider than the screen', pwide <= 0, String(pwide));
+  check('no service call, and no uncaught exception', (await actuations(cp)).length === 0 && cp.errors.length === 0, JSON.stringify(cp.errors));
+  await cp.close();
+
+  if (CANVAS_SHOT) {
+    // The same design as YAML gives it, opened from the dashboard, desktop and phone.
+    const sa = await newPage('dist', cvCfg);
+    await openDesigner(sa);
+    await click(sa, R, '.dash .row[data-id="ljos_a_striga"] .open');
+    await sleep(400); await sa.evaluate(settle); await sleep(300); await sa.evaluate(settle);
+    await sa.shot(CANVAS_SHOT.replace('{v}', ''));
+    await sa.close();
+    const sb = await newPage('dist', cvCfg, [412, 915]);
+    await sb.phone();
+    await openDesigner(sb);
+    await click(sb, R, '.dash .row[data-id="ljos_a_striga"] .open');
+    await sleep(400); await sb.evaluate(settle); await sleep(300); await sb.evaluate(settle);
+    await sb.shot(CANVAS_SHOT.replace('{v}', '-phone'));
+    await sb.close();
+    console.log(`(canvas screenshots saved beside ${CANVAS_SHOT.replace('{v}', '')})`);
+  }
   }
 } finally {
   browser.close();

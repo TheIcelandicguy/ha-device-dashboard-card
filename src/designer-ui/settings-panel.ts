@@ -41,6 +41,13 @@
  *   per-channel block "Channel: every channel (from the Per channel block)",
  *   not editable (`channelSetting`). A Reads
  *   change to a role of the whole device drops the channel (`rolePatch`).
+ * - a part placed on a canvas (it has `at`): **Column** and **Row**, number
+ *   fields (`atNumberPatch`: rounded, kept inside the canvas with the part's
+ *   size, empty leaves it), each one `hdd-dz-place` event — `detail: { path, at }`,
+ *   cancelable — which the workbench turns into one `movePartTo`; when it is
+ *   refused the workbench cancels the event and the field shows the place the
+ *   part still has. No Size and no Grow there: its box sizes it. The canvas
+ *   itself (the tile's root) has one line saying how parts sit on it, no Grow.
  * - every part: grow, then **Remove part** (`removal`, the workbench's
  *   `removeButton`): one `hdd-dz-remove` event — `detail: { path }` — which the
  *   workbench turns into what Delete does
@@ -85,13 +92,14 @@ import { property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
 import { styleMap } from 'lit/directives/style-map.js';
-import type { DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
+import type { DesignAt, DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
 import type { AvailableRoles } from './palette';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
   sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
+import { atNumberPatch } from './canvas-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -203,7 +211,9 @@ export class HddDzSettings extends LitElement {
       </div>`;
   }
 
-  private _size(n: DesignNode): TemplateResult {
+  private _size(n: DesignNode): TemplateResult | typeof nothing {
+    // On a canvas a part's box sizes it; Size is not used there.
+    if (n.at) return nothing;
     return this._select('dz-set-size', 'Size', n.style?.size, SIZES.map(s => ({ value: s, label: SIZE_LABELS[s] })),
       v => this._style('size', v as DesignStyle['size']));
   }
@@ -320,6 +330,27 @@ export class HddDzSettings extends LitElement {
           .value=${live(n[key] === undefined ? '' : String(n[key]))}
           @change=${(e: Event) => this._patch(shownBack(e, patch(key, (e.target as HTMLInputElement).value), key))}>
       </div>`;
+  }
+
+  /** Column and Row of a part placed on a canvas: each change is one
+   *  `hdd-dz-place`. The field shows the place written, or — when the workbench
+   *  refused it and cancelled the event — the place the part still has. */
+  private _place(n: DesignNode): TemplateResult | typeof nothing {
+    const at = n.at;
+    if (!at) return nothing;
+    const fields = [{ key: 'x' as const, label: 'Column', hi: 13 - at.w }, { key: 'y' as const, label: 'Row', hi: 49 - at.h }];
+    return html`${fields.map(f => html`
+      <div class="field">
+        <label for="dz-set-at-${f.key}">${f.label} <span class="hint">1–${Math.max(1, f.hi)}</span></label>
+        <input id="dz-set-at-${f.key}" type="number" min="1" max=${Math.max(1, f.hi)} step="1" .value=${live(String(at[f.key]))}
+          @change=${(e: Event) => {
+            const input = e.target as HTMLInputElement;
+            const next: DesignAt = atNumberPatch(at, f.key, input.value);
+            const ev = new CustomEvent('hdd-dz-place', { detail: { path: this.path, at: next }, bubbles: true, composed: true, cancelable: true });
+            this.dispatchEvent(ev);
+            input.value = String(ev.defaultPrevented ? at[f.key] : next[f.key]);
+          }}>
+      </div>`)}`;
   }
 
   private _barBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
@@ -496,15 +527,19 @@ export class HddDzSettings extends LitElement {
     else if (n.type === 'icon') body = this._iconBody(n, roles);
     else if (n.type === 'badge') body = this._badgeBody(n, roles);
     else if (isContainer(n)) body = this._containerBody(n);
+    else if (n.type === 'canvas') body = html`<p class="note canvas-note">Parts sit on 12 columns of square cells. Drag a part to move it; a part's Column and Row place it exactly.</p>`;
+    // Grow means nothing to a canvas or to a part on one: cells give the size.
+    const grows = n.type !== 'canvas' && !n.at;
     return html`
       <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n)}" @submit=${(e: Event) => e.preventDefault()}>
         <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n)}</h4>
         ${body}
+        ${this._place(n)}
         ${this._channel(n, roles)}
         ${this._look(n)}
-        ${this._select('dz-set-grow', 'Grow', n.style?.grow === undefined ? undefined : String(n.style.grow),
+        ${grows ? this._select('dz-set-grow', 'Grow', n.style?.grow === undefined ? undefined : String(n.style.grow),
           GROWS.map(g => ({ value: String(g), label: g === 0 ? '0 — keep its own size' : `${g}` })),
-          v => this._style('grow', v === undefined ? undefined : Number(v)))}
+          v => this._style('grow', v === undefined ? undefined : Number(v))) : nothing}
         ${this._removePart()}
       </form>`;
   }
