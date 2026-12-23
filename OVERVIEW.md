@@ -1142,8 +1142,12 @@ apart by `twinSuffixes`: what is left of their object ids once the prefix and
 suffix they all share are taken off, shown as its last six characters behind
 "…" when longer — a PC's seven network adapters, each id ending in a hash, read
 "vEthernet (Default Switch) (…d2f4a8)", not seven lines of hex), diagnostic ones
-last. The whole entity id is a hover away, in the `title` of the Parts button,
-the outline row, the crumb and the Reads option. The workbench reads it
+last. The whole entity id is a hover away, in the `title` of the Parts button
+and the Reads option, and of the text inside the outline row and the crumb (not
+of those buttons, whose own title a screen reader would read after the name).
+Only twins that share an object id — a sensor and a binary_sensor — fall back to
+their domains. A name is worked out from its whole group, so a twin joining can
+lengthen the others'. The workbench reads it
 through the fleet cache's `sensors`, worked out per new `states` and handed back
 unchanged while the list is equal. Each adds `sensorPart(id)`, the value alone,
 by every path a role value takes. Settings gives such a value (or bar) a Reads

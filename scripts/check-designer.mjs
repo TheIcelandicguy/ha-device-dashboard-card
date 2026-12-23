@@ -5076,8 +5076,8 @@ try {
       const box = t.parentElement === b ? r : t.parentElement.getBoundingClientRect();
       for (let i = 0; i < t.length; i++) { rg.setStart(t, i); rg.setEnd(t, i + 1); const cr = rg.getBoundingClientRect();
         if (cr.right <= Math.min(right, box.right + 0.5) && cr.left >= box.left - 0.5) out += t.textContent[i]; } }
-    return { shown: out.trim(), full: b.textContent.trim(), title: b.title }; })()`);
-  const rowSel = (e) => `[...${WR}.querySelectorAll('.outline [data-path]')].find(b => b.title === ${JSON.stringify(e)})`;
+    return { shown: out.trim(), full: b.textContent.trim(), title: b.title || b.querySelector('[title]')?.title || '' }; })()`);
+  const rowSel = (e) => `[...${WR}.querySelectorAll('.outline [data-path]')].find(b => (b.title || b.querySelector('[title]')?.title) === ${JSON.stringify(e)})`;
   const twRows = [await visibleText(rowSel(lapIds[0])), await visibleText(rowSel(lapIds[1]))];
   check('the outline rows of two twins differ in the text they show, not only past the cut; each row\'s title is its entity id',
     !!twRows[0] && !!twRows[1] && twRows[0].shown !== twRows[1].shown && twRows[0].full.startsWith('vEthernet') && twRows[1].full.startsWith('vEthernet')
@@ -5086,7 +5086,7 @@ try {
     const crumbs = [...nav.querySelectorAll('.crumb')]; const sr = st.getBoundingClientRect();
     const h4 = ${SET}.querySelector('h4'); const hr = h4.getBoundingClientRect(), sd = side.getBoundingClientRect();
     return { right: Math.max(...crumbs.map(c => c.getBoundingClientRect().right)), stageRight: sr.right, stageWide: st.scrollWidth - st.clientWidth,
-      last: crumbs.at(-1)?.textContent.trim(), lastTitle: crumbs.at(-1)?.title ?? null, sideWide: side.scrollWidth - side.clientWidth,
+      last: crumbs.at(-1)?.textContent.trim(), lastTitle: crumbs.at(-1)?.querySelector('[title]')?.title || crumbs.at(-1)?.title || null, sideWide: side.scrollWidth - side.clientWidth,
       head: h4.textContent.trim(), headRight: hr.right, sideRight: sd.right }; })()`);
   check('the breadcrumb stays within the workbench\'s width, nothing scrolls sideways; the last crumb is the twin, its title the entity id',
     twFit.right <= twFit.stageRight + 0.5 && twFit.stageWide <= 0 && twFit.last === `vEthernet (Default Switch) (…${lapIds[0].slice(-6)}) value`
@@ -5264,6 +5264,60 @@ try {
     await sleep(300); await pg.evaluate(settle);
     await pickDevice(pg, device);
   };
+
+  // ── twin rows: what a screen reader is given, and how a split row sits on a phone ──
+  {
+  section('sensors: a twin\'s outline row and crumb, as the accessibility tree gives them; a split row on a phone');
+  const lapIds2 = LAP_HASHES.slice(0, 2).map(h => `sensor.fartolva_network_${h}`);
+  const TVIBUR = { name: 'Tvíburar', applies_to: ['sensor'], root: { type: 'column', children: [
+    { type: 'text', source: 'name' }, ...lapIds2.map(e => ({ type: 'value', entity: e }))] } };
+  const twCfg = { ...pcCfg, designs: { ...pcCfg.designs, tvibur: TVIBUR } };
+  /** The accessible name and description Chrome computes for the element `expr`. */
+  const axOf = async (pg, expr) => {
+    await pg.S('Accessibility.enable');
+    const r = await pg.S('Runtime.evaluate', { expression: expr, returnByValue: false });
+    if (!r.result?.objectId) return null;
+    const t = await pg.S('Accessibility.getPartialAXTree', { objectId: r.result.objectId, fetchRelatives: false });
+    const n = t.nodes.find(x => !x.ignored) ?? t.nodes[0];
+    return { role: n?.role?.value ?? null, name: n?.name?.value ?? null, description: n?.description?.value ?? '' };
+  };
+  const ta = await newPage('dist', twCfg, [1280, 800], false, 'module', 'off', 2);
+  await openDesigner(ta);
+  await click(ta, R, '.dash .row[data-id="tvibur"] .open'); await sleep(400); await ta.evaluate(settle);
+  const twinRow = `[...${WR}.querySelectorAll('.outline .node.split')].find(b => b.textContent.startsWith('vEthernet'))`;
+  await ta.evaluate(`${twinRow}.click()`); await ta.evaluate(settle);
+  const rowVis = await ta.evaluate(`(() => { const b = ${twinRow}; return b ? { text: b.textContent, hover: b.title || b.querySelector('[title]')?.title || '' } : null; })()`);
+  const rowAx = await axOf(ta, twinRow);
+  const noId = (s) => !/fartolva_network|sensor\./.test(s ?? '');
+  check('a split twin row: its accessible name is its visible text, once, with no doubled space; no description; no entity id in either',
+    !!rowVis && !!rowAx && rowAx.name === rowVis.text && !/\s{2}/.test(rowAx.name) && rowAx.description === '' && noId(rowAx.name) && noId(rowAx.description),
+    JSON.stringify({ rowVis, rowAx }));
+  check('…the entity id is still a hover away on the row', !!rowVis && rowVis.hover === lapIds2[0], JSON.stringify(rowVis));
+  const crumb = `[...${WR}.querySelectorAll('.crumbs .crumb')].at(-1)`;
+  const crumbVis = await ta.evaluate(`(() => { const b = ${crumb}; return b ? { text: b.textContent.trim(), hover: b.title || b.querySelector('[title]')?.title || '' } : null; })()`);
+  const crumbAx = await axOf(ta, crumb);
+  check('…the crumb likewise: its name is its text, no description, the id only on hover',
+    !!crumbVis && !!crumbAx && crumbAx.name === crumbVis.text && crumbAx.description === '' && noId(crumbAx.name) && crumbVis.hover === lapIds2[0],
+    JSON.stringify({ crumbVis, crumbAx }));
+  check('no uncaught exception on the page', ta.errors.length === 0, JSON.stringify(ta.errors));
+  await ta.close();
+  const tp = await newPage('dist', twCfg, [412, 915], false, 'module', 'off', 2);
+  await tp.phone();
+  await openDesigner(tp);
+  await click(tp, R, '.dash .row[data-id="tvibur"] .open'); await sleep(400); await tp.evaluate(settle);
+  await tp.evaluate(`${D}._toast = undefined`);
+  await chooseTab(tp, 'outline');
+  const mid = await tp.evaluate(`(() => { const rows = [...${WR}.querySelectorAll('.outline .node')];
+    const off = (b) => { const r = b.getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(b);
+      const t = [...rg.getClientRects()].filter(c => c.width > 0); const top = Math.min(...t.map(c => c.top)), bottom = Math.max(...t.map(c => c.bottom));
+      return { h: Math.round(r.height), off: Math.round(((top + bottom) / 2 - (r.top + r.height / 2)) * 10) / 10 }; };
+    const split = rows.find(b => b.classList.contains('split')), plain = rows.find(b => !b.classList.contains('split') && !b.classList.contains('box'));
+    return split && plain ? { split: off(split), plain: off(plain) } : null; })()`);
+  check('on the phone a split row is 40 px and its text centred as a plain row\'s is (within 1 px)',
+    !!mid && mid.split.h >= 40 && Math.abs(mid.split.off - mid.plain.off) <= 1 && Math.abs(mid.split.off) <= 1.5, JSON.stringify(mid));
+  check('no uncaught exception on the page', tp.errors.length === 0, JSON.stringify(tp.errors));
+  await tp.close();
+  }
 
   // ── several sensors at once: "Add several…" and its dialog ──
   {

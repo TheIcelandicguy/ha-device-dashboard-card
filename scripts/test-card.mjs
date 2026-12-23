@@ -6890,6 +6890,16 @@ try {
     const bothSt = { 'sensor.bordtolva_tengt': { state: '1', attributes: fn('Tengt') }, 'binary_sensor.bordtolva_tengt': { state: 'on', attributes: fn('Tengt') } };
     eq('…a sensor and a binary_sensor with one object id: told apart by their domains',
       [...upl.sensorLabels(both, bothSt).values()], ['Tengt (sensor)', 'Tengt (binary_sensor)']);
+    const three = { ...pc, entities: [E('sensor.bordtolva_tengt'), E('binary_sensor.bordtolva_tengt'), E('sensor.bordtolva_annad')] };
+    const threeSt = { ...bothSt, 'sensor.bordtolva_annad': { state: '2', attributes: fn('Tengt') } };
+    eq('…with a third of that name: only the two sharing an object id go by their domains, the third by what differs',
+      [...upl.sensorLabels(three, threeSt).values()], ['Tengt (sensor)', 'Tengt (binary_sensor)', 'Tengt (annad)']);
+    // A twin that joins a group can change the others' names: each name is worked
+    // out from the whole group (pinned here, not a promise that they never move).
+    eq('twinSuffixes: hiti_a and hiti_b read a and b…', upl.twinSuffixes(['bordtolva_hiti_a', 'bordtolva_hiti_b']), ['a', 'b']);
+    eq('…with x_hiti_a joining, the shared "hiti_" is no longer shared, so all three read longer',
+      upl.twinSuffixes(['bordtolva_hiti_a', 'bordtolva_hiti_b', 'bordtolva_x_hiti_a']), ['hiti_a', 'hiti_b', '…hiti_a']);
+    eq('…and one leaving puts them back', upl.twinSuffixes(['bordtolva_hiti_a', 'bordtolva_hiti_b']), ['a', 'b']);
     eq('rowSplit: a twin\'s row cut before its bracketed part, which stays in view; none without one',
       [bm.rowSplit('vEthernet (Default Switch) (…d2f4a8) value'), bm.rowSplit('Hiti (a) value'), bm.rowSplit('CPU load value'), bm.rowSplit('(a) value')],
       [['vEthernet (Default Switch)', ' (…d2f4a8) value'], ['Hiti', ' (a) value'], undefined, undefined]);

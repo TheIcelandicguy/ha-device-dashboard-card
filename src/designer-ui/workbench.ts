@@ -184,6 +184,12 @@ const REFUSAL_MS = 4000;
 /** The reason a move button gives when the move would change nothing. */
 const NO_CHANGE = 'That move would change nothing.';
 
+/** A row's or crumb's text, with `hover` (a part's entity id) as the tooltip of
+ *  a span holding it, not of the button: a button's own `title` is read out as
+ *  its description after its name, and the id is only for the eye. */
+const hoverText = (text: string, hover: string | undefined): TemplateResult | string =>
+  (hover ? html`<span title=${hover}>${text}</span>` : text);
+
 /** Why Add in "Add several sensors" does nothing: no sensor is ticked. */
 const ROWS_NONE = 'Tick at least one sensor to add.';
 
@@ -1643,8 +1649,8 @@ export class HddDzWorkbench extends LitElement {
         <nav class="crumbs" aria-label="Selected part">
           <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
-              data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'} title=${this._entityAt(c.path) ?? nothing}
-              @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
+              data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
+              @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${hoverText(c.label, this._entityAt(c.path))}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''} ${canvas ? 'canvas' : ''}">
@@ -1792,9 +1798,10 @@ export class HddDzWorkbench extends LitElement {
         <ul class="outline" aria-labelledby="dz-outline-h">
           ${rows.map(r => { const two = rowSplit(r.label); return html`
             <li><button type="button" class="quiet node ${r.container ? 'box' : ''} ${two ? 'split' : ''}" data-path=${r.path}
-              style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'} title=${this._entityAt(r.path) ?? nothing}
+              style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
               @click=${() => { this._pick(r.path); this._tabEvent({ kind: 'outline' }); }}>${two
-                ? html`<span class="head">${two[0]}</span><span class="tail">${two[1]}</span>` : r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`; })}
+                ? html`<span class="head" title=${this._entityAt(r.path) ?? nothing}>${two[0]}</span><span class="tail" title=${this._entityAt(r.path) ?? nothing}>${two[1]}</span>`
+                : hoverText(r.label, this._entityAt(r.path))}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`; })}
         </ul>
         </div>
         <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}

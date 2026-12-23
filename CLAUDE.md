@@ -334,7 +334,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   1280 px with the entity id in its title, the outline rows of two twins show
   different text (a row cut before its bracketed part), the breadcrumb stays in
   the workbench's width, the Settings heading in its panel, and Reads' options
-  carry the ids as titles. Then "Add several…": present with two or more
+  carry the ids as titles. A twin's split outline row and its crumb, read from
+  the accessibility tree (CDP `Accessibility.getPartialAXTree`): the name their
+  text once, no doubled space, no description, no entity id; the id still on
+  hover; on a phone a split row 40 px with its text centred as a plain row's.
+  Then "Add several…": present with two or more
   sensors and absent with one, opened by Enter with focus on its first box,
   Add aria-disabled with its reason, three ticked by Tab and Space and added by
   Enter as exactly one Column of three Rows (Label with the name, value with the
@@ -1309,11 +1313,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   share, cut by character, end underscores dropped, a part over `TWIN_TAIL` (6)
   shown as its last six behind "…", longer for the whole group when two would
   read the same, an empty part the id's own tail — "Hiti (a)", "vEthernet
-  (Default Switch) (…d2f4a8)"; a sensor and a binary_sensor sharing an object id
-  by their domains; counted over every own sensor so a name holds while its twin
-  is unavailable); `deviceSensors` and `entityNames` both read it. The whole
-  entity id is the `title` of the Parts button (above the drag hint), the
-  outline row, the crumb and each Reads option. An outline row cuts with an
+  (Default Switch) (…d2f4a8)"; only the members of a group sharing an object id
+  (a sensor and a binary_sensor) by their domains, the rest as usual; counted
+  over every own sensor so a name holds while its twin is unavailable; a twin
+  joining or leaving a group can change the others' names — "(a)" / "(b)" become
+  "(hiti_a)" / "(hiti_b)" beside "(…hiti_a)" —, pinned by `test:card`);
+  `deviceSensors` and `entityNames` both read it. The whole entity id is the
+  `title` of the Parts button (above the drag hint) and of each Reads option,
+  and of a span inside the outline row and the crumb (`hoverText`; the split
+  row's two spans), never of those buttons: a button's own title is read out as
+  its description, and `check:designer` reads the accessibility tree to hold the
+  row's and crumb's name to their text and their description empty. An outline row cuts with an
   ellipsis on one line, and one with a bracketed part (`rowSplit` in
   `bench-model.ts`) cuts the text before it first, so twins differ in what shows;
   a crumb cuts within the workbench, the Settings heading wraps. The

@@ -38,7 +38,10 @@ hash-tailed id's last six characters, "vEthernet (Default Switch) (…d2f4a8)" �
 in Parts, in Reads, in the outline and the breadcrumb, in the Settings heading
 and in what an edit says; the whole entity id shows on hover. A long outline
 row is cut on one line, keeping the part that tells twins apart in view, and a
-long name with no space wraps rather than widen Parts.
+long name with no space wraps rather than widen Parts. A screen reader hears an outline row
+or crumb by its name alone: the entity id is hover text only. A sensor and a
+binary sensor sharing an object id go by their domains; others of the same name
+beside them keep what differs.
 **Reads** in its settings swaps it for another of the device's sensors (a
 fixed-entity bar has it too, offering only readings that are numbers), and
 keeps showing the entity it reads — by its name when it is the device's own,
