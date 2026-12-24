@@ -148,10 +148,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   no design, the same design without the key drawing everywhere, with
   `own_only: false` drawing on a relay too, on a fleet with one of the H&T's
   named sensors hidden in the registry still drawing on the H&T alone, and a
-  tied design before a role design falling through to it; then a 16-row sensors
-  block on a canvas (a second fleet with a PC) fully inside its box and tile at
-  340 px, and at 150 px the tile designed with all 16 rows in its box (a check)
-  and how many are inside printed as a NOTE.
+  tied design before a role design falling through to it; then, on a second
+  fleet with a PC, a 16-row sensors block saved earlier on a canvas still fully
+  inside its box and tile at 340 px, and 16 sensors placed as parts (a Label
+  8 × 1 and a value 4 × 1 a row, the first caption too long for its cells): at
+  340 and 280 px each part inside its own box, every box inside the tile, none
+  overlapping, the long caption cut with an ellipsis short of its value; at
+  150 px the boxes inside the tile and apart, each part across its box, what
+  shows (each part cut to its box) not overlapping, and as a NOTE the cell, the
+  text size and how much of a caption and a value the box clips.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -354,14 +359,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   step, one Ctrl+Z removing it all; Cancel and Escape adding nothing with the
   designer open, no leave prompt and no Escape at the page; Select all, Clear and
   Add on the 45-sensor device; the node-cap sentence on the design that leaves;
-  Save and reopen the same JSON; on a canvas `at` 12 × 6 under the starter,
-  "At most 24…" for 45 more and `FULL` for 23; then into a selected Row, a fresh
+  Save and reopen the same JSON; on a canvas six parts under the starter (per
+  sensor a Label 8 × 1 at column 1 and its value 4 × 1 at column 9, a row each),
+  the first caption selected, said, the outline in reading order, the tied note
+  and `own_only`, one Ctrl+Z removing all six; 45 more refused with how many fit
+  (the free rows), that many added down to row 48, and one more `FULL`; then
+  into a selected Row, a fresh
   Row (its placeholder replaced), a chosen layout slot (over the selection; the
   slot moving on) and a Per channel block on the 2-channel relay given a second
   reading (Settings' every-channel line, two repeats drawn); a refusal said
   twice; the dialog closing on a new design object and on the list dropping to
-  one (focus on the sensor part left); on a canvas at a 280 px tile every row's
-  caption and value inside the block's box, rows not overlapping; on a phone
+  one (focus on the sensor part left); on a canvas at a 280 px tile every
+  caption and value inside its own box and the tile, none overlapping, and a
+  Column on the canvas selected taking the block of rows in place of its
+  placeholder; on a phone
   with insets 59 / 34 and on its side 47 / 47 / 21 the dialog 8 px clear of
   each; on a phone the button and rows 40 px, the dialog within
   412 px, two tapped and added; a dashboard design saved before `own_only`
@@ -382,7 +393,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `--sensor-rows-shot <name{v}.png>` saves Parts
   at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
   button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
-  (`-added`). `--sensors-shot <name{v}.png>` saves it at
+  (`-added`), and the workbench after adding three to a new Canvas design at
+  1280×800 (`-canvas`) and on a phone, Outline tab (`-canvas-phone`). `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
   (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
   added and the first selected; `--sensors-only` runs that section alone, and
@@ -648,7 +660,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container 6×4), `cellAt(rect, point)`, `boxOf`, `fits(design, at, except?)`
   (`TAKEN` "Another part is there.", `PAST_EDGE` "That is past the edge of the
   tile."), `firstFree` (row by row; `FULL` "No free place that size. Make room or
-  resize a part."), `placePart`, `movePartTo` (the same place returns the same
+  resize a part."), `placePart`, `placeSensorParts` ("Add several…" onto the
+  canvas itself: per sensor a Label at the text size, 8 × 1, and its value,
+  4 × 1, a row each, the rows together at the first free 12-wide block; refused
+  with how many fit by rows or the node cap, or `FULL`), `movePartTo` (the same place returns the same
   design: no undo step), `nudge` / `canvasPartMove` / `canvasMoveButtons` (one
   cell left, right, up or down; Out of a container on the canvas lands at
   `firstFree`), `canvasMove` (a part dropped on a container on the canvas goes in,
@@ -1418,30 +1433,39 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   keydown stops every key, so Escape closes it there and reaches neither the
   designer's leave prompt nor HA's dialog, and Ctrl+Z / Delete / Alt+arrows do
   nothing behind it; `cancel` is prevented and closes it the same way; focus goes
-  back to the button on every close. Add is `sensorRows(ticked)` in `palette.ts`
-  — `{ type: 'column', style: { gap: 4 }, children: [{ type: 'row', style: {
-  align: 'center', gap: 8 }, children: [{ type: 'badge', text: <sensorLabels
-  name>, style: { grow: 1 } }, { type: 'value', entity }] }, …] }` — put where a
-  single part goes (the chosen slot, the selected container, after the selected
-  part, else the end of the root; on a canvas the same inside a container, else
-  `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 wide and
-  `SENSOR_ROW_CELLS` (2) high per row — the rows draw at their own size inside
-  it, about 25 px each with the gap, which two cells hold on a tile down to
-  about 180 px; on narrower tiles the box (a cell is a twelfth of the tile's
-  width) is shorter than its rows and `.dz-cv-box`'s `overflow: clip` cuts the
-  last ones (12 of 16 at 150 px, which `check:designs` prints as a NOTE, not a
-  check); a block made one cell a row, before the 2, is cut on a phone —,
-  never cut to fit: past 48 rows `ROWS_TOO_TALL` ("At most 24 sensors fit on a
-  canvas as rows. Tick fewer."), else no place is `FULL`; the routing is the
-  workbench's `_whereToAdd`, which a palette tap shares, and `_addWhere` makes
-  the edit for both),
-  one edit, the block selected, said as `sensorsAddedText(n, containerName(…))`
-  ("3 sensors added to the tile"). Refused in the dialog, nothing added: past the
-  node cap (`sensorRowsRoom(design, n)`, a block 1 + 3n nodes against
-  `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`: "Only 12 more sensors fit in
-  this design." / "Only 1 more sensor fits…" / "No more sensors fit…"), no free
-  place on a canvas (`FULL` / `ROWS_TOO_TALL`), or the validator's reason (in
-  `UI_REASONS`' words); the status line is emptied and set again
+  back to the button on every close. **Onto a canvas itself** (a canvas design
+  with nothing selected, the tile, or a part placed on the canvas —
+  `_canvasContainerPlace` finds no container) Add is `placeSensorParts(design,
+  ticked)` in `canvas-model.ts`: per sensor, in order, a Label `{ type:
+  'badge', text: <sensorLabels name>, at }` 8 × 1 at column 1 and its value
+  `{ type: 'value', entity, at }` 4 × 1 at column 9 (`DEFAULT_SIZE`'s text and
+  value), one row each, no `grow`, starting at the first row where a block 12
+  wide and n high is free (`firstFree`), so the list stays together. Each part
+  is sized by its own cells, so the list scales with the tile: measured on the
+  card, a 26 px cell at 340 px holds 13 px text, a 21 px one at 280 px 10.6 px;
+  at 150 px the cell is 10.2 px and the text at its 10 px floor, so the box
+  clips the caption's pill (14 px: its padding and border) by up to 3.8 px and
+  the value's 12 px line box by 1.8 px, half above and half below, nothing
+  shown over the next row. A caption longer than its 8 cells ends in an
+  ellipsis (the canvas Label's own CSS). The first caption is selected, said as
+  "3 sensors added to the tile". Refused, nothing added: more than fit in the
+  free rows under row 48 or under `MAX_DESIGN_NODES` at two nodes a sensor,
+  with how many do (`sensorRowsRefusal`); no row free 12 wide, `FULL`.
+  **Anywhere else** — a chosen slot, a selected container or a part inside one
+  (on a canvas too), any Row / Column design — Add is `sensorRows(ticked)` in
+  `palette.ts` — `{ type: 'column', style: { gap: 4 }, children: [{ type:
+  'row', style: { align: 'center', gap: 8 }, children: [{ type: 'badge', text:
+  <sensorLabels name>, style: { grow: 1 } }, { type: 'value', entity }] }, …] }`
+  — put where a single part goes (`_whereToAdd`, which a palette tap shares;
+  `_addWhere` makes the edit), the block selected, said as
+  `sensorsAddedText(n, containerName(…))` ("2 sensors added to Row"). Refused
+  in the dialog, nothing added: past the node cap (`sensorRowsRoom(design, n)`,
+  a block 1 + 3n nodes against `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`:
+  "Only 12 more sensors fit in this design." / "Only 1 more sensor fits…" / "No
+  more sensors fit…"), or the validator's reason (in `UI_REASONS`' words). A
+  canvas design saved with a block on the canvas itself (from before parts) is
+  left as it is: its rows draw at their own size in a box of fixed cells and are
+  cut on a narrow tile. Either way one edit, one undo step; the status line is emptied and set again
   (`_setRowsWhy`), so a reason given twice is said twice. The dialog closes, as
   on Cancel, when the list drops below two (focus then on the first sensor part,
   else the first part), or the design or the workbench device changes under it.

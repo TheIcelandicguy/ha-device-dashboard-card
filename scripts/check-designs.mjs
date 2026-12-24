@@ -184,7 +184,7 @@ function fakeFleet() {
 }
 
 /** The fake fleet and a PC holding sixteen sensors and nothing a role reads
- *  (no switch, brightness or power): what a sensors block on a canvas is for. */
+ *  (no switch, brightness or power): what "Add several…" on a canvas is for. */
 const PC_SENSORS = 16;
 function pcFleet() {
   const f = fakeFleet();
@@ -1318,23 +1318,29 @@ async function runOn(b, port) {
   check('own_only first, a role design second: the H&T draws the first, a relay the second, no tile shows the H&T\'s readings',
     fall.ht === true && fall.pm1 && fall.leaked === 0, JSON.stringify(fall));
 
-  // A sensors block on a canvas ("Add several…": a Column of rows, 12 wide and two
-  // cells high a row) under the name, rows 2–5 left empty, on the PC alone. Its
-  // last row must end inside its box and inside the tile.
+  // A sensors block made before "Add several…" placed parts on the canvas (a
+  // Column of rows, 12 wide and two cells high a row) under the name, rows 2–5
+  // left empty, on the PC alone: such a design still draws as it did, its last
+  // row inside its box and the tile at 340 px.
   const rowsBlock = { type: 'column', style: { gap: 4 }, children: Array.from({ length: PC_SENSORS }, (_, i) => ({
     type: 'row', style: { align: 'center', gap: 8 },
     children: [{ type: 'badge', text: `Diskur ${i}`, style: { grow: 1 } }, { type: 'value', entity: `sensor.bordtolva_diskur_${i}` }] })) };
   const PC_CANVAS = { name: 'Diskar', own_only: true, root: { type: 'canvas', children: [
     { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
     { ...rowsBlock, at: at(1, 6, 12, PC_SENSORS * 2) }] } };
-  const rowsAt = async (width) => {
-    const pr = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, columns: 1, devices: ['pc'], design: 'd', designs: { d: PC_CANVAS } }, '/fake-pc.json');
+  /** The PC's card with design `d`, its tile `width` px wide. */
+  const pcAt = async (d, width) => {
+    const pr = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, columns: 1, devices: ['pc'], design: 'd', designs: { d } }, '/fake-pc.json');
     for (let k = 0; k < 4; k++) {   // the host's width, so the tile is that wide
       const [tw, hw] = await J(pr, `[window.__card.shadowRoot.querySelector('.tile').getBoundingClientRect().width, document.getElementById('host').getBoundingClientRect().width]`);
       if (Math.abs(tw - width) < 0.5) break;
       await pr.evaluate(`(document.getElementById('host').style.width = '${hw - 20 + width - tw}px', window.__card.updateComplete.then(() => 1))`);
       await sleep(150);
     }
+    return pr;
+  };
+  const rowsAt = async (width) => {
+    const pr = await pcAt(PC_CANVAS, width);
     const m = await J(pr, `(() => { const t = window.__card.shadowRoot.querySelector('.tile'); const box = t.querySelector('.dz-cv-box');
       const rows = [...(box?.querySelectorAll(':scope > .dz-column > .dz-row') ?? [])].map(r => r.getBoundingClientRect().bottom);
       const tb = t.getBoundingClientRect(), bb = box?.getBoundingClientRect();
@@ -1345,17 +1351,72 @@ async function runOn(b, port) {
     return m;
   };
   const r340 = await rowsAt(340);
-  check('sensors block on a canvas, 340 px tile: all 16 rows drawn, the last row\'s bottom inside its box and the tile',
+  check('a sensors block saved earlier, on a canvas, 340 px tile: drawn as before, all 16 rows, the last row\'s bottom inside its box and the tile',
     r340.designed && r340.tile === 340 && r340.rows === PC_SENSORS && r340.inside === PC_SENSORS, JSON.stringify(r340));
-  // How many rows fit is not a check: at 150 px a cell is about 10 px, so the box
-  // (32 cells) is shorter than the 16 rows drawn at their own size, and
-  // .dz-cv-box clips the rest. Said with its numbers until the box is sized to
-  // its rows. That the tile is designed and its block holds all 16 rows is.
-  const r150 = await rowsAt(150);
-  check('sensors block on a canvas, 150 px tile: drawn as the design, its box holding all 16 rows (how many fit is the NOTE below)',
-    r150.designed && r150.rows === PC_SENSORS && r150.box !== undefined, JSON.stringify(r150));
-  console.log(`NOTE sensors block on a canvas, 150 px tile: ${r150.inside} of ${r150.rows} rows inside the box `
-    + `(last row ends at ${r150.last}, the box at ${r150.box}, the tile at ${r150.tileBottom}); not checked`);
+
+  // "Add several…" onto a canvas now: per sensor a Label 8 × 1 at column 1 and its
+  // value 4 × 1 at column 9, one row each, under the name. The first caption is
+  // longer than its 8 cells.
+  const LONG = 'Diskur 0 með mjög löngu nafni sem kemst ekki fyrir';
+  const PC_PARTS = { name: 'Diskar', own_only: true, root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
+    ...Array.from({ length: PC_SENSORS }, (_, i) => [
+      { type: 'badge', text: i === 0 ? LONG : `Diskur ${i}`, at: at(1, 2 + i, 8, 1) },
+      { type: 'value', entity: `sensor.bordtolva_diskur_${i}`, at: at(9, 2 + i, 4, 1) }]).flat()] } };
+  const partsAt = async (width) => {
+    const pr = await pcAt(PC_PARTS, width);
+    const m = await J(pr, `(() => { const t = window.__card.shadowRoot.querySelector('.tile'); const tb = t.getBoundingClientRect();
+      const rb = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+      const items = Array.from({ length: ${PC_SENSORS * 2} }, (_, k) => { const el = t.querySelector('[data-p="root.children.' + (k + 1) + '"]'); const box = el?.closest('.dz-cv-item');
+        const cs = el && getComputedStyle(el);
+        return { kind: k % 2 ? 'value' : 'caption', el: el && rb(el.getBoundingClientRect()), box: box && rb(box.getBoundingClientRect()),
+          font: cs ? parseFloat(cs.fontSize) : null, text: el?.textContent.trim() ?? null, cut: el ? el.scrollWidth > el.clientWidth + 0.5 : null, ellipsis: cs?.textOverflow ?? null }; });
+      const cell = (t.querySelector('.dz-cv-grid')?.getBoundingClientRect().width ?? 0) / 12;
+      return { tile: Math.round(tb.width), tileBox: rb(tb), designed: t.classList.contains('tile--designed'), cell, items }; })()`);
+    await pr.close();
+    const inside = (r, b) => !!r && !!b && r.l >= b.l - 0.5 && r.r <= b.r + 0.5 && r.t >= b.t - 0.5 && r.b <= b.b + 0.5;
+    const across = (r, b) => !!r && !!b && r.l >= b.l - 0.5 && r.r <= b.r + 0.5;
+    const apart = (a, b) => a.r <= b.l + 0.5 || b.r <= a.l + 0.5 || a.b <= b.t + 0.5 || b.b <= a.t + 0.5;
+    const r1 = (v) => Math.round(v * 10) / 10;
+    const clip = (x) => ({ l: Math.max(x.el.l, x.box.l), t: Math.max(x.el.t, x.box.t), r: Math.min(x.el.r, x.box.r), b: Math.min(x.el.b, x.box.b) });
+    const it = m.items;
+    return { ...m,
+      all: it.length === PC_SENSORS * 2 && it.every(x => x.el && x.box),
+      elInBox: it.every(x => inside(x.el, x.box)), elAcross: it.every(x => across(x.el, x.box)),
+      boxInTile: it.every(x => inside(x.box, m.tileBox)),
+      boxesApart: it.every((x, i) => it.every((y, j) => i === j || apart(x.box, y.box))),
+      elsApart: it.every((x, i) => it.every((y, j) => i === j || apart(x.el, y.el))),
+      // What shows: the part's rectangle cut to its box (the box clips it).
+      shownApart: it.every((x, i) => it.every((y, j) => i === j || apart(clip(x), clip(y)))),
+      readings: it.filter(x => x.kind === 'value').every((x, i) => x.text === `${10 + i} %`),
+      long: it[0], capH: r1(it[0]?.el ? it[0].el.b - it[0].el.t : 0), valH: r1(it[1]?.el ? it[1].el.b - it[1].el.t : 0),
+      boxH: r1(it[1]?.box ? it[1].box.b - it[1].box.t : 0),
+      capCut: r1(Math.max(0, ...it.filter(x => x.kind === 'caption').map(x => (x.el.b - x.el.t) - (x.box.b - x.box.t)))),
+      valCut: r1(Math.max(0, ...it.filter(x => x.kind === 'value').map(x => (x.el.b - x.el.t) - (x.box.b - x.box.t)))),
+      fonts: [...new Set(it.map(x => r1(x.font)))] };
+  };
+  for (const w of [340, 280]) {
+    const p = await partsAt(w);
+    check(`sensors placed as parts on a canvas, ${w} px tile: all 16 captions and values drawn, each inside its own box, every box inside the tile, no two overlapping, the readings in order`,
+      p.designed && p.tile === w && p.all && p.elInBox && p.boxInTile && p.boxesApart && p.elsApart && p.readings,
+      JSON.stringify({ tile: p.tile, elInBox: p.elInBox, boxInTile: p.boxInTile, boxesApart: p.boxesApart, elsApart: p.elsApart, readings: p.readings, capH: p.capH, valH: p.valH, boxH: p.boxH }));
+    check(`…${w} px: the long caption is cut with an ellipsis inside its 8 cells, short of the value beside it`,
+      p.long.cut && p.long.ellipsis === 'ellipsis' && p.long.el.r <= p.long.box.r + 0.5 && p.long.el.r <= p.items[1].box.l + 0.5, JSON.stringify(p.long));
+    console.log(`  ${w} px: cell ${Math.round(p.cell * 10) / 10} px, text ${p.fonts.join('/')} px, caption ${p.capH} px and value ${p.valH} px high in a ${p.boxH} px box`);
+  }
+  // At 150 px a cell is about 10 px and the text is at its 10 px floor: each part
+  // still sits in its own box and the boxes in the tile, side by side and row
+  // under row; whether the drawn text is taller than its box (the box clips it,
+  // .dz-cv-text/value/badge overflow: hidden) is printed with its numbers.
+  const p150 = await partsAt(150);
+  check('sensors placed as parts on a canvas, 150 px tile: all 16 captions and values drawn, every box inside the tile, no two boxes overlapping, each part across its own box, nothing shown over another, the readings in order',
+    p150.designed && p150.tile === 150 && p150.all && p150.boxInTile && p150.boxesApart && p150.elAcross && p150.shownApart && p150.readings,
+    JSON.stringify({ tile: p150.tile, boxInTile: p150.boxInTile, boxesApart: p150.boxesApart, elAcross: p150.elAcross, shownApart: p150.shownApart, readings: p150.readings }));
+  check('…150 px: the long caption is cut with an ellipsis inside its 8 cells, short of the value beside it',
+    p150.long.cut && p150.long.ellipsis === 'ellipsis' && p150.long.el.r <= p150.items[1].box.l + 0.5, JSON.stringify(p150.long));
+  console.log(`NOTE sensors placed as parts, 150 px tile: cell ${Math.round(p150.cell * 100) / 100} px, text ${p150.fonts.join('/')} px; `
+    + `caption ${p150.capH} px and value ${p150.valH} px high in a ${p150.boxH} px box, so the box clips up to ${p150.capCut} px of a caption and ${p150.valCut} px of a value `
+    + `(half above, half below); their unclipped rectangles ${p150.elsApart ? 'do not reach' : 'reach'} into the next row's box, what shows does not`);
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');

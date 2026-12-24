@@ -7178,20 +7178,59 @@ try {
     eq('sensorsAddedText: "5 sensors added to Tile", one in the singular', [upl.sensorsAddedText(5, 'Tile'), upl.sensorsAddedText(1, 'Tile'), upl.sensorsAddedText(3, 'Row')],
       ['5 sensors added to Tile', '1 sensor added to Tile', '3 sensors added to Row']);
 
-    // on a canvas
-    eq('sensorRowsSize: 12 wide, two cells a row, never cut to the canvas\'s 48 rows', [cm.sensorRowsSize(3), cm.sensorRowsSize(1), cm.sensorRowsSize(24), cm.sensorRowsSize(25)],
-      [{ w: 12, h: 6 }, { w: 12, h: 2 }, { w: 12, h: 48 }, { w: 12, h: 50 }]);
-    eq('…25 rows have no place even on an empty canvas, and the reason says how many fit', [cm.firstFree({ name: 'C', root: { type: 'canvas', children: [] } }, 12, 50), cm.ROWS_TOO_TALL],
-      [undefined, 'At most 24 sensors fit on a canvas as rows. Tick fewer.']);
+    // a block into a container that sits on a canvas: still the Column of rows
+    const cvBox = { name: 'C', root: { type: 'canvas', children: [{ type: 'column', at: { x: 1, y: 1, w: 12, h: 8 }, children: [{ type: 'text', source: 'name' }] }] } };
+    const inBox = bm.insertPart(cvBox, 'root.children.0', 1, upl.sensorRows(three));
+    ok('into a Column on a canvas: the block goes in as on any design (no at of its own), the design valid',
+      inBox.ok && JSON.stringify(um.nodeAt(inBox.design, inBox.path)) === JSON.stringify(upl.sensorRows(three)) && dv.validateDesign(inBox.design).ok, JSON.stringify(inBox));
+
+    // onto the canvas itself: each caption and reading its own part
     const cv = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
-    const sz = cm.sensorRowsSize(3);
-    const cat = cm.firstFree(cv, sz.w, sz.h);
-    const placed = cm.placePart(cv, upl.sensorRows(three), cat);
-    ok('…placed with firstFree / placePart under the starter (row 3), 12 × 6, the design valid',
-      placed.ok && JSON.stringify(placed.design.root.children.at(-1).at) === JSON.stringify({ x: 1, y: 3, w: 12, h: 6 }) && dv.validateDesign(placed.design).ok,
-      JSON.stringify(placed.ok ? placed.design.root.children.at(-1).at : placed));
-    const fullCv = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 1, y: 1, w: 12, h: 46 } }] } };
-    eq('…no place 12 × 6 on a canvas filled to row 46: firstFree finds none (the workbench says FULL)', cm.firstFree(fullCv, 12, 6), undefined);
+    const top = Math.max(...cv.root.children.map(c => c.at.y + c.at.h));
+    const partsFor = (list, row) => list.flatMap((s, i) => [
+      { type: 'badge', text: s.label, at: { x: 1, y: row + i, w: 8, h: 1 } },
+      { type: 'value', entity: s.entityId, at: { x: 9, y: row + i, w: 4, h: 1 } }]);
+    const sp = cm.placeSensorParts(cv, three);
+    ok('placeSensorParts: per sensor in order a Label (8 × 1 at column 1, its name) and its value (4 × 1 at column 9), one row each, under the starter; the rest unchanged',
+      sp.ok && JSON.stringify(sp.design.root.children) === JSON.stringify([...cv.root.children, ...partsFor(three, top)]), JSON.stringify(sp.ok ? sp.design.root.children.slice(cv.root.children.length) : sp));
+    ok('…the design valid; the path is the first caption', sp.ok && dv.validateDesign(sp.design).ok && sp.path === `root.children.${cv.root.children.length}`, JSON.stringify(sp.ok && sp.path));
+    ok('…no grow and no style on the Labels (a box sizes a part on a canvas); the twin keeps its short name',
+      sp.ok && sp.design.root.children.slice(cv.root.children.length).every(n => !('style' in n)) && sp.design.root.children.at(-4).text === 'Hiti (a)');
+    ok('…the sizes are DEFAULT_SIZE\'s text and value', JSON.stringify([cm.DEFAULT_SIZE.text, cm.DEFAULT_SIZE.value]) === '[{"w":8,"h":1},{"w":4,"h":1}]');
+    ok('…the design it was given untouched', cv.root.children.length === 2 && !JSON.stringify(cv).includes('bordtolva'));
+    eq('…a design that is not a canvas: refused', cm.placeSensorParts({ name: 'R', root: { type: 'column', children: [] } }, three).ok, false);
+    eq('…no sensors: refused, nothing added', cm.placeSensorParts(cv, []).ok, false);
+    // the list stays together: the first rows where a block 12 wide and n high is free
+    const gapCv = { name: 'C', root: { type: 'canvas', children: [
+      { type: 'text', source: 'name', at: { x: 1, y: 1, w: 6, h: 1 } },
+      { type: 'text', source: 'area', at: { x: 10, y: 3, w: 3, h: 1 } },
+      { type: 'text', source: 'name', at: { x: 1, y: 7, w: 12, h: 1 } }] } };
+    const g3 = cm.placeSensorParts(gapCv, three);
+    ok('…rows 2 and 4–6 free but row 3 half taken: three sensors start at row 4 (12 wide, together), not row 2',
+      g3.ok && JSON.stringify(g3.design.root.children.slice(3)) === JSON.stringify(partsFor(three, 4)), JSON.stringify(g3.ok ? g3.design.root.children.slice(3).map(n => n.at) : g3));
+    const four = [...three, S('uptime', 'Uptime')];
+    const g4 = cm.placeSensorParts(gapCv, four);
+    ok('…four do not fit in rows 4–6: they start under the part on row 7, at row 8',
+      g4.ok && JSON.stringify(g4.design.root.children.slice(3)) === JSON.stringify(partsFor(four, 8)), JSON.stringify(g4.ok ? g4.design.root.children.slice(3).map(n => n.at) : g4));
+    const sixteen = Array.from({ length: 16 }, (_, i) => S(`diskur_${i}`, `Diskur ${i}`));
+    const s16 = cm.placeSensorParts(cv, sixteen);
+    ok('…sixteen: 32 parts on rows 3–18, valid', s16.ok && s16.design.root.children.length === 2 + 32 && dv.validateDesign(s16.design).ok
+      && s16.design.root.children.at(-1).at.y === top + 15, JSON.stringify(s16.ok ? s16.design.root.children.at(-1) : s16));
+    // refusals: the rows under 48, the node cap, no row free
+    const empty = { name: 'C', root: { type: 'canvas', children: [] } };
+    const many = (n) => Array.from({ length: n }, (_, i) => S(`m${i}`, `M ${i}`));
+    eq('…48 on an empty canvas fit (rows 1–48); 49: refused, saying 48 fit', [cm.placeSensorParts(empty, many(48)).ok, cm.placeSensorParts(empty, many(49)).reason],
+      [true, 'Only 48 more sensors fit in this design.']);
+    const to46 = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 1, y: 1, w: 12, h: 46 } }] } };
+    eq('…a canvas filled to row 46: two fit, three refused, saying so', [cm.placeSensorParts(to46, many(2)).ok, cm.placeSensorParts(to46, many(3)).reason],
+      [true, 'Only 2 more sensors fit in this design.']);
+    const to48 = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 1, y: 1, w: 12, h: 47 } }, { type: 'text', source: 'area', at: { x: 5, y: 48, w: 1, h: 1 } }] } };
+    eq('…no row left 12 wide: FULL', cm.placeSensorParts(to48, many(1)).reason, cm.FULL);
+    const cells = (n) => ({ name: 'C', root: { type: 'canvas', children: Array.from({ length: n }, (_, i) => ({ type: 'text', source: 'name', at: { x: (i % 12) + 1, y: Math.floor(i / 12) + 1, w: 1, h: 1 } })) } });
+    eq('…the node cap at two a sensor: 191 nodes leave room for 4, so 5 are refused; 198 for 1; 199 for none',
+      [cm.placeSensorParts(cells(190), many(4)).ok, cm.placeSensorParts(cells(190), many(5)).reason, cm.placeSensorParts(cells(197), many(2)).reason, cm.placeSensorParts(cells(198), many(1)).reason],
+      [true, 'Only 4 more sensors fit in this design.', 'Only 1 more sensor fits in this design.', 'No more sensors fit in this design.']);
+    ok('…the validator agrees at the cap: 4 there are valid', (() => { const r = cm.placeSensorParts(cells(190), many(4)); return r.ok && dv.validateDesign(r.design).ok; })());
 
     // depth: a block is three levels (Column > Row > Label and value)
     const DEEP_WHY = 'That is too many levels of rows and columns inside each other.';
