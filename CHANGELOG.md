@@ -25,6 +25,15 @@ published copy has it. The workbench still draws the draft on whichever device
 is chosen. The editor's Conflicts list names a device that picks such a
 design without owning its entities, since that tile always draws normally.
 
+A sensors block on a canvas is as many cells high as its rows were given (two a
+row since the last change, one before it) and a cell is a twelfth of the tile's
+width, while the rows inside are drawn at their own size, about 25 px each with
+the gap. A block made at one cell a row is cut on a phone: on a 313 px tile its
+16 cells are 380 px for 16 rows needing about 405 px. At two cells a row it
+holds its rows on tiles from about 180 px wide; narrower ones still cut it (12 of
+16 rows on a 150 px tile). The empty band under the name on such a tile is the
+cells of the parts the device lacks, which a canvas keeps.
+
 ### Several of a device's sensors at once, as rows
 
 A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no
@@ -35,7 +44,7 @@ ticked sensor — a Label with the sensor's name and its reading — where a sin
 part would go: the chosen slot, the selected container, after the selected
 part, else the end of the tile; on a canvas, the first free place 12 cells wide
 and two cells high per row (rows keep their own size inside the block, and two
-cells hold one on a tile down to about 160 px wide). It is one edit and one undo step, said as "3 sensors
+cells hold one on a tile down to about 180 px wide). It is one edit and one undo step, said as "3 sensors
 added to the tile", and every row is ordinary parts afterwards: rename the
 Label, give the value a unit, move or remove a row. A block that would pass the
 200-part limit is refused in the dialog with how many still fit ("Only 12 more

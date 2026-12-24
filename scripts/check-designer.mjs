@@ -5508,7 +5508,7 @@ try {
   await click(sr, R, '.mine .row[data-id="tolvuyfirlit"] .open'); await sleep(300); await sr.evaluate(settle);
   check('…reopened it is the same JSON', JSON.stringify(await design(sr)) === savedR);
 
-  section('sensors: on a canvas the block is 12 wide and a cell high per row, at the first free place');
+  section('sensors: on a canvas the block is 12 wide and two cells high per row, at the first free place');
   await click(sr, R, '.back');
   if (await sr.evaluate(`!!${R}.querySelector('.discard')`)) await click(sr, R, '.discard');
   await newPcDesign(sr, 'Tölvurúðunet', 'canvas');

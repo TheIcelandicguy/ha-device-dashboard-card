@@ -183,6 +183,20 @@ function fakeFleet() {
     user: { is_admin: true, name: 'x' } };
 }
 
+/** The fake fleet and a PC holding sixteen sensors and nothing a role reads
+ *  (no switch, brightness or power): what a sensors block on a canvas is for. */
+const PC_SENSORS = 16;
+function pcFleet() {
+  const f = fakeFleet();
+  f.devices.pc = { ...dev('pc', 'Borðtölva', 'Shelly Plus H&T', 'stofa', 40), connections: [], identifiers: [['shelly', 'pc']] };
+  for (let i = 0; i < PC_SENSORS; i++) {
+    const id = `sensor.bordtolva_diskur_${i}`;
+    f.states[id] = { ...st(String(10 + i), { unit_of_measurement: '%', friendly_name: `Borðtölva Diskur ${i}` }), entity_id: id };
+    f.entities[id] = { entity_id: id, device_id: 'pc', platform: 'shelly' };
+  }
+  return f;
+}
+
 /** One state push: a relay flips, a light dims, a cover moves, a sensor ticks. */
 const PUSH = {
   'switch.eldhus_relay_switch_0': { state: 'off' },
@@ -1286,6 +1300,42 @@ async function runOn(b, port) {
   check('own_only first, a role design second: the H&T draws the first, a relay the second, no tile shows the H&T\'s readings',
     fall.ht === true && fall.pm1 && fall.leaked === 0, JSON.stringify(fall));
 
+  // A sensors block on a canvas ("Add several…": a Column of rows, 12 wide and two
+  // cells high a row) under the name, rows 2–5 left empty, on the PC alone. Its
+  // last row must end inside its box and inside the tile.
+  const rowsBlock = { type: 'column', style: { gap: 4 }, children: Array.from({ length: PC_SENSORS }, (_, i) => ({
+    type: 'row', style: { align: 'center', gap: 8 },
+    children: [{ type: 'badge', text: `Diskur ${i}`, style: { grow: 1 } }, { type: 'value', entity: `sensor.bordtolva_diskur_${i}` }] })) };
+  const PC_CANVAS = { name: 'Diskar', own_only: true, root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
+    { ...rowsBlock, at: at(1, 6, 12, PC_SENSORS * 2) }] } };
+  const rowsAt = async (width) => {
+    const pr = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, columns: 1, devices: ['pc'], design: 'd', designs: { d: PC_CANVAS } }, '/fake-pc.json');
+    for (let k = 0; k < 4; k++) {   // the host's width, so the tile is that wide
+      const [tw, hw] = await J(pr, `[window.__card.shadowRoot.querySelector('.tile').getBoundingClientRect().width, document.getElementById('host').getBoundingClientRect().width]`);
+      if (Math.abs(tw - width) < 0.5) break;
+      await pr.evaluate(`(document.getElementById('host').style.width = '${hw - 20 + width - tw}px', window.__card.updateComplete.then(() => 1))`);
+      await sleep(150);
+    }
+    const m = await J(pr, `(() => { const t = window.__card.shadowRoot.querySelector('.tile'); const box = t.querySelector('.dz-cv-box');
+      const rows = [...(box?.querySelectorAll(':scope > .dz-column > .dz-row') ?? [])].map(r => r.getBoundingClientRect().bottom);
+      const tb = t.getBoundingClientRect(), bb = box?.getBoundingClientRect();
+      return { tile: Math.round(tb.width), designed: t.classList.contains('tile--designed'), rows: rows.length,
+        inside: rows.filter(b => b <= Math.min(bb.bottom, tb.bottom) + 0.5).length,
+        last: Math.round(rows.at(-1) * 10) / 10, box: bb && Math.round(bb.bottom * 10) / 10, tileBottom: Math.round(tb.bottom * 10) / 10 }; })()`);
+    await pr.close();
+    return m;
+  };
+  const r340 = await rowsAt(340);
+  check('sensors block on a canvas, 340 px tile: all 16 rows drawn, the last row\'s bottom inside its box and the tile',
+    r340.designed && r340.tile === 340 && r340.rows === PC_SENSORS && r340.inside === PC_SENSORS, JSON.stringify(r340));
+  // Not a check: at 150 px a cell is about 10 px, so the box (32 cells) is shorter
+  // than the 16 rows drawn at their own size, and .dz-cv-box clips the rest. Said
+  // with its numbers until the box is sized to its rows.
+  const r150 = await rowsAt(150);
+  console.log(`NOTE sensors block on a canvas, 150 px tile: ${r150.inside} of ${r150.rows} rows inside the box `
+    + `(last row ends at ${r150.last}, the box at ${r150.box}, the tile at ${r150.tileBottom}); not checked`);
+
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
   const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),
@@ -1308,6 +1358,7 @@ const fleet = fakeFleet();
 const srv = await serve(PORT, {
   '/fake.json': JSON.stringify(fleet),
   '/fake-is.json': JSON.stringify({ ...fleet, language: 'is', locale: { ...fleet.locale, language: 'is' } }),
+  '/fake-pc.json': JSON.stringify(pcFleet()),
   ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
 });
 const browser = await launch(9251);

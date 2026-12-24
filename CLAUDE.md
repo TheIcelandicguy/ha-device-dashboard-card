@@ -146,7 +146,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   canvas tiles; then an `own_only` design at the card rung drawing on its owner
   (the H&T) alone, every other tile byte for byte the tile of the same fleet with
   no design, the same design without the key drawing everywhere, and a tied
-  design before a role design falling through to it.
+  design before a role design falling through to it; then a 16-row sensors block
+  on a canvas (a second fleet with a PC) fully inside its box and tile at 340 px,
+  and at 150 px the rows inside printed as a NOTE.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -1391,7 +1393,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   part, else the end of the root; on a canvas the same inside a container, else
   `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 wide and
   `SENSOR_ROW_CELLS` (2) high per row — the rows draw at their own size inside
-  it, about 22 px each, which two cells hold on a tile down to about 160 px —,
+  it, about 25 px each with the gap, which two cells hold on a tile down to
+  about 180 px; on narrower tiles the box (a cell is a twelfth of the tile's
+  width) is shorter than its rows and `.dz-cv-box`'s `overflow: clip` cuts the
+  last ones (12 of 16 at 150 px, which `check:designs` prints as a NOTE, not a
+  check); a block made one cell a row, before the 2, is cut on a phone —,
   never cut to fit: past 48 rows `ROWS_TOO_TALL` ("At most 24 sensors fit on a
   canvas as rows. Tick fewer."), else no place is `FULL`; the routing is the
   workbench's `_whereToAdd`, which a palette tap shares, and `_addWhere` makes
