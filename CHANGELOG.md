@@ -48,8 +48,8 @@ was shorter than its rows and cut the last ones (12 of 16 on a 150 px tile).
 Added onto the canvas itself, each sensor is now two parts on one row: a Label
 with its name, 8 cells wide at column 1, and its reading, 4 cells wide at
 column 9. They are sized by their own cells, so the list scales with the tile:
-16 sensors take 16 rows on any width, every caption and reading inside its own
-box. On a 150 px tile a cell is about 10 px and the text is at its 10 px floor,
+16 sensors take 16 rows on any width, and on a tile 280 px wide or more every
+caption and reading is inside its own box. On a 150 px tile a cell is about 10 px and the text is at its 10 px floor,
 so the box trims a caption's pill border and the value's line spacing (up to
 3.8 and 1.8 px) without one row drawing over the next. A name longer than its 8
 cells ends in an ellipsis. The rows start where 12 free cells across have room
