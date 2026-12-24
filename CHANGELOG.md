@@ -5,6 +5,49 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### A design tied to one device draws on that device only
+
+A design reading one device's own sensors could be used on a room or a type
+through **Use on**, and then every tile there drew that device's readings under
+its own name: a printer, a bridge and a remote each showing a PC's disks. A
+design now has an optional `own_only`. When it is `true` other devices skip the
+design, as one whose `applies_to` leaves the type out is skipped — the next
+design in the lookup is tried, else the normal tile. A device skips it when an
+`entity` the design names is, by the entity registry, on another device, or when
+it holds none of them; an entity on a device merged into it counts as its own,
+hidden ones count, a deleted one counts neither way, and a borrowed
+`extra_sensors` reading does not count. So the owner keeps the design when it
+hides or deletes one of its sensors (that part shows its state, or `—`), and a
+design whose entities are all gone is skipped everywhere. Absent, nothing
+changes. The designer sets an absent key to `true` in the same edit that leaves
+every fixed entity with one owner on this card (a sensor added, Add several…, a
+Reads change), removes `true` only when no fixed entity is left, and leaves it
+alone otherwise (an owner not on this card, entities of two devices). The Tile
+settings (nothing selected) show **Only on <device>** for a design with a fixed
+entity: ticked is `true`, "Other devices skip this design."; unticked writes
+`own_only: false`, "Every tile this design is on shows these readings.", which
+the designer never changes afterwards — that is how a design meant to show one
+entity everywhere is kept that way, and Preview then picks devices as for any
+design. A design saved before this opens as it was, not unsaved; its next edit,
+Save or Publish writes the key (a Save that fails leaves it as it was), and Use on
+adds "Other devices skip this design." under its tied sentence once the published
+copy has it. Publishing a copy whose only difference from the dashboard's is the
+key is not a second design. The workbench still draws the draft on whichever
+device is chosen. The editor's Conflicts list names a device that picks such a
+design while its entities are on another device, and the checkbox that changes
+it. A dashboard still running an older cached copy of the card shows the error
+tile for a design carrying `own_only` until the page is reloaded, as with any
+new key.
+
+A sensors block on a canvas is as many cells high as its rows were given (two a
+row since the last change, one before it) and a cell is a twelfth of the tile's
+width, while the rows inside are drawn at their own size, about 25 px each with
+the gap. A block made at one cell a row is cut on a phone: on a 313 px tile its
+16 cells are 380 px for 16 rows needing about 405 px. At two cells a row it
+holds its rows on tiles from about 180 px wide; narrower ones still cut it (12 of
+16 rows on a 150 px tile). The empty band under the name on such a tile is the
+cells of the parts the device lacks, which a canvas keeps.
+
 ### Several of a device's sensors at once, as rows
 
 A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no
@@ -15,7 +58,7 @@ ticked sensor — a Label with the sensor's name and its reading — where a sin
 part would go: the chosen slot, the selected container, after the selected
 part, else the end of the tile; on a canvas, the first free place 12 cells wide
 and two cells high per row (rows keep their own size inside the block, and two
-cells hold one on a tile down to about 160 px wide). It is one edit and one undo step, said as "3 sensors
+cells hold one on a tile down to about 180 px wide). It is one edit and one undo step, said as "3 sensors
 added to the tile", and every row is ordinary parts afterwards: rename the
 Label, give the value a unit, move or remove a row. A block that would pass the
 200-part limit is refused in the dialog with how many still fit ("Only 12 more

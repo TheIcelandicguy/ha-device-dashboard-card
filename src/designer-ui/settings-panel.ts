@@ -169,6 +169,10 @@ export class HddDzSettings extends LitElement {
   @property({ attribute: false }) names?: EntityNames;
   /** The workbench device's entity ids: a part's own entity there is named in Reads, not shown by id. */
   @property({ attribute: false }) own?: ReadonlySet<string>;
+  /** For a design that reads fixed entities, the Tile settings' checkbox
+   *  (`ownOnlyChoice`): its label, whether it is ticked and the line under it.
+   *  A change is `hdd-dz-own { on }`. */
+  @property({ attribute: false }) ownOnly?: { label: string; on: boolean; note: string };
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -325,15 +329,23 @@ export class HddDzSettings extends LitElement {
         v => { const p = shapePatch(v ?? ''); if (p.shape !== n.shape) this._patch(p); }, false)}`;
   }
 
-  /** The Tile settings, shown when no part is selected: the tile's own look and
-   *  width (the design's `tile` block, `hdd-dz-tile`). Not the grid's tile size,
-   *  columns or gap, which are the editor's. */
+  /** The Tile settings, shown when no part is selected: for a design that
+   *  reads fixed entities whether it draws on their device only (`ownOnly`),
+   *  then the tile's own look and width (the design's `tile` block,
+   *  `hdd-dz-tile`). Not the grid's tile size, columns or gap, which are the
+   *  editor's. */
   private _tileSettings(): TemplateResult {
     const t = this.tile ?? {};
     const note = spanNote(t.span, this.columns);
     return html`
       <form class="settings tile-settings" aria-label="Settings for the tile" @submit=${(e: Event) => e.preventDefault()}>
         <h4>Tile</h4>
+        ${this.ownOnly ? html`
+          <label class="own-only"><input id="dz-set-own-only" type="checkbox" .checked=${live(this.ownOnly.on)}
+            aria-describedby="dz-set-own-note"
+            @change=${(e: Event) => this.dispatchEvent(new CustomEvent('hdd-dz-own', {
+              detail: { on: (e.target as HTMLInputElement).checked }, bubbles: true, composed: true }))}><span>${this.ownOnly.label}</span></label>
+          <p class="note own-note" id="dz-set-own-note">${this.ownOnly.note}</p>` : nothing}
         ${this._colour('tile-background', 'Background', t.background, (value, draft) => this._tilePatch({ background: value }, draft))}
         ${this._colour('tile-accent', 'Accent', t.accent, (value, draft) => this._tilePatch({ accent: value }, draft))}
         ${TILE_FIELDS.map(f => html`

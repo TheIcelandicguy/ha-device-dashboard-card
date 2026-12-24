@@ -183,6 +183,20 @@ function fakeFleet() {
     user: { is_admin: true, name: 'x' } };
 }
 
+/** The fake fleet and a PC holding sixteen sensors and nothing a role reads
+ *  (no switch, brightness or power): what a sensors block on a canvas is for. */
+const PC_SENSORS = 16;
+function pcFleet() {
+  const f = fakeFleet();
+  f.devices.pc = { ...dev('pc', 'Borðtölva', 'Shelly Plus H&T', 'stofa', 40), connections: [], identifiers: [['shelly', 'pc']] };
+  for (let i = 0; i < PC_SENSORS; i++) {
+    const id = `sensor.bordtolva_diskur_${i}`;
+    f.states[id] = { ...st(String(10 + i), { unit_of_measurement: '%', friendly_name: `Borðtölva Diskur ${i}` }), entity_id: id };
+    f.entities[id] = { entity_id: id, device_id: 'pc', platform: 'shelly' };
+  }
+  return f;
+}
+
 /** One state push: a relay flips, a light dims, a cover moves, a sensor ticks. */
 const PUSH = {
   'switch.eldhus_relay_switch_0': { state: 'off' },
@@ -1248,6 +1262,101 @@ async function runOn(b, port) {
     (await calls(pA)).length === 0 && !(await J(pA, `window.__card._detailDevice`)) && !(await J(pA, `!!window.__card.shadowRoot.querySelector('.ds-sheet')`)));
   await pA.close();
 
+  // own_only: a design reading one device's own sensors, used card-wide over the
+  // whole fleet, draws on that device only; every other tile is the normal tile.
+  const OWN = { name: 'Rakamælir', own_only: true, root: { type: 'column', style: { gap: 4 }, children: [
+    { type: 'text', source: 'name' },
+    { type: 'value', entity: 'sensor.badherbergi_ht_temperature' },
+    { type: 'value', entity: 'sensor.badherbergi_ht_humidity' }] } };
+  const OWN_BASE = { type: 'custom:ha-device-dashboard', show_rooms: false };
+  const tilesBut = (p, name) => J(p, `[...window.__card.shadowRoot.querySelectorAll('.tile')].filter(t => !t.textContent.includes(${JSON.stringify(name)})).map(t => t.outerHTML)`);
+  const pOwn = await mount({ ...OWN_BASE, design: 'own', designs: { own: OWN } });
+  await againstBaseline(pOwn, 'own-only');
+  const ownInfo = await J(pOwn, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { designed: d.map(t => t.querySelector('[data-d]')?.dataset.d ?? null), tiles: window.__card.shadowRoot.querySelectorAll('.tile').length,
+      text: d[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null }; })()`);
+  const ownOthers = await tilesBut(pOwn, 'H&T');
+  await pOwn.close();
+  const pPlain = await mount(OWN_BASE);
+  const plainOthers = await tilesBut(pPlain, 'H&T');
+  await pPlain.close();
+  check('own_only at the card rung: only the H&T, whose sensors it reads, draws it',
+    JSON.stringify(ownInfo.designed) === '["ht"]' && ownInfo.tiles > 5 && /21\.4/.test(ownInfo.text ?? ''), JSON.stringify(ownInfo));
+  check(`own_only: every other tile (${ownOthers.length}) is the normal tile, identical to the same fleet with no design`,
+    ownOthers.length === ownInfo.tiles - 1 && JSON.stringify(ownOthers) === JSON.stringify(plainOthers),
+    `${ownOthers.findIndex((h, i) => h !== plainOthers[i])} of ${ownOthers.length} vs ${plainOthers.length}`);
+  // The same design without the key draws everywhere: what own_only stops.
+  const { own_only: _o, ...LOOSE } = OWN;
+  const pLoose = await mount({ ...OWN_BASE, design: 'own', designs: { own: LOOSE } });
+  const loose = await J(pLoose, `window.__card.shadowRoot.querySelectorAll('.tile--designed').length`);
+  await pLoose.close();
+  check('…without own_only the same design draws on every tile, each showing the H&T\'s readings', loose === ownInfo.tiles, String(loose));
+  // own_only: false is the designer's "show these readings everywhere": drawn on
+  // every tile, the non-owners included.
+  const pFalse = await mount({ ...OWN_BASE, design: 'own', designs: { own: { ...OWN, own_only: false } } });
+  const falseInfo = await J(pFalse, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { n: d.length, relay: d.find(t => t.querySelector('[data-d="pm1"]'))?.textContent.includes('21.4') ?? false }; })()`);
+  await pFalse.close();
+  check('own_only: false draws on every tile, a relay that is not the owner showing the H&T\'s reading',
+    falseInfo.n === ownInfo.tiles && falseInfo.relay, JSON.stringify(falseInfo));
+  // The owner with one of the named sensors hidden (not in its entity list, still
+  // in the registry on the H&T) keeps the design; the others still skip it.
+  const pHid = await mount({ ...OWN_BASE, design: 'own', designs: { own: OWN } }, '/fake-hidden.json');
+  const hid = await J(pHid, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { designed: d.map(t => t.querySelector('[data-d]')?.dataset.d ?? null),
+      listed: window.__card._cachedDevices?.find?.(x => x.device_id === 'ht')?.entities.some(e => e.entity_id === 'sensor.badherbergi_ht_humidity') ?? null,
+      text: d[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null }; })()`);
+  await pHid.close();
+  check('own_only: the owner with one named sensor hidden in the registry still draws the design (both readings), and only the owner',
+    JSON.stringify(hid.designed) === '["ht"]' && /21\.4/.test(hid.text ?? '') && /48/.test(hid.text ?? '') && hid.listed === false, JSON.stringify(hid));
+  // A tied design first, a role design after it: the others fall through to the second.
+  const pFall = await mount({ ...OWN_BASE, design: ['own', 'main'], designs: { own: OWN, main: MAIN } });
+  const fall = await J(pFall, `(() => { const t = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { ht: t.find(x => x.textContent.includes('H&T'))?.textContent.includes('21.4') ?? null, pm1: !!t.find(x => x.textContent.includes('Eldhús relay')),
+      leaked: t.filter(x => !x.textContent.includes('H&T') && x.textContent.includes('21.4')).length }; })()`);
+  await pFall.close();
+  check('own_only first, a role design second: the H&T draws the first, a relay the second, no tile shows the H&T\'s readings',
+    fall.ht === true && fall.pm1 && fall.leaked === 0, JSON.stringify(fall));
+
+  // A sensors block on a canvas ("Add several…": a Column of rows, 12 wide and two
+  // cells high a row) under the name, rows 2–5 left empty, on the PC alone. Its
+  // last row must end inside its box and inside the tile.
+  const rowsBlock = { type: 'column', style: { gap: 4 }, children: Array.from({ length: PC_SENSORS }, (_, i) => ({
+    type: 'row', style: { align: 'center', gap: 8 },
+    children: [{ type: 'badge', text: `Diskur ${i}`, style: { grow: 1 } }, { type: 'value', entity: `sensor.bordtolva_diskur_${i}` }] })) };
+  const PC_CANVAS = { name: 'Diskar', own_only: true, root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
+    { ...rowsBlock, at: at(1, 6, 12, PC_SENSORS * 2) }] } };
+  const rowsAt = async (width) => {
+    const pr = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, columns: 1, devices: ['pc'], design: 'd', designs: { d: PC_CANVAS } }, '/fake-pc.json');
+    for (let k = 0; k < 4; k++) {   // the host's width, so the tile is that wide
+      const [tw, hw] = await J(pr, `[window.__card.shadowRoot.querySelector('.tile').getBoundingClientRect().width, document.getElementById('host').getBoundingClientRect().width]`);
+      if (Math.abs(tw - width) < 0.5) break;
+      await pr.evaluate(`(document.getElementById('host').style.width = '${hw - 20 + width - tw}px', window.__card.updateComplete.then(() => 1))`);
+      await sleep(150);
+    }
+    const m = await J(pr, `(() => { const t = window.__card.shadowRoot.querySelector('.tile'); const box = t.querySelector('.dz-cv-box');
+      const rows = [...(box?.querySelectorAll(':scope > .dz-column > .dz-row') ?? [])].map(r => r.getBoundingClientRect().bottom);
+      const tb = t.getBoundingClientRect(), bb = box?.getBoundingClientRect();
+      return { tile: Math.round(tb.width), designed: t.classList.contains('tile--designed'), rows: rows.length,
+        inside: rows.filter(b => b <= Math.min(bb.bottom, tb.bottom) + 0.5).length,
+        last: Math.round(rows.at(-1) * 10) / 10, box: bb && Math.round(bb.bottom * 10) / 10, tileBottom: Math.round(tb.bottom * 10) / 10 }; })()`);
+    await pr.close();
+    return m;
+  };
+  const r340 = await rowsAt(340);
+  check('sensors block on a canvas, 340 px tile: all 16 rows drawn, the last row\'s bottom inside its box and the tile',
+    r340.designed && r340.tile === 340 && r340.rows === PC_SENSORS && r340.inside === PC_SENSORS, JSON.stringify(r340));
+  // How many rows fit is not a check: at 150 px a cell is about 10 px, so the box
+  // (32 cells) is shorter than the 16 rows drawn at their own size, and
+  // .dz-cv-box clips the rest. Said with its numbers until the box is sized to
+  // its rows. That the tile is designed and its block holds all 16 rows is.
+  const r150 = await rowsAt(150);
+  check('sensors block on a canvas, 150 px tile: drawn as the design, its box holding all 16 rows (how many fit is the NOTE below)',
+    r150.designed && r150.rows === PC_SENSORS && r150.box !== undefined, JSON.stringify(r150));
+  console.log(`NOTE sensors block on a canvas, 150 px tile: ${r150.inside} of ${r150.rows} rows inside the box `
+    + `(last row ends at ${r150.last}, the box at ${r150.box}, the tile at ${r150.tileBottom}); not checked`);
+
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
   const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),
@@ -1270,6 +1379,11 @@ const fleet = fakeFleet();
 const srv = await serve(PORT, {
   '/fake.json': JSON.stringify(fleet),
   '/fake-is.json': JSON.stringify({ ...fleet, language: 'is', locale: { ...fleet.locale, language: 'is' } }),
+  '/fake-pc.json': JSON.stringify(pcFleet()),
+  // The H&T's humidity sensor hidden in the registry: discovery leaves it out
+  // of the device's entities, the registry still says whose it is.
+  '/fake-hidden.json': JSON.stringify({ ...fleet, entities: { ...fleet.entities,
+    'sensor.badherbergi_ht_humidity': { ...fleet.entities['sensor.badherbergi_ht_humidity'], hidden: true } } }),
   ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
 });
 const browser = await launch(9251);

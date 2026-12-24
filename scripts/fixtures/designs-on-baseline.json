@@ -1598,5 +1598,32 @@
    "html": "<!--?lit$358889980$--><div class=\"dz-error\" role=\"alert\"><div class=\"dz-error-name\"><!--?lit$358889980$-->Úti relay</div><strong><!--?lit$358889980$-->cv_bad</strong>\n    <!--?lit$358889980$--><!----><div><!--?lit$358889980$-->root.children[1].at: <!--?lit$358889980$-->shares a cell with root.children[0]; two parts on a canvas cannot overlap</div><!----><!----><div><!--?lit$358889980$-->root.children[2].at.x: <!--?lit$358889980$-->x must be a whole number from 1 to 12</div><!---->\n    <!--?lit$358889980$--></div>",
    "rects": []
   }
+ },
+ "own-only": {
+  "ht": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"ht\"><!--?lit$358889980$--><div class=\"dz-column dz-box\" style=\"gap:4px;\" data-p=\"root\"><!--?lit$358889980$--><!----><span class=\"dz-text dz-text\" style=\"\" data-p=\"root.children.0\"><!--?lit$358889980$-->Baðherbergi H&amp;T</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1\"><!--?lit$358889980$-->21.4 °C</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.2\"><!--?lit$358889980$-->48 %</span><!----></div></div>",
+   "rects": [
+    [
+     "root",
+     350.7,
+     71
+    ],
+    [
+     "root.children.0",
+     350.7,
+     21
+    ],
+    [
+     "root.children.1",
+     350.7,
+     21
+    ],
+    [
+     "root.children.2",
+     350.7,
+     21
+    ]
+   ]
+  }
  }
 }
