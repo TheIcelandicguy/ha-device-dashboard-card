@@ -145,6 +145,7 @@ const SAFE_SHOT = opt('--safe-shot');
 const SENSORS_SHOT = opt('--sensors-shot');
 const TWINS_SHOT = opt('--twins-shot');
 const SENSOR_ROWS_SHOT = opt('--sensor-rows-shot');
+const USEON_SHOT = opt('--useon-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
@@ -5116,6 +5117,10 @@ try {
   check('Use on: the same sentence above its list, Borðtölva the first device, nothing disabled',
     !!uo && uo.tied === 'This design reads Borðtölva\'s own sensors, so it fits that device only.' && uo.before && uo.first === 'device:pc'
     && /^Borðtölva/.test(uo.firstText ?? '') && uo.disabled === 0 && uo.boxes > 2, JSON.stringify(uo));
+  if (USEON_SHOT) {
+    await su.mouse.move(2, 790, false); await su.evaluate(`${D}._toast = undefined`); await sleep(200);
+    const f = USEON_SHOT.replace('{v}', ''); await su.shot(f); console.log(`(Use on screenshot saved to ${f})`);
+  }
   await su.evaluate(`${R}.querySelector('.useon .check[data-key="device:pc"] input').click()`);
   await su.evaluate(settle);
   const used = await lastConfig(su);
@@ -5134,6 +5139,60 @@ try {
   check('nothing on this page made a service call', (await actuations(su)).length === 0);
   check('no uncaught exception on the page', su.errors.length === 0, JSON.stringify(su.errors));
   await su.close();
+
+  section('sensors: own_only follows the fixed entities — opened untouched, written by Save, sent by Update, said under Use on');
+  const so = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  await openDesigner(so);
+  await click(so, R, '.dash .row[data-id="tolvan"] .open');
+  await sleep(400); await so.evaluate(settle);
+  const ownState = () => so.evaluate(`({ own: ${D}._history.current().own_only ?? null, dirty: ${D}._dirty(), unsaved: [...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved'),
+    stored: (window.__userData.ha_device_dashboard_designs?.designs ?? []).find(d => d.id === 'tolvan')?.design?.own_only ?? null,
+    update: !!${R}.querySelector('.update'), undo: !${R}.querySelector('.undo')?.disabled })`);
+  const o0 = await ownState();
+  check('a design saved before own_only opens as it was: no key, not unsaved, Undo off, its copy stored without it',
+    o0.own === null && !o0.dirty && !o0.unsaved && !o0.undo && o0.stored === null && !o0.update, JSON.stringify(o0));
+  await click(so, R, '.useon-btn');
+  check('…Use on, with the published copy unmarked, has the tied sentence and not the line about other devices',
+    !!(await text(so, R, '.useon-tied')) && (await text(so, R, '.useon-own')) === null);
+  await click(so, R, '.useon .done');
+  await click(so, R, 'header .save');
+  await sleep(300); await so.evaluate(settle);
+  const o1 = await ownState();
+  check('Save with no other edit writes own_only: true (the copy and the open design), and leaves it saved, no undo step',
+    o1.own === true && o1.stored === true && !o1.dirty && !o1.unsaved && !o1.undo, JSON.stringify(o1));
+  check('…the dashboard\'s copy now differs: Update published copy is offered', o1.update, JSON.stringify(o1));
+  await click(so, R, '.update');
+  await sleep(300); await so.evaluate(settle);
+  const sent = await lastConfig(so);
+  check('Update published copy sends the design with own_only: true, nothing else changed in it',
+    sent?.designs?.tolvan?.own_only === true && JSON.stringify({ ...sent.designs.tolvan, own_only: undefined }) === JSON.stringify({ ...TOLVA, own_only: undefined }),
+    JSON.stringify(sent?.designs?.tolvan ?? null));
+  await click(so, R, '.useon-btn');
+  const own = await so.evaluate(`(() => { const u = ${R}.querySelector('.useon'); const t = u?.querySelector('.useon-tied'), o = u?.querySelector('.useon-own');
+    return { own: o?.textContent.trim() ?? null, after: !!t && t.nextElementSibling === o }; })()`);
+  check('Use on: under the tied sentence, "On other devices the card draws their normal tile."',
+    own.own === 'On other devices the card draws their normal tile.' && own.after, JSON.stringify(own));
+  if (USEON_SHOT) {
+    await so.mouse.move(2, 790, false); await so.evaluate(`${D}._toast = undefined`); await sleep(200);
+    const f = USEON_SHOT.replace('{v}', '-own'); await so.shot(f); console.log(`(Use on screenshot saved to ${f})`);
+  }
+  await click(so, R, '.useon .done');
+  await pickDevice(so, 'srv');
+  const benchSrv = await so.evaluate(`({ drawn: ${BCARD}.shadowRoot.querySelectorAll('.tile.tile--designed').length, own: ${BCARD}._config.designs.__draft.own_only ?? null })`);
+  check('the workbench on another device still draws the draft (own_only is not sent to its card)',
+    benchSrv.drawn === 1 && benchSrv.own === null, JSON.stringify(benchSrv));
+  const srvPart = `${WR}.querySelector('[data-part="sensor:sensor.netthjonn_maeling_01"]')`;
+  await so.clickAt(await centre(so, srvPart));
+  await so.evaluate(settle);
+  const o2 = await ownState();
+  check('adding the server\'s sensor (two owners) removes own_only in the same edit', o2.own === null && o2.dirty && o2.undo, JSON.stringify(o2));
+  await click(so, R, '.undo');
+  const o3 = await ownState();
+  check('…one Undo brings back the design with own_only: true and nothing of the server\'s',
+    o3.own === true && !JSON.stringify(await so.evaluate(`${D}._history.current()`)).includes('netthjonn'), JSON.stringify(o3));
+  check('nothing on this page made a service call', (await actuations(so)).length === 0);
+  check('no uncaught exception on the page', so.errors.length === 0, JSON.stringify(so.errors));
+  await so.close();
 
   section('sensors: who a design is tied to — two devices, one not on this card, one of another kind, a relay\'s own switch, a bar');
   const sx = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);

@@ -1252,6 +1252,11 @@ export interface TileDesign {
   name?: string;
   /** Device types this design is offered for; absent or empty means all. */
   applies_to?: DeviceProfile[];
+  /** Draw only on a device that owns every entity the design names (its parts'
+   *  `entity`); on any other it is skipped like a type `applies_to` leaves out.
+   *  Absent or false: drawn wherever it is picked. The designer sets it on a
+   *  design whose fixed entities all belong to one device. */
+  own_only?: boolean;
   root: DesignNode;
   states?: DesignState[];
   /** The tile's own look and width. */

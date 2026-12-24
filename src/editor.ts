@@ -6661,6 +6661,7 @@ export class HADeviceDashboardEditor extends LitElement {
           const d = devs.find(x => x.device_id === id);
           return d ? this._deviceProfile(d) : undefined;
         },
+        entitiesOf: (id) => devs.find(x => x.device_id === id)?.entities,
       }));
     }
 

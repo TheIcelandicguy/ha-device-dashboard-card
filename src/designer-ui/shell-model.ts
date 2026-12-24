@@ -253,6 +253,10 @@ export function publishLabel(status: 'unpublished' | 'same' | 'differs', short =
 /** The note under "Use on": its ticks change the card config like a publish. */
 export const USE_ON_NOTE = 'Press Save in the card editor to keep these.';
 
+/** Under Use on's tied sentence, for a published design marked `own_only`: the
+ *  card skips it on every device but its owner, whatever rung it is used on. */
+export const USE_ON_OWN_ONLY = 'On other devices the card draws their normal tile.';
+
 /** The line under each list heading. */
 export const MINE_NOTE = 'Private to you. A dashboard does not use these until you publish.';
 export const DASH_NOTE = "Saved in this card's settings. These can be used on tiles.";

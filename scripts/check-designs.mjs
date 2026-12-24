@@ -1248,6 +1248,44 @@ async function runOn(b, port) {
     (await calls(pA)).length === 0 && !(await J(pA, `window.__card._detailDevice`)) && !(await J(pA, `!!window.__card.shadowRoot.querySelector('.ds-sheet')`)));
   await pA.close();
 
+  // own_only: a design reading one device's own sensors, used card-wide over the
+  // whole fleet, draws on that device only; every other tile is the normal tile.
+  const OWN = { name: 'Rakamælir', own_only: true, root: { type: 'column', style: { gap: 4 }, children: [
+    { type: 'text', source: 'name' },
+    { type: 'value', entity: 'sensor.badherbergi_ht_temperature' },
+    { type: 'value', entity: 'sensor.badherbergi_ht_humidity' }] } };
+  const OWN_BASE = { type: 'custom:ha-device-dashboard', show_rooms: false };
+  const tilesBut = (p, name) => J(p, `[...window.__card.shadowRoot.querySelectorAll('.tile')].filter(t => !t.textContent.includes(${JSON.stringify(name)})).map(t => t.outerHTML)`);
+  const pOwn = await mount({ ...OWN_BASE, design: 'own', designs: { own: OWN } });
+  await againstBaseline(pOwn, 'own-only');
+  const ownInfo = await J(pOwn, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { designed: d.map(t => t.querySelector('[data-d]')?.dataset.d ?? null), tiles: window.__card.shadowRoot.querySelectorAll('.tile').length,
+      text: d[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null }; })()`);
+  const ownOthers = await tilesBut(pOwn, 'H&T');
+  await pOwn.close();
+  const pPlain = await mount(OWN_BASE);
+  const plainOthers = await tilesBut(pPlain, 'H&T');
+  await pPlain.close();
+  check('own_only at the card rung: only the H&T, whose sensors it reads, draws it',
+    JSON.stringify(ownInfo.designed) === '["ht"]' && ownInfo.tiles > 5 && /21\.4/.test(ownInfo.text ?? ''), JSON.stringify(ownInfo));
+  check(`own_only: every other tile (${ownOthers.length}) is the normal tile, identical to the same fleet with no design`,
+    ownOthers.length === ownInfo.tiles - 1 && JSON.stringify(ownOthers) === JSON.stringify(plainOthers),
+    `${ownOthers.findIndex((h, i) => h !== plainOthers[i])} of ${ownOthers.length} vs ${plainOthers.length}`);
+  // The same design without the key draws everywhere: what own_only stops.
+  const { own_only: _o, ...LOOSE } = OWN;
+  const pLoose = await mount({ ...OWN_BASE, design: 'own', designs: { own: LOOSE } });
+  const loose = await J(pLoose, `window.__card.shadowRoot.querySelectorAll('.tile--designed').length`);
+  await pLoose.close();
+  check('…without own_only the same design draws on every tile, each showing the H&T\'s readings', loose === ownInfo.tiles, String(loose));
+  // A tied design first, a role design after it: the others fall through to the second.
+  const pFall = await mount({ ...OWN_BASE, design: ['own', 'main'], designs: { own: OWN, main: MAIN } });
+  const fall = await J(pFall, `(() => { const t = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { ht: t.find(x => x.textContent.includes('H&T'))?.textContent.includes('21.4') ?? null, pm1: !!t.find(x => x.textContent.includes('Eldhús relay')),
+      leaked: t.filter(x => !x.textContent.includes('H&T') && x.textContent.includes('21.4')).length }; })()`);
+  await pFall.close();
+  check('own_only first, a role design second: the H&T draws the first, a relay the second, no tile shows the H&T\'s readings',
+    fall.ht === true && fall.pm1 && fall.leaked === 0, JSON.stringify(fall));
+
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
   const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),

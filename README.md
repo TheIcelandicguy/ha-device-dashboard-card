@@ -1127,6 +1127,7 @@ designs:
   power_rows:
     name: Power per channel          # optional; the picker shows it
     applies_to: [relay, plug]        # optional; leave out (or empty) for every device type
+    # own_only: true                 # optional; draw only on the device that owns every `entity` named
     root:
       type: column
       children:
@@ -1160,7 +1161,8 @@ area_styles:
 
 A tile tries the designs most specific layer first, and each list in its own
 order, and draws the **first one that fits it**. A design that does not fit — its
-`applies_to` leaves the device's type out, or it binds nothing on that device — is
+`applies_to` leaves the device's type out, it has `own_only: true` and names an
+`entity` that device does not own, or it binds nothing on that device — is
 skipped and the lookup goes on outward, as is an id that is not under `designs`.
 `none` stops the lookup where it stands: ids before it in the same list are still
 tried, nothing after it or further out is. With nothing left the tile draws

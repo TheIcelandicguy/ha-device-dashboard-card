@@ -5,6 +5,26 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### A design tied to one device draws on that device only
+
+A design reading one device's own sensors could be used on a room or a type
+through **Use on**, and then every tile there drew that device's readings under
+its own name: a printer, a bridge and a remote each showing a PC's disks. A
+design now has an optional `own_only`. When it is `true` the card draws the
+design only on a device that owns every `entity` the design names; on any other
+the design is skipped as one whose `applies_to` leaves the type out is — the next
+design in the lookup is tried, else the normal tile. A borrowed `extra_sensors`
+reading does not count as owned. Absent or `false`, nothing changes: a design
+written to show one entity everywhere still does. The designer sets `own_only:
+true` in the same edit that leaves every fixed entity with one owner (a sensor
+added, Add several…, a Reads change) and removes it when they span devices, have
+no owner here, or are gone. A design saved before this opens as it was, not
+unsaved; its next edit, Save or Publish writes the key, and Use on adds "On other
+devices the card draws their normal tile." under its tied sentence once the
+published copy has it. The workbench still draws the draft on whichever device
+is chosen. The editor's Conflicts list names a device that picks such a
+design without owning its entities, since that tile always draws normally.
+
 ### Several of a device's sensors at once, as rows
 
 A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no

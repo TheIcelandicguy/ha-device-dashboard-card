@@ -76,7 +76,7 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
 };
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
 const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
-const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, root: true, states: true, tile: true };
+const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, own_only: true, root: true, states: true, tile: true };
 const TILE_KEY_SET: Record<keyof DesignTile, true> = {
   background: true, accent: true, radius: true, padding: true, min_height: true, span: true,
 };
@@ -338,6 +338,8 @@ export function validateDesign(raw: unknown):
         }
       }
     }
+
+    if (raw.own_only !== undefined && typeof raw.own_only !== 'boolean') err('own_only', 'own_only must be true or false');
 
     if (raw.tile !== undefined) {
       const t = raw.tile;

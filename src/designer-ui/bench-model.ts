@@ -959,6 +959,28 @@ export function designOwner<D extends HADevice>(design: TileDesign | undefined, 
   return tieOf(design, devices).owner;
 }
 
+/** The design with `own_only` as its fixed entities say: `true` when it names at
+ *  least one and every one belongs to one device (`DesignTie.owner`), removed
+ *  otherwise — none, two owners, or one no device here holds. The same object
+ *  when nothing changes, so a caller can tell "no edit" by identity. */
+export function withOwnOnly<D>(design: TileDesign, tie: DesignTie<D>): TileDesign {
+  const want = tie.owner !== undefined && tie.ids.length > 0;
+  if (want) return design.own_only === true ? design : { ...design, own_only: true };
+  if (!('own_only' in design)) return design;
+  const { own_only: _drop, ...rest } = design;
+  return rest as TileDesign;
+}
+
+/** True when `b` is `a` with only `own_only` set, changed or removed — the
+ *  shallow copy `withOwnOnly` makes, every other field the same object. What
+ *  the workbench reads as its own edit handed back. */
+export function sameApartFromOwnOnly(a: TileDesign | undefined, b: TileDesign | undefined): boolean {
+  if (!a || !b || a === b) return a === b && !!a;
+  const keys = (d: TileDesign) => Object.keys(d).filter(k => k !== 'own_only');
+  const ka = keys(a), kb = keys(b);
+  return ka.length === kb.length && ka.every(k => (a as unknown as Record<string, unknown>)[k] === (b as unknown as Record<string, unknown>)[k]);
+}
+
 /** "X", "X and Y", "X, Y and others". */
 function ownerList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
@@ -1080,7 +1102,12 @@ const DROPPED: ReadonlyArray<string> = [
  * device's only design. Never written back anywhere.
  */
 export function benchConfig(config: Config | undefined, deviceId: string, design: TileDesign): Config {
-  const c = narrowed(config, [deviceId], design);
+  // The workbench draws the draft on whichever device is chosen, its owner or
+  // not (the tile's notes say whose sensors it reads), so `own_only` is not
+  // sent to its card: there it would draw the normal tile instead.
+  let drawn = design;
+  if ('own_only' in design) { const { own_only: _o, ...rest } = design; drawn = rest as TileDesign; }
+  const c = narrowed(config, [deviceId], drawn);
   const styles = objectOr(c.device_styles);
   return {
     ...c,

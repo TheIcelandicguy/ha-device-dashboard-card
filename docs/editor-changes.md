@@ -11,6 +11,27 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: a tied design draws on its device only
+
+From `npm run check:designer` (`--useon-shot <name{v}.png>`): the dashboard
+design *Tölvan*, which reads a sensor of the invented PC *Borðtölva*, opened
+from the list with **Use on** open, at 1280 × 800. The before is the bundle
+before the change; the after is the same design after Save and Update published
+copy (`-own`), which write `own_only: true`.
+
+**What to look at:**
+
+- **Use on**, under the tied sentence ("This design reads Borðtölva's own
+  sensors, so it fits that device only."): a new line, "On other devices the
+  card draws their normal tile." Every rung is still listed and nothing is
+  disabled; the list moves down by that one line.
+- Nothing else in the editor changes: the line under the workbench tile and
+  Preview's captions are as they were.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: Use on with the tied sentence above Card](images/editor/unreleased-designer-own-only-useon-before.png) | ![After: the same, with "On other devices the card draws their normal tile." under it](images/editor/unreleased-designer-own-only-useon-after.png) |
+
 ## Unreleased — the tile designer: several sensors at once, as rows
 
 From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new

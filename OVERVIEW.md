@@ -1171,8 +1171,14 @@ not on this card is said in Preview too. `foreignSensorNote` names the parts
 reading another device's entities when the workbench shows a different device. The outline
 and the announcements name those parts by their reading (`entityNames`, passed
 to `nodeLabel`), a device's own sensor by `sensorLabels` as Parts does, so twins
-read apart there too. The card is unchanged: it already drew such a part, with that
-entity's reading, on whatever tile it met.
+read apart there too. The card drew such a part, with that entity's reading, on
+whatever tile it met, which put one PC's disks on a printer's tile once the design
+was used on a room. So the designer marks a design whose fixed entities all
+belong to one device `own_only: true` (`withOwnOnly`, in the edit that makes it
+so, and at Save and Publish for a design saved before the key), and the card
+skips such a design on any device that does not own every entity it names
+(`excludedByOwnOnly`, asked with `applies_to` before roles), trying the next
+candidate or drawing the normal tile. Without the key the card is as it was.
 
 A wall of bare numbers is what one-at-a-time gives a PC with sixteen disks, so
 with two or more listed the section starts with **Add several…**: a native modal

@@ -55,9 +55,9 @@ import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas } from './palette';
-import { tieOf, tiedNote, type DesignTie } from './bench-model';
+import { tieOf, tiedNote, withOwnOnly, type DesignTie } from './bench-model';
 import {
-  BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
+  BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
@@ -569,17 +569,40 @@ export class HddDesigner extends LitElement {
 
   /** One edit from the workbench (or the name field). An edit that changes
    *  nothing is not an undo step; one that breaks a valid design is refused. */
-  private _applyEdit(next: TileDesign): void {
+  private _applyEdit(edit: TileDesign): void {
     const h = this._history;
     if (!h) return;
     const cur = h.current();
-    if (next === cur || JSON.stringify(next) === JSON.stringify(cur)) return;
+    if (edit === cur) return;
+    // `own_only` follows the fixed entities in the same step: set while they all
+    // belong to one device, gone otherwise (`withOwnOnly`). Compared with the
+    // current design under the same rule, so a design saved before the key
+    // existed gains it with its next real edit and no edit of its own.
+    const next = this._ownOnly(edit);
+    if (JSON.stringify(next) === JSON.stringify(this._ownOnly(cur))) return;
     if ('errors' in validateDesign(next) && !('errors' in validateDesign(cur))) {
       this._say('That change would make the design invalid, so it was not made.', true);
       return;
     }
     h.push(next);
     this._rev++;
+  }
+
+  /** Before a Save or a Publish: a design opened without the `own_only` its
+   *  fixed entities call for (saved before the key existed) gets it in place,
+   *  with no undo step, so what is written carries it. Opening alone changes
+   *  nothing, so an untouched design never reads as unsaved. */
+  private _settleOwnOnly(): void {
+    const h = this._history;
+    if (!h) return;
+    const cur = h.current();
+    const next = this._ownOnly(cur);
+    if (next !== cur) { h.replace(next); this._rev++; }
+  }
+
+  /** The design with `own_only` as its fixed entities' owner says (`withOwnOnly`). */
+  private _ownOnly(design: TileDesign): TileDesign {
+    return withOwnOnly(design, tieOf(design, this._fc.devices(this.hass, this._cfg ?? ({} as Config))));
   }
 
   private _onWorkbenchEdit = (e: Event): void => {
@@ -626,6 +649,7 @@ export class HddDesigner extends LitElement {
     this._commitNameDraft();
     const h = this._history, id = this._id;
     if (!h || !id) return undefined;
+    this._settleOwnOnly();
     const design = h.current();
     this._busy = true;
     try {
@@ -682,6 +706,7 @@ export class HddDesigner extends LitElement {
   private async _publish(fromButton = false): Promise<void> {
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
+    this._settleOwnOnly();
     const design = this._design, own = this._id;
     if (!design || !own) return;
     const cfg0 = this._cfg ?? ({} as Config);
@@ -1173,10 +1198,15 @@ export class HddDesigner extends LitElement {
     // that device listed first (one owner only). Nothing else is taken away.
     const tie = this._tie();
     const tied = tiedNote(tie);
+    // What the card does with the published copy: only one marked `own_only`
+    // is skipped on other devices, so only then is that said.
+    const published = (this._cfg?.designs ?? {})[id] as { own_only?: unknown } | undefined;
+    const ownOnly = !!tie.owner && published?.own_only === true;
     const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, tie.owner?.device_id);
     return html`
         <div class="useon" id="dz-useon" role="group" aria-label="Use on">
           ${tied ? html`<p class="note useon-tied">${tied}</p>` : nothing}
+          ${tied && ownOnly ? html`<p class="note useon-own">${USE_ON_OWN_ONLY}</p>` : nothing}
           <h4>Card</h4>
           ${box(ch.everywhere)}
           <p class="note">Every device of the kinds this design is for.</p>

@@ -325,6 +325,40 @@ export function excludedByAppliesTo(compiled: CompiledDesign, profile: DevicePro
   return !!appliesTo && appliesTo.length > 0 && !appliesTo.includes(profile);
 }
 
+/** Each device's own entity ids (borrowed ones left out), per `entities` list. */
+const ownIds = new WeakMap<readonly HAEntityLike[], { n: number; own: Set<string> }>();
+interface HAEntityLike { entity_id: string; borrowed_from?: string }
+
+/** True when a design marked `own_only` names an entity this device does not
+ *  own (a borrowed `extra_sensors` reading is not its own). Asked with
+ *  `excludedByAppliesTo`, before roles, and skipped the same way: the next
+ *  candidate is tried, else the normal tile. A design without `own_only` (or an
+ *  invalid one whose `own_only` could not be read) is never excluded here. */
+export function excludedByOwnOnly(compiled: CompiledDesign, device: { entities?: readonly HAEntityLike[] }): boolean {
+  const ids = compiled.ownEntities;
+  if (!ids || !ids.length) return false;
+  const list = device.entities ?? [];
+  let hit = ownIds.get(list);
+  // The length too: discovery builds a list by pushing, so a list asked about
+  // while it grows is read again rather than answered from a short copy.
+  if (!hit || hit.n !== list.length) {
+    const own = new Set<string>();
+    for (const e of list) if (!e.borrowed_from) own.add(e.entity_id);
+    hit = { n: list.length, own };
+    ownIds.set(list, hit);
+  }
+  for (const id of ids) if (!hit.own.has(id)) return true;
+  return false;
+}
+
+/** The two skips the card asks before resolving roles: `applies_to` leaves
+ *  the type out, or `own_only` names an entity the device does not own. True
+ *  means try the next candidate; an invalid design answers from what it could
+ *  still read, so it skips the same way. */
+export function skippedBeforeRoles(compiled: CompiledDesign, profile: DeviceProfile, device: { entities?: readonly HAEntityLike[] }): boolean {
+  return excludedByAppliesTo(compiled, profile) || excludedByOwnOnly(compiled, device);
+}
+
 /** True when the design should not be used for this device and the normal tile
  *  drawn. An invalid design is NOT a fallback: the caller draws an error tile. */
 export function shouldFallBack(compiled: CompiledDesign, expanded: Expanded, profile: DeviceProfile): boolean {

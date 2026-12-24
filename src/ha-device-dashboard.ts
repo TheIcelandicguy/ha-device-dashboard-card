@@ -53,7 +53,7 @@ import type { ChannelKind, States } from './channels';
 import { compiledFor } from './designer/compile';
 import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
-import { expandDesign, shouldFallBack, excludedByAppliesTo } from './designer/expand';
+import { expandDesign, shouldFallBack, skippedBeforeRoles } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
@@ -3490,7 +3490,8 @@ export class HADeviceDashboard extends LitElement {
   /**
    * The tile drawn from a design, or null to draw the normal tile. Walks
    * `designCandidates` and draws the first that fits: an id that names nothing in
-   * `designs`, or a design whose `applies_to` leaves this type out or that binds
+   * `designs`, a design whose `applies_to` leaves this type out, one marked
+   * `own_only` that names an entity this device does not own, or one that binds
    * nothing here (`shouldFallBack`), is skipped. The first invalid design reached
    * that might apply draws the error tile. No candidate left → normal tile.
    *
@@ -3511,8 +3512,10 @@ export class HADeviceDashboard extends LitElement {
         // Own keys only, so an id such as `constructor` never reaches the prototype.
         if (!Object.prototype.hasOwnProperty.call(designs, id)) continue;
         const compiled = compiledFor(designs[id]);
-        // Before roles and expansion: most of a mixed fleet stops here.
-        if (excludedByAppliesTo(compiled, cin.profile)) continue;
+        // Before roles and expansion: most of a mixed fleet stops here — a type
+        // `applies_to` leaves out, or (`own_only`) a device that does not own
+        // every entity the design names.
+        if (skippedBeforeRoles(compiled, cin.profile, device)) continue;
         if (!compiled.ok) {
           return this._tileShell(device, areaKey, cls, tileStyleObj,
             renderDesignError(id, compiled.errors, device.name), SHELL_TIGHT);

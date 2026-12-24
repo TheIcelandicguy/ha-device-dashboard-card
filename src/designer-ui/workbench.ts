@@ -137,7 +137,7 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
+  addedText, axisOf, benchConfig, sameApartFromOwnOnly, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, removeButton, removedText,
   sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
@@ -473,7 +473,12 @@ export class HddDzWorkbench extends LitElement {
     // another selection mid-drag ends it, and its release then commits nothing.
     if (this._resizing && (changed.has('design') || changed.has('_selected'))) this._endResize();
     // A chosen slot holds only on the design it was chosen on, or its own add's.
-    if (this._slot && changed.has('design') && this._slot.on !== this.design) this._slot = undefined;
+    // The shell may hand an edit back with `own_only` set or removed (`withOwnOnly`):
+    // that is the same edit, so the slot moves onto it.
+    if (this._slot && changed.has('design') && this._slot.on !== this.design) {
+      if (this.design && sameApartFromOwnOnly(this._slot.on, this.design)) this._slot = { ...this._slot, on: this.design };
+      else this._slot = undefined;
+    }
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -540,7 +545,7 @@ export class HddDzWorkbench extends LitElement {
     const picker = this.renderRoot.querySelector<HTMLSelectElement>('#dz-device');
     if (picker && picker.dataset.value && picker.value !== picker.dataset.value) picker.value = picker.dataset.value;
     // Once the shell has handed the edited design back.
-    if (this._focusSelection && this._focusSelection === this.design) {
+    if (this._focusSelection && (this._focusSelection === this.design || sameApartFromOwnOnly(this._focusSelection, this.design))) {
       this._focusSelection = undefined;
       const sel = this._sel ?? 'root';
       const dir = this._focusDir;
