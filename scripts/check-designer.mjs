@@ -5607,34 +5607,63 @@ try {
   await click(sr, R, '.mine .row[data-id="tolvuyfirlit"] .open'); await sleep(300); await sr.evaluate(settle);
   check('…reopened it is the same JSON', JSON.stringify(await design(sr)) === savedR);
 
-  section('sensors: on a canvas the block is 12 wide and two cells high per row, at the first free place');
+  section('sensors: onto a canvas each caption and reading is its own part, a row a sensor, the rows together');
   await click(sr, R, '.back');
   if (await sr.evaluate(`!!${R}.querySelector('.discard')`)) await click(sr, R, '.discard');
   await newPcDesign(sr, 'Tölvurúðunet', 'canvas');
   const c0 = await design(sr);
+  const cst0 = await steps(sr);
   await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
   await sr.evaluate(`(() => { const d = ${DLG}; for (const id of ${JSON.stringify(TICKED)}) d.querySelector('input[value="' + id + '"]').click(); return 1; })()`); await sr.evaluate(settle);
   await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sleep(300); await sr.evaluate(settle);
   const c1 = await design(sr);
-  const top = Math.max(...c0.root.children.map(c => c.at.y + c.at.h)), blk = c1.root.children.at(-1);
-  check('three on the canvas: one Column at column 1 under the starter, 12 wide and 6 high (two cells a row), the rows inside it',
-    c1.root.type === 'canvas' && c1.root.children.length === c0.root.children.length + 1 && JSON.stringify(blk.at) === JSON.stringify({ x: 1, y: top, w: 12, h: 6 })
-    && JSON.stringify({ ...blk, at: undefined }) === JSON.stringify({ ...want3, at: undefined }) && (await text(sr, WR, '.refusal')) === '3 sensors added to the tile', JSON.stringify(blk));
+  const top = Math.max(...c0.root.children.map(c => c.at.y + c.at.h));
+  /** The parts "Add several…" places on a canvas from row `row`: per sensor a Label 8 × 1 at column 1 and its value 4 × 1 at column 9. */
+  const CV_PARTS = (ids, labels, row) => ids.flatMap((e, i) => [{ type: 'badge', text: labels[i], at: { x: 1, y: row + i, w: 8, h: 1 } },
+    { type: 'value', entity: e, at: { x: 9, y: row + i, w: 4, h: 1 } }]);
+  check('three on the canvas: six parts under the starter, per sensor a Label (its name, 8 × 1, column 1) and its value (4 × 1, column 9), one row each; no Column, the starter unchanged',
+    c1.root.type === 'canvas' && JSON.stringify(c1.root.children) === JSON.stringify([...c0.root.children, ...CV_PARTS(TICKED, ['CPU load', 'Disk use', 'Memory use'], top)]),
+    JSON.stringify(c1.root.children.slice(c0.root.children.length)));
+  const firstCap = `root.children.${c0.root.children.length}`;
+  ds = await dlgState(sr);
+  check('…the dialog closed, the first caption selected, "3 sensors added to the tile" said; one undo step',
+    !ds.open && (await sr.evaluate(`${WB}._selected`)) === firstCap && (await text(sr, WR, '.refusal')) === '3 sensors added to the tile' && (await steps(sr)) === cst0 + 1,
+    JSON.stringify({ sel: await sr.evaluate(`${WB}._selected`), said: await text(sr, WR, '.refusal') }));
+  const cvOut = await sr.evaluate(`[...${WR}.querySelectorAll('.outline .node')].map(b => b.textContent.trim()).slice(-6)`);
+  check('…the outline lists them in reading order, each by its name: "CPU load", "CPU load value"…', JSON.stringify(cvOut) === JSON.stringify(['CPU load', 'CPU load value', 'Disk use', 'Disk use value', 'Memory use', 'Memory use value']),
+    JSON.stringify(cvOut));
+  check('…the design fits that device only (own_only follows the edit)', (await text(sr, WR, '.tile-tied')) === 'This design reads Borðtölva\'s own sensors, so it fits that device only.' && c1.own_only === true,
+    JSON.stringify({ tied: await text(sr, WR, '.tile-tied'), own: c1.own_only }));
+  await sr.key('z', 'KeyZ', 90, 2); await sr.evaluate(settle);
+  check('…one Ctrl+Z removes all six', JSON.stringify((await design(sr)).root) === JSON.stringify(c0.root), JSON.stringify((await design(sr)).root));
+  await click(sr, R, '.redo');
   await pickDevice(sr, 'srv');
   await click(sr, WR, '.outline [data-path="root"]');
   const c2 = await design(sr);
+  /** The longest run of rows, 1–48, no part touches: what a block 12 wide can have. */
+  const freeRun = (d) => { const used = new Set(); for (const c of d.root.children) for (let y = c.at.y; y < c.at.y + c.at.h; y++) used.add(y);
+    let best = 0, run = 0; for (let y = 1; y <= 48; y++) { run = used.has(y) ? 0 : run + 1; best = Math.max(best, run); } return best; };
+  const fitNow = Math.min(freeRun(c2), Math.floor((200 - nodes(c2)) / 2));
   await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
   await sr.evaluate(`${DLG}.querySelector('.rows-all').click()`); await sr.evaluate(settle);
   await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
   ds = await dlgState(sr);
-  check('45 more, 90 rows high: taller than the canvas, so refused (never drawn shorter): "At most 24 sensors fit on a canvas as rows. Tick fewer." in the dialog, nothing added',
-    ds.open && ds.why === 'At most 24 sensors fit on a canvas as rows. Tick fewer.' && JSON.stringify(await design(sr)) === JSON.stringify(c2), JSON.stringify(ds));
+  check(`45 more with ${freeRun(c2)} rows free: refused in the dialog, "Only ${fitNow} more sensors fit in this design.", nothing added`,
+    fitNow > 1 && fitNow < 45 && ds.open && ds.why === `Only ${fitNow} more sensors fit in this design.` && JSON.stringify(await design(sr)) === JSON.stringify(c2), JSON.stringify(ds));
   await sr.evaluate(`${DLG}.querySelector('.rows-clear').click()`); await sr.evaluate(settle);
-  await sr.evaluate(`(() => { [...${DLG}.querySelectorAll('.rows-list input')].slice(0, 23).forEach(b => b.click()); return 1; })()`); await sr.evaluate(settle);
+  await sr.evaluate(`(() => { [...${DLG}.querySelectorAll('.rows-list input')].slice(0, ${fitNow}).forEach(b => b.click()); return 1; })()`); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sleep(300); await sr.evaluate(settle);
+  const c3 = await design(sr);
+  const lastAt = c3.root.children.at(-1)?.at;
+  check(`…${fitNow} ticked: added, ${fitNow * 2} parts, the last on row 48, the design drawn with no error tile`,
+    !(await dlgState(sr)).open && c3.root.children.length === c2.root.children.length + fitNow * 2 && lastAt?.y === 48
+    && !(await sr.evaluate(`!!${BCARD}.shadowRoot.querySelector('.dz-error')`)), JSON.stringify({ n: c3.root.children.length, lastAt }));
+  await sr.clickAt(await centre(sr, `${WR}.querySelector('.sensors-several')`)); await sr.evaluate(settle);
+  await sr.evaluate(`${DLG}.querySelector('.rows-list input').click()`); await sr.evaluate(settle);
   await sr.evaluate(`${DLG}.querySelector('.rows-add').click()`); await sr.evaluate(settle);
   ds = await dlgState(sr);
-  check('23 (46 rows high) with rows 1–8 already taken: "No free place that size. Make room or resize a part." in the dialog, nothing added',
-    ds.open && ds.count === '23 selected' && ds.why === 'No free place that size. Make room or resize a part.' && JSON.stringify(await design(sr)) === JSON.stringify(c2), JSON.stringify(ds));
+  check('…then one more, no row left free 12 wide: "No free place that size. Make room or resize a part." in the dialog, nothing added',
+    ds.open && ds.count === '1 selected' && ds.why === 'No free place that size. Make room or resize a part.' && JSON.stringify(await design(sr)) === JSON.stringify(c3), JSON.stringify(ds));
   await sr.evaluate(`${DLG}.querySelector('.rows-cancel').click()`); await sr.evaluate(settle);
 
   section('sensors: a device with one sensor has no "Add several…"');
@@ -5782,28 +5811,43 @@ try {
   check('Tíðni unavailable: the button gone, the dialog closed, focus on Voltage (the section\'s first part), not on the page; nothing added',
     !drop.open && !drop.button && drop.focus === 'sensor:sensor.skrifstofa_2pm_voltage' && JSON.stringify(await design(sw)) === JSON.stringify(r0), JSON.stringify(drop));
 
-  section('sensors: on a canvas the block\'s rows draw inside its box, one under another, on a 280 px tile');
+  section('sensors: on a canvas each caption and reading draws inside its own box at a 280 px tile; into a Column on the canvas it is still the block of rows');
   await click(sw, R, '.back');
   if (await sw.evaluate(`!!${R}.querySelector('.discard')`)) await click(sw, R, '.discard');
   await newPcDesign(sw, 'Tölvurúður', 'canvas');
   const THREE = ['cpu_load', 'disk_use', 'memory_use'].map(i => `sensor.bordtolva_${i}`);
   await click(sw, WR, '.outline [data-path="root"]');
+  const cv0 = await design(sw);
   await addSeveral(sw, THREE);
   const cvD = await design(sw);
-  const bp = `root.children.${cvD.root.children.length - 1}`;
-  check('(the block is on the canvas, 12 × 6)', cvD.root.children.at(-1)?.type === 'column' && cvD.root.children.at(-1).at?.w === 12 && cvD.root.children.at(-1).at?.h === 6, JSON.stringify(cvD.root.children.at(-1)));
+  const n0 = cv0.root.children.length;
+  check('(six parts on the canvas, no Column)', cvD.root.children.length === n0 + 6 && cvD.root.children.slice(n0).every(c => c.type === 'badge' || c.type === 'value'), JSON.stringify(cvD.root.children.slice(n0)));
   await sw.evaluate(`(() => { const t = ${BCARD}.shadowRoot.querySelector('.tile'); t.style.boxSizing = 'border-box'; t.style.width = '280px'; t.style.justifySelf = 'start';
     return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))); })()`);
   await sleep(150);
   const geo = await sw.evaluate(`(() => { const c = ${BCARD}.shadowRoot; const rb = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-    const blk = c.querySelector('[data-p="${bp}"]'); const box = blk?.closest('.dz-cv-item');
-    const rows = [0, 1, 2].map(i => ({ row: rb(c.querySelector('[data-p="${bp}.children.' + i + '"]')), cap: rb(c.querySelector('[data-p="${bp}.children.' + i + '.children.0"]')),
-      val: rb(c.querySelector('[data-p="${bp}.children.' + i + '.children.1"]')), text: c.querySelector('[data-p="${bp}.children.' + i + '.children.1"]')?.textContent.trim() ?? null }));
-    return { tile: c.querySelector('.tile').getBoundingClientRect().width, box: rb(box), rows }; })()`);
+    const tile = c.querySelector('.tile');
+    const parts = Array.from({ length: 6 }, (_, k) => { const el = c.querySelector('[data-p="root.children.' + (${n0} + k) + '"]');
+      return { el: rb(el), box: rb(el?.closest('.dz-cv-item')), text: el?.textContent.trim() ?? null }; });
+    return { tile: tile.getBoundingClientRect().width, tileBox: rb(tile), parts }; })()`);
   const inBox = (r, b) => !!r && !!b && r.l >= b.l - 0.5 && r.r <= b.r + 0.5 && r.t >= b.t - 0.5 && r.b <= b.b + 0.5;
-  check('at a 280 px tile: every row\'s caption and value inside the block\'s 12 × 6 box, each row under the one before (no overlap), all three readings drawn',
-    Math.abs(geo.tile - 280) <= 1 && !!geo.box && geo.rows.every(x => inBox(x.cap, geo.box) && inBox(x.val, geo.box) && inBox(x.row, geo.box))
-    && geo.rows.every((x, i) => i === 0 || x.row.t >= geo.rows[i - 1].row.b - 0.5) && JSON.stringify(geo.rows.map(x => x.text)) === '["17 %","71 %","62 %"]', JSON.stringify(geo));
+  const apart = (a, b) => a.r <= b.l + 0.5 || b.r <= a.l + 0.5 || a.b <= b.t + 0.5 || b.b <= a.t + 0.5;
+  check('at a 280 px tile: every caption and value inside its own box and the tile, no two overlapping, the three names and readings drawn',
+    Math.abs(geo.tile - 280) <= 1 && geo.parts.every(p => inBox(p.el, p.box) && inBox(p.box, geo.tileBox))
+    && geo.parts.every((p, i) => geo.parts.every((q, j) => i === j || apart(p.el, q.el)))
+    && JSON.stringify(geo.parts.map(p => p.text)) === '["CPU load","17 %","Disk use","71 %","Memory use","62 %"]', JSON.stringify(geo));
+  // A Column placed on the canvas and selected: the block goes into it, as on any design.
+  await click(sw, WR, '.outline [data-path="root"]');
+  await click(sw, WR, '[data-part="column"]');
+  const colPath = await sw.evaluate(`${WB}._selected`);
+  const nodeIn = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
+  const cb0 = await design(sw);
+  await addSeveral(sw, TWO);
+  const cb1 = await design(sw);
+  const colNow = nodeIn(cb1, colPath);
+  check('a Column on the canvas selected: the block of rows replaces its placeholder, the Column keeping its place; nothing else changed',
+    colNow?.type === 'column' && JSON.stringify(colNow.at) === JSON.stringify(nodeIn(cb0, colPath)?.at) && JSON.stringify(colNow.children) === JSON.stringify([ROWS(TWO, await labelsOf(sw, TWO))])
+    && cb1.root.children.length === cb0.root.children.length && (await text(sw, WR, '.refusal')) === '2 sensors added to Column', JSON.stringify({ colPath, colNow, said: await text(sw, WR, '.refusal') }));
   check('nothing on this page made a service call', (await actuations(sw)).length === 0, JSON.stringify(await actuations(sw)));
   check('no uncaught exception on the page', sw.errors.length === 0, JSON.stringify(sw.errors));
   await sw.close();
@@ -5849,7 +5893,8 @@ try {
   if (SENSOR_ROWS_SHOT) {
     // Parts with the sensors section at the top of its scroll, at 1280 × 800 and on a
     // phone; then, when the designer has it, the dialog with three ticked, and the
-    // tile after Add. The first two are the pictures a "before" is taken of.
+    // tile after Add; and the workbench after adding three to a Canvas design.
+    // The first two and the canvas pair are the pictures a "before" is taken of.
     const shotOf = (v) => SENSOR_ROWS_SHOT.replace('{v}', v);
     const quiet = async (pg, y) => { await pg.mouse.move(2, y, false); await pg.evaluate(`${D}._toast = undefined`); await sleep(200); };
     const TICK = ['cpu_load', 'disk_use', 'memory_use'];
@@ -5886,6 +5931,35 @@ try {
       await rb.shot(shotOf('-dialog-phone'));
     }
     await rb.close();
+    // The same three added to a new Canvas design, the workbench after Add, at
+    // 1280 × 800 (`-canvas`) and on a phone (`-canvas-phone`).
+    const rc = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+    await newPcDesign(rc, 'Tölvurúður', 'canvas');
+    if (await rc.evaluate(`!!${WR}.querySelector('.sensors-several')`)) {
+      await click(rc, WR, '.outline [data-path="root"]');
+      await click(rc, WR, '.sensors-several');
+      await tickThree(rc);
+      await click(rc, WR, 'dialog.sensor-rows .rows-add');
+      await sleep(300); await rc.evaluate(settle);
+      await quiet(rc, 790);
+      await rc.shot(shotOf('-canvas'));
+    }
+    await rc.close();
+    const rd = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
+    await rd.phone();
+    await newPcDesign(rd, 'Tölvurúður', 'canvas');
+    await chooseTab(rd, 'parts');
+    if (await rd.evaluate(`!!${WR}.querySelector('.sensors-several')`)) {
+      await rd.touch.tap(await centre(rd, `${WR}.querySelector('.sensors-several')`));
+      await rd.evaluate(settle);
+      await tickThree(rd);
+      await rd.touch.tap(await centre(rd, `${WR}.querySelector('dialog.sensor-rows .rows-add')`));
+      await sleep(300); await rd.evaluate(settle);
+      await chooseTab(rd, 'outline');
+      await quiet(rd, 900);
+      await rd.shot(shotOf('-canvas-phone'));
+    }
+    await rd.close();
     console.log(`(sensor rows screenshots saved beside ${shotOf('')})`);
   }
   }

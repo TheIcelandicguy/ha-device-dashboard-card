@@ -22,13 +22,14 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignAt, DesignNode, DesignNodeType, TileDesign } from '../types';
-import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, atInBounds, atOverlap, validateDesign } from '../designer/validate';
+import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, MAX_DESIGN_NODES, atInBounds, atOverlap, validateDesign } from '../designer/validate';
 import { nodeAt, removeNode, uiReason, type EditResult } from './model';
 import {
   PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove,
   type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
+import { sensorRowsRefusal } from './palette';
 
 export type At = DesignAt;
 
@@ -45,6 +46,7 @@ const NOT_CANVAS = 'This design is not a canvas.';
 const TILE_MOVE = 'The tile itself cannot be moved.';
 const INTO_ITSELF = 'A part cannot be moved into itself.';
 const BY_CELLS = 'A part on the canvas moves by cells.';
+const NO_SENSORS = 'No sensors to add.';
 
 /** A part's size when it is first put on a canvas, by kind: text one cell
  *  high, a switch and the long controls two, containers 6 × 4. A spacer is not
@@ -121,22 +123,6 @@ export function dropPlace(cell: { x: number; y: number }, size: { w: number; h: 
 export function sizeOf(node: DesignNode | undefined): { w: number; h: number } {
   if (node?.at) return { w: node.at.w, h: node.at.h };
   return DEFAULT_SIZE[node?.type as DesignNodeType] ?? { w: 4, h: 1 };
-}
-
-/** The cells a sensors block gives each of its rows on the canvas. A row (a
- *  Label and a value, drawn at their own size inside the block) is about 22 px
- *  high with the gap; one cell is that only on a tile of about 290 px, two on
- *  one of about 160 px. */
-export const SENSOR_ROW_CELLS = 2;
-
-/** Why a sensors block taller than the canvas is refused (it is never drawn shorter). */
-export const ROWS_TOO_TALL = `At most ${Math.floor(CANVAS_MAX_ROWS / SENSOR_ROW_CELLS)} sensors fit on a canvas as rows. Tick fewer.`;
-
-/** A sensors block's size on the canvas ("Add several…"): 12 wide and
- *  `SENSOR_ROW_CELLS` high per row, never cut to fit — past the canvas's 48 rows
- *  `firstFree` finds no place for it (`ROWS_TOO_TALL` says why). */
-export function sensorRowsSize(count: number): { w: number; h: number } {
-  return { w: CANVAS_COLUMNS, h: Math.max(1, Math.floor(count) || 1) * SENSOR_ROW_CELLS };
 }
 
 /** Whether `at` is a free place on the canvas: inside its 12 columns and 48 rows
@@ -222,6 +208,59 @@ export function placePart(design: TileDesign, node: DesignNode, at: At): EditRes
   if ('reason' in f) return { ok: false, reason: f.reason };
   const kids = [...parts(design), placed(node, at)];
   return finish(withParts(design, kids), child(kids.length - 1));
+}
+
+/** Every node of a design, the root included, as the validator counts them. */
+function nodeCount(design: TileDesign): number {
+  let n = 0;
+  const stack: unknown[] = design.root ? [design.root] : [];
+  while (stack.length) {
+    const node = stack.pop() as DesignNode | undefined;
+    n++;
+    if (Array.isArray(node?.children)) stack.push(...node!.children);
+  }
+  return n;
+}
+
+/** The most rows, 0 to 48, of a free block 12 wide on the canvas. */
+function freeFullRows(design: TileDesign): number {
+  let k = 0;
+  while (k < CANVAS_MAX_ROWS && firstFree(design, CANVAS_COLUMNS, k + 1)) k++;
+  return k;
+}
+
+/** A sensor as "Add several…" places it: its entity and its name (`sensorLabels`). */
+export interface SensorToPlace { entityId: string; label: string }
+
+/**
+ * "Add several…" onto the canvas itself: per sensor, in the order given, a
+ * Label with its name (`DEFAULT_SIZE.text`, 8 × 1, at column 1) and the value
+ * reading it (`DEFAULT_SIZE.value`, 4 × 1, at column 9), one row each, so every
+ * caption and reading is sized by its own cells and scales with the tile. The
+ * rows start at the first row where a block 12 wide and n high is free
+ * (`firstFree`), so the list stays together. One edit; `path` is the first
+ * caption. Refused, with nothing added: more than fit in the free rows under
+ * row 48 or under `MAX_DESIGN_NODES` (two nodes a sensor), saying how many do
+ * (`sensorRowsRefusal`); no row free 12 wide at all, `FULL`.
+ */
+export function placeSensorParts(design: TileDesign, sensors: readonly SensorToPlace[]): EditResult {
+  if (!isCanvas(design)) return { ok: false, reason: NOT_CANVAS };
+  const n = sensors?.length ?? 0;
+  if (!n) return { ok: false, reason: NO_SENSORS };
+  const byNodes = Math.max(0, Math.floor((MAX_DESIGN_NODES - nodeCount(design)) / 2));
+  const at = n <= byNodes ? firstFree(design, CANVAS_COLUMNS, n) : undefined;
+  if (!at) {
+    if (byNodes === 0) return { ok: false, reason: sensorRowsRefusal(0) };
+    const byRows = freeFullRows(design);
+    return { ok: false, reason: byRows === 0 ? FULL : sensorRowsRefusal(Math.min(byNodes, byRows)) };
+  }
+  const cap = DEFAULT_SIZE.text!, val = DEFAULT_SIZE.value!;
+  const added = sensors.flatMap((s, i): DesignNode[] => [
+    { type: 'badge', text: s.label, at: { x: 1, y: at.y + i, w: cap.w, h: cap.h } },
+    { type: 'value', entity: s.entityId, at: { x: 1 + cap.w, y: at.y + i, w: val.w, h: val.h } },
+  ]);
+  const before = parts(design);
+  return finish(withParts(design, [...before, ...added]), child(before.length));
 }
 
 /** The topmost container that taking `path` out leaves empty — never the

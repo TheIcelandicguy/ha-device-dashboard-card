@@ -124,7 +124,7 @@ import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
-import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, validateDesign } from '../designer/validate';
+import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import {
@@ -148,7 +148,7 @@ import {
 } from './phone-tabs';
 import {
   CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
-  firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, ROWS_TOO_TALL, sensorRowsSize, sizeOf, sizedText,
+  firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, placeSensorParts, sizeOf, sizedText,
   HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
@@ -861,26 +861,33 @@ export class HddDzWorkbench extends LitElement {
     this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node)));
   }
 
+  /** On a canvas design, the place inside a container an add goes to: a
+   *  selected Row, Column, Grid or Per channel block (at its end), or after a
+   *  selected part inside one; undefined when the add lands on the canvas itself. */
+  private _canvasContainerPlace(): { parent: string; index: number } | undefined {
+    const d = this.design!;
+    const sel = this._sel;
+    if (!sel || sel === 'root') return undefined;
+    const n = nodeAt(d, sel);
+    if (isContainer(n)) return { parent: sel, index: n!.children?.length ?? 0 };
+    const parent = parentOf(sel);
+    return parent !== undefined && parent !== 'root' ? { parent, index: indexOf(sel) + 1 } : undefined;
+  }
+
   /** Where a part added without a pointer goes (a palette tap or Enter, and the
    *  block "Add several…" makes). On a canvas design: into a selected Row,
    *  Column, Grid or Per channel block, or after a selected part inside one, as
    *  on any design; else the first free place of `size()` on the canvas, in
-   *  reading order (none: `FULL`, or `tooTall` for a part taller than the
-   *  canvas). On any other design: the chosen slot (let go when it no longer
+   *  reading order (none: `FULL`). On any other design: the chosen slot (let go when it no longer
    *  holds), else `_addTarget`. */
-  private _whereToAdd(size: () => { w: number; h: number }, tooTall = FULL): AddPlace {
+  private _whereToAdd(size: () => { w: number; h: number }): AddPlace {
     const d = this.design!;
     if (this._canvas) {
-      const sel = this._sel;
-      if (sel && sel !== 'root') {
-        const n = nodeAt(d, sel);
-        if (isContainer(n)) return { parent: sel, index: n!.children?.length ?? 0 };
-        const parent = parentOf(sel);
-        if (parent !== undefined && parent !== 'root') return { parent, index: indexOf(sel) + 1 };
-      }
+      const inside = this._canvasContainerPlace();
+      if (inside) return inside;
       const { w, h } = size();
       const at = firstFree(d, w, h);
-      return at ? { at } : { refused: h > CANVAS_MAX_ROWS ? tooTall : FULL };
+      return at ? { at } : { refused: FULL };
     }
     // A chosen slot takes it over the usual place; one that refuses it says why.
     if (this._slot && (this._slot.on !== d || !slotStillThere(d, this._slot))) this._slot = undefined;
@@ -967,22 +974,35 @@ export class HddDzWorkbench extends LitElement {
     this._closeRows();
   };
 
-  /** The ticked sensors as one Column of rows (`sensorRows`), put where a single
-   *  part would go (`_whereToAdd`; on a canvas 12 wide and two cells high per
-   *  row, `sensorRowsSize`, refused rather than cut when taller than the canvas). One edit, one undo step; the block is selected. A
-   *  refusal (nothing ticked, the node cap, no free place, the validator's
-   *  reason) is said in the dialog and adds nothing. */
+  /** The ticked sensors added. Onto a canvas itself (no container selected):
+   *  each caption and reading its own part, one row a sensor, the rows together
+   *  (`placeSensorParts`), the first caption selected. Anywhere else (a slot, a
+   *  container, a Row / Column design): one Column of rows (`sensorRows`) where
+   *  a single part would go (`_whereToAdd`), the block selected. One edit, one
+   *  undo step. A refusal (nothing ticked, the node cap, no free place, the
+   *  validator's reason) is said in the dialog and adds nothing. */
   private _addRows = (): void => {
     const d = this.design;
     if (!d) return;
     const why = (text: string): void => this._setRowsWhy(text);
     const list = this._sensors.filter(s => this._rowsTicked.has(s.entityId));
     if (!list.length) { why(ROWS_NONE); return; }
-    const room = sensorRowsRoom(d, list.length);
-    if (room < list.length) { why(sensorRowsRefusal(room)); return; }
     const count = list.length;
+    if (this._canvas && !this._canvasContainerPlace()) {
+      const r = placeSensorParts(d, list);
+      if (!r.ok) { why(r.reason); return; }
+      if (this._commit(r, undefined, () => sensorsAddedText(count, containerName(d, 'root')))) {
+        this._tabEvent({ kind: 'add' });
+        this._closeRows();
+      }
+      return;
+    }
+    const room = sensorRowsRoom(d, count);
+    if (room < count) { why(sensorRowsRefusal(room)); return; }
     const said = (dn: TileDesign, p: string | undefined): string => sensorsAddedText(count, containerName(dn, p === undefined ? undefined : parentOf(p)));
-    if (this._addWhere(sensorRows(list), this._whereToAdd(() => sensorRowsSize(count), ROWS_TOO_TALL), said, why)) this._closeRows();
+    // Here a canvas design always has a container place, so no size is asked for.
+    const block = sensorRows(list);
+    if (this._addWhere(block, this._whereToAdd(() => sizeOf(block)), said, why)) this._closeRows();
   };
 
   /** Column or Row in a canvas part's settings (`hdd-dz-place`): one

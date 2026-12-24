@@ -11,6 +11,35 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: several sensors on a canvas are separate parts
+
+From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new
+sensor design *Tölvurúður* from New design's Canvas start on the invented PC
+*Borðtölva*, **Add several…** with CPU load, Disk use and Memory use ticked,
+the workbench after Add at 1280 × 800 (`-canvas`) and at 412 × 915 (a phone,
+touch, the Outline tab; `-canvas-phone`). The befores are the bundle before the
+change, same viewport and same steps.
+
+**What to look at:**
+
+- **The tile.** Before: one Column box, 12 cells wide and 6 high, with the
+  three rows drawn at their own size at its top and empty cells under them —
+  the box that cut its last rows on a narrow tile. After: three rows directly
+  under the name, each a Label (8 cells) and its reading (4 cells), no box and
+  no empty band.
+- **The outline and the selection.** Before: Column › Row › caption and value,
+  the Column selected with its settings (Direction, Gap…). After: six parts in
+  reading order (CPU load, CPU load value, …), the first caption selected, its
+  settings (Shows, Text, Column, Row, Width 8, Height 1); the breadcrumb reads
+  *Tile › CPU load*.
+- **Preview's 150 px tile** (desktop, bottom right): before, the rows at their
+  own size; after, the rows shrink with the cells, text at its 10 px floor.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: a Column box 12 × 6 holding three rows, the Column selected](images/editor/unreleased-designer-canvas-sensors-before.png) | ![After: three rows of a caption and a reading as separate parts, the first caption selected](images/editor/unreleased-designer-canvas-sensors-after.png) |
+| ![Before on a phone: the box on the tile, the outline's Column and Rows](images/editor/unreleased-designer-canvas-sensors-phone-before.png) | ![After on a phone: the three rows on the tile, the outline's six parts](images/editor/unreleased-designer-canvas-sensors-phone-after.png) |
+
 ## Unreleased — the tile designer: a tied design draws on its device only
 
 From `npm run check:designer` (`--useon-shot <name{v}.png>`): the dashboard
