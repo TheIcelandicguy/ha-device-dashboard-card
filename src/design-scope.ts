@@ -13,7 +13,7 @@ import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } fr
 import { FACTORY_DEFAULTS, PROFILE_LABELS } from './helpers';
 import { NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
-import { excludedByOwnOnly } from './designer/expand';
+import { excludedByOwnOnly, type OwnerRegistry } from './designer/expand';
 import { isPlainObject, dropUndefined } from './import-guards';
 
 /** Where the user is editing. */
@@ -341,15 +341,17 @@ export interface ConfigConflict { title: string; detail: string }
  *
  * Pure. The caller names a scope (`layerName`) and says what type a device is
  * (`profileOf`, honouring `device_styles[id].profile`), and may give a device's
- * entities (`entitiesOf`; without it the `own_only` check is left out), since
- * these need the discovered fleet.
+ * entities (`entitiesOf`; without it the `own_only` check is left out) and the
+ * entity registry (`registry`, `hass.entities`), since these need the
+ * discovered fleet.
  */
 export function designConflicts(
   c: HADeviceDashboardConfig,
   opts: {
     layerName: (scope: DesignScope) => string;
     profileOf: (deviceId: string) => DeviceProfile | undefined;
-    entitiesOf?: (deviceId: string) => ReadonlyArray<{ entity_id: string; borrowed_from?: string }> | undefined;
+    entitiesOf?: (deviceId: string) => ReadonlyArray<{ entity_id: string; borrowed_from?: string; device_id?: string }> | undefined;
+    registry?: OwnerRegistry;
   },
 ): ConfigConflict[] {
   const out: ConfigConflict[] = [];
@@ -430,11 +432,12 @@ export function designConflicts(
       const entities = opts.entitiesOf(a.scope.id);
       if (!entities) continue;
       const compiled = compiledFor(designs[a.id]);
-      if (!excludedByOwnOnly(compiled, { entities })) continue;
+      if (!excludedByOwnOnly(compiled, { device_id: a.scope.id, entities }, opts.registry)) continue;
       out.push({
         title: `Tile design "${a.id}" is drawn only on the device it reads`,
-        detail: `${layer(a.scope)} picks ${a.id}, which reads entities that device does not have and is marked own_only, `
-          + `so the tile draws normally. Pick another design there, or remove own_only from ${a.id}.`,
+        detail: `${layer(a.scope)} picks ${a.id}, which reads another device's entities and is set to draw only on that device. `
+          + `Other devices skip this design. Pick another design there, or open ${a.id} in the designer and untick `
+          + `"Only on …" in its Tile settings.`,
       });
     }
   }

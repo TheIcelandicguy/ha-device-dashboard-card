@@ -146,6 +146,7 @@ const SENSORS_SHOT = opt('--sensors-shot');
 const TWINS_SHOT = opt('--twins-shot');
 const SENSOR_ROWS_SHOT = opt('--sensor-rows-shot');
 const USEON_SHOT = opt('--useon-shot');
+const OWN_SHOT = opt('--own-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
@@ -5151,6 +5152,10 @@ try {
   const o0 = await ownState();
   check('a design saved before own_only opens as it was: no key, not unsaved, Undo off, its copy stored without it',
     o0.own === null && !o0.dirty && !o0.unsaved && !o0.undo && o0.stored === null && !o0.update, JSON.stringify(o0));
+  if (OWN_SHOT) {
+    await so.mouse.move(2, 790, false); await so.evaluate(`${D}._toast = undefined`); await sleep(200);
+    const f = OWN_SHOT.replace('{v}', ''); await so.shot(f); console.log(`(Tile settings screenshot saved to ${f})`);
+  }
   await click(so, R, '.useon-btn');
   check('…Use on, with the published copy unmarked, has the tied sentence and not the line about other devices',
     !!(await text(so, R, '.useon-tied')) && (await text(so, R, '.useon-own')) === null);
@@ -5170,8 +5175,8 @@ try {
   await click(so, R, '.useon-btn');
   const own = await so.evaluate(`(() => { const u = ${R}.querySelector('.useon'); const t = u?.querySelector('.useon-tied'), o = u?.querySelector('.useon-own');
     return { own: o?.textContent.trim() ?? null, after: !!t && t.nextElementSibling === o }; })()`);
-  check('Use on: under the tied sentence, "On other devices the card draws their normal tile."',
-    own.own === 'On other devices the card draws their normal tile.' && own.after, JSON.stringify(own));
+  check('Use on: under the tied sentence, "Other devices skip this design."',
+    own.own === 'Other devices skip this design.' && own.after, JSON.stringify(own));
   if (USEON_SHOT) {
     await so.mouse.move(2, 790, false); await so.evaluate(`${D}._toast = undefined`); await sleep(200);
     const f = USEON_SHOT.replace('{v}', '-own'); await so.shot(f); console.log(`(Use on screenshot saved to ${f})`);
@@ -5185,14 +5190,108 @@ try {
   await so.clickAt(await centre(so, srvPart));
   await so.evaluate(settle);
   const o2 = await ownState();
-  check('adding the server\'s sensor (two owners) removes own_only in the same edit', o2.own === null && o2.dirty && o2.undo, JSON.stringify(o2));
+  const tied2 = await text(so, WR, '.tile-tied');
+  check('adding the server\'s sensor (two owners) leaves own_only: true as it was; the tied line says every tile skips it and names the checkbox',
+    o2.own === true && o2.dirty && o2.undo
+    && tied2 === 'This design reads sensors of Borðtölva and Netþjónn and is set to draw only on the device they belong to, so every tile skips it. '
+      + 'Untick "Only on the device whose sensors it reads" in the Tile settings to show it.', JSON.stringify({ ...o2, tied2 }));
   await click(so, R, '.undo');
   const o3 = await ownState();
   check('…one Undo brings back the design with own_only: true and nothing of the server\'s',
     o3.own === true && !JSON.stringify(await so.evaluate(`${D}._history.current()`)).includes('netthjonn'), JSON.stringify(o3));
+
+  // The Tile settings' checkbox: own_only true or false, by keyboard, one undo step.
+  await pickDevice(so, 'pc');
+  await so.evaluate(`(async () => { ${WB}._selected = undefined; await ${WB}.updateComplete; await ${WB}.updateComplete; return 1; })()`);
+  await so.evaluate(settle);
+  const boxState = () => so.evaluate(`(() => { const s = ${SET}; const b = s.querySelector('#dz-set-own-only');
+    return { box: !!b, checked: b?.checked ?? null, label: b?.closest('label')?.textContent.trim() ?? null,
+      note: s.querySelector('#dz-set-own-note')?.textContent.trim() ?? null, described: b?.getAttribute('aria-describedby') ?? null,
+      own: ${D}._history.current().own_only ?? null, undo: !${R}.querySelector('.undo').disabled, redo: !${R}.querySelector('.redo').disabled,
+      tied: ${WR}.querySelector('.tile-tied')?.textContent.trim() ?? null, prev: ${PR}.querySelector('.prev-tied')?.textContent.trim() ?? null,
+      devices: ${PCARD}?._config?.devices ?? null, pin: ${PR}.querySelector('#dz-pin')?.getAttribute('aria-disabled') ?? null }; })()`);
+  const b0 = await boxState();
+  check('Tile settings (nothing selected): "Only on Borðtölva", ticked, "Other devices skip this design." under it and read with it; Preview on the PC alone',
+    b0.box && b0.checked === true && b0.label === 'Only on Borðtölva' && b0.note === 'Other devices skip this design.' && b0.described === 'dz-set-own-note'
+    && JSON.stringify(b0.devices) === '["pc"]' && b0.pin === 'true', JSON.stringify(b0));
+  const undoSteps0 = await so.evaluate(`${D}._history.canUndo()`);
+  await so.evaluate(`${SET}.querySelector('#dz-set-own-only').focus()`);
+  await so.S('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+  await so.S('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await so.evaluate(settle); await sleep(200); await so.evaluate(settle);
+  const b1 = await boxState();
+  check('Space on it unticks it: own_only: false, "Every tile this design is on shows these readings.", focus kept on the box',
+    b1.checked === false && b1.own === false && b1.note === 'Every tile this design is on shows these readings.' && b1.undo
+    && await so.evaluate(`${SET}.activeElement?.id === 'dz-set-own-only'`), JSON.stringify(b1));
+  check('…the tied line and Preview\'s caption say the readings show on every tile; Preview picks devices as for any design, pins live',
+    b1.tied === "This design shows Borðtölva's readings on every tile it is on." && b1.prev === b1.tied
+    && !!b1.devices?.length && JSON.stringify(b1.devices) !== '["pc"]' && b1.pin === null, JSON.stringify(b1));
+  if (OWN_SHOT) {
+    await so.mouse.move(2, 790, false); await so.evaluate(`${D}._toast = undefined`); await sleep(200);
+    const f = OWN_SHOT.replace('{v}', '-off'); await so.shot(f); console.log(`(Tile settings screenshot saved to ${f})`);
+  }
+  await click(so, R, '.undo'); await so.evaluate(settle);
+  const b2 = await boxState();
+  check('…one Undo ticks it again (own_only: true, Preview on the PC alone); Redo unticks it', b2.own === true && b2.checked === true && JSON.stringify(b2.devices) === '["pc"]'
+    && undoSteps0 === await so.evaluate(`${D}._history.canUndo()`), JSON.stringify(b2));
+  await click(so, R, '.redo'); await so.evaluate(settle);
+  check('…(after Redo: own_only: false)', (await boxState()).own === false);
+  // An explicit false is the user's: adding sensors does not change it.
+  const pcPart = await so.evaluate(`(() => { const b = [...${WR}.querySelectorAll('[data-part^="sensor:sensor.bordtolva"]')].find(x => !x.dataset.part.endsWith('cpu_load'));
+    return b ? b.dataset.part : null; })()`);
+  await so.clickAt(await centre(so, `${WR}.querySelector('[data-part="${pcPart}"]')`));
+  await so.evaluate(settle);
+  const f1 = await ownState();
+  await pickDevice(so, 'srv');
+  await so.clickAt(await centre(so, srvPart));
+  await so.evaluate(settle);
+  const f2 = await ownState();
+  check('own_only: false survives adding another of the PC\'s sensors and then the server\'s', !!pcPart && f1.own === false && f2.own === false,
+    JSON.stringify({ pcPart, f1, f2 }));
+  await click(so, R, '.undo'); await so.evaluate(settle);
+  await click(so, R, '.undo'); await so.evaluate(settle);
+  await click(so, R, 'header .save');
+  await sleep(300); await so.evaluate(settle);
+  const f3 = await ownState();
+  check('Save writes own_only: false (the two adds undone), and it reads as saved', f3.own === false && f3.stored === false && !f3.dirty && !f3.unsaved, JSON.stringify(f3));
+  await click(so, R, '.update');
+  await sleep(300); await so.evaluate(settle);
+  const sentF = await lastConfig(so);
+  check('Update published copy sends own_only: false', sentF?.designs?.tolvan?.own_only === false
+    && JSON.stringify({ ...sentF.designs.tolvan, own_only: undefined }) === JSON.stringify({ ...TOLVA, own_only: undefined }), JSON.stringify(sentF?.designs?.tolvan ?? null));
+  await click(so, R, '.useon-btn');
+  const useF = await so.evaluate(`({ tied: ${R}.querySelector('.useon-tied')?.textContent.trim() ?? null, own: !!${R}.querySelector('.useon-own') })`);
+  check('Use on with own_only: false: the tied sentence says every tile shows the readings, no "Other devices skip this design."',
+    useF.tied === "This design shows Borðtölva's readings on every tile it is on." && !useF.own, JSON.stringify(useF));
+  await click(so, R, '.useon .done');
+  await click(so, R, '.back'); await so.evaluate(settle);
+  await click(so, R, '.dash .row[data-id="tolvan"] .open');
+  await sleep(400); await so.evaluate(settle);
+  await so.evaluate(`(async () => { ${WB}._selected = undefined; await ${WB}.updateComplete; return 1; })()`); await so.evaluate(settle);
+  const f4 = await ownState(), b4 = await boxState();
+  check('reopened: own_only: false as saved, not unsaved, the box unticked', f4.own === false && !f4.dirty && b4.checked === false, JSON.stringify({ f4, b4 }));
   check('nothing on this page made a service call', (await actuations(so)).length === 0);
   check('no uncaught exception on the page', so.errors.length === 0, JSON.stringify(so.errors));
   await so.close();
+
+  section('sensors: a Save that fails leaves a design saved before own_only as it was');
+  const sf = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  await openDesigner(sf);
+  await click(sf, R, '.dash .row[data-id="tolvan"] .open');
+  await sleep(400); await sf.evaluate(settle);
+  const sfState = () => sf.evaluate(`({ own: ${D}._history.current().own_only ?? null, dirty: ${D}._dirty(), unsaved: [...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved'),
+    undo: !${R}.querySelector('.undo')?.disabled, canUndo: ${D}._history.canUndo() })`);
+  const s0 = await sfState();
+  await sf.evaluate(`(() => { window.__refuseSet = true; Storage.prototype.setItem = () => { throw new Error('quota'); }; return 1; })()`);
+  await click(sf, R, 'header .save');
+  await sleep(300); await sf.evaluate(settle);
+  const s1 = await sfState();
+  check('the refused Save says so', /^Not saved:/.test(await text(sf, R, '.toast-text') ?? ''), await text(sf, R, '.toast-text'));
+  check('…and the design reads as before it: no own_only, not unsaved, Undo off', s0.own === null && !s0.dirty
+    && s1.own === null && !s1.dirty && !s1.unsaved && !s1.undo && !s1.canUndo, JSON.stringify({ s0, s1 }));
+  check('nothing on this page made a service call', (await actuations(sf)).length === 0);
+  check('no uncaught exception on the page', sf.errors.length === 0, JSON.stringify(sf.errors));
+  await sf.close();
 
   section('sensors: who a design is tied to — two devices, one not on this card, one of another kind, a relay\'s own switch, a bar');
   const sx = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);

@@ -1252,10 +1252,15 @@ export interface TileDesign {
   name?: string;
   /** Device types this design is offered for; absent or empty means all. */
   applies_to?: DeviceProfile[];
-  /** Draw only on a device that owns every entity the design names (its parts'
-   *  `entity`); on any other it is skipped like a type `applies_to` leaves out.
-   *  Absent or false: drawn wherever it is picked. The designer sets it on a
-   *  design whose fixed entities all belong to one device. */
+  /** Draw only on the device the design's entities (its parts' `entity`) are
+   *  on; other devices skip it like a type `applies_to` leaves out. Skipped
+   *  where a named entity is, by the entity registry, on another device (one
+   *  merged into this one counts as this one), or where the device holds none
+   *  of them — hidden ones count, a deleted one counts neither way, a borrowed
+   *  `extra_sensors` reading does not count. Absent or false: drawn wherever it
+   *  is picked. The designer sets an absent key on a design whose fixed
+   *  entities all belong to one device; its Tile settings' "Only on <device>"
+   *  writes true or false, and false is then left alone. */
   own_only?: boolean;
   root: DesignNode;
   states?: DesignState[];

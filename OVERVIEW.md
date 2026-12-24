@@ -1175,10 +1175,21 @@ read apart there too. The card drew such a part, with that entity's reading, on
 whatever tile it met, which put one PC's disks on a printer's tile once the design
 was used on a room. So the designer marks a design whose fixed entities all
 belong to one device `own_only: true` (`withOwnOnly`, in the edit that makes it
-so, and at Save and Publish for a design saved before the key), and the card
-skips such a design on any device that does not own every entity it names
+so, and at Save and Publish for a design saved before the key, put back if that
+save fails), and the card skips such a design where an entity it names is, by
+the entity registry, on another device, or where the device holds none of them
 (`excludedByOwnOnly`, asked with `applies_to` before roles), trying the next
-candidate or drawing the normal tile. Without the key the card is as it was.
+candidate or drawing the normal tile. The rule reads the registry rather than
+the device's entity list so that an owner who hides or deletes one of sixteen
+sensors keeps the design: a hidden entity is still the owner's by the registry,
+and a deleted one counts neither way. The merged sub-devices' ids are not kept
+on `HADevice`, so they are read from the `device_id` each own entity carries.
+The designer only ever adds the key or removes `true` with the last fixed
+entity; it leaves an owner it cannot see, or two owners, alone, and an explicit
+`own_only: false` — the Tile settings' "Only on <owner>" box unticked — is the
+user's word that the design is meant to show those readings everywhere: the
+notes then say so and Preview is not narrowed. Without the key the card is as
+it was.
 
 A wall of bare numbers is what one-at-a-time gives a PC with sixteen disks, so
 with two or more listed the section starts with **Add several…**: a native modal

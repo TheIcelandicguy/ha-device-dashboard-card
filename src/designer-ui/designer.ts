@@ -55,7 +55,7 @@ import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas } from './palette';
-import { tieOf, tiedNote, withOwnOnly, type DesignTie } from './bench-model';
+import { tieOf, tiedNote, tiedTo, withOwnOnly, type DesignTie } from './bench-model';
 import {
   BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
@@ -574,8 +574,9 @@ export class HddDesigner extends LitElement {
     if (!h) return;
     const cur = h.current();
     if (edit === cur) return;
-    // `own_only` follows the fixed entities in the same step: set while they all
-    // belong to one device, gone otherwise (`withOwnOnly`). Compared with the
+    // `own_only` follows the fixed entities in the same step (`withOwnOnly`):
+    // an absent key set while they all belong to one device, `true` dropped
+    // when none is left, anything else as it is. Compared with the
     // current design under the same rule, so a design saved before the key
     // existed gains it with its next real edit and no edit of its own.
     const next = this._ownOnly(edit);
@@ -591,13 +592,17 @@ export class HddDesigner extends LitElement {
   /** Before a Save or a Publish: a design opened without the `own_only` its
    *  fixed entities call for (saved before the key existed) gets it in place,
    *  with no undo step, so what is written carries it. Opening alone changes
-   *  nothing, so an untouched design never reads as unsaved. */
-  private _settleOwnOnly(): void {
+   *  nothing, so an untouched design never reads as unsaved. Returns what puts
+   *  the design back as it was, for a Save that fails: the design then reads
+   *  as it did before the attempt. */
+  private _settleOwnOnly(): () => void {
     const h = this._history;
-    if (!h) return;
+    if (!h) return () => undefined;
     const cur = h.current();
     const next = this._ownOnly(cur);
-    if (next !== cur) { h.replace(next); this._rev++; }
+    if (next === cur) return () => undefined;
+    h.replace(next); this._rev++;
+    return () => { if (this._history === h && h.current() === next) { h.replace(cur); this._rev++; } };
   }
 
   /** The design with `own_only` as its fixed entities' owner says (`withOwnOnly`). */
@@ -649,7 +654,7 @@ export class HddDesigner extends LitElement {
     this._commitNameDraft();
     const h = this._history, id = this._id;
     if (!h || !id) return undefined;
-    this._settleOwnOnly();
+    const unsettle = this._settleOwnOnly();
     const design = h.current();
     this._busy = true;
     try {
@@ -693,6 +698,7 @@ export class HddDesigner extends LitElement {
       this._rev++;
       return { where: r.where, note };
     } catch (e) {
+      unsettle();
       this._say(`Not saved: ${errText(e)}`, true);
       return undefined;
     } finally {
@@ -706,7 +712,7 @@ export class HddDesigner extends LitElement {
   private async _publish(fromButton = false): Promise<void> {
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
-    this._settleOwnOnly();
+    const unsettle = this._settleOwnOnly();
     const design = this._design, own = this._id;
     if (!design || !own) return;
     const cfg0 = this._cfg ?? ({} as Config);
@@ -716,11 +722,11 @@ export class HddDesigner extends LitElement {
     });
     const id = t.id;
     const why = whyNotPublishable(id, design);
-    if (why) { this._say(`Not published: ${why}`, true); return; }
+    if (why) { unsettle(); this._say(`Not published: ${why}`, true); return; }
     const before = this._publishedAs;
     this._publishedAs = id;
     const saved = await this._save({ quiet: true });
-    if (!saved) { this._publishedAs = before; return; }
+    if (!saved) { this._publishedAs = before; unsettle(); return; }
     const cfg = this._cfg ?? ({} as Config);
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
@@ -1202,7 +1208,7 @@ export class HddDesigner extends LitElement {
     // is skipped on other devices, so only then is that said.
     const published = (this._cfg?.designs ?? {})[id] as { own_only?: unknown } | undefined;
     const ownOnly = !!tie.owner && published?.own_only === true;
-    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, tie.owner?.device_id);
+    const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery, tiedTo(tie)?.device_id);
     return html`
         <div class="useon" id="dz-useon" role="group" aria-label="Use on">
           ${tied ? html`<p class="note useon-tied">${tied}</p>` : nothing}

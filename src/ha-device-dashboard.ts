@@ -53,7 +53,7 @@ import type { ChannelKind, States } from './channels';
 import { compiledFor } from './designer/compile';
 import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
-import { expandDesign, shouldFallBack, skippedBeforeRoles } from './designer/expand';
+import { expandDesign, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
@@ -3513,9 +3513,10 @@ export class HADeviceDashboard extends LitElement {
         if (!Object.prototype.hasOwnProperty.call(designs, id)) continue;
         const compiled = compiledFor(designs[id]);
         // Before roles and expansion: most of a mixed fleet stops here — a type
-        // `applies_to` leaves out, or (`own_only`) a device that does not own
-        // every entity the design names.
-        if (skippedBeforeRoles(compiled, cin.profile, device)) continue;
+        // `applies_to` leaves out, or (`own_only`) a device the design's
+        // entities are not on.
+        if (skippedBeforeRoles(compiled, cin.profile, device,
+          (this.hass as unknown as { entities?: OwnerRegistry }).entities)) continue;
         if (!compiled.ok) {
           return this._tileShell(device, areaKey, cls, tileStyleObj,
             renderDesignError(id, compiled.errors, device.name), SHELL_TIGHT);

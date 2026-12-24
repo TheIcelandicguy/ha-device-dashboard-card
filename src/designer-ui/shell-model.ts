@@ -254,8 +254,9 @@ export function publishLabel(status: 'unpublished' | 'same' | 'differs', short =
 export const USE_ON_NOTE = 'Press Save in the card editor to keep these.';
 
 /** Under Use on's tied sentence, for a published design marked `own_only`: the
- *  card skips it on every device but its owner, whatever rung it is used on. */
-export const USE_ON_OWN_ONLY = 'On other devices the card draws their normal tile.';
+ *  card skips it on every device but its owner, whatever rung it is used on —
+ *  the next design that fits there is tried, else the normal tile. */
+export const USE_ON_OWN_ONLY = 'Other devices skip this design.';
 
 /** The line under each list heading. */
 export const MINE_NOTE = 'Private to you. A dashboard does not use these until you publish.';
@@ -638,7 +639,9 @@ export function savedAsNewText(where: 'account' | 'browser', why: 'unread' | 'pr
  * Where Publish puts the open design. A design is the dashboard's only when its
  * copy says so (`publishedAs`): then that id, its own published copy. Without
  * it, `id` when the dashboard has nothing there, or holds this very design
- * (adopted: the same comparison as `publishedStatus`); and when the dashboard
+ * (adopted: the same comparison as `publishedStatus`, `own_only` left out on
+ * both sides, since the designer settles that key on Save and an older
+ * dashboard copy lacks it); and when the dashboard
  * holds a different design there, a fresh id (`newDesignId` over the
  * dashboard's ids and the private ones), so that design is never written over.
  * `beside` is that design's name, for the message.
@@ -648,10 +651,18 @@ export function publishTarget(o: {
   accountRead?: boolean; random?: () => number;
 }): { id: string; beside?: string } {
   if (o.publishedAs) return { id: o.publishedAs };
-  if (publishedStatus(o.config, o.id, o.design) !== 'differs') return { id: o.id };
   const designs = designsOf(o.config);
+  const adopt = { ...o.config, designs: { ...designs, [o.id]: withoutOwnOnly(designs[o.id]) } } as Config;
+  if (!Object.prototype.hasOwnProperty.call(designs, o.id) || publishedStatus(adopt, o.id, withoutOwnOnly(o.design)) !== 'differs') return { id: o.id };
   const taken = [...Object.keys(designs), ...(o.privates ?? []).flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])), o.id];
   return { id: newDesignId(designName(o.design, o.id), taken, o.accountRead !== false, o.random), beside: designName(designs[o.id], o.id) };
+}
+
+/** A design object without its `own_only` key (anything else as it is). */
+function withoutOwnOnly(d: unknown): unknown {
+  if (!d || typeof d !== 'object' || !('own_only' in d)) return d;
+  const { own_only: _drop, ...rest } = d as Record<string, unknown>;
+  return rest;
 }
 
 /** The design as it would be with the name typed but not committed, or

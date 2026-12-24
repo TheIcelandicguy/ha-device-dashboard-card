@@ -145,10 +145,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   inside, `designRects` giving exactly the design's paths, and an inert card, on
   canvas tiles; then an `own_only` design at the card rung drawing on its owner
   (the H&T) alone, every other tile byte for byte the tile of the same fleet with
-  no design, the same design without the key drawing everywhere, and a tied
-  design before a role design falling through to it; then a 16-row sensors block
-  on a canvas (a second fleet with a PC) fully inside its box and tile at 340 px,
-  and at 150 px the rows inside printed as a NOTE.
+  no design, the same design without the key drawing everywhere, with
+  `own_only: false` drawing on a relay too, on a fleet with one of the H&T's
+  named sensors hidden in the registry still drawing on the H&T alone, and a
+  tied design before a role design falling through to it; then a 16-row sensors
+  block on a canvas (a second fleet with a PC) fully inside its box and tile at
+  340 px, and at 150 px the tile designed with all 16 rows in its box (a check)
+  and how many are inside printed as a NOTE.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -365,9 +368,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   opening as it was (no key, not unsaved), Save writing the key with no undo
   step, Update published copy sending it, Use on's line under the tied sentence
   once published, the workbench still drawing the draft on another device, a
-  second device's sensor removing the key in the same edit and one Undo bringing
-  it back. `--useon-shot <name{v}.png>` saves Use on for that design at
-  1280×800 before (`''`) and after (`-own`) the key is published.
+  second device's sensor leaving the key as it was (the tied line naming the
+  checkbox) and one Undo; then the Tile settings' "Only on Borðtölva" (ticked,
+  its note read with it, Preview on the PC alone), unticked by Space (`false`,
+  focus kept, the tied line and Preview's caption, Preview not narrowed, pins
+  live), Undo and Redo, `false` kept over adding another PC sensor and the
+  server's, Save, Update published copy and Use on with `false`, and a reopen;
+  and a refused Save of the untouched design leaving it as it was (no key, not
+  unsaved, Undo off). `--useon-shot <name{v}.png>` saves Use on for that design at
+  1280×800 before (`''`) and after (`-own`) the key is published;
+  `--own-shot <name{v}.png>` the Tile settings of the untouched design (`''`)
+  and with the box unticked (`-off`).
   `--sensor-rows-shot <name{v}.png>` saves Parts
   at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
   button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
@@ -483,11 +494,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
     `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
-    `excludedByOwnOnly(compiled, device)` — a design marked `own_only` that names
-    an entity the device does not own (borrowed `extra_sensors` readings are not
-    its own; the own ids are cached per `entities` array and its length) — and
+    `excludedByOwnOnly(compiled, device, registry?)` — a design marked `own_only`
+    that is not this device's: (a) an entity it names is, by the registry
+    (`hass.entities[id].device_id`), on a device that is neither this one nor one
+    merged into it, or (b) the device holds none of them, in its entity list or
+    by the registry on it or a merged device, hidden or not; borrowed
+    `extra_sensors` readings do not count, an id missing from the registry counts
+    neither way. `HADevice` keeps no list of merged device ids, so they are the
+    `device_id`s its own (not borrowed) entities carry, plus its own; those and
+    its own entity ids are cached per `entities` array and its length. Only the
+    design's ids are looked up; without the key it is one property read. And
     `skippedBeforeRoles`, it or `excludedByAppliesTo`: the card's one check before
-    roles.
+    roles (the card passes `hass.entities`).
     Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
@@ -942,7 +960,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   exists, input actions pointing at missing entities, and for designs: missing ids,
   invalid designs, one a type or device picks but whose `applies_to` leaves it out,
   one keyed `none`, and a device that picks a design marked `own_only` whose
-  entities it does not own (`entitiesOf`, given by the editor). Add a check there when adding a cascade layer.
+  entities are on another device (`entitiesOf` and `registry`, given by the
+  editor; the advice names the Tile settings' "Only on …" box). Add a check there when adding a cascade layer.
 - **Render cost is O(fleet), not O(changes).** Measured, not assumed: a push
   changing 10% of entities costs 4.6 ms at 25 devices and 16.4 ms at 276 — a
   full frame — because Lit re-runs every tile's template and cascades even where
@@ -1321,25 +1340,39 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   reading on another's tile. One lookup serves the workbench, Preview and Use
   on: `designTie` over `entityOwners` of every discovered device (`owners`,
   `unknown`, `sensorsOnly`, and `owner` only for exactly one owner and nothing
-  unknown). With one owner the workbench opens on it when it is of the design's
+  unknown; `ownOnly`, the design's `own_only` as it is). With one owner the workbench opens on it when it is of the design's
   kinds (unless the user picked a device) and says "This design reads <device>'s
   own sensors, so it fits that device only." (`tiedNote`; "…own entities…" when
   one is not a sensor; one entity on no device: "…reads sensors by name…"; two or
   more on no device: "…that no device on this card has…"; two or more owners
   named, three as "X, Y and others", and nothing narrowed or moved); another device there
   gets `foreignSensorNote` ("CPU load value reads a sensor of Borðtölva.");
-  Preview shows the owner alone (`previewTieNote`: "Shown on <device> only: this
+  Preview shows the owner alone (`tiedTo`: not with `own_only: false`;
+  `previewTieNote`: "Shown on <device> only: this
   design reads its own sensors.", or that the design does not apply to the
   owner's kind), its pin control and chips `aria-disabled` with `pinsTiedText`,
   and with no owner found says the device is not on this card; Use on puts the
   tied sentence above its list and the owner first — it blocks nothing; under it,
-  once the published copy has `own_only: true`, `USE_ON_OWN_ONLY` ("On other
-  devices the card draws their normal tile."). The shell keeps `own_only` in step
-  with the tie (`withOwnOnly` in `bench-model.ts`, in `_applyEdit`, the same undo
-  step): `true` while every fixed entity has the one `owner`, removed otherwise. A
-  design saved before the key opens as it was and not unsaved; Save and Publish
-  first put the key in place without an undo step (`History.replace`,
-  `_settleOwnOnly`), so what is written carries it. `benchConfig` drops
+  once the published copy has `own_only: true`, `USE_ON_OWN_ONLY` ("Other
+  devices skip this design."). The shell keeps `own_only` in step with the tie
+  as far as it may (`withOwnOnly` in `bench-model.ts`, in `_applyEdit`, the same
+  undo step): an absent key becomes `true` when every fixed entity has the one
+  `owner`; `true` goes only when no fixed entity is left; an explicit `false`,
+  an owner not on this card and entities of two or more devices leave the key
+  as it is. With `false` the notes say "This design shows <device>'s readings on
+  every tile it is on." and Preview is not narrowed; with `true` and no one
+  owner, `tiedNote` says every tile skips it (two owners: and names the box).
+  The Tile settings (nothing selected) of a design with a fixed entity start
+  with the checkbox `ownOnlyChoice` describes — "Only on <owner>" ("Only on the
+  device whose sensors it reads" with no one owner), ticked for `true` or an
+  absent key with one owner, "Other devices skip this design." / "Every tile
+  this design is on shows these readings." under it — sending `hdd-dz-own { on
+  }`, which the workbench makes one edit (`ownOnlyEdit`). A design saved before
+  the key opens as it was and not unsaved; Save and Publish first put the key in
+  place without an undo step (`History.replace`, `_settleOwnOnly`), so what is
+  written carries it, and a Save or Publish that fails puts it back (the revert
+  `_settleOwnOnly` returns). `publishTarget`'s adopt comparison leaves
+  `own_only` out on both sides. `benchConfig` drops
   `own_only` from the draft (the workbench draws it on any device chosen);
   `previewConfig` keeps it. The workbench takes its edit handed back with only
   `own_only` changed as its own (`sameApartFromOwnOnly`): a chosen slot and the
@@ -1584,8 +1617,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   unless `CompiledDesign.appliesTo` (an invalid design's `applies_to`, kept when
   that field itself validated) leaves the type out, which skips it like a valid
   one; an invalid design with a readable `own_only` (`ownEntities`) is skipped
-  on a device that lacks one of its entities the same way. `own_only` absent or
-  false changes nothing: a design naming an entity on purpose draws everywhere.
+  on a device its entities are not on the same way. `own_only` absent or false
+  changes nothing: a design naming an entity on purpose draws everywhere.
   `excludedByAppliesTo` is asked before `resolveRoles` / `expandDesign`, and
   roles are resolved once per tile: a card-wide design over a mixed fleet
   otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at

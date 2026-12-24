@@ -325,38 +325,64 @@ export function excludedByAppliesTo(compiled: CompiledDesign, profile: DevicePro
   return !!appliesTo && appliesTo.length > 0 && !appliesTo.includes(profile);
 }
 
-/** Each device's own entity ids (borrowed ones left out), per `entities` list. */
-const ownIds = new WeakMap<readonly HAEntityLike[], { n: number; own: Set<string> }>();
-interface HAEntityLike { entity_id: string; borrowed_from?: string }
+/** What a device holds, per `entities` list: its own entity ids (borrowed ones
+ *  left out) and the device ids they come from — its own and those of the
+ *  sub-devices the merge passes folded into it, which `HADevice` does not keep
+ *  as such but each own entity still carries (`device_id`, from the registry). */
+const holdings = new WeakMap<readonly HAEntityLike[], { n: number; own: Set<string>; devices: Set<string> }>();
+interface HAEntityLike { entity_id: string; borrowed_from?: string; device_id?: string }
+/** The entity registry as the card has it (`hass.entities`): only `device_id`
+ *  is read. */
+export type OwnerRegistry = Readonly<Record<string, { device_id?: string | null } | undefined>>;
+interface OwnOnlyDevice { device_id?: string; entities?: readonly HAEntityLike[] }
 
-/** True when a design marked `own_only` names an entity this device does not
- *  own (a borrowed `extra_sensors` reading is not its own). Asked with
+/** True when a design marked `own_only` is not for this device. Asked with
  *  `excludedByAppliesTo`, before roles, and skipped the same way: the next
- *  candidate is tried, else the normal tile. A design without `own_only` (or an
- *  invalid one whose `own_only` could not be read) is never excluded here. */
-export function excludedByOwnOnly(compiled: CompiledDesign, device: { entities?: readonly HAEntityLike[] }): boolean {
+ *  candidate is tried. Skipped when
+ *  (a) an entity the design names is, by the registry, attached to a device that
+ *      is neither this one nor one merged into it, or
+ *  (b) the device holds none of the design's entities — in its entity list, or
+ *      by the registry on it or a device merged into it, hidden or not; a
+ *      borrowed `extra_sensors` reading does not count.
+ *  An entity missing from the registry (deleted) counts neither way, so the
+ *  owner keeps the design when it hides or deletes one of its sensors (that
+ *  part draws its state, or `—`), and a design whose entities are all gone is
+ *  skipped everywhere. Only the design's own ids are looked up. A design without
+ *  `own_only` (or an invalid one whose `own_only` could not be read) is never
+ *  excluded here. Without a registry only (b) over the entity list applies. */
+export function excludedByOwnOnly(compiled: CompiledDesign, device: OwnOnlyDevice, registry?: OwnerRegistry): boolean {
   const ids = compiled.ownEntities;
   if (!ids || !ids.length) return false;
   const list = device.entities ?? [];
-  let hit = ownIds.get(list);
+  let hit = holdings.get(list);
   // The length too: discovery builds a list by pushing, so a list asked about
   // while it grows is read again rather than answered from a short copy.
   if (!hit || hit.n !== list.length) {
-    const own = new Set<string>();
-    for (const e of list) if (!e.borrowed_from) own.add(e.entity_id);
-    hit = { n: list.length, own };
-    ownIds.set(list, hit);
+    const own = new Set<string>(), devices = new Set<string>();
+    for (const e of list) {
+      if (e.borrowed_from) continue;
+      own.add(e.entity_id);
+      if (e.device_id) devices.add(e.device_id);
+    }
+    hit = { n: list.length, own, devices };
+    holdings.set(list, hit);
   }
-  for (const id of ids) if (!hit.own.has(id)) return true;
-  return false;
+  const mine = (dev: string) => dev === device.device_id || hit.devices.has(dev);
+  let holds = false;
+  for (const id of ids) {
+    const dev = registry?.[id]?.device_id;
+    if (dev && !mine(dev)) return true;
+    if (hit.own.has(id) || (dev && mine(dev))) holds = true;
+  }
+  return !holds;
 }
 
 /** The two skips the card asks before resolving roles: `applies_to` leaves
- *  the type out, or `own_only` names an entity the device does not own. True
+ *  the type out, or `own_only` says the design is not this device's. True
  *  means try the next candidate; an invalid design answers from what it could
  *  still read, so it skips the same way. */
-export function skippedBeforeRoles(compiled: CompiledDesign, profile: DeviceProfile, device: { entities?: readonly HAEntityLike[] }): boolean {
-  return excludedByAppliesTo(compiled, profile) || excludedByOwnOnly(compiled, device);
+export function skippedBeforeRoles(compiled: CompiledDesign, profile: DeviceProfile, device: OwnOnlyDevice, registry?: OwnerRegistry): boolean {
+  return excludedByAppliesTo(compiled, profile) || excludedByOwnOnly(compiled, device, registry);
 }
 
 /** True when the design should not be used for this device and the normal tile

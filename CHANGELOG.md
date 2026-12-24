@@ -10,20 +10,34 @@ Marketplace installs from them.
 A design reading one device's own sensors could be used on a room or a type
 through **Use on**, and then every tile there drew that device's readings under
 its own name: a printer, a bridge and a remote each showing a PC's disks. A
-design now has an optional `own_only`. When it is `true` the card draws the
-design only on a device that owns every `entity` the design names; on any other
-the design is skipped as one whose `applies_to` leaves the type out is — the next
-design in the lookup is tried, else the normal tile. A borrowed `extra_sensors`
-reading does not count as owned. Absent or `false`, nothing changes: a design
-written to show one entity everywhere still does. The designer sets `own_only:
-true` in the same edit that leaves every fixed entity with one owner (a sensor
-added, Add several…, a Reads change) and removes it when they span devices, have
-no owner here, or are gone. A design saved before this opens as it was, not
-unsaved; its next edit, Save or Publish writes the key, and Use on adds "On other
-devices the card draws their normal tile." under its tied sentence once the
-published copy has it. The workbench still draws the draft on whichever device
-is chosen. The editor's Conflicts list names a device that picks such a
-design without owning its entities, since that tile always draws normally.
+design now has an optional `own_only`. When it is `true` other devices skip the
+design, as one whose `applies_to` leaves the type out is skipped — the next
+design in the lookup is tried, else the normal tile. A device skips it when an
+`entity` the design names is, by the entity registry, on another device, or when
+it holds none of them; an entity on a device merged into it counts as its own,
+hidden ones count, a deleted one counts neither way, and a borrowed
+`extra_sensors` reading does not count. So the owner keeps the design when it
+hides or deletes one of its sensors (that part shows its state, or `—`), and a
+design whose entities are all gone is skipped everywhere. Absent, nothing
+changes. The designer sets an absent key to `true` in the same edit that leaves
+every fixed entity with one owner on this card (a sensor added, Add several…, a
+Reads change), removes `true` only when no fixed entity is left, and leaves it
+alone otherwise (an owner not on this card, entities of two devices). The Tile
+settings (nothing selected) show **Only on <device>** for a design with a fixed
+entity: ticked is `true`, "Other devices skip this design."; unticked writes
+`own_only: false`, "Every tile this design is on shows these readings.", which
+the designer never changes afterwards — that is how a design meant to show one
+entity everywhere is kept that way, and Preview then picks devices as for any
+design. A design saved before this opens as it was, not unsaved; its next edit,
+Save or Publish writes the key (a Save that fails leaves it as it was), and Use on
+adds "Other devices skip this design." under its tied sentence once the published
+copy has it. Publishing a copy whose only difference from the dashboard's is the
+key is not a second design. The workbench still draws the draft on whichever
+device is chosen. The editor's Conflicts list names a device that picks such a
+design while its entities are on another device, and the checkbox that changes
+it. A dashboard still running an older cached copy of the card shows the error
+tile for a design carrying `own_only` until the page is reloaded, as with any
+new key.
 
 A sensors block on a canvas is as many cells high as its rows were given (two a
 row since the last change, one before it) and a cell is a twelfth of the tile's

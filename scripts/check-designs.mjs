@@ -1291,6 +1291,24 @@ async function runOn(b, port) {
   const loose = await J(pLoose, `window.__card.shadowRoot.querySelectorAll('.tile--designed').length`);
   await pLoose.close();
   check('…without own_only the same design draws on every tile, each showing the H&T\'s readings', loose === ownInfo.tiles, String(loose));
+  // own_only: false is the designer's "show these readings everywhere": drawn on
+  // every tile, the non-owners included.
+  const pFalse = await mount({ ...OWN_BASE, design: 'own', designs: { own: { ...OWN, own_only: false } } });
+  const falseInfo = await J(pFalse, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { n: d.length, relay: d.find(t => t.querySelector('[data-d="pm1"]'))?.textContent.includes('21.4') ?? false }; })()`);
+  await pFalse.close();
+  check('own_only: false draws on every tile, a relay that is not the owner showing the H&T\'s reading',
+    falseInfo.n === ownInfo.tiles && falseInfo.relay, JSON.stringify(falseInfo));
+  // The owner with one of the named sensors hidden (not in its entity list, still
+  // in the registry on the H&T) keeps the design; the others still skip it.
+  const pHid = await mount({ ...OWN_BASE, design: 'own', designs: { own: OWN } }, '/fake-hidden.json');
+  const hid = await J(pHid, `(() => { const d = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
+    return { designed: d.map(t => t.querySelector('[data-d]')?.dataset.d ?? null),
+      listed: window.__card._cachedDevices?.find?.(x => x.device_id === 'ht')?.entities.some(e => e.entity_id === 'sensor.badherbergi_ht_humidity') ?? null,
+      text: d[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null }; })()`);
+  await pHid.close();
+  check('own_only: the owner with one named sensor hidden in the registry still draws the design (both readings), and only the owner',
+    JSON.stringify(hid.designed) === '["ht"]' && /21\.4/.test(hid.text ?? '') && /48/.test(hid.text ?? '') && hid.listed === false, JSON.stringify(hid));
   // A tied design first, a role design after it: the others fall through to the second.
   const pFall = await mount({ ...OWN_BASE, design: ['own', 'main'], designs: { own: OWN, main: MAIN } });
   const fall = await J(pFall, `(() => { const t = [...window.__card.shadowRoot.querySelectorAll('.tile--designed')];
@@ -1329,10 +1347,13 @@ async function runOn(b, port) {
   const r340 = await rowsAt(340);
   check('sensors block on a canvas, 340 px tile: all 16 rows drawn, the last row\'s bottom inside its box and the tile',
     r340.designed && r340.tile === 340 && r340.rows === PC_SENSORS && r340.inside === PC_SENSORS, JSON.stringify(r340));
-  // Not a check: at 150 px a cell is about 10 px, so the box (32 cells) is shorter
-  // than the 16 rows drawn at their own size, and .dz-cv-box clips the rest. Said
-  // with its numbers until the box is sized to its rows.
+  // How many rows fit is not a check: at 150 px a cell is about 10 px, so the box
+  // (32 cells) is shorter than the 16 rows drawn at their own size, and
+  // .dz-cv-box clips the rest. Said with its numbers until the box is sized to
+  // its rows. That the tile is designed and its block holds all 16 rows is.
   const r150 = await rowsAt(150);
+  check('sensors block on a canvas, 150 px tile: drawn as the design, its box holding all 16 rows (how many fit is the NOTE below)',
+    r150.designed && r150.rows === PC_SENSORS && r150.box !== undefined, JSON.stringify(r150));
   console.log(`NOTE sensors block on a canvas, 150 px tile: ${r150.inside} of ${r150.rows} rows inside the box `
     + `(last row ends at ${r150.last}, the box at ${r150.box}, the tile at ${r150.tileBottom}); not checked`);
 
@@ -1359,6 +1380,10 @@ const srv = await serve(PORT, {
   '/fake.json': JSON.stringify(fleet),
   '/fake-is.json': JSON.stringify({ ...fleet, language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-pc.json': JSON.stringify(pcFleet()),
+  // The H&T's humidity sensor hidden in the registry: discovery leaves it out
+  // of the device's entities, the registry still says whose it is.
+  '/fake-hidden.json': JSON.stringify({ ...fleet, entities: { ...fleet.entities,
+    'sensor.badherbergi_ht_humidity': { ...fleet.entities['sensor.badherbergi_ht_humidity'], hidden: true } } }),
   ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
 });
 const browser = await launch(9251);
