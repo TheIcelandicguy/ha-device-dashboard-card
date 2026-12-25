@@ -93,6 +93,7 @@ export const IS: Translations = {
 
   // ── Haus, herbergi, yfirlit ──
   'header.favourites': 'Eftirlæti',
+  'header.special': 'Sérflísar',
   'header.no_area': 'Ekkert svæði',
   'header.needs_attention': 'Þarfnast athygli',
   'header.expand_all': 'Opna allt',

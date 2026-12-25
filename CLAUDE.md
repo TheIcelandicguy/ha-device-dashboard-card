@@ -156,7 +156,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   overlapping, the long caption cut with an ellipsis short of its value; at
   150 px the boxes inside the tile and apart, each part across its box, what
   shows (each part cut to its box) not overlapping, and as a NOTE the cell, the
-  text size and how much of a caption and a value the box clips.
+  text size and how much of a caption and a value the box clips; then free tiles
+  (a fleet adding a weather station the card does not discover and a helper on
+  no device): `special_tiles` after Favourites and before the rooms, its header
+  the title alone, a missing id and a device design drawing nothing, a repeated
+  id twice (`special:0`, `special:3`), a free canvas tile at span 2, an invalid
+  free design's error tile naming no device, no device tile drawing a free design
+  the card and the 1PM name, `designRects()` naming `special:<index>`, a switch
+  tap calling once (rows and canvas), a tap on text doing nothing, a push of the
+  undiscovered reading redrawing it and a second within 2 s waiting, an inert
+  card calling nothing, Sérflísar in Icelandic and `special_tiles_title`, views
+  (`show_special`, a glance view, a view that filters every device out) and a
+  card with no devices.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -445,7 +456,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `show_firmware_summary`. Other keys that postdate the older docs:
   `header_cards` / `footer_cards` / `area_cards`, `extra_card_style`,
   `area_card_placement`, `delegate_controls`, `energy_period`, `devices`,
-  `show_rooms`, `show_header`, `show_collapse_all`.
+  `show_rooms`, `show_header`, `show_collapse_all`, `special_tiles` /
+  `special_tiles_title` and a view's `show_special`.
 - The `docs/tools/*.html` designers inline their own copy of `card-reference.json`
   and are hand-synced.
 
@@ -512,12 +524,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `CANVAS_MAX_ROWS` 48, `CANVAS_EMPTY_ROWS` 4; `atInBounds(at)` and
     `atOverlap(a, b)` are exported for the designer. An unknown type's message,
     and a leaf's "cannot have children", offer `canvas` at the root only, so a
-    message below the root reads as before.
+    message below the root reads as before. On a design with `free: true` it
+    refuses, by name and path, a `role`, a `channel`, a text's `source`, a
+    `slider`, `icon` or `each` (`NOT_FREE`), `states`, `applies_to` and
+    `own_only`, and asks a value, bar or toggle for an `entity` and a badge for
+    a `text` or an `entity`; a device design validates as before.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
     card's skip reads a list; an invalid one keeps it when `own_only` validated
-    and the error list was not cut short, as `appliesTo`.
+    and the error list was not cut short, as `appliesTo`. A free design gets
+    `free: true`, an invalid one too whenever its raw `free` is the boolean true
+    (whatever else failed: it only ever keeps a design off device tiles).
+    `namedEntities` is exported: the card reads it for its free tiles' entities.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
     `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
     `excludedByOwnOnly(compiled, device, registry?)` — a design marked `own_only`
@@ -530,8 +549,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `device_id`s its own (not borrowed) entities carry, plus its own; those and
     its own entity ids are cached per `entities` array and its length. Only the
     design's ids are looked up; without the key it is one property read. And
-    `skippedBeforeRoles`, it or `excludedByAppliesTo`: the card's one check before
-    roles (the card passes `hass.entities`).
+    `skippedBeforeRoles`, `compiled.free` (one property read for a device design),
+    `excludedByAppliesTo` or it: the card's one check before roles (the card
+    passes `hass.entities`). `expandFree(compiled, states, opts)` — a valid free
+    design with no device and no roles; anything else expands to a null root, so
+    a device design never draws as a free tile.
     Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
@@ -551,7 +573,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and a `--dz-f` fill it computes) are classes on the same element; only the pill,
     which holds the On / Off word `expand.ts` puts in `text`, has its own template.
     An `input` toggle shaped `button` or `pill` is never on. `src/styles/designer.ts` ships unminified,
-    so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
+    so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` (`special:<index>` on a free tile) on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
     A canvas is `dz-canvas` (an inline-size container holding the canvas's padding
     and background) around `dz-cv-grid` (12 columns, rows `100cqw / 12`, so the
@@ -998,7 +1020,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   invalid designs, one a type or device picks but whose `applies_to` leaves it out,
   one keyed `none`, and a device that picks a design marked `own_only` whose
   entities are on another device (`entitiesOf` and `registry`, given by the
-  editor; the advice names the Tile settings' "Only on …" box). Add a check there when adding a cascade layer.
+  editor; the advice names the Tile settings' "Only on …" box), and for free
+  tiles: a `special_tiles` id missing or naming a design that is not free (each
+  once), and any rung that picks a free design. Add a check there when adding a cascade layer.
 - **Render cost is O(fleet), not O(changes).** Measured, not assumed: a push
   changing 10% of entities costs 4.6 ms at 25 devices and 16.4 ms at 276 — a
   full frame — because Lit re-runs every tile's template and cascades even where
@@ -1074,7 +1098,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   reaching `document`, where HA's dialog would close on it. The opening code is
   the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
   returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
-  takes only the design keys — `designs` and the `design` of every rung — through
+  takes only the design keys — `designs`, `special_tiles` and the `design` of every rung — through
   `takeDesignKeys()` in `design-scope.ts` — views matched by position (and id),
   never by id alone, since ids can be missing or repeated; the designer never
   adds or reorders views; a view whose only key was its `design` becomes `{}`
@@ -1645,7 +1669,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `_detailDevice`. It is never a config key. A new path that reaches HA or opens
   something goes through one of those, or checks `this.inert` itself.
 - **`designRects()`** returns every `[data-p]` element's rectangle with its path and
-  device id — the designer hit-tests the preview by rectangle, not by pointer
+  device id (`special:<index>` for a free tile) — the designer hit-tests the preview by rectangle, not by pointer
   events on the (inert) card.
 - **A design fills the inside of the tile; the shell and the health states are the
   card's.** `_renderDesignedTile` returns the same shell as every other style with
@@ -1692,6 +1716,27 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at
   200 devices with 29 drawn. An empty `applies_to` is no gate, like an absent one.
   The editor's Design row writes one id; a list set at a scope shows read-only.
+  A free design (`compiled.free`, valid or not) is skipped first, so neither it
+  nor its error tile draws on a device tile; the picker leaves free designs out
+  (one picked at the scope or above is shown once, marked, so it can be undone).
+- **Free tiles are a section, not devices.** `special_tiles` names free designs
+  (`free: true`); `_special()` lists the drawable ones once per config object —
+  an own key of `designs` whose compiled design is free, each with its index —
+  and the entities the valid ones name. `_renderSpecialSection` draws them after
+  Favourites, before the rooms: `t('header.special')` ("Special tiles" /
+  "Sérflísar") or `special_tiles_title` and nothing else in the header, a plain
+  `device-grid` with `columnsFor(config, view)` and the view's gap, and each tile
+  in its own template, `tile tile-<size> tile--designed tile--free`, no
+  `tabindex`, no handlers, `tileLook` as on a designed tile, the root's `data-d`
+  `special:<index>`. It never goes through `_tileShell`, and it reaches the body
+  through `_renderPinnedSections`, the one expression that held Favourites, which
+  returns Favourites' own value when nothing free is shown — a new `${}` there
+  would add a Lit marker to every card's `innerHTML`. `_specialShown(view)`:
+  something to draw and no views, or a non-glance view with `show_special: true`;
+  then "No devices found." and the empty-view return give way to the section.
+  The entities join `shouldUpdate` as `freeEntities`. Nothing else in the card
+  knows about free tiles: discovery, views, counts, Needs attention and the
+  detail sheet never see one.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
   each style keeps the exact whitespace its old literal had (`SHELL_BLOCK` /
   `SHELL_ALT` / `SHELL_TIGHT`). Do not turn the body into a nested `html` or tidy the
@@ -1741,7 +1786,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   registry carries the boolean, not the reason.
 - **`shouldUpdate` decides nothing itself.** `src/update-policy.ts` holds
   `computeUpdateReason()` as a pure function — local-state keys, input targets,
-  interactive-vs-sensor, and the 2s coalescing window — and the element only
+  free tiles' entities (`freeEntities`: a `sensor.*` throttled, anything else at
+  once), interactive-vs-sensor, and the 2s coalescing window — and the element only
   starts the timer and stamps the clock. Add a new piece of reactive UI state and
   it must go in `LOCAL_RENDER_KEYS`, which a test asserts over.
 - **Editor localStorage is global, not per-card.** Snapshots, palettes and the

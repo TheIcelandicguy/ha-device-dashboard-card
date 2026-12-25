@@ -11,6 +11,34 @@ difference.
 
 ---
 
+## Unreleased — free tiles in the Design picker and Conflicts
+
+The editor on a fake `hass` (the recipe under *How to capture a pair*, headless,
+nothing from a live instance), Design tab at Global, the Tile family open, 560 px
+wide. The config has a device design *Kort*, a free design *Yfirlit*
+(`free: true`) picked as the card's `design`, and
+`special_tiles: [yfirlit, kort, vantar]`. The befores are the bundle before the
+change, same config and viewport.
+
+**What to look at:**
+
+- **The Design row.** Before: *Yfirlit (yfirlit)* with the validator's "unknown
+  key free" under it. After: *Yfirlit (yfirlit) — a free tile*, and the line "yfirlit
+  is a free tile: it is drawn only in Special tiles, so device tiles skip it." The
+  option list (not pictured) no longer offers a free design: before it was *No
+  design, Kort, Yfirlit*; after *No design, Kort*, plus the free design picked here
+  shown once, marked, so it can be undone. A card without free designs sees no
+  change.
+- **Conflicts.** Before: the design's error and "The card does not read:
+  special_tiles". After: three lines — `kort` in `special_tiles` is not a free
+  tile, `vantar` is not found, and the card picks `yfirlit`, which device tiles
+  skip.
+
+| Before | After |
+|---|---|
+| ![Before: the Design row shows Yfirlit with an unknown-key error under it](images/editor/unreleased-special-tiles-design-row-before.png) | ![After: Yfirlit marked as a free tile, with a line saying device tiles skip it](images/editor/unreleased-special-tiles-design-row-after.png) |
+| ![Before: Conflicts lists the design's error and an unknown special_tiles key](images/editor/unreleased-special-tiles-conflicts-before.png) | ![After: Conflicts lists a non-free and a missing special tile, and a card pick of a free design](images/editor/unreleased-special-tiles-conflicts-after.png) |
+
 ## Unreleased — the tile designer: one sensor with its name
 
 From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new

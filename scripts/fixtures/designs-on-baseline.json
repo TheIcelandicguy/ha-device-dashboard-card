@@ -1625,5 +1625,116 @@
     ]
    ]
   }
+ },
+ "free-tiles": {
+  "special:0": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"special:0\"><!--?lit$358889980$--><div class=\"dz-column dz-box\" style=\"gap:6px;\" data-p=\"root\"><!--?lit$358889980$--><!----><span class=\"dz-text dz-text dz-m\" style=\"\" data-p=\"root.children.0\"><!--?lit$358889980$-->Úti</span><!----><!----><div class=\"dz-row dz-box dz-a-center\" style=\"gap:8px;\" data-p=\"root.children.1\"><!--?lit$358889980$--><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1.children.0\"><!--?lit$358889980$-->-3.5 °C</span><!----><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.1.children.1\"><!--?lit$358889980$-->Gestir</span><!----><!----><span class=\"dz-ctl\"><!--?lit$358889980$--><button role=\"switch\" class=\"dz-toggle dz-toggle\" style=\"\" data-p=\"root.children.1.children.2\" aria-checked=\"false\" aria-label=\"Gestir\"></button></span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1.children.3\"><!--?lit$358889980$-->42.5 W</span><!----></div><!----></div></div>",
+   "rects": [
+    [
+     "root",
+     343.3,
+     67
+    ],
+    [
+     "root.children.0",
+     343.3,
+     21
+    ],
+    [
+     "root.children.1",
+     343.3,
+     40
+    ],
+    [
+     "root.children.1.children.0",
+     47.4,
+     21
+    ],
+    [
+     "root.children.1.children.1",
+     50.1,
+     21.5
+    ],
+    [
+     "root.children.1.children.2",
+     32,
+     17.3
+    ],
+    [
+     "root.children.1.children.3",
+     48.7,
+     21
+    ]
+   ]
+  },
+  "special:3": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"special:3\"><!--?lit$358889980$--><div class=\"dz-column dz-box\" style=\"gap:6px;\" data-p=\"root\"><!--?lit$358889980$--><!----><span class=\"dz-text dz-text dz-m\" style=\"\" data-p=\"root.children.0\"><!--?lit$358889980$-->Úti</span><!----><!----><div class=\"dz-row dz-box dz-a-center\" style=\"gap:8px;\" data-p=\"root.children.1\"><!--?lit$358889980$--><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1.children.0\"><!--?lit$358889980$-->-3.5 °C</span><!----><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.1.children.1\"><!--?lit$358889980$-->Gestir</span><!----><!----><span class=\"dz-ctl\"><!--?lit$358889980$--><button role=\"switch\" class=\"dz-toggle dz-toggle\" style=\"\" data-p=\"root.children.1.children.2\" aria-checked=\"false\" aria-label=\"Gestir\"></button></span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1.children.3\"><!--?lit$358889980$-->42.5 W</span><!----></div><!----></div></div>",
+   "rects": [
+    [
+     "root",
+     343.3,
+     67
+    ],
+    [
+     "root.children.0",
+     343.3,
+     21
+    ],
+    [
+     "root.children.1",
+     343.3,
+     40
+    ],
+    [
+     "root.children.1.children.0",
+     47.4,
+     21
+    ],
+    [
+     "root.children.1.children.1",
+     50.1,
+     21.5
+    ],
+    [
+     "root.children.1.children.2",
+     32,
+     17.3
+    ],
+    [
+     "root.children.1.children.3",
+     48.7,
+     21
+    ]
+   ]
+  },
+  "special:4": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"special:4\"><!--?lit$358889980$--><div class=\"dz-canvas\" style=\"\"><div class=\"dz-cv-grid\" style=\"grid-template-rows:repeat(4, calc(100cqw / 12));\" data-p=\"root\"><!--?lit$358889980$--><!----><div class=\"dz-cv-item dz-cv-text\" style=\"grid-column:1 / span 8;grid-row:1 / span 1;\"><!--?lit$358889980$--><span class=\"dz-text dz-text\" style=\"\" data-p=\"root.children.0\"><!--?lit$358889980$-->Reitur</span></div><!----><!----><div class=\"dz-cv-item dz-cv-value\" style=\"grid-column:9 / span 4;grid-row:1 / span 1;\"><!--?lit$358889980$--><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1\"><!--?lit$358889980$-->-3.5 °C</span></div><!----><!----><div class=\"dz-cv-item dz-cv-toggle\" style=\"grid-column:1 / span 3;grid-row:2 / span 2;\"><!--?lit$358889980$--><span class=\"dz-ctl\"><!--?lit$358889980$--><button role=\"switch\" class=\"dz-toggle dz-toggle\" style=\"\" data-p=\"root.children.2\" aria-checked=\"false\" aria-label=\"Úti relay\"></button></span></div><!----></div></div></div>",
+   "rects": [
+    [
+     "root",
+     724.7,
+     241.5
+    ],
+    [
+     "root.children.0",
+     473.4,
+     36.5
+    ],
+    [
+     "root.children.1",
+     231.9,
+     36.5
+    ],
+    [
+     "root.children.2",
+     171.5,
+     92.9
+    ]
+   ]
+  },
+  "error#3": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-error\" role=\"alert\"><div class=\"dz-error-name\"><!--?lit$358889980$--></div><strong><!--?lit$358889980$-->brotin</strong>\n    <!--?lit$358889980$--><!----><div><!--?lit$358889980$-->root.children[0].role: <!--?lit$358889980$-->value on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead</div><!---->\n    <!--?lit$358889980$--></div>",
+   "rects": []
+  }
  }
 }

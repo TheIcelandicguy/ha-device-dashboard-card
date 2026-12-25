@@ -69,6 +69,10 @@ export interface UpdatePolicyInput {
   /** Entity ids the card reads that may belong to no discovered device: what
    *  input actions drive, `energy_entity` overrides and `light_entities`. */
   inputTargets: Iterable<string>;
+  /** Entity ids the free tiles in `special_tiles` read, often of devices the
+   *  card does not discover. Scanned like a device's entities: a `sensor.*`
+   *  waits out the window, anything else renders at once. */
+  freeEntities?: Iterable<string>;
   now: number;
   lastSensorRender: number;
   throttleMs?: number;
@@ -105,6 +109,12 @@ export function computeUpdateReason(i: UpdatePolicyInput): UpdateDecision {
   }
 
   let sensorChanged = false;
+  for (const id of i.freeEntities ?? []) {
+    if (i.oldStates[id] !== i.newStates[id]) {
+      if (!id.startsWith('sensor.')) return yes('interactive');
+      sensorChanged = true;
+    }
+  }
   for (const dev of i.devices) {
     for (const e of dev.entities ?? []) {
       const id = e.entity_id;

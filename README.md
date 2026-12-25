@@ -1412,6 +1412,55 @@ A design fills the **inside** of the tile, plus what its `tile` block sets. The
 rest of the tile — its size, tapping it to open the device, long-press, the focus
 ring and the dimmed look of an offline device — stays the card's.
 
+### Special tiles: a tile of its own
+
+A design with `free: true` is a **free tile**: it belongs to no device, so it can
+mix readings and switches from anywhere in Home Assistant — a device the card does
+not show, a helper that is on no device. List it under `special_tiles` and it is
+drawn in a **Special tiles** section of its own (Icelandic: *Sérflísar*), after
+Favourites and before the rooms. Free designs are written in YAML for now.
+
+```yaml
+special_tiles:
+  - design: uti
+special_tiles_title: Úti og inni      # optional; the default is "Special tiles"
+designs:
+  uti:
+    name: Úti
+    free: true
+    tile: { span: 2 }
+    root:
+      type: column
+      style: { gap: 6 }
+      children:
+        - { type: text, text: Úti, style: { size: m } }
+        - type: row
+          style: { gap: 8, align: center }
+          children:
+            - { type: value, entity: sensor.vedurstod_hiti }
+            - { type: badge, text: Gestir }
+            - { type: toggle, entity: input_boolean.gestir }
+```
+
+- **What it may hold**: rows, columns, grids or a canvas, spaces, `text` with its
+  own `text`, and `value`, `bar`, `toggle` (light, switch, fan, input_boolean,
+  valve) and `badge` with a fixed `entity` — a badge may have its own `text`
+  instead. Anything that reads a device is refused by name: a `role`, a `channel`,
+  a text's `source`, a `slider`, an `icon`, an `each`, `states`, `applies_to` and
+  `own_only`.
+- **Where it shows**: on a card without views, always; in a view only when that
+  view has `show_special: true`, as `show_favourites` does Favourites; never in a
+  glance view. A view that filters every device out, or a card with no devices at
+  all, still draws its free tiles.
+- **The tile**: it has no tap, long-press or focus of its own and never dims as
+  offline; its switches work as on any designed tile. The `tile` block applies,
+  `span` included (the grid's columns: view → card).
+- **When it does not draw**: an id that is missing, or that names a design without
+  `free: true`, draws nothing, and the Conflicts panel says so. A free design with
+  a mistake draws its error tile in Special tiles. A free design named at a device,
+  type, room, view or the card's `design` is skipped on every device tile, valid or
+  not, and the Design picker does not offer one. The same id may be listed twice.
+
 ---
 
 ## Views
