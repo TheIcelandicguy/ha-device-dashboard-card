@@ -7089,6 +7089,11 @@ try {
     const wo = (d) => bm.withOwnOnly(d, bm.tieOf(d, fleet));
     eq('withOwnOnly: one owner sets own_only: true; the rest of the design is kept',
       [wo(tied).own_only, JSON.stringify({ ...wo(tied), own_only: undefined }) === JSON.stringify(tied)], [true, true]);
+    // A free design belongs to no device, and the validator refuses own_only on
+    // one: it is handed back untouched, the same object.
+    const freeTied = { ...tied, free: true };
+    eq('withOwnOnly: a free design is never given own_only (the same object back)',
+      [wo(freeTied) === freeTied, 'own_only' in wo(freeTied)], [true, false]);
     const marked = wo(tied);
     ok('…a design already marked is returned as it is (no edit)', wo(marked) === marked);
     const plainD = dsn([{ type: 'value', role: 'power' }]);
