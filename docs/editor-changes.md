@@ -11,6 +11,32 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: one sensor with its name
+
+From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new
+sensor design *Tölvuyfirlit* on the invented PC *Borðtölva*, Parts scrolled to
+"This device's sensors", at 1280 × 800 (`''`) and at 412 × 915 (a phone, touch,
+the Parts tab; `-phone`); and a new design *Tölva með nafni* with **Add with
+name** ticked and CPU load tapped (`-named`). The befores are the bundle before
+the change, same viewport and same steps.
+
+**What to look at:**
+
+- **The line under the hint.** After: an **Add with name** checkbox, unticked.
+  In Parts' 168 px column it sits under **Add several…**, which keeps its full
+  width and its place; the list starts one line lower. On the phone it shares
+  the button's line, at the right, 40 px high.
+- **The added sensor** (`-named`, no before: the box is new). The tile shows
+  CPU load's name and its reading on one line; the outline has a Row holding
+  *CPU load* and *CPU load value*, the Row selected; under the tile "CPU load
+  added to the tile" beside the line that the design fits Borðtölva only.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: This device's sensors starts with Add several…, then the list](images/editor/unreleased-designer-sensor-name-before.png) | ![After: Add with name under Add several…, unticked, then the list](images/editor/unreleased-designer-sensor-name-after.png) |
+| ![Before on a phone: Add several… full width above the sensors](images/editor/unreleased-designer-sensor-name-phone-before.png) | ![After on a phone: Add several… with Add with name beside it on one line](images/editor/unreleased-designer-sensor-name-phone-after.png) |
+| | ![Add with name ticked and CPU load tapped: a Row of its name and reading on the tile, selected, "CPU load added to the tile"](images/editor/unreleased-designer-sensor-name-added.png) |
+
 ## Unreleased — the tile designer: several sensors on a canvas are separate parts
 
 From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new

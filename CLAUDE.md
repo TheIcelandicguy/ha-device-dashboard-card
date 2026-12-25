@@ -386,7 +386,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   live), Undo and Redo, `false` kept over adding another PC sensor and the
   server's, Save, Update published copy and Use on with `false`, and a reopen;
   and a refused Save of the untouched design leaving it as it was (no key, not
-  unsaved, Undo off). `--useon-shot <name{v}.png>` saves Use on for that design at
+  unsaved, Undo off). Then "Add with name": on "Add several…"'s line (wrapping
+  under it in Parts' column), unticked with nothing remembered, alone with one
+  sensor, ticked by Tab and Space; ticked, a tap adding exactly the row (JSON
+  compared; the row selected, "CPU load added to the tile", `own_only` and the
+  tied line in the same step, one Ctrl+Z removing it), a drag onto the first line
+  ("Memory use added to Row"), a chosen slot, "Add several…" unchanged; kept
+  across a close and reopen and 1280 → 600 → 1280; unticked, a tap adding the
+  value alone; into a Per channel block on the relay (two repeats drawn); on a
+  canvas a tap putting the caption 8 × 1 and the reading 4 × 1 on the first free
+  full-width row (the caption selected), a drag on the row under the pointer
+  with a 12 × 1 marker, refused (red, the reason, no edit) on a row where the
+  caption's or only the reading's cells are taken, and into a Row on the canvas
+  the row; on a phone the box 40 px within 412 px on the button's line, a touch
+  tap adding the row; zero service calls. Every mount but `layout: 'keep'`
+  removes the box's remembered choice. `--useon-shot <name{v}.png>` saves Use on for that design at
   1280×800 before (`''`) and after (`-own`) the key is published;
   `--own-shot <name{v}.png>` the Tile settings of the untouched design (`''`)
   and with the box unticked (`-off`).
@@ -394,7 +408,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
   button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
   (`-added`), and the workbench after adding three to a new Canvas design at
-  1280×800 (`-canvas`) and on a phone, Outline tab (`-canvas-phone`). `--sensors-shot <name{v}.png>` saves it at
+  1280×800 (`-canvas`) and on a phone, Outline tab (`-canvas-phone`); when it has "Add with name", the workbench after CPU load is tapped with it ticked (`-named`). `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
   (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
   added and the first selected; `--sensors-only` runs that section alone, and
@@ -601,7 +615,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `binary_sensor` entities with a usable state that no role binds, labelled by
   `entityLabel` (two with one label get the object id after it), `numeric` when
   the state is a number, primary before diagnostic, then by name —; `sensorPart`, the
-  value alone, `{ type: 'value', entity }`, no Label with it; `sensorItems`,
+  value alone, `{ type: 'value', entity }`, no Label with it; `sensorRow`, one
+  sensor with its name as one Row (what "Add with name" adds, and each row of
+  `sensorRows`); `sensorItems(sensors, withName)`, with `withName` each node the
+  row and the sensor on the item as `named`; `namedSensorText`,
   `entityOwners`, `entityNames`), and
   `newDesignId` — never `none`; with `accountRead` false four random characters
   after the slug (`_k3qz`, `random` injectable), since the ids to avoid then lack
@@ -652,7 +669,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `previewTieNote`, `pinsTiedText`, `foreignSensorNote`, `readsChoices` and
   `readsNote`; and the layout view's
   `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
-  `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
+  `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`; and
+  Parts' "Add with name" box, `readSensorName` / `writeSensorName`
+  (`SENSOR_NAME_KEY`; nothing remembered, or a storage that cannot be read, is
+  off).
 - `src/designer-ui/canvas-model.ts` — the designer's canvas edits, pure, tested by
   `npm run test:card`, used only when `isCanvas(design)` (a Row / Column design
   takes the paths it always did): `DEFAULT_SIZE` (a kind's size when placed —
@@ -663,7 +683,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   resize a part."), `placePart`, `placeSensorParts` ("Add several…" onto the
   canvas itself: per sensor a Label at the text size, 8 × 1, and its value,
   4 × 1, a row each, the rows together at the first free 12-wide block; refused
-  with how many fit by rows or the node cap, or `FULL`), `movePartTo` (the same place returns the same
+  with how many fit by rows or the node cap, or `FULL`; given a `row` — a drag
+  of one sensor with "Add with name" — the rows start there, refused with
+  `fits`' reason; `SENSOR_PAIR_SIZE`, 12 × 1, is that drag's marker), `movePartTo` (the same place returns the same
   design: no undo step), `nudge` / `canvasPartMove` / `canvasMoveButtons` (one
   cell left, right, up or down; Out of a container on the canvas lands at
   `firstFree`), `canvasMove` (a part dropped on a container on the canvas goes in,
@@ -1472,6 +1494,28 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   On the phone layout the dialog is the screen's width inside the side insets
   and centred between the top and bottom ones, 8 px clear of each
   (`inset-block`), rows and buttons 40 px, the list scrolling inside it.
+- **One sensor can come with its name.** "This device's sensors" has an **Add
+  with name** checkbox (`#dz-sensor-name`, `label.sensor-name`) on the line of
+  "Add several…" (`.sensors-tools`, which wraps: in Parts' 168 px column the box
+  sits under the full-width button, on a phone beside it), alone when there is
+  one sensor. Off by default, remembered per browser like Show layout
+  (`readSensorName` / `writeSensorName`, `SENSOR_NAME_KEY`); the workbench holds
+  it (`_withName`), so a reopen and a resize across 700 px keep it. Off, nothing
+  changes: a tap or drag adds `{ type: 'value', entity }`. On, Parts' items are
+  `sensorItems(sensors, true)`: the same ids, labels and drag ghost, each node
+  `sensorRow(s)` — the row "Add several…" makes for one sensor — and the sensor
+  on the item as `named`. That row goes wherever a single part goes (a slot, a
+  selected container or after a part in one, a Per channel block — no `channel`
+  on either part —, any Row / Column design, a container on a canvas); onto a
+  canvas itself (no container place) it is two parts instead, `placeSensorParts(
+  design, [named], row?)`: by tap the first free full-width row, by drag the row
+  under the pointer with a 12 × 1 marker (`SENSOR_PAIR_SIZE`), refused (red,
+  the reason under the tile, no edit) when any of its cells is taken. One edit,
+  one undo step, `own_only` following as for any fixed entity; said as
+  `namedSensorText(name, container)` ("CPU load added to Row"); selected after,
+  the row, or on the canvas the caption. Refusals are the single add's or "Add
+  several…"'s words. "Add several…" ignores the box. Toggling it lets go of the
+  remembered slot refusals (`_slotWhy`), since the items' nodes change.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page
