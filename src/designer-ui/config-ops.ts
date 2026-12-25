@@ -4,8 +4,8 @@
  * never written, only the objects on the path to the change are copied, and
  * nothing changing returns the very same object, so a caller can test `===`.
  *
- * Only two keys are ever touched: `designs` and the `design` of a rung (card,
- * view, room, type, device). A rung's `design` is one id or a list tried in
+ * Only three keys are ever touched: `designs`, the `design` of a rung (card,
+ * view, room, type, device) and `special_tiles`, which only `setSpecial` writes. A rung's `design` is one id or a list tried in
  * order, and `none` (`NO_DESIGN`) stops the walk where it stands
  * (`cascade.designCandidates`). These edits keep that meaning: an id is added
  * before a `none` at its rung, never after it where the lookup cannot reach;
@@ -186,12 +186,20 @@ function setTop(config: Config, key: 'design' | 'designs' | 'area_styles' | 'dev
  * names each rung that referred to it, card first, in the order
  * `designAssignments` lists them. `none` is never removed: it names no design.
  */
-export function unpublishDesign(config: Config, id: string): { config: Config; removedFrom: DesignScope[] } {
+export function unpublishDesign(config: Config, id: string): { config: Config; removedFrom: DesignScope[]; special: boolean } {
   const removedFrom: DesignScope[] = [];
-  if (!isUsableDesignId(id)) return { config, removedFrom };
+  if (!isUsableDesignId(id)) return { config, removedFrom, special: false };
   let c = config;
 
   const designs = designsOf(c);
+  // A free design comes out of Special tiles in the same edit: nothing left
+  // naming a design that is gone.
+  let special = false;
+  if (own(designs, id) && isFreeDesign(designs[id])) {
+    const out = setSpecial(c, id, false);
+    special = out !== c;
+    c = out;
+  }
   if (own(designs, id)) {
     const rest = { ...designs };
     delete rest[id];
@@ -230,7 +238,64 @@ export function unpublishDesign(config: Config, id: string): { config: Config; r
       removedFrom.push(scopeOf(key));
     }
   }
-  return { config: c, removedFrom };
+  return { config: c, removedFrom, special };
+}
+
+/** A free design: `free` is the boolean true, valid or not — what the card reads. */
+const isFreeDesign = (d: unknown): boolean => isPlainObject(d) && d.free === true;
+
+/** The `special_tiles` entries naming `id`: plain `{ design }` objects only. */
+const namesId = (id: string) => (e: unknown): boolean => isPlainObject(e) && e.design === id;
+
+/**
+ * Whether Special tiles shows design `id`: some `special_tiles` entry names it.
+ * A `special_tiles` that is not a list names nothing.
+ */
+export function specialPlaced(config: Config, id: string): boolean {
+  const list = (config as unknown as Obj | undefined)?.special_tiles;
+  return Array.isArray(list) && list.some(namesId(id));
+}
+
+/**
+ * The config with design `id` shown in Special tiles (`on`) or not. On, one
+ * `{ design: id }` is appended at the end — the card draws the list in order —
+ * unless an entry names it already. Off, every entry naming it goes (an id
+ * written twice by hand included), and a list left empty is removed rather than
+ * left as `[]`. The other entries, and their order and keys, are kept. Nothing
+ * changing — or an id that cannot be a design id, or a `special_tiles` that is
+ * not a list (not ours to rewrite) — returns the very same config. The only
+ * writer of `special_tiles` in the designer; `unpublishDesign` calls it.
+ */
+export function setSpecial(config: Config, id: string, on: boolean): Config {
+  if (!isUsableDesignId(id)) return config;
+  const raw = (config as unknown as Obj).special_tiles;
+  if (raw !== undefined && !Array.isArray(raw)) return config;
+  const list: unknown[] = Array.isArray(raw) ? raw : [];
+  const has = namesId(id);
+  if (on) {
+    if (list.some(has)) return config;
+    return { ...config, special_tiles: [...list, { design: id }] } as unknown as Config;
+  }
+  if (!list.some(has)) return config;
+  const rest = list.filter(e => !has(e));
+  const out = { ...config } as Obj;
+  if (rest.length) out.special_tiles = rest;
+  else delete out.special_tiles;
+  return out as unknown as Config;
+}
+
+/** Said beside Show in Special tiles on a card with views, none of which shows the section. */
+export const SPECIAL_VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+
+/**
+ * `SPECIAL_VIEWS_NOTE` when the card has views and none has `show_special:
+ * true` — the card draws Special tiles with no views, and in a view only when
+ * that view turns it on (as Favourites) — else undefined.
+ */
+export function specialViewsNote(config: Config): string | undefined {
+  const views = (config as unknown as Obj | undefined)?.views;
+  if (!Array.isArray(views) || !views.length) return undefined;
+  return views.some(v => isPlainObject(v) && v.show_special === true) ? undefined : SPECIAL_VIEWS_NOTE;
 }
 
 /**

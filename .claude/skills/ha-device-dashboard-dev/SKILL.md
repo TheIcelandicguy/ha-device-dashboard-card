@@ -372,10 +372,14 @@ carries `special_tiles` back from the designer. The designer can start one (New
 design → *A tile for* → Free tile, Rows or Canvas; `starterFree`), edit it on a
 card made by `benchConfigFree` (no devices, the draft as the one special tile,
 hit-testing on `special:0`), save, open and delete it; Parts are layout parts,
-Text and Label (`paletteFor(roles, { free: true })`). Publish and Use on are
-aria-disabled with `FREE_PUBLISH_LATER`, Preview shows a line only, and
-`designErrorText` names a part that reads a device. Placing one on the dashboard
-is not in the designer yet.
+Text and Label (`paletteFor(roles, { free: true })`), and `designErrorText` names
+a part that reads a device. It publishes like any design; in Use on's place the
+bar has **Show on dashboard** (aria-disabled until published), whose box *Show in
+Special tiles* is `setSpecial` in `config-ops.ts` — the designer's one writer of
+`special_tiles`: appended once, every entry removed on untick, an emptied list
+dropped. Unpublishing a free design (`unpublishDesign`) removes its entries in
+the same edit. Preview draws it from `previewConfigFree` as Special tiles shows
+it and at 150 px; Live controls reaches the first card only.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

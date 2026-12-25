@@ -1310,9 +1310,16 @@ for* question offers **Free tile** (Rows or Canvas, `starterFree`); the workbenc
 mounts its card with `benchConfigFree` — no devices (`areas: []`), the draft as
 the one `special_tiles` entry — and keys hit-testing on `special:0`
 (`FREE_BENCH_ID`). Parts are `paletteFor(roles, { free: true })`: layout parts,
-Text and Label. Free designs fit no kind (`devicesForDesign` is empty), so
-Preview draws nothing and Publish and Use on say `FREE_PUBLISH_LATER`. Placing
-one on the dashboard and adding readings from a device come later.
+Text and Label. Free designs fit no kind (`devicesForDesign` is empty), so they
+never get a Use on rung. Publish, Update published copy and Unpublish work as for
+any design; in Use on's place the bar has **Show on dashboard**, whose one box,
+*Show in Special tiles*, adds the published id to `special_tiles` or removes every
+entry naming it (`setSpecial` in `config-ops.ts`, the designer's only writer of
+that key; an emptied list is removed). Unpublishing a free design
+(`unpublishDesign`) takes it out of `special_tiles` in the same edit. Preview
+draws the draft from `previewConfigFree` on two inert cards: as Special tiles
+shows it, and at a 150 px tile; Live controls reaches the first only. Adding
+readings and switches from a device comes later.
 
 ### Needs attention
 

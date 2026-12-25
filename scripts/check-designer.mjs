@@ -57,7 +57,9 @@
  *                            ({v} '-list'), New design with Free tile chosen
  *                            ({v} '-new'), and a new free tile with a Label at
  *                            1280×800, rows ({v} '') and canvas ({v} '-canvas'),
- *                            and on a phone ({v} '-phone')
+ *                            and on a phone ({v} '-phone'); and a published free
+ *                            tile with Show on dashboard open ({v} '-place') and
+ *                            its Preview cut to its box ({v} '-preview')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -433,8 +435,8 @@ async function launch() {
       await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: DPR, mobile: true });
       await sleep(200);
     };
-    const shot = async (file) => {
-      const r = await S('Page.captureScreenshot', { format: 'png' });
+    const shot = async (file, clip) => {
+      const r = await S('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) });
       writeFileSync(file, Buffer.from(r.data, 'base64'));
     };
     /** A CDP event of this page (e.g. `Fetch.requestPaused`), with its params. */
@@ -674,6 +676,11 @@ const FREE_YF = { name: 'Yfirlit', free: true, root: { type: 'column', style: { 
 const FREE_VS = { name: 'Veggspjald', free: true, root: { type: 'canvas', children: [
   { type: 'text', text: 'Veggspjald', at: { x: 1, y: 1, w: 8, h: 1 } }, { type: 'badge', text: 'Heima', at: { x: 9, y: 1, w: 4, h: 1 } }] } };
 const FREE_KORT = { name: 'Kort', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] } };
+/** A free tile with a reading and a switch, both by entity id. */
+const FREE_SW = { name: 'Rofar', free: true, root: { type: 'column', style: { gap: 8 }, children: [
+  { type: 'text', text: 'Rofar' },
+  { type: 'row', style: { align: 'center', gap: 8 }, children: [
+    { type: 'value', entity: 'sensor.stofa_relay_switch_0_power', style: { grow: 1 } }, { type: 'toggle', entity: 'switch.stofa_relay_switch_0' }] }] } };
 const freeCfg = { ...CONFIG, designs: { yfirlit: FREE_YF, kort: FREE_KORT }, special_tiles: [{ design: 'yfirlit' }] };
 /** The private store: Yfirlit's copy, and Veggspjald, never published. */
 const FREE_STORE = { version: 1, designs: [
@@ -694,7 +701,13 @@ async function startFree(pg, name, layout = 'rows') {
 
 async function freeTiles() {
   section('free tiles: a tile of its own, tied to no device');
-  const LATER = 'Placing a free tile on the dashboard comes in a later version.';
+  const FIRST = 'Publish this tile to show it on the dashboard.';
+  const VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+  /** The bar's two place buttons and the two panels, by what is drawn. */
+  const placeBits = (pg) => pg.evaluate(`(() => { const r = ${R}; const b = r.querySelector('.special-btn');
+    return { special: !!b, useon: !!r.querySelector('.useon-btn'), specialPanel: !!r.querySelector('#dz-special'), useonPanel: !!r.querySelector('#dz-useon'),
+      label: b?.querySelector('.lbl-t')?.textContent.trim() ?? null, disabled: b?.getAttribute('aria-disabled') ?? null,
+      why: (() => { const id = b?.getAttribute('aria-describedby'); return id ? r.getElementById(id)?.textContent.trim() : null; })() }; })()`);
   const FORBIDDEN = /"(applies_to|own_only|role|channel|source|states)"|"type":"(slider|icon|each)"/;
   /** The open design: free, no key only a device design has, valid by the designer's own count. */
   const freeState = (pg) => pg.evaluate(`(() => { const d = ${WB}.design; const s = JSON.stringify(d);
@@ -825,19 +838,21 @@ async function freeTiles() {
   await setInput(r, SET, '#dz-set-text', 'Góðan dag', 'change');
   check('…a text typed there is the part\'s text', (await design(r)).root.children[1]?.text === 'Góðan dag', JSON.stringify((await design(r)).root.children[1]));
   await stillFree(r, 'a text edit');
-  // Publish and Use on: unavailable, saying why, writing nothing.
-  const pb = await r.evaluate(`(() => { const r = ${R}; const p = r.querySelector('header .publish'); const u = r.querySelector('.useon-btn');
-    const d = (b) => { const id = b?.getAttribute('aria-describedby'); return id ? r.getElementById(id)?.textContent.trim() : null; };
-    return { p: p?.getAttribute('aria-disabled'), pNative: p?.disabled, pWhy: d(p), u: u?.getAttribute('aria-disabled'), uWhy: d(u) }; })()`);
-  check('Publish and Use on are marked unavailable (still buttons), each describing why',
-    pb.p === 'true' && pb.pNative === false && pb.pWhy === LATER && pb.u === 'true' && pb.uWhy === LATER, JSON.stringify(pb));
+  // Unpublished: Publish is a plain button; Show on dashboard stands in Use on's place, unavailable until published.
+  const pb = await r.evaluate(`(() => { const p = ${R}.querySelector('header .publish'); return { aria: p?.getAttribute('aria-disabled') ?? null, disabled: p?.disabled, text: p?.textContent.trim() }; })()`);
+  const pl0 = await placeBits(r);
+  check('an unpublished free tile: Publish is a plain button, and Show on dashboard stands in Use on\'s place, unavailable and saying why',
+    pb.aria === null && pb.disabled === false && pb.text === 'Publish' && pl0.special && !pl0.useon && pl0.label === 'Show on dashboard'
+    && pl0.disabled === 'true' && pl0.why === FIRST, JSON.stringify({ pb, pl0 }));
   const cfgN = await r.evaluate(`window.__configs.length`);
-  await r.clickAt(await centre(r, `${R}.querySelector('header .publish')`)); await r.evaluate(settle);
-  const pSaid = await toast(r);
-  await r.clickAt(await centre(r, `${R}.querySelector('.useon-btn')`)); await r.evaluate(settle);
-  const uSaid = await toast(r);
-  check('…pressed, each says why, opens nothing and sends no config', pSaid === LATER && uSaid === LATER
-    && !(await r.evaluate(`!!${R}.querySelector('.useon')`)) && (await r.evaluate(`window.__configs.length`)) === cfgN && before <= cfgN, JSON.stringify({ pSaid, uSaid }));
+  await r.clickAt(await centre(r, `${R}.querySelector('.special-btn')`)); await r.evaluate(settle);
+  const pnl = await r.evaluate(`(() => { const p = ${R}.querySelector('#dz-special'); return p ? { why: p.querySelector('.useon-why')?.textContent.trim(), publish: p.querySelector('.useon-publish')?.textContent.trim(),
+    box: !!p.querySelector('#dz-special-box'), focus: (${DEEP})?.classList.contains('useon-publish') } : null; })()`);
+  check('…pressed, its panel says to publish first, with a Publish button (focus on it), and no box yet; no config sent',
+    pnl?.why === FIRST && pnl.publish === 'Publish' && !pnl.box && pnl.focus && (await r.evaluate(`window.__configs.length`)) === cfgN && before <= cfgN, JSON.stringify(pnl));
+  await r.key('Escape', 'Escape', 27); await r.evaluate(settle);
+  check('…Escape closes the panel, focus back on Show on dashboard, the designer still open',
+    !(await r.evaluate(`!!${R}.querySelector('#dz-special')`)) && (await r.evaluate(`(${DEEP})?.classList.contains('special-btn')`)) && (await r.evaluate(`!!${D}`)));
   // Save, back to the list, reopen: the same JSON, still free.
   await click(r, R, 'header .save'); await sleep(200); await r.evaluate(settle);
   const saved = await stored(r, 'stofa_yfirlit');
@@ -849,11 +864,17 @@ async function freeTiles() {
   await click(r, R, '.mine .row[data-id="stofa_yfirlit"] .open'); await sleep(200); await r.evaluate(settle);
   check('…reopened: the same JSON, still free, not unsaved', JSON.stringify(await design(r)) === saved
     && !(await r.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)), JSON.stringify(await design(r)));
-  // Closing the designer (forced close) and opening again: still the same.
-  await r.evaluate(`${R}.querySelector('dialog').close()`); await sleep(300);
+  // Closing the designer (forced close) with an unsaved edit, and opening again: the edit kept, still free.
+  await click(r, WR, '.outline [data-path="root.children.1"]');
+  await setInput(r, SET, '#dz-set-text', 'Gott kvöld', 'change');
+  const edited = JSON.stringify(await design(r));
+  const unsavedNow = await r.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`);
+  await r.evaluate(`${R}.querySelector('dialog').close()`); await sleep(400);
   await openDesigner(r);
   await click(r, R, '.mine .row[data-id="stofa_yfirlit"] .open'); await sleep(200); await r.evaluate(settle);
-  check('…closed and opened again: the same JSON', JSON.stringify(await design(r)) === saved, JSON.stringify(await design(r)));
+  check('…an unsaved edit, the dialog closed by the page, opened again: the edit was saved, the design still free',
+    unsavedNow && edited !== saved && JSON.stringify(await design(r)) === edited && (await design(r)).free === true
+    && (await stored(r, 'stofa_yfirlit')) === edited, JSON.stringify({ unsavedNow, now: await design(r) }));
   // Zero and many devices: the one free tile either way.
   await r.evaluate(`(() => { ${D}.hass = { ...window.__hass, devices: {}, entities: {}, states: {} }; return 1; })()`);
   await sleep(300); await r.evaluate(settle); await sleep(200);
@@ -861,9 +882,14 @@ async function freeTiles() {
   check('with no device discovered at all: still exactly the one free tile, no "No devices found."',
     none && none.tiles === 1 && none.free === 1 && none.ids.join() === 'special:0' && !none.empty && none.notices === 0, JSON.stringify(none));
   await r.evaluate(`(() => { ${D}.hass = window.__hass; return 1; })()`); await sleep(300); await r.evaluate(settle);
-  const prev = await r.evaluate(`(() => { const p = ${PR}; return { note: p.querySelector('.prev-free')?.textContent.trim() ?? null, card: !!p.querySelector('ha-device-dashboard') }; })()`);
-  check('Preview: a line saying there is nothing to preview it on, and no card',
-    prev.note === 'A free tile belongs to no device, so there is nothing to preview it on. The workbench draws it as the card does.' && !prev.card, JSON.stringify(prev));
+  await sleep(300); await r.evaluate(settle);
+  const prev = await r.evaluate(`(() => { const p = ${PR}; const tiles = (sel) => { const c = p.querySelector(sel + ' ha-device-dashboard'); const sr = c?.shadowRoot;
+      return sr ? { free: sr.querySelectorAll('.tile--free').length, tiles: sr.querySelectorAll('.tile').length, w: Math.round(sr.querySelector('.tile--free')?.getBoundingClientRect().width ?? 0), inert: c.inert } : null; };
+    return { cap: p.querySelector('.prev-free-cap')?.textContent.trim() ?? null, narrowCap: p.querySelector('.prev-narrow-cap')?.textContent.trim() ?? null,
+      main: tiles('.prev-host'), narrow: tiles('.prev-narrow-host'), pins: !!p.querySelector('#dz-pin'), live: !!p.querySelector('#dz-live') }; })()`);
+  check('Preview on a free rows tile: "As it shows in Special tiles." over one free tile, "On a 150 px tile." over a second at 150 px, both inert; no pins, Live controls there',
+    prev.cap === 'As it shows in Special tiles.' && prev.narrowCap === 'On a 150 px tile.' && prev.main?.free === 1 && prev.main.tiles === 1 && prev.main.inert
+    && prev.narrow?.free === 1 && prev.narrow.tiles === 1 && Math.abs(prev.narrow.w - 150) <= 1 && prev.narrow.inert && prev.main.w > 200 && !prev.pins && prev.live, JSON.stringify(prev));
   check('free tiles, rows: no service call and no page error', (await actuations(r)).length === 0 && r.errors.length === 0, JSON.stringify(r.errors));
   await r.close();
 
@@ -883,14 +909,34 @@ async function freeTiles() {
   const fvCard = await benchCard(sw);
   check('a free canvas opened after a device design: the line, no picker, its one tile',
     fv.free && !fv.picker && fv.tied === null && fvCard?.tiles === 1 && fvCard.ids.join() === 'special:0', JSON.stringify({ fv, fvCard }));
+  // A free rows design has Show layout: turned on there, it is the remembered choice the device design opens with.
+  await sw.evaluate(`${R}.querySelector('.back').click()`); await sw.evaluate(settle);
+  await click(sw, R, '.mine .row[data-id="yfirlit"] .open'); await sleep(300); await sw.evaluate(settle);
+  const yLayout0 = await sw.evaluate(`${WR}.querySelector('#dz-layout')?.checked ?? null`);
+  await click(sw, WR, '#dz-layout');
+  const yLayout1 = await sw.evaluate(`${WR}.querySelector('#dz-layout')?.checked ?? null`);
   await sw.evaluate(`${R}.querySelector('.back').click()`); await sw.evaluate(settle);
   await click(sw, R, '.dash .row[data-id="kort_maelt"] .open'); await sleep(300); await sw.evaluate(settle);
   const d1 = await deviceBench();
-  check('…the device design opened again: its picker and device, its parts, its tied note and Show layout as remembered, as the first time',
+  const remembered = await sw.evaluate(`localStorage.getItem('${LAYOUT_KEY}')`);
+  check('…the device design opened again: its picker and device, its parts, its tied note as the first time, and Show layout as remembered (turned on on the free rows tile)',
     d1.picker && !d1.free && d1.device !== '' && d1.device === d0.device && d1.parts === d0.parts && d1.toggle && d1.tied && d1.tied === d0.tied
-    && d1.layout === false && d0.layout === false, JSON.stringify({ d0, d1 }));
+    && d0.layout === false && yLayout0 === false && yLayout1 === true && remembered === '1' && d1.layout === true, JSON.stringify({ d0, d1, yLayout0, yLayout1, remembered }));
   const dc = await benchCard(sw);
   check('…its card draws the device\'s tile, not a free one', dc && dc.free === 0 && dc.ids.length === 1 && dc.ids[0] === d1.device, JSON.stringify(dc));
+  // A device the user picked survives a free design handed to the same workbench in between. (Through
+  // the lists the workbench is made afresh for every design, so a pick never outlives a visit to them.)
+  await click(sw, WR, '#dz-layout');
+  const other = await sw.evaluate(`[...${WR}.querySelector('#dz-device').options].map(o => o.value).find(v => v && v !== ${WR}.querySelector('#dz-device').value) ?? ''`);
+  await setInput(sw, WR, '#dz-device', other, 'change');
+  await sw.evaluate(`(async () => { const w = ${WB}; window.__kortDesign = w.design; w.design = ${JSON.stringify(FREE_VS)}; await w.updateComplete; return 1; })()`);
+  await sw.evaluate(settle);
+  const midFree = await deviceBench();
+  await sw.evaluate(`(async () => { const w = ${WB}; w.design = window.__kortDesign; await w.updateComplete; return 1; })()`);
+  await sw.evaluate(settle);
+  const d2 = await deviceBench();
+  check('…a device picked on the device design, a free design given to the same workbench, the device design again: still the picked device',
+    other !== '' && other !== d0.device && midFree.free && d2.device === other, JSON.stringify({ other, d0: d0.device, mid: midFree.free, d2: d2.device }));
   check('switching: no service call and no page error', (await actuations(sw)).length === 0 && sw.errors.length === 0, JSON.stringify(sw.errors));
   await sw.close();
 
@@ -906,14 +952,17 @@ async function freeTiles() {
   const ent = await yv.evaluate(`(() => { const s = ${SET}; return { note: s.querySelector('.free-entity')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, reads: !!s.querySelector('#dz-set-entity') }; })()`);
   check('a free design\'s value with an entity: the id shown, not chosen, and where another comes from',
     ent.note === 'Reads sensor.eldhus_relay_switch_0_power. Change it by adding another from Parts.' && !ent.reads, JSON.stringify(ent));
-  const pubY = await yv.evaluate(`${R}.querySelector('header .publish')?.getAttribute('aria-disabled')`);
-  check('…published already, its Publish is still unavailable', pubY === 'true', String(pubY));
+  const pubY = await yv.evaluate(`(() => { const r = ${R}; return { unpublish: !!r.querySelector('header .unpublish'), aria: r.querySelector('header .publish')?.getAttribute('aria-disabled') ?? null }; })()`);
+  const plY = await placeBits(yv);
+  check('…published already: Unpublish in the bar, and Show on dashboard available (no Use on)',
+    pubY.unpublish && pubY.aria === null && plY.special && !plY.useon && plY.disabled === null, JSON.stringify({ pubY, plY }));
   await yv.close();
 
   // ── an invalid free design ──
   const BROTIN = { name: 'Brotin', free: true, root: { type: 'column', children: [{ type: 'text', text: 'Brotin' }, { type: 'value', role: 'power' }] } };
+  const NAFN = { name: 'Nafn', free: true, root: { type: 'column', children: [{ type: 'text', text: 'Nafn' }, { type: 'text', source: 'name' }] } };
   const iv = await newPage('dist', freeCfg);
-  await seedFree(iv, { version: 1, designs: [...FREE_STORE.designs, { id: 'brotin', design: BROTIN, updated: T }] });
+  await seedFree(iv, { version: 1, designs: [...FREE_STORE.designs, { id: 'brotin', design: BROTIN, updated: T }, { id: 'nafn', design: NAFN, updated: T }] });
   await openDesigner(iv);
   check('an invalid free design is listed with the chip Free tile', (await text(iv, R, '.mine .row[data-id="brotin"] .chip.free')) === 'Free tile');
   await click(iv, R, '.mine .row[data-id="brotin"] .open'); await sleep(300); await iv.evaluate(settle);
@@ -929,6 +978,22 @@ async function freeTiles() {
   const fixed = await design(iv);
   check('…removing that part makes it valid and free; nothing crashed', fixed.root.children.length === 1 && fixed.free === true
     && !(await iv.evaluate(`[...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent))`)) && iv.errors.length === 0, JSON.stringify({ fixed, errors: iv.errors }));
+  // A hand-written Text showing the device's name: Shows says so, with why; Own text fixes it.
+  await iv.evaluate(`${R}.querySelector('.back').click()`); await iv.evaluate(settle);
+  if (await iv.evaluate(`!!${R}.querySelector('.prompt')`)) await click(iv, R, '.prompt .discard');
+  await click(iv, R, '.mine .row[data-id="nafn"] .open'); await sleep(300); await iv.evaluate(settle);
+  await click(iv, WR, '.outline [data-path="root.children.1"]');
+  const nt = await iv.evaluate(`(() => { const s = ${SET}; const sel = s.querySelector('#dz-set-source');
+    return { value: sel?.value, options: [...(sel?.options ?? [])].map(o => o.value + ':' + o.textContent.trim()), why: s.querySelector('.free-text-why')?.textContent.trim() ?? null, text: !!s.querySelector('#dz-set-text') }; })()`);
+  check('a free tile\'s Text showing the device name (hand-written): Shows reads Device name, the line says why, no Text field yet',
+    nt.value === 'name' && nt.options.join() === 'name:Device name,own:Own text' && !nt.text
+    && nt.why === 'Device name comes from a device, and a free tile belongs to none. Choose Own text to fix this.', JSON.stringify(nt));
+  await setInput(iv, SET, '#dz-set-source', 'own', 'change');
+  const nfx = await design(iv);
+  const ntAfter = await iv.evaluate(`(() => { const s = ${SET}; return { value: s.querySelector('#dz-set-source')?.value, why: !!s.querySelector('.free-text-why'), text: !!s.querySelector('#dz-set-text') }; })()`);
+  check('…choosing Own text fixes it: own text, no source, valid and free, the line gone, the Text field shown',
+    nfx.free === true && nfx.root.children[1].source === undefined && typeof nfx.root.children[1].text === 'string' && ntAfter.value === 'own' && !ntAfter.why && ntAfter.text
+    && !(await iv.evaluate(`[...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent))`)), JSON.stringify({ nfx, ntAfter }));
   await iv.close();
 
   // ── a free canvas: Text and Label by tap and by drag ──
@@ -967,12 +1032,19 @@ async function freeTiles() {
   const po = await ph.evaluate(PANELS);
   await chooseTab(ph, 'preview');
   const pp = await ph.evaluate(PANELS);
-  const ppNote = await text(ph, PR, '.prev-free');
-  check('…the tabs: Outline shows the outline alone, Preview its line',
-    po.outline && !po.parts && po.selected.join() === 'outline' && pp.preview && !pp.outline && !!ppNote, JSON.stringify({ po, pp, ppNote }));
+  await sleep(300); await ph.evaluate(settle);
+  const ppCards = await ph.evaluate(`(() => { const p = ${PR}; const vis = (el) => !!el && el.getClientRects().length > 0;
+    return { cap: p.querySelector('.prev-free-cap')?.textContent.trim(), narrowCap: p.querySelector('.prev-narrow-cap')?.textContent.trim(),
+      cards: [...p.querySelectorAll('.prev-host ha-device-dashboard, .prev-narrow-host ha-device-dashboard')].filter(vis).length,
+      free: [...p.querySelectorAll('ha-device-dashboard')].map(c => c.shadowRoot?.querySelectorAll('.tile--free').length ?? 0) }; })()`);
+  check('…the tabs: Outline shows the outline alone; Preview its two captions and its two free tiles',
+    po.outline && !po.parts && po.selected.join() === 'outline' && pp.preview && !pp.outline && ppCards.cap === 'As it shows in Special tiles.'
+    && ppCards.narrowCap === 'On a 150 px tile.' && ppCards.cards === 2 && ppCards.free.join() === '1,1', JSON.stringify({ po, pp, ppCards }));
   const wide = await ph.evaluate(`document.documentElement.scrollWidth <= 412`);
   check('…nothing wider than the screen; no service call, no page error', wide && (await actuations(ph)).length === 0 && ph.errors.length === 0, JSON.stringify(ph.errors));
   await ph.close();
+
+  await freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFree });
 
   if (FREE_SHOT) {
     const shotOf = (v) => FREE_SHOT.replace('{v}', v);
@@ -1016,8 +1088,250 @@ async function freeTiles() {
       await fc.shot(shotOf('-phone'));
       await fc.close();
     }
+    // A published free tile with a reading and a switch: the edit bar with its
+    // panel open ('-place'), and Preview cut to its own box ('-preview').
+    const fp = await newPage('dist', { ...freeCfg, designs: { ...freeCfg.designs, rofar: FREE_SW } });
+    await seedFree(fp, { version: 1, designs: [...FREE_STORE.designs, { id: 'rofar', design: FREE_SW, updated: T, publishedAs: 'rofar' }] });
+    await openDesigner(fp);
+    await click(fp, R, '.mine .row[data-id="rofar"] .open'); await sleep(400); await fp.evaluate(settle);
+    const btn = (await fp.evaluate(`!!${R}.querySelector('.special-btn')`)) ? '.special-btn' : '.useon-btn';
+    await fp.clickAt(await centre(fp, `${R}.querySelector('${btn}')`)); await sleep(300); await fp.evaluate(settle);
+    await quiet(fp, 790);
+    await fp.shot(shotOf('-place'));
+    if (await fp.evaluate(`!!${R}.querySelector('#dz-useon, #dz-special')`)) { await fp.key('Escape', 'Escape', 27); await sleep(200); await fp.evaluate(settle); }
+    await sleep(500); await quiet(fp, 790);
+    const pvBox = await fp.evaluate(`(() => { const b = ${PV}.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, 800 - b.y), scale: 1 }; })()`);
+    await fp.shot(shotOf('-preview'), pvBox);
+    await fp.close();
     console.log(`(free tile screenshots saved beside ${shotOf('')})`);
   }
+}
+
+/** Placing a free tile: Show on dashboard, Special tiles, Unpublish, Preview's Live controls. */
+async function freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFree }) {
+  section('free tiles: Show on dashboard, Special tiles, Unpublish, Preview');
+  const PLACED_TEXT = 'It is in Special tiles on this dashboard. Unpublishing takes it out of there too.';
+  const NOT_SHOWN_TEXT = 'It is not shown on this dashboard.';
+  /** The config the editor holds now: what it received from the designer. */
+  const edCfg = (pg) => pg.evaluate('JSON.parse(JSON.stringify(window.__ed._config))');
+  const specialIds = (c) => (Array.isArray(c?.special_tiles) ? c.special_tiles.map(e => e?.design) : c && 'special_tiles' in c ? ['not a list'] : null);
+  /** No design rung anywhere names `id` (card, views, rooms, types, devices). */
+  const noRung = (c, id) => { const has = (v) => (Array.isArray(v) ? v : [v]).includes(id);
+    return !has(c.design) && !(c.views ?? []).some(v => has(v?.design))
+      && !['area_styles', 'profile_styles', 'device_styles'].some(m => Object.values(c[m] ?? {}).some(b => has(b?.design))); };
+  const box = (pg) => pg.evaluate(`(() => { const b = ${R}.querySelector('#dz-special-box'); return b ? b.checked : null; })()`);
+  const focusIs = (pg, test) => pg.evaluate(`(() => { const a = ${DEEP}; return !!a && (${test})(a); })()`);
+  const back = async (pg) => { await pg.evaluate(`${R}.querySelector('.back').click()`); await pg.evaluate(settle);
+    if (await pg.evaluate(`!!${R}.querySelector('.prompt')`)) await click(pg, R, '.prompt .discard'); };
+  const openMine = async (pg, id) => { await click(pg, R, `.mine .row[data-id="${id}"] .open`); await sleep(300); await pg.evaluate(settle); };
+  const openDash = async (pg, id) => { await click(pg, R, `.dash .row[data-id="${id}"] .open`); await sleep(300); await pg.evaluate(settle); };
+
+  // A device design whose id a free design's private copy also has (never published under it).
+  const TVI_DEV = { name: 'Tvífari', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }] } };
+  const TVI_FREE = { name: 'Tvífari', free: true, root: { type: 'column', children: [{ type: 'text', text: 'Tvífari' }] } };
+  const cfgP = { ...freeCfg, designs: { ...freeCfg.designs, rofar: FREE_SW, tvifari: TVI_DEV } };
+  const storeP = { version: 1, designs: [...FREE_STORE.designs,
+    { id: 'rofar', design: FREE_SW, updated: T, publishedAs: 'rofar' }, { id: 'tvifari', design: TVI_FREE, updated: T }] };
+
+  // ── a new free tile: publish from the panel by keyboard, tick, untick, update, unpublish ──
+  const p = await newPage('dist', cfgP);
+  await seedFree(p, storeP);
+  await startFree(p, 'Gangur', 'rows');
+  await click(p, R, '.create'); await sleep(300); await p.evaluate(settle);
+  await p.evaluate(`${R}.querySelector('.special-btn').focus()`);
+  await p.key('Enter', 'Enter', 13); await p.evaluate(settle);
+  check('keyboard: Enter on Show on dashboard opens its panel, focus on its Publish',
+    (await p.evaluate(`!!${R}.querySelector('#dz-special')`)) && (await focusIs(p, `a => a.classList.contains('useon-publish')`)));
+  const n0 = await p.evaluate('window.__configs.length');
+  await p.key('Enter', 'Enter', 13); await sleep(400); await p.evaluate(settle);
+  const pub = await edCfg(p);
+  check('…Enter on Publish: published, the editor receiving the free design under its id, nothing placed yet',
+    pub.designs?.gangur?.free === true && JSON.stringify(pub.designs.gangur) === JSON.stringify(await design(p))
+    && JSON.stringify(specialIds(pub)) === JSON.stringify(['yfirlit']) && (await p.evaluate('window.__configs.length')) > n0, JSON.stringify({ d: pub.designs?.gangur, s: pub.special_tiles }));
+  check('…the toast after the first publish', (await toast(p)) === 'Published. Tick Show in Special tiles to put it on the dashboard.', await toast(p));
+  const pnl = await p.evaluate(`(() => { const p = ${R}.querySelector('#dz-special'); return p ? { label: p.querySelector('label.check')?.textContent.trim(),
+    views: p.querySelector('.special-views')?.textContent.trim() ?? null, desc: p.querySelector('#dz-special-box')?.getAttribute('aria-describedby') } : null; })()`);
+  check('…the panel now holds the box Show in Special tiles, unticked, focus on it, and the views note (this card\'s view does not turn Special tiles on)',
+    pnl?.label === 'Show in Special tiles' && (await box(p)) === false && (await focusIs(p, `a => a.id === 'dz-special-box'`))
+    && pnl.views === VIEWS_NOTE && pnl.desc === 'dz-special-views', JSON.stringify(pnl));
+  const plb = await placeBits(p);
+  check('…Show on dashboard is available now, with nothing to say why not', plb.special && plb.disabled === null && plb.why === null && !plb.useon, JSON.stringify(plb));
+  await p.key(' ', 'Space', 32); await p.evaluate(settle);
+  const t1 = await edCfg(p);
+  check('Space on the box ticks it: the editor\'s special_tiles gains the id once, at the end; focus stays on the box',
+    (await box(p)) === true && JSON.stringify(specialIds(t1)) === JSON.stringify(['yfirlit', 'gangur']) && (await focusIs(p, `a => a.id === 'dz-special-box'`)), JSON.stringify(t1.special_tiles));
+  check('…no design rung names a free design: it never gets a Use on rung', noRung(t1, 'gangur'), JSON.stringify(t1));
+  await p.key(' ', 'Space', 32); await p.evaluate(settle);
+  const t2 = await edCfg(p);
+  check('…Space again unticks it: the entry gone, the others as they were', (await box(p)) === false && JSON.stringify(specialIds(t2)) === JSON.stringify(['yfirlit']), JSON.stringify(t2.special_tiles));
+  await p.key(' ', 'Space', 32); await p.evaluate(settle);
+  await p.key('Tab', 'Tab', 9); await p.evaluate(settle);
+  const onDone = await focusIs(p, `a => a.classList.contains('done')`);
+  await p.key('Enter', 'Enter', 13); await p.evaluate(settle);
+  check('…Tab reaches Done, and Enter there closes the panel with focus back on Show on dashboard',
+    onDone && !(await p.evaluate(`!!${R}.querySelector('#dz-special')`)) && (await focusIs(p, `a => a.classList.contains('special-btn')`)));
+  // An edit, then Update published copy: the design updated, still placed once.
+  await click(p, WR, '.outline [data-path="root.children.0"]');
+  await setInput(p, SET, '#dz-set-text', 'Gangurinn', 'change');
+  await click(p, R, 'header .update'); await sleep(400); await p.evaluate(settle);
+  const up = await edCfg(p);
+  check('Update published copy: the editor gets the edited design, Special tiles still names it once',
+    up.designs?.gangur?.root?.children?.[0]?.text === 'Gangurinn' && JSON.stringify(specialIds(up)) === JSON.stringify(['yfirlit', 'gangur'])
+    && (await toast(p)) === 'Published copy updated. Press Save in the card editor to keep it.', JSON.stringify({ s: up.special_tiles, t: await toast(p) }));
+  await stillFree(p, 'publish, tick and update');
+  // Unpublish from the bar: the prompt says it is in Special tiles; Confirm takes it out of there too.
+  await click(p, R, 'header .unpublish');
+  const ask = await p.evaluate(`(() => { const q = ${R}.querySelector('.prompt'); return q ? { desc: q.querySelector('#dz-prompt-desc')?.textContent.trim(), all: q.textContent.replace(/\\s+/g, ' ').trim() } : null; })()`);
+  check('Unpublish (edit bar) on a placed free tile: the prompt says it comes out of Special tiles too',
+    ask?.desc === PLACED_TEXT && /Your private copy is kept\./.test(ask.all) && !/normal tile/.test(ask.all), JSON.stringify(ask));
+  await click(p, R, '.prompt .confirm');
+  const un = await edCfg(p);
+  check('…confirmed: the design and its Special tiles entry gone in the same edit, nothing left naming it; the others kept',
+    !('gangur' in (un.designs ?? {})) && JSON.stringify(specialIds(un)) === JSON.stringify(['yfirlit']) && 'rofar' in un.designs
+    && !JSON.stringify(un).includes('"gangur"'), JSON.stringify({ d: Object.keys(un.designs ?? {}), s: un.special_tiles }));
+  check('…Show on dashboard unavailable again, its panel closed', (await placeBits(p)).disabled === 'true' && !(await p.evaluate(`!!${R}.querySelector('#dz-special')`)));
+
+  // ── the lists: where a free tile is used, and Unpublish from "On this dashboard" ──
+  await back(p);
+  const where = await p.evaluate(`(() => { const out = {}; for (const [l, id] of [['dash', 'yfirlit'], ['dash', 'rofar'], ['mine', 'yfirlit'], ['mine', 'rofar'], ['dash', 'kort']]) {
+    const w = ${R}.querySelector('.' + l + ' .row[data-id="' + id + '"]'); out[l + ':' + id] = w ? (w.querySelector('.where')?.textContent.trim() ?? null) : 'no row'; } return out; })()`);
+  check('the lists say where a free tile is used: In Special tiles / Not shown; a device design\'s row as before',
+    where['dash:yfirlit'] === 'In Special tiles' && where['dash:rofar'] === 'Not shown' && where['mine:yfirlit'] === 'In Special tiles'
+    && where['mine:rofar'] === 'Not shown' && where['dash:kort'] === null, JSON.stringify(where));
+  await click(p, R, '.dash .row[data-id="rofar"] .delete');
+  const askR = await text(p, R, '.prompt #dz-prompt-desc');
+  await click(p, R, '.prompt .cancel');
+  check('Unpublish (list) on a free tile not placed: "It is not shown on this dashboard."; Cancel changes nothing', askR === NOT_SHOWN_TEXT
+    && 'rofar' in ((await edCfg(p)).designs ?? {}), askR);
+  await click(p, R, '.dash .row[data-id="yfirlit"] .delete');
+  const askY = await text(p, R, '.prompt #dz-prompt-desc');
+  await click(p, R, '.prompt .confirm');
+  const unY = await edCfg(p);
+  check('Unpublish (list) on a placed free tile: the placed line; confirmed, the design gone and special_tiles removed, not left as []',
+    askY === PLACED_TEXT && !('yfirlit' in (unY.designs ?? {})) && !('special_tiles' in unY) && !JSON.stringify(unY).includes('"yfirlit"'), JSON.stringify({ askY, s: unY.special_tiles }));
+
+  // ── publish under a new id: placed and unplaced under the id it went to ──
+  await openMine(p, 'tvifari');
+  await click(p, R, 'header .publish'); await sleep(400); await p.evaluate(settle);
+  const nid = await p.evaluate(`${D}._publishedAs`);
+  const pv = await edCfg(p);
+  check('a free tile whose id the dashboard holds for a different design publishes beside it, under a new id',
+    typeof nid === 'string' && nid !== 'tvifari' && pv.designs?.[nid]?.free === true && JSON.stringify(pv.designs.tvifari) === JSON.stringify(TVI_DEV), JSON.stringify({ nid, keys: Object.keys(pv.designs ?? {}) }));
+  if (!(await p.evaluate(`!!${R}.querySelector('#dz-special')`))) await click(p, R, '.special-btn');
+  await click(p, R, '#dz-special-box');
+  check('…ticked: Special tiles names the id it was published under, not the dashboard\'s other design', JSON.stringify(specialIds(await edCfg(p))) === JSON.stringify([nid]),
+    JSON.stringify((await edCfg(p)).special_tiles));
+  await click(p, R, '#dz-special-box');
+  check('…unticked: that entry gone (special_tiles removed)', !('special_tiles' in (await edCfg(p))), JSON.stringify((await edCfg(p)).special_tiles));
+  await click(p, R, '#dz-special-box');
+  await click(p, R, 'header .unpublish'); await click(p, R, '.prompt .confirm');
+  const unN = await edCfg(p);
+  check('…Unpublish takes out the new id and its entry; the dashboard\'s own design kept',
+    !(nid in (unN.designs ?? {})) && !('special_tiles' in unN) && JSON.stringify(unN.designs?.tvifari) === JSON.stringify(TVI_DEV), JSON.stringify({ keys: Object.keys(unN.designs ?? {}), s: unN.special_tiles }));
+
+  // ── a device design and a free one, one after the other: each its own panel only ──
+  await back(p);
+  await openDash(p, 'kort');
+  const k1 = await placeBits(p);
+  await click(p, R, '.useon-btn');
+  const k1p = await placeBits(p);
+  await p.key('Escape', 'Escape', 27); await p.evaluate(settle);
+  await back(p);
+  await openDash(p, 'rofar');
+  const r1 = await placeBits(p);
+  await click(p, R, '.special-btn');
+  const r1p = await placeBits(p);
+  await p.key('Escape', 'Escape', 27); await p.evaluate(settle);
+  const r1f = await focusIs(p, `a => a.classList.contains('special-btn')`);
+  await back(p);
+  await openDash(p, 'kort');
+  const k2 = await placeBits(p);
+  await click(p, R, '.useon-btn');
+  const k2p = await placeBits(p);
+  check('device design → free → device design: the device design has Use on and its panel only, the free one Show on dashboard and its panel only',
+    k1.useon && !k1.special && k1p.useonPanel && !k1p.specialPanel && r1.special && !r1.useon && r1p.specialPanel && !r1p.useonPanel && r1f
+    && k2.useon && !k2.special && k2p.useonPanel && !k2p.specialPanel, JSON.stringify({ k1, k1p, r1, r1p, k2, k2p }));
+  await p.key('Escape', 'Escape', 27); await p.evaluate(settle);
+  check('placing: no service call and no page error', (await actuations(p)).length === 0 && p.errors.length === 0, JSON.stringify(p.errors));
+  await p.close();
+
+  // ── an id written twice by hand; a view that turns Special tiles on ──
+  const tw = await newPage('dist', { ...cfgP, views: [{ id: 'allt', name: 'Allt', show_special: true }], special_tiles: [{ design: 'rofar' }, { design: 'yfirlit' }, { design: 'rofar' }] });
+  await seedFree(tw, storeP);
+  await openDesigner(tw);
+  await openMine(tw, 'rofar');
+  await click(tw, R, '.special-btn');
+  const twv = await tw.evaluate(`!!${R}.querySelector('.special-views')`);
+  check('special_tiles naming the id twice: the box reads ticked; a view with show_special: true, so no views note', (await box(tw)) === true && !twv, String(twv));
+  await click(tw, R, '#dz-special-box');
+  check('…unticked: both entries gone, the other kept', (await box(tw)) === false && JSON.stringify(specialIds(await edCfg(tw))) === JSON.stringify(['yfirlit']),
+    JSON.stringify((await edCfg(tw)).special_tiles));
+  await tw.close();
+
+  // ── Preview: Live controls on a free tile's switch ──
+  const lv = await newPage('dist', cfgP);
+  await seedFree(lv, storeP);
+  await openDesigner(lv);
+  await openMine(lv, 'rofar');
+  await sleep(400); await lv.evaluate(settle);
+  const SW_PATH = 'root.children.1.children.1';
+  const sw = (host) => `${PR}.querySelector('${host} ha-device-dashboard')?.shadowRoot?.querySelector('[data-p="${SW_PATH}"]')`;
+  const realPress = async (host) => { const at = await centre(lv, sw(host)); if (at) await lv.clickAt(at); await lv.evaluate(settle); return !!at; };
+  const scriptPress = async (host) => { await lv.evaluate(`(() => { const b = ${sw(host)}; b?.click(); return !!b; })()`); await lv.evaluate(settle); };
+  const both = await lv.evaluate(`[!!(${sw('.prev-host')}), !!(${sw('.prev-narrow-host')})]`);
+  check('Preview on a free tile with a switch: the switch on both tiles', both.join() === 'true,true', JSON.stringify(both));
+  const pr1 = await realPress('.prev-host'); await scriptPress('.prev-host');
+  await realPress('.prev-narrow-host'); await scriptPress('.prev-narrow-host');
+  check('…Live controls off: real and scripted presses on either tile call nothing', pr1 && (await actuations(lv)).length === 0, JSON.stringify(await actuations(lv)));
+  await click(lv, PR, '#dz-live');
+  const warn = await text(lv, PR, '.live-warn');
+  await realPress('.prev-host');
+  const calls = await actuations(lv);
+  check('…Live controls on: the line, and one press on the first tile\'s switch is exactly one call, for its entity',
+    warn === 'Controls now switch real devices.' && calls.length === 1 && JSON.stringify(calls[0].data ?? {}).includes('switch.stofa_relay_switch_0'), JSON.stringify({ warn, calls }));
+  await realPress('.prev-narrow-host'); await scriptPress('.prev-narrow-host');
+  check('…the 150 px tile is never live: still exactly one call', (await actuations(lv)).length === 1
+    && (await lv.evaluate(`${PR}.querySelector('.prev-narrow-host ha-device-dashboard').inert`)) === true, JSON.stringify(await actuations(lv)));
+  await click(lv, PR, '#dz-live');
+  await realPress('.prev-host');
+  check('…Live controls off again: nothing more', (await actuations(lv)).length === 1 && lv.errors.length === 0, JSON.stringify(lv.errors));
+  await lv.close();
+
+  // ── a free canvas with a switch: the advice under its 150 px tile ──
+  const CV_SW = { name: 'Litli', free: true, root: { type: 'canvas', children: [
+    { type: 'text', text: 'Litli', at: { x: 1, y: 1, w: 8, h: 1 } }, { type: 'toggle', entity: 'switch.stofa_relay_switch_0', at: { x: 1, y: 2, w: 2, h: 1 } }] } };
+  const cv = await newPage('dist', cfgP);
+  await seedFree(cv, { version: 1, designs: [{ id: 'litli', design: CV_SW, updated: T }] });
+  await openDesigner(cv);
+  await openMine(cv, 'litli');
+  await sleep(400); await cv.evaluate(settle);
+  const small = await text(cv, PR, '.prev-small');
+  check('a free canvas with a small switch: the advice under its 150 px tile', /^On a tile this narrow, Switch is \d+ px high: hard to press\.$/.test(small ?? ''), small);
+  await cv.close();
+
+  // ── a phone ──
+  const ph = await newPage('dist', cfgP, [412, 915]);
+  await ph.phone();
+  await seedFree(ph, storeP);
+  await openDesigner(ph);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.mine .row[data-id="rofar"] .open')`)); await sleep(300); await ph.evaluate(settle);
+  const inMore = await ph.evaluate(`!!${R}.querySelector('.more .special-btn') && !${R}.querySelector('.useon-btn')`);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.special-btn')`)); await ph.evaluate(settle);
+  const pp = await ph.evaluate(`(() => { const p = ${R}.querySelector('.useon-under #dz-special'); if (!p) return null; const b = p.getBoundingClientRect();
+    const c = p.querySelector('label.check').getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, bt: b.bottom, check: c.height }; })()`);
+  check('on a phone: Show on dashboard on the bar\'s second line; its panel under the bar, within the screen, its row 40 px',
+    inMore && pp && pp.l >= 0 && pp.r <= 412 && pp.bt <= 915 && pp.check >= 40, JSON.stringify({ inMore, pp }));
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('#dz-special-box')`)); await ph.evaluate(settle);
+  check('…a tap on the box places it', JSON.stringify(specialIds(await edCfg(ph))) === JSON.stringify(['yfirlit', 'rofar']), JSON.stringify((await edCfg(ph)).special_tiles));
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('#dz-special .done')`)); await ph.evaluate(settle);
+  await chooseTab(ph, 'preview');
+  await sleep(300); await ph.evaluate(settle);
+  const ppv = await ph.evaluate(`(() => { const p = ${PR}; const w = (sel) => Math.round(p.querySelector(sel + ' ha-device-dashboard')?.shadowRoot?.querySelector('.tile--free')?.getBoundingClientRect().width ?? 0);
+    return { cap: p.querySelector('.prev-free-cap')?.textContent.trim(), narrow: w('.prev-narrow-host'), main: w('.prev-host'), wide: document.documentElement.scrollWidth }; })()`);
+  check('…the Preview tab: the caption, the free tile, and the 150 px one; nothing wider than the screen',
+    ppv.cap === 'As it shows in Special tiles.' && ppv.main > 150 && Math.abs(ppv.narrow - 150) <= 1 && ppv.wide <= 412, JSON.stringify(ppv));
+  check('phone: no service call and no page error', (await actuations(ph)).length === 0 && ph.errors.length === 0, JSON.stringify(ph.errors));
+  await ph.close();
 }
 
 // ── run ──────────────────────────────────────────────────────────────────────

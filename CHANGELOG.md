@@ -47,12 +47,33 @@ Direction, the Tile settings, the colour picker and undo / redo work as on any
 design, and every edit keeps it a valid free design. A Text shows its own text
 only; a part with a fixed `entity` shows the id. Save, Open, Delete and a forced
 close work as for any design; the lists mark it **Free tile** where a device
-design names its kinds. Publish and Use on are unavailable for now and say why
-("Placing a free tile on the dashboard comes in a later version."), and Preview
-says there is no device to show it on. A hand-written free design that reads a
+design names its kinds. A hand-written free design that reads a
 device opens with that part named: "Power value reads a device, and a free tile
 belongs to none. Remove it to fix this." A free design's error tile now carries
 its `data-d`, as a drawn one does.
+
+### A free tile can be placed on the dashboard from the designer
+
+On a free design, Publish, Update published copy and Unpublish work as for any
+design, and the edit bar has **Show on dashboard** where a device design has Use
+on. Until the tile is published it says "Publish this tile to show it on the
+dashboard." with a Publish button; after the first publish ("Published. Tick Show
+in Special tiles to put it on the dashboard.") it holds one box, **Show in
+Special tiles**: ticked, the design's id is added once at the end of
+`special_tiles`; unticked, every entry naming it is removed (an id written twice
+by hand included), and an emptied list is removed rather than left empty. On a
+card with views, none of which has `show_special: true`, it says that Special
+tiles then shows only in a view that turns it on. Unpublishing a free design, from
+the bar or from "On this dashboard", takes it out of `special_tiles` in the same
+change, and its prompt says whether it is in Special tiles. The lists say where a
+free tile is used: "In Special tiles" or "Not shown". A free design never gets a
+Use on choice, and a device design never Show on dashboard. **Preview** draws a
+free tile as Special tiles shows it ("As it shows in Special tiles.") and on a
+150 px tile ("On a 150 px tile."), with Live controls for the first one only; a
+free canvas gets the hard-to-press advice under its narrow tile. A hand-written
+Text showing the device's name on a free design reads so in Settings, with why,
+and choosing Own text fixes it. A device you picked on the workbench is kept when
+a free design is handed to it and taken away again.
 
 ### One sensor can come with its name
 

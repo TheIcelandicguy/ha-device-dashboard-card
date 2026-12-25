@@ -310,6 +310,8 @@ export class HddDzWorkbench extends LitElement {
   @state() private _deviceId = '';
   /** The user chose `_deviceId` in the picker (`benchNeedsPick`). */
   private _userPicked = false;
+  /** The device design's device and pick while a free design is open. */
+  private _beforeFree?: { id: string; picked: boolean };
   /** Whether the design had a Per channel block at the last update. */
   private _perChannel = false;
   /** The phone layout's hold on a palette part (`HOLD_MS`). */
@@ -501,9 +503,17 @@ export class HddDzWorkbench extends LitElement {
     // the user's own pick is never changed while that device is there.
     const each = hasEach(this.design);
     // A free tile's one tile is the card's first special tile (`benchConfigFree`).
+    // The device a device design was on, and whether the user chose it, are kept
+    // across a free design opened in between, as across any other design.
     if (this._free) {
-      if (this._deviceId !== FREE_BENCH_ID) { this._deviceId = FREE_BENCH_ID; this._userPicked = false; this._settled = false; }
-    } else if (this._deviceId === FREE_BENCH_ID) { this._deviceId = ''; this._settled = false; }
+      if (this._deviceId !== FREE_BENCH_ID) {
+        this._beforeFree = { id: this._deviceId, picked: this._userPicked };
+        this._deviceId = FREE_BENCH_ID; this._userPicked = false; this._settled = false;
+      }
+    } else if (this._deviceId === FREE_BENCH_ID) {
+      this._deviceId = this._beforeFree?.id ?? ''; this._userPicked = this._beforeFree?.picked ?? false;
+      this._beforeFree = undefined; this._settled = false;
+    }
     const inList = this._kindDevices.some(d => d.device_id === this._deviceId);
     if (!this._free && benchNeedsPick({ inList, userPicked: this._userPicked, perChannelBefore: this._perChannel, perChannelNow: each })) {
       const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, each);

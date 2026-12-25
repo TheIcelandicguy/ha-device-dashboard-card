@@ -1,7 +1,8 @@
 /**
  * `hdd-designer` — the tile designer's shell: the full-screen overlay, the two
  * design lists, the new-design form, and the bar above a design being edited
- * (name, undo / redo, Use on, private or published, Save, Close). The editing
+ * (name, undo / redo, Use on — Show on dashboard on a free tile —, private or
+ * published, Save, Close). The editing
  * surface itself is `<hdd-dz-workbench>` and the preview `<hdd-dz-preview>`;
  * this element renders them when they are registered and keeps the state they
  * work on.
@@ -16,7 +17,9 @@
  * not hand it back. The designer therefore keeps its own working copy and sends
  * every change as a whole config (`hdd-designer-config`), computed from that
  * copy, so change N+1 is never built on a config without change N. Only the
- * design keys change (`config-ops.ts`); the editor takes only those.
+ * design keys and `special_tiles` change (`config-ops.ts`: a free tile is
+ * placed there by `setSpecial`, and taken out by its Unpublish); the editor
+ * takes only those.
  *
  * Decisions live in pure modules — `shell-model.ts`, `config-ops.ts`,
  * `store.ts`, `history.ts`, `palette.ts` — and this file only wires them up.
@@ -52,14 +55,14 @@ import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
-  publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
+  publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas, starterFree } from './palette';
 import { isFree, tieOf, tiedNote, tiedTo, withOwnOnly, type DesignTie } from './bench-model';
 import {
-  BROWSER_ONLY, DASH_NOTE, FREE_CHIP, FREE_PUBLISH_LATER, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
+  BROWSER_ONLY, DASH_NOTE, FREE_CHIP, MINE_NOTE, SPECIAL_BOX, SPECIAL_BUTTON, SPECIAL_FIRST, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
-  privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
+  privateFromPublished, profileLabel, profilesPresent, scopeLabel, unpublishFreeText, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
@@ -70,7 +73,7 @@ type PublishStatus = ReturnType<typeof publishedStatus>;
 type Mode = 'list' | 'new' | 'edit';
 type Prompt =
   | { kind: 'leave'; then: 'close' | 'list' }
-  | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config }
+  | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config; free?: { placed: boolean } }
   | { kind: 'delete'; id: string; name: string; published: boolean }
   | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
@@ -108,6 +111,7 @@ export class HddDesigner extends LitElement {
   @state() private _id?: string;
   /** Bumped on every history move, so Lit re-renders. */
   @state() private _rev = 0;
+  /** Use on's panel — or, on a free design, Show on dashboard's — is open. */
   @state() private _useOnOpen = false;
   @state() private _deviceQuery = '';
   @state() private _toast?: Toast;
@@ -567,12 +571,14 @@ export class HddDesigner extends LitElement {
 
   private _askUnpublish(id: string): void {
     const cfg = this._cfg ?? ({} as Config);
+    // A free design comes out of Special tiles in the same edit (`unpublishDesign`).
     const r = unpublishDesign(cfg, id);
     const fleet = this._fleetNow();
     const d = (cfg.designs ?? {})[id];
     this._openPrompt({
       kind: 'unpublish', id, name: designName(d, id), next: r.config,
       places: r.removedFrom.map(s => scopeLabel(s, cfg, fleet)),
+      ...(isFree(d) ? { free: { placed: specialPlaced(cfg, id) } } : {}),
     });
   }
 
@@ -721,8 +727,6 @@ export class HddDesigner extends LitElement {
    *  copy". Where it goes is `publishTarget`'s: never over a different design
    *  the dashboard holds. */
   private async _publish(fromButton = false): Promise<void> {
-    // A free tile is not placed on the dashboard yet: nothing is written.
-    if (this._design && isFree(this._design)) { this._say(FREE_PUBLISH_LATER); return; }
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
     const unsettle = this._settleOwnOnly();
@@ -744,11 +748,21 @@ export class HddDesigner extends LitElement {
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
     // A save that went under a new id says so in the same message.
-    this._say(publishedText({ where: saved.where, note: saved.note, beside: t.beside, update }));
+    this._say(publishedText({ where: saved.where, note: saved.note, beside: t.beside, update, free: isFree(design) }));
     // The button pressed is gone: Unpublish stands where it was. A first
-    // publish opens Use on, the next thing to choose.
+    // publish opens Use on (a free design's Show on dashboard), the next thing
+    // to choose.
     if (fromButton) this._focusAfterRender = '.unpublish';
     if (before === undefined) this._useOnOpen = true;
+  }
+
+  /** Show in Special tiles, ticked or not: the id the design is published
+   *  under, appended to `special_tiles` or every entry naming it taken out. */
+  private _toggleSpecial(on: boolean): void {
+    const id = this._pubId, cfg = this._cfg;
+    if (!id || !cfg) return;
+    const next = setSpecial(cfg, id, on);
+    if (next !== cfg) this._emit(next);
   }
 
   private _toggleUse(c: UseOnChoice, used: boolean): void {
@@ -856,7 +870,7 @@ export class HddDesigner extends LitElement {
       e.stopPropagation();
       e.preventDefault();
       if (this._prompt) this._closePrompt();
-      else if (this._useOnOpen) { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }
+      else if (this._useOnOpen) { this._useOnOpen = false; this._focusAfterRender = this._placeButton(); }
       else this._requestClose();
       return;
     }
@@ -919,7 +933,7 @@ export class HddDesigner extends LitElement {
                   <span class="nm">${r.name}</span>
                   ${r.published === 'no' ? nothing
                     : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
-                  ${r.free ? html`<span class="chip free">${FREE_CHIP}</span>` : html`<span class="kinds">${r.kinds}</span>`}
+                  ${r.free ? html`<span class="chip free">${FREE_CHIP}</span><span class="where">${r.where}</span>` : html`<span class="kinds">${r.kinds}</span>`}
                 </span>
                 <span class="acts">
                   <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
@@ -939,7 +953,7 @@ export class HddDesigner extends LitElement {
                 <span class="nm">${r.name}</span>
                 ${this._narrow ? nothing : html`<span class="id">${r.id}</span>`}
                 ${r.hasPrivate ? nothing : html`<span class="chip">No private copy</span>`}
-                ${r.free ? html`<span class="chip free">${FREE_CHIP}</span>` : html`<span class="kinds">${r.kinds}</span>`}
+                ${r.free ? html`<span class="chip free">${FREE_CHIP}</span><span class="where">${r.where}</span>` : html`<span class="kinds">${r.kinds}</span>`}
               </span>
               <span class="acts">
                 <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
@@ -1055,8 +1069,8 @@ export class HddDesigner extends LitElement {
         ${this._statusChips(errors)}
         <span class="grow"></span>
         <div class="useon-wrap">
-          ${this._useOnButton(this._useOnEnabled(design, status))}
-          ${this._useOnPanel(this._useOnEnabled(design, status), pubId)}
+          ${this._placeButtonFor(design, status)}
+          ${this._placePanelFor(design, status, pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
         ${this._stateChip(status)}
@@ -1086,12 +1100,12 @@ export class HddDesigner extends LitElement {
           ${this._stateChip(status)}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
-          <div class="useon-wrap">${this._useOnButton(this._useOnEnabled(design, status))}</div>
+          <div class="useon-wrap">${this._placeButtonFor(design, status)}</div>
           <span class="id" title="Design id">${id}</span>
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._useOnPanel(this._useOnEnabled(design, status), pubId)}</div>`;
+      <div class="useon-wrap useon-under">${this._placePanelFor(design, status, pubId)}</div>`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.
@@ -1143,20 +1157,29 @@ export class HddDesigner extends LitElement {
     return html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
   }
 
-  /** Use on can be opened: the design is published and not a free tile. */
-  private _useOnEnabled(design: TileDesign, status: PublishStatus): boolean {
-    return status !== 'unpublished' && !isFree(design);
+  /** Use on can be opened: the design is published. */
+  private _useOnEnabled(status: PublishStatus): boolean {
+    return status !== 'unpublished';
   }
 
-  /** Publish — or Update published copy (when it differs) and Unpublish. A
-   *  free tile's Publish is marked unavailable (`aria-disabled`, so it keeps
-   *  focus) with why as its description; a press says why and does nothing. */
+  /** Where a design is put to use, in the bar: Use on for a device design, Show
+   *  on dashboard for a free one — chosen by the design open now, so neither can
+   *  show on the other kind, whichever was open before. */
+  private _placeButtonFor(design: TileDesign, status: PublishStatus): TemplateResult {
+    return isFree(design) ? this._specialButton(this._useOnEnabled(status)) : this._useOnButton(this._useOnEnabled(status));
+  }
+
+  private _placePanelFor(design: TileDesign, status: PublishStatus, pubId: string): TemplateResult | typeof nothing {
+    return isFree(design) ? this._specialPanel(this._useOnEnabled(status), pubId) : this._useOnPanel(this._useOnEnabled(status), pubId);
+  }
+
+  /** The selector of the bar's button that opens the panel, for the design open now. */
+  private _placeButton(): string {
+    return this._design && isFree(this._design) ? '.special-btn' : '.useon-btn';
+  }
+
+  /** Publish — or Update published copy (when it differs) and Unpublish. */
   private _publishActions(status: PublishStatus, pubId: string): TemplateResult {
-    if (this._design && isFree(this._design)) {
-      return html`<button type="button" class="publish" aria-disabled="true" aria-describedby="dz-publish-why"
-          @click=${() => this._say(FREE_PUBLISH_LATER)}>Publish</button>
-        <span class="sr" id="dz-publish-why">${FREE_PUBLISH_LATER}</span>`;
-    }
     return status === 'unpublished'
       ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish(true)}>Publish</button>`
       : html`
@@ -1212,18 +1235,61 @@ export class HddDesigner extends LitElement {
           aria-disabled=${enabled ? nothing : 'true'} aria-describedby=${enabled ? nothing : 'dz-useon-why'}
           title=${enabled ? 'Where this design is used' : nothing}
           @click=${() => {
-            if (this._design && isFree(this._design)) { this._say(FREE_PUBLISH_LATER); return; }
             this._useOnOpen = !this._useOnOpen;
             if (this._useOnOpen) this._focusAfterRender = enabled ? '.useon input' : '.useon .useon-publish';
           }}>Use on ▾</button>
-        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${this._design && isFree(this._design) ? FREE_PUBLISH_LATER : USE_ON_FIRST}</span>`}`;
+        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${USE_ON_FIRST}</span>`}`;
   }
 
-  /** Publish from Use on's panel: what the bar's Publish does, then the panel
-   *  (opened by the first publish) shows its choices, focus on the first. */
+  /** Show on dashboard, a free design's Use on: the same rules — unavailable
+   *  (`aria-disabled`, so it keeps focus) while unpublished, a press then opening
+   *  the panel with why and a Publish button. */
+  private _specialButton(enabled: boolean): TemplateResult {
+    return html`<button type="button" class="special-btn" aria-expanded=${this._useOnOpen ? 'true' : 'false'} aria-controls="dz-special"
+          aria-disabled=${enabled ? nothing : 'true'} aria-describedby=${enabled ? nothing : 'dz-special-why'}
+          @click=${() => {
+            this._useOnOpen = !this._useOnOpen;
+            if (this._useOnOpen) this._focusAfterRender = enabled ? '#dz-special-box' : '.special .useon-publish';
+          }}><span class="lbl-t">${SPECIAL_BUTTON}</span><span aria-hidden="true"> ▾</span></button>
+        ${enabled ? nothing : html`<span class="sr" id="dz-special-why">${SPECIAL_FIRST}</span>`}`;
+  }
+
+  /** Publish from Use on's panel (or Show on dashboard's): what the bar's
+   *  Publish does, then the panel (opened by the first publish) shows its
+   *  choices, focus on the first. */
   private async _publishFromUseOn(): Promise<void> {
     await this._publish(false);
-    if (this._useOnOpen && this._pubId) this._focusAfterRender = '.useon input';
+    if (this._useOnOpen && this._pubId) this._focusAfterRender = this._design && isFree(this._design) ? '#dz-special-box' : '.useon input';
+  }
+
+  /** Show on dashboard's panel: before publishing, why and a Publish button (as
+   *  Use on's); after, one box, Show in Special tiles, ticked when any
+   *  `special_tiles` entry names the published id, and a line when the card's
+   *  views would not show the section. */
+  private _specialPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
+    if (!this._useOnOpen) return nothing;
+    if (!enabled) {
+      return html`
+        <div class="useon special" id="dz-special" role="group" aria-label=${SPECIAL_BUTTON}>
+          <p class="useon-why">${SPECIAL_FIRST}</p>
+          <button type="button" class="primary useon-publish" ?disabled=${this._busy}
+            @click=${() => { void this._publishFromUseOn(); }}>Publish</button>
+        </div>`;
+    }
+    const cfg = this._cfg ?? ({} as Config);
+    const views = specialViewsNote(cfg);
+    return html`
+        <div class="useon special" id="dz-special" role="group" aria-label=${SPECIAL_BUTTON}>
+          <label class="check">
+            <input type="checkbox" id="dz-special-box" .checked=${specialPlaced(cfg, id)}
+              aria-describedby=${views ? 'dz-special-views' : nothing}
+              @change=${(e: Event) => this._toggleSpecial((e.target as HTMLInputElement).checked)}>
+            <span>${SPECIAL_BOX}</span>
+          </label>
+          ${views ? html`<p class="note special-views" id="dz-special-views">${views}</p>` : nothing}
+          <p class="note use-on-note">${USE_ON_NOTE}</p>
+          <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.special-btn'; }}>Done</button>
+        </div>`;
   }
 
   private _useOnPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
@@ -1293,6 +1359,14 @@ export class HddDesigner extends LitElement {
         <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, true)}>Save</button>
         <button type="button" class="danger discard" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, false)}>Discard</button>
         <button type="button" class="cancel" ?disabled=${this._busy} @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'unpublish' && p.free) {
+      title = `Unpublish “${p.name}”?`;
+      body = html`
+        <p id="dz-prompt-desc">${unpublishFreeText(p.free.placed)}</p>
+        <p>Your private copy is kept.</p>`;
+      acts = html`
+        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else if (p.kind === 'unpublish') {
       title = `Unpublish “${p.name}”?`;
       body = html`
