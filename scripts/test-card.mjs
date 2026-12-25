@@ -7477,6 +7477,89 @@ try {
     eq('…none without a device or hass', [fc.sensors(base, {}, undefined), fc.sensors(undefined, {}, pc)], [[], []]);
   }
 
+  console.log('\ndesigner — a free tile: its starts, its parts, its rows in the lists, its workbench card');
+  {
+    const valid = (d) => !('errors' in dv.validateDesign(d));
+    const errs = (d) => ('errors' in dv.validateDesign(d) ? dv.validateDesign(d).errors : []);
+    // The two starts: one Text part reading the name, in a column or on a canvas.
+    eq('starterFree rows: a free design, a column holding one Text part with the name',
+      upl.starterFree('Stofa yfirlit', 'rows'),
+      { name: 'Stofa yfirlit', free: true, root: { type: 'column', children: [{ type: 'text', text: 'Stofa yfirlit' }] } });
+    eq('starterFree canvas: the Text part 8 × 1 at the top left of a canvas',
+      upl.starterFree('Veggur', 'canvas'),
+      { name: 'Veggur', free: true, root: { type: 'canvas', children: [{ type: 'text', text: 'Veggur', at: { x: 1, y: 1, w: 8, h: 1 } }] } });
+    ok('…both pass the validator', valid(upl.starterFree('A', 'rows')) && valid(upl.starterFree('A', 'canvas')));
+    // Parts on a free design: layout, Text and Label; nothing that reads a device,
+    // whatever roles the devices on the card have.
+    const rich = { device: ['online', 'battery', 'signal', 'temperature'], channel: ['state', 'power', 'energy', 'brightness'], maxChannels: 2 };
+    eq('paletteFor free: Row, Column, Grid, Space, Text, Label — no role parts, no Per channel',
+      upl.paletteFor(rich, { free: true }).map(i => [i.id, i.label, i.group]),
+      [['row', 'Row', 'layout'], ['column', 'Column', 'layout'], ['grid', 'Grid', 'layout'], ['space', 'Space', 'layout'],
+        ['text', 'Text', 'show'], ['badge', 'Label', 'show']]);
+    eq('…on a canvas no Space', upl.paletteFor(rich, { free: true, canvas: true }).map(i => i.id), ['row', 'column', 'grid', 'text', 'badge']);
+    eq('…the Text part is own text, "Text"', upl.paletteFor(rich, { free: true }).find(i => i.id === 'text').node, { type: 'text', text: 'Text' });
+    ok('…every free part is valid on a free tile, in a column and on a canvas',
+      upl.paletteFor(rich, { free: true }).every(i => valid({ free: true, root: { type: 'column', children: [JSON.parse(JSON.stringify(i.node))] } }))
+      && upl.paletteFor(rich, { free: true, canvas: true }).every(i => valid({ free: true, root: { type: 'canvas', children: [{ ...JSON.parse(JSON.stringify(i.node)), at: { x: 1, y: 1, w: 4, h: 1 } }] } })));
+    ok('…a device design\'s palette is as before (no Text item)', !upl.paletteFor(rich).some(i => i.id === 'text') && upl.paletteFor(rich).some(i => i.id === 'name'));
+    eq('the line under a free tile\'s parts', upl.FREE_PARTS_NEXT, 'Readings and switches from your devices come next.');
+    // isFree: what the card reads, `free: true`, valid or not.
+    eq('isFree', [bm.isFree({ free: true, root: {} }), bm.isFree({ name: 'x', root: {} }), bm.isFree({ free: 'yes' }), bm.isFree(undefined)], [true, false, false, false]);
+    // The lists: a free row is marked, valid or not, and has no kinds.
+    const yf = upl.starterFree('Yfirlit', 'rows');
+    const broken = { name: 'Brotin', free: true, root: { type: 'column', children: [{ type: 'value', role: 'power' }] } };
+    const kort = { name: 'Kort', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }] } };
+    ok('(the broken one is invalid)', !valid(broken));
+    const cfgL = { designs: { yfirlit: yf, brotin: broken, kort } };
+    eq('myDesignRows: free rows marked, with no kinds; a device design as before',
+      ush.myDesignRows([{ id: 'yfirlit', design: yf, updated: 'x' }, { id: 'brotin', design: broken, updated: 'x' }, { id: 'kort', design: kort, updated: 'x' }], cfgL)
+        .map(r => [r.id, r.free, r.kinds]),
+      [['yfirlit', true, ''], ['brotin', true, ''], ['kort', false, 'Relay']]);
+    eq('dashboardRows: the same', ush.dashboardRows([], cfgL).map(r => [r.id, r.free, r.kinds]),
+      [['yfirlit', true, ''], ['brotin', true, ''], ['kort', false, 'Relay']]);
+    eq('the chip\'s word', ush.FREE_CHIP, 'Free tile');
+    // A free design fits no device kind: never "after" in Use on, no devices to draw on.
+    const cfgU = { design: ['yfirlit', 'kort'], designs: { yfirlit: yf, kort } };
+    eq('useOnAfter: a free design before a device design at a rung is never the one it sits behind',
+      ush.useOnAfter(cfgU, 'kort', { kind: 'everywhere' }), undefined);
+    eq('…nor does a free design sit behind a device design', ush.useOnAfter({ design: ['kort', 'yfirlit'], designs: { yfirlit: yf, kort } }, 'yfirlit', { kind: 'everywhere' }), undefined);
+    const devs = [{ device_id: 'a', name: 'A', entities: [] }];
+    eq('devicesForDesign: a free design has none; a device design its kinds\' devices',
+      [ush.devicesForDesign(devs, {}, yf).length, ush.devicesForDesign(devs, {}, broken).length, ush.devicesForDesign(devs, {}, { name: 'n', root: {} }).length], [0, 0, 1]);
+    eq('the reason Publish and Use on give on a free design', ush.FREE_PUBLISH_LATER, 'Placing a free tile on the dashboard comes in a later version.');
+    // The workbench card for a free design: no device, the draft as the one free tile.
+    const user = { type: 'custom:ha-device-dashboard', theme: 'nord', columns: 3, devices: ['a'], areas: ['Eldhús'], hidden_devices: ['b'],
+      favorites: ['a'], views: [{ id: 'v' }], header_cards: [{ type: 'markdown' }], footer_cards: [{}], area_cards: {}, design: 'kort',
+      designs: { kort }, special_tiles: [{ design: 'kort' }, { design: 'yfirlit' }], special_tiles_title: 'Sérflísar', device_styles: { a: { design: 'kort', color: 'red' } } };
+    const fc = bm.benchConfigFree(user, yf);
+    eq('benchConfigFree: no device (areas: []), the draft the only design and the only special tile; the user\'s theme kept',
+      [fc.areas, 'devices' in fc, fc.designs, fc.special_tiles, fc.theme, fc.special_tiles_title, fc.columns],
+      [[], false, { __draft: yf }, [{ design: '__draft' }], 'nord', 'Sérflísar', 1]);
+    eq('…no header, attention, rooms, views, pins, embedded cards, or design at the card rung',
+      [fc.show_header, fc.show_attention, fc.show_rooms, 'views' in fc, 'favorites' in fc, 'header_cards' in fc, 'footer_cards' in fc, 'area_cards' in fc, 'design' in fc, 'hidden_devices' in fc],
+      [false, false, false, false, false, false, false, false, false, false]);
+    ok('…the user\'s config is not changed', user.special_tiles.length === 2 && user.areas[0] === 'Eldhús');
+    eq('benchConfig and previewConfig for a device design drop the user\'s special_tiles',
+      ['special_tiles' in bm.benchConfig(user, 'a', kort), 'special_tiles' in bm.previewConfig(user, ['a'], kort)], [false, false]);
+    // Settings on a free design: Text shows only Own text.
+    eq('textShowsChoices: a device design\'s four; a free design\'s one',
+      [bm.textShowsChoices(false).map(c => c.value), bm.textShowsChoices(true).map(c => [c.value, c.label])],
+      [['name', 'area', 'model', 'own'], [['own', 'Own text']]]);
+    eq('the note under a free part\'s entity', bm.FREE_ENTITY_NOTE, 'Change it by adding another from Parts.');
+    // A hand-written free design with a part that reads a device: said in the designer's words.
+    eq('designErrorText: a free design\'s part that reads a role, named',
+      bm.designErrorText(broken, errs(broken)), 'The design has an error, so the card draws its error tile: Power value reads a device, and a free tile belongs to none. Remove it to fix this.');
+    const named = { name: 'N', free: true, root: { type: 'row', children: [{ type: 'text', text: 'x' }, { type: 'text', source: 'name' }] } };
+    eq('…a text showing the device name', bm.designErrorText(named, errs(named)),
+      'The design has an error, so the card draws its error tile: Name reads a device, and a free tile belongs to none. Remove it to fix this.');
+    const kinds = { name: 'K', free: true, applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', text: 'x' }] } };
+    eq('…a design-level key a free tile cannot have', bm.designErrorText(kinds, errs(kinds)),
+      'The design has an error, so the card draws its error tile: a free tile has no device kinds. Remove applies_to in YAML to fix this.');
+    eq('…a device design, or any other error, as before',
+      [bm.designErrorText(kort, [{ path: 'root', message: 'x' }]), bm.designErrorText({ free: true, root: {} }, [{ path: 'root', message: 'odd' }])],
+      [um.designErrorLine([{ message: 'x' }]), um.designErrorLine([{ message: 'odd' }])]);
+  }
+
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

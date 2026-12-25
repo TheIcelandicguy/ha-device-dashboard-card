@@ -106,7 +106,7 @@ import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, readsChoices, readsNote, rolePatch, type EntityNames, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
-  sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
+  sliderRoles, spanNote, stylePatch, textBindingNote, textShowsChoices, FREE_ENTITY_NOTE, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
@@ -173,6 +173,9 @@ export class HddDzSettings extends LitElement {
    *  (`ownOnlyChoice`): its label, whether it is ticked and the line under it.
    *  A change is `hdd-dz-own { on }`. */
   @property({ attribute: false }) ownOnly?: { label: string; on: boolean; note: string };
+  /** The design is a free tile: no part reads a device, so a text shows only
+   *  its own text and a part's fixed entity is shown, not chosen. */
+  @property({ type: Boolean }) free = false;
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -238,6 +241,10 @@ export class HddDzSettings extends LitElement {
   }
 
   private _roleSelect(n: DesignNode, roles: DesignRole[], label = 'Reads'): TemplateResult {
+    if (n.entity !== undefined && n.role === undefined && this.free) {
+      // A free tile has no device whose sensors Reads could list.
+      return html`<p class="note free-entity">Reads <span class="id">${n.entity}</span>. ${FREE_ENTITY_NOTE}</p>`;
+    }
     if (n.entity !== undefined && n.role === undefined) {
       // A value or bar picks another of the device's sensors; a toggle or a
       // Label bound to an entity stays YAML's.
@@ -280,7 +287,7 @@ export class HddDzSettings extends LitElement {
     const own = n.source === undefined;
     return html`
       ${this._select('dz-set-source', 'Shows', own ? 'own' : n.source,
-        [{ value: 'name', label: 'Device name' }, { value: 'area', label: 'Room' }, { value: 'model', label: 'Model' }, { value: 'own', label: 'Own text' }],
+        textShowsChoices(this.free),
         v => {
           if (v === 'own') { if (!own) this._patch({ source: undefined, text: n.text ?? 'Text' }); }
           else if (v) this._patch({ source: v as DesignNode['source'], text: undefined });

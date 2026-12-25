@@ -31,8 +31,28 @@ room, view or card `design` is skipped on every device tile, valid or not, so
 neither it nor its errors show there. The editor's Design picker leaves free
 designs out, and its Conflicts panel names a missing or non-free id in
 `special_tiles` and a rung that picks a free design. A card without
-`special_tiles` draws exactly as before. Free tiles are written in YAML for now;
-the designer comes later.
+`special_tiles` draws exactly as before.
+
+### A free tile can be started in the tile designer
+
+**New design** first asks what the tile is for: devices, as before, or a **Free
+tile** ("A tile of its own, tied to no device. It shows in Special tiles."),
+which asks for no kinds and starts from Rows or a Canvas holding its name. The
+workbench draws it on the card's own Special tiles section — the one tile, no
+device tile, whatever devices are discovered — with "A free tile belongs to no
+device." in place of the device picker. Parts offers Row, Column, Grid, Space
+(not on a canvas), **Text** and Label, then "Readings and switches from your
+devices come next."; drag and drop, layout slots, the outline's buttons,
+Direction, the Tile settings, the colour picker and undo / redo work as on any
+design, and every edit keeps it a valid free design. A Text shows its own text
+only; a part with a fixed `entity` shows the id. Save, Open, Delete and a forced
+close work as for any design; the lists mark it **Free tile** where a device
+design names its kinds. Publish and Use on are unavailable for now and say why
+("Placing a free tile on the dashboard comes in a later version."), and Preview
+says there is no device to show it on. A hand-written free design that reads a
+device opens with that part named: "Power value reads a device, and a free tile
+belongs to none. Remove it to fix this." A free design's error tile now carries
+its `data-d`, as a drawn one does.
 
 ### One sensor can come with its name
 

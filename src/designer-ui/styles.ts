@@ -203,6 +203,7 @@ export const designerStyles = css`
   .useon-wrap { position: relative; }
   /* Unpublished: still a button (a press says why in the panel), drawn quieter. */
   .useon-btn[aria-disabled='true'] { color: var(--t2); }
+  .publish[aria-disabled='true'] { color: var(--t2); }
   .useon .useon-why { margin: 0 0 8px; font-size: 12px; line-height: 1.4; }
   .useon .useon-publish { width: 100%; }
   .useon {
