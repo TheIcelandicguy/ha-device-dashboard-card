@@ -1354,6 +1354,13 @@ async function freeFromDevice({ stillFree }) {
   await a.key('End', 'End', 35);
   await typeIn(a, 'zzz');
   check('nothing found: "No device matches."', (await text(a, WR, '.from-none')) === 'No device matches.' && (await devRows(a)).length === 0);
+  // Escape in the search clears it and goes no further: the designer's own
+  // Escape would ask to leave, or close an unedited design at once.
+  await a.key('Escape', 'Escape', 27); await a.evaluate(settle);
+  const esc = await a.evaluate(`(() => ({ value: ${WR}.querySelector('#dz-find')?.value, focus: (${DEEP})?.id,
+    open: !!${D} && ${D}.isConnected, prompt: !!${R}.querySelector('.prompt') }))()`);
+  check('Escape in the search with text: the field emptied, every device listed again, focus kept, the designer open with no leave prompt',
+    esc.value === '' && esc.focus === 'dz-find' && esc.open && !esc.prompt && (await devRows(a)).length > 1, JSON.stringify(esc));
   await setInput(a, WR, '#dz-find', 'sólar');
   check('a search for one of their names shows Not on a device alone', JSON.stringify(await devRows(a)) === '["Not on a device"]', JSON.stringify(await devRows(a)));
   await pressKey(a, '.from-device.loose');

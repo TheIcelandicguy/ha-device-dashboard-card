@@ -1813,6 +1813,15 @@ export class HddDzWorkbench extends LitElement {
    *  End to the first and last row. Tab moves as always. */
   private _onFromKey = (e: KeyboardEvent): void => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Escape in the search clears it and stops there: further up it is the
+    // designer's Close. An empty field lets it through.
+    if (e.key === 'Escape') {
+      if ((e.composedPath()[0] as HTMLElement | undefined)?.id !== 'dz-find' || !this._find) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._find = '';
+      return;
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     const t = e.composedPath()[0] as HTMLElement | undefined;
     const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.from-devices .from-device')];
