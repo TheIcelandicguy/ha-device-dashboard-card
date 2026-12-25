@@ -58,7 +58,7 @@ export interface PaletteItem {
   /** A sensor item made with "Add with name" (`sensorItems(…, true)`): the
    *  sensor its row reads, which on the canvas itself is placed as two parts
    *  (`placeSensorParts`) rather than as the row. */
-  named?: { entityId: string; label: string };
+  named?: { entityId: string; label: string; kind?: 'value' | 'toggle' };
 }
 
 export function rolesAvailable(
@@ -144,9 +144,6 @@ const GAP = 8;
 /** One line of parts, centred across: the Simple start's row and the Row part. */
 const ROW_STYLE = { align: 'center', gap: GAP } as const;
 
-/** The line under a free tile's parts, until parts reading a device's entities
- *  can be added to one. One constant, so it goes in one place. */
-export const FREE_PARTS_NEXT = 'Readings and switches from your devices come next.';
 
 /** The parts offered for these roles. A fresh array of fresh nodes each call.
  *  On a canvas (`canvas`) there is no Space: an empty cell is the space. A free
@@ -341,12 +338,26 @@ export function twinSuffixes(objectIds: readonly string[]): string[] {
  * unavailable. A borrowed entity is not the device's own. Empty for no device.
  */
 export function sensorLabels(device: HADevice | undefined, states: States | undefined): Map<string, string> {
+  return entityLabels(device, states, READING_DOMAINS);
+}
+
+/** The domains a reading part reads: what `sensorLabels` names. */
+export const READING_DOMAINS: readonly string[] = ['sensor', 'binary_sensor'];
+
+/**
+ * `sensorLabels` for the device's own entities of `domains`: the same name
+ * (`entityLabel` under the device's name) and the same twin rule, counted over
+ * those domains. With no friendly name the object id, or with `fallback`
+ * `'id'` the whole entity id (what an entity on no device shows).
+ */
+export function entityLabels(device: Pick<HADevice, 'name' | 'entities'> | undefined, states: States | undefined,
+  domains: readonly string[], fallback: 'object' | 'id' = 'object'): Map<string, string> {
   const out = new Map<string, string>();
   if (!device) return out;
   for (const e of device.entities ?? []) {
     const id = e.entity_id;
-    if ((e.domain !== 'sensor' && e.domain !== 'binary_sensor') || !isOwn(e) || out.has(id)) continue;
-    out.set(id, entityLabel(states?.[id]?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id));
+    if (!domains.includes(e.domain) || !isOwn(e) || out.has(id)) continue;
+    out.set(id, entityLabel(states?.[id]?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, fallback === 'id' ? id : (id.split('.')[1] ?? id)));
   }
   const groups = new Map<string, string[]>();
   for (const [id, label] of out) groups.set(label, [...(groups.get(label) ?? []), id]);
@@ -403,12 +414,25 @@ export function sensorPart(entityId: string): DesignNode {
 
 /** Parts items for the sensors, in their order. Fresh nodes each call. With
  *  `withName` ("Add with name") each item's node is the sensor's row
- *  (`sensorRow`) and the item carries the sensor as `named`; the ids and
- *  labels are the same either way. */
-export function sensorItems(sensors: readonly DeviceSensor[], withName = false): PaletteItem[] {
+ *  (`sensorRow`, its caption as `captionType(design)` says) and the item
+ *  carries the sensor as `named`; the ids and labels are the same either way. */
+export function sensorItems(sensors: readonly DeviceSensor[], withName = false, design?: TileDesign): PaletteItem[] {
   return (sensors ?? []).map(s => (withName
-    ? { id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorRow(s), named: { entityId: s.entityId, label: s.label } }
+    ? { id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorRow(s, design), named: { entityId: s.entityId, label: s.label } }
     : { id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+}
+
+/** What a caption is in `design`: a Text on a free tile (it belongs to no
+ *  device, and a pill reads wrong as a title), a Label anywhere else. The one
+ *  place that decides it, for "Add with name", "Add several…" and the canvas
+ *  pairs (`placeSensorParts`). */
+export function captionType(design: TileDesign | undefined): 'text' | 'badge' {
+  return design?.free === true ? 'text' : 'badge';
+}
+
+/** A reading's or a switch's part: a value, or a toggle of that entity. */
+export function entityPart(entityId: string, kind?: 'value' | 'toggle'): DesignNode {
+  return kind === 'toggle' ? { type: 'toggle', entity: entityId } : sensorPart(entityId);
 }
 
 /** What adding one sensor with its name says: "CPU load added to Row". */
@@ -421,25 +445,28 @@ const ROWS_GAP = 4;
 
 /**
  * Several sensors as ordinary parts: one Column (`gap` 4) holding, per sensor
- * in the order given, a Row (the palette Row's style) of a Label with the
- * sensor's name as its own text (`grow` 1) and the value reading it. Every row
+ * in the order given, a Row (the palette Row's style) of a Label (on a free
+ * tile a Text: `captionType`) with the sensor's name as its own text (`grow` 1)
+ * and the value reading it (`sensorRow`). Every row
  * can afterwards be renamed, moved or removed like any part. A block of n rows
  * is 1 + 3n nodes. Fresh nodes each call.
  */
-export function sensorRows(sensors: readonly DeviceSensor[]): DesignNode {
-  return { type: 'column', style: { gap: ROWS_GAP }, children: (sensors ?? []).map(sensorRow) };
+export function sensorRows(sensors: ReadonlyArray<{ entityId: string; label: string }>, design?: TileDesign): DesignNode {
+  return { type: 'column', style: { gap: ROWS_GAP }, children: (sensors ?? []).map(s => sensorRow(s, design)) };
 }
 
 /**
  * One sensor with its name, as a single part: a Row (the palette Row's style)
- * of a Label with the sensor's name as its own text (`grow` 1) and the value
- * reading it. The row `sensorRows` makes for each sensor, and what a tap or a
- * drag of a sensor adds while "Add with name" is ticked. Fresh nodes each call.
+ * of a caption with the sensor's name as its own text (`grow` 1) and the value
+ * reading it — or, for a switch (`kind` `'toggle'`), a toggle of it. The
+ * caption is a Label, or on a free tile a Text (`captionType`). The row
+ * `sensorRows` makes for each sensor, and what a tap or a drag of a sensor adds
+ * while "Add with name" is ticked. Fresh nodes each call.
  */
-export function sensorRow(sensor: { entityId: string; label: string }): DesignNode {
+export function sensorRow(sensor: { entityId: string; label: string; kind?: 'value' | 'toggle' }, design?: TileDesign): DesignNode {
   return {
     type: 'row', style: { ...ROW_STYLE },
-    children: [{ type: 'badge', text: sensor.label, style: { grow: 1 } }, sensorPart(sensor.entityId)],
+    children: [{ type: captionType(design), text: sensor.label, style: { grow: 1 } }, entityPart(sensor.entityId, sensor.kind)],
   };
 }
 

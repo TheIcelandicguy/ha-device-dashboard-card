@@ -121,6 +121,7 @@
 import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
+import { live } from 'lit/directives/live.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
@@ -128,7 +129,7 @@ import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, updateTile, type EditResult } from './model';
 import {
-  FREE_PARTS_NEXT, entityNames, entityOwners, namedSensorText, paletteFor, paletteNote, sensorItems, sensorRows, sensorRowsRefusal, sensorRowsRoom, sensorsAddedText,
+  entityNames, entityOwners, namedSensorText, paletteFor, paletteNote, sensorItems, sensorRows, sensorRowsRefusal, sensorRowsRoom, sensorsAddedText,
   type AvailableRoles, type DeviceSensor, type PaletteItem,
 } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
@@ -138,8 +139,8 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   FREE_BENCH_ID, addedText, axisOf, benchConfig, benchConfigFree, designErrorText, isFree, sameApartFromOwnOnly, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
-  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, readSensorName, removeButton, removedText,
-  ownOnlyChoice, ownOnlyEdit, sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView, writeSensorName,
+  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, readSensorDeviceName, readSensorName, removeButton, removedText,
+  ownOnlyChoice, ownOnlyEdit, sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView, writeSensorDeviceName, writeSensorName,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
@@ -147,11 +148,15 @@ import {
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import {
-  CORNERS, FULL, SENSOR_PAIR_SIZE, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
+  CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
   firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, placeSensorParts, sizeOf, sizedText,
-  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox,
+  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox, pairSize,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
+import {
+  BACK_LABEL, FIND_LABEL, FIND_PLACEHOLDER, FROM_HEADING, NOTHING_HERE, NOT_ON_DEVICE, NO_MATCH, READINGS_HEADING, SWITCHES_HEADING, WITH_DEVICE, WITH_DEVICE_WHY,
+  captionText, createRegistryCache, type RegistryHass, fromDeviceItems, looseShown, matchDevices, readsListFor, type Addable, type AddableEntity,
+} from './from-device';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -245,6 +250,8 @@ const SENSOR_SETTLE_MS = 2200;
 
 /** A free tile's roles: none, since it belongs to no device. */
 const NO_ROLES: AvailableRoles = Object.freeze({ device: [], channel: [], maxChannels: 0 }) as AvailableRoles;
+/** Add from a device before a device is chosen. */
+const NO_ADDABLE: Addable = Object.freeze({ readings: [], switches: [] }) as unknown as Addable;
 
 const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
   { id: 'layout', label: 'Layout' }, { id: 'show', label: 'Show' }, { id: 'control', label: 'Control' },
@@ -346,6 +353,18 @@ export class HddDzWorkbench extends LitElement {
    *  sensors" comes with its name. Remembered in this browser (`readSensorName`),
    *  off when nothing is. */
   @state() private _withName = readSensorName(browserStorage());
+  /** On a free tile, whether a caption added from a device starts with the
+   *  device's name ("Include device name"; `readSensorDeviceName`). */
+  @state() private _withDevice = readSensorDeviceName(browserStorage());
+  /** On a free tile, the device chosen in Add from a device (`id` null: the
+   *  entities on no device), and the search typed. Both outlive an edit, a
+   *  state push and a resize; another design (or a design becoming or ceasing
+   *  to be free) starts them again. */
+  @state() private _from?: { id: string | null };
+  @state() private _find = '';
+  /** The reason under Include device name, said when it is pressed while Add
+   *  with name is off. */
+  @state() private _withDeviceWhy = '';
   /** The add-here slot a palette tap adds at, while one is chosen. */
   @state() private _slot?: ChosenSlot;
   /** The overlay's own area, from its corner: the slots are kept inside it. */
@@ -426,6 +445,17 @@ export class HddDzWorkbench extends LitElement {
   private _sensorMemo?: { src: DeviceSensor[]; withName: boolean; items: PaletteItem[] };
   /** The workbench device's entity ids, for Reads (its own reading named, not by id). */
   private _ownMemo?: { device?: HADevice; ids: ReadonlySet<string> };
+  /** Every device and entity Home Assistant has, for a free tile's Add from a
+   *  device and its Reads (`createRegistryCache`: kept per registry). */
+  private _rc = createRegistryCache();
+  /** Add from a device's parts, for the lists and boxes they were made from. */
+  private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] };
+  /** Settings' Reads on a free tile, for the list it was made from. */
+  private _freeReadsMemo?: { list: DeviceSensor[]; own: ReadonlySet<string> };
+  /** The device row to focus after "← All devices" (or the search field). */
+  private _focusFrom?: string | null;
+  /** Focus "← All devices" once a device is chosen. */
+  private _focusBack = false;
   /** The device list the owner was last looked for in. */
   private _ownerKey?: HADevice[];
   /** The line under the tile about parts the device cannot draw, for what it was made from. */
@@ -534,20 +564,34 @@ export class HddDzWorkbench extends LitElement {
     }
     const device = this._kindDevices.find(d => d.device_id === this._deviceId);
     this._sensors = this._fc.sensors(this.hass, this.config, device);
+    // Add from a device starts again when the design becomes or stops being free.
+    if (changed.has('design') && isFree(changed.get('design')) !== this._free) { this._from = undefined; this._find = ''; this._withDeviceWhy = ''; }
+    // A chosen device that has gone from Home Assistant: back to the list.
+    if (this._free && this._from?.id && !this._rc.deviceName(this.hass, this._from.id)) this._from = undefined;
     // "Add several…" belongs to the list, the design and the device it was
     // opened on: the button gone (fewer than two sensors), another design (an
     // undo, a new one) or another device closes it.
-    if (this._rowsOpen && (this._sensors.length < 2 || this.design !== this._rowsOn?.design || this._deviceId !== this._rowsOn?.device)) this._closeRows();
+    if (this._rowsOpen && (this._rowsList().length < 2 || this.design !== this._rowsOn?.design || this._rowsDevice() !== this._rowsOn?.device)) this._closeRows();
   }
 
   /** The names and owners of the entities the design reads, worked out again
    *  when the design, the states or the registries change. */
   private _entityNamesNow(): void {
     const all = this._fc.devices(this.hass, this.config);
-    const key = [this.design, this.hass?.states, all];
+    const reg = this.hass as unknown as RegistryHass | undefined;
+    const key = [this.design, this.hass?.states, all, reg?.entities, reg?.devices];
     if (this._namesKey && this._namesKey.every((v, i) => v === key[i])) return;
     this._namesKey = key;
     const ids = fixedEntities(this.design);
+    if (this._free) {
+      // A free tile reads entities of any device, the card's discovery or not:
+      // named as Add from a device names them. It is tied to no device.
+      const names = ids.length ? this._rc.names(this.hass, ids) : new Map<string, string>();
+      if (!sameEntries(names, this._names)) this._names = names;
+      if (this._owners.size) this._owners = new Map();
+      this._tie = designTie(this.design, this._owners);
+      return;
+    }
     // Kept as the same objects while equal, so a state push changes nothing
     // that is keyed on them (the move buttons, the settings, the notes).
     const names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all) : new Map<string, string>();
@@ -562,6 +606,7 @@ export class HddDzWorkbench extends LitElement {
   private _namesFor(design: TileDesign): EntityNames {
     const ids = fixedEntities(design);
     if (ids.every(id => this._names.has(id))) return this._names;
+    if (this._free) return this._rc.names(this.hass, ids);
     return entityNames(ids, this.hass as unknown as { states: States }, this._fc.devices(this.hass, this.config));
   }
 
@@ -595,6 +640,18 @@ export class HddDzWorkbench extends LitElement {
       this._focusSeveral = false;
       (this.renderRoot.querySelector<HTMLElement>('.sensors-several') ?? this.renderRoot.querySelector<HTMLElement>('.palette .sensors .part')
         ?? this.renderRoot.querySelector<HTMLElement>('.palette .part'))?.focus();
+    }
+    // Add from a device: focus on "← All devices" once a device is chosen, and
+    // back on the device row (or the search) after it.
+    if (this._focusBack) {
+      this._focusBack = false;
+      this.renderRoot.querySelector<HTMLElement>('.from-back')?.focus();
+    }
+    if (this._focusFrom !== undefined) {
+      const id = this._focusFrom;
+      this._focusFrom = undefined;
+      ([...this.renderRoot.querySelectorAll<HTMLElement>('.from-devices .from-device')].find(b => b.dataset.from === (id ?? ''))
+        ?? this.renderRoot.querySelector<HTMLElement>('#dz-find'))?.focus();
     }
     if (this._focusHandle) {
       this._focusHandle = false;
@@ -912,7 +969,7 @@ export class HddDzWorkbench extends LitElement {
   /** A sensor with its name onto the canvas itself: its caption and its reading
    *  as two parts on one row (`placeSensorParts`) — the first free full-width
    *  row, or (a drag) `row` — the caption selected. One edit, one undo step. */
-  private _placeNamed(named: { entityId: string; label: string }, row?: number): void {
+  private _placeNamed(named: { entityId: string; label: string; kind?: 'value' | 'toggle' }, row?: number): void {
     const d = this.design;
     if (!d) return;
     if (this._commit(placeSensorParts(d, [named], row), undefined, () => namedSensorText(named.label, containerName(d, 'root')))) {
@@ -990,9 +1047,21 @@ export class HddDzWorkbench extends LitElement {
   private _openRows = (): void => {
     this._rowsTicked = new Set();
     this._setRowsWhy('');
-    this._rowsOn = { design: this.design, device: this._deviceId };
+    this._rowsOn = { design: this.design, device: this._rowsDevice() };
     this._rowsOpen = true;
   };
+
+  /** What "Add several…" lists: the workbench device's own sensors, or on a
+   *  free tile the chosen device's readings, each named as its caption will be. */
+  private _rowsList(): DeviceSensor[] {
+    return this._free ? this._fromParts().rows : this._sensors;
+  }
+
+  /** The device the dialog lists the sensors of (on a free tile, the one chosen
+   *  in Add from a device). */
+  private _rowsDevice(): string {
+    return this._free ? `from:${this._from ? this._from.id ?? '' : '-'}` : this._deviceId;
+  }
 
   /** Closed by Cancel, Escape, Add or the browser, or by the list, the design or
    *  the device changing under it: focus goes back to "Add several…" (or, when
@@ -1044,7 +1113,7 @@ export class HddDzWorkbench extends LitElement {
     const d = this.design;
     if (!d) return;
     const why = (text: string): void => this._setRowsWhy(text);
-    const list = this._sensors.filter(s => this._rowsTicked.has(s.entityId));
+    const list = this._rowsList().filter(s => this._rowsTicked.has(s.entityId));
     if (!list.length) { why(ROWS_NONE); return; }
     const count = list.length;
     if (this._canvas && !this._canvasContainerPlace()) {
@@ -1060,7 +1129,7 @@ export class HddDzWorkbench extends LitElement {
     if (room < count) { why(sensorRowsRefusal(room)); return; }
     const said = (dn: TileDesign, p: string | undefined): string => sensorsAddedText(count, containerName(dn, p === undefined ? undefined : parentOf(p)));
     // Here a canvas design always has a container place, so no size is asked for.
-    const block = sensorRows(list);
+    const block = sensorRows(list, d);
     if (this._addWhere(block, this._whereToAdd(() => sizeOf(block)), said, why)) this._closeRows();
   };
 
@@ -1349,8 +1418,9 @@ export class HddDzWorkbench extends LitElement {
     // From Parts, or out of a container, the part is centred on the pointer's
     // column; a part already on the canvas keeps the cell it was picked up by.
     // Either is kept inside the columns (`dropPlace`).
-    // A sensor with its name lands as two parts across one row: 12 × 1.
-    const size = d.kind === 'new' && d.item?.named ? SENSOR_PAIR_SIZE : sizeOf(node);
+    // A sensor with its name lands as two parts across one row: 12 × 1 (a
+    // switch's pair 12 × 2, the switch at its own height).
+    const size = d.kind === 'new' && d.item?.named ? pairSize(d.item.named.kind) : sizeOf(node);
     const at = dropPlace(cellAt(root, { x, y }), size, d.kind === 'move' && node.at ? d.grab : undefined);
     let reason: string | undefined;
     if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
@@ -1635,7 +1705,7 @@ export class HddDzWorkbench extends LitElement {
               <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
                 data-part=${i.id} aria-describedby=${no ? `dz-parts-help dz-why-part-${i.id}` : 'dz-parts-help'}
                 aria-disabled=${no ? 'true' : nothing}
-                title=${i.group === 'sensor' && i.node.entity ? `${i.node.entity}\n${PART_TITLE}` : PART_TITLE}
+                title=${i.group === 'sensor' && (i.named?.entityId ?? i.node.entity) ? `${i.named?.entityId ?? i.node.entity}\n${PART_TITLE}` : PART_TITLE}
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
@@ -1657,8 +1727,8 @@ export class HddDzWorkbench extends LitElement {
             ${list.length ? html`<ul role="list">${list.map(part)}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
-        ${free ? html`<p class="note free-next">${FREE_PARTS_NEXT}</p>` : nothing}
-        ${sensors.length ? html`
+        ${free ? this._renderFrom(part) : nothing}
+        ${sensors.length && !free ? html`
           <h4 id="dz-sensors-h">This device's sensors</h4>
           <p class="note sensors-hint">Readings of ${this._benchDevice?.name ?? 'this device'} with no part of their own. A design with one fits this device only.</p>
           <div class="sensors-tools">${sensors.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
@@ -1698,6 +1768,133 @@ export class HddDzWorkbench extends LitElement {
     return this.design ? nodeAt(this.design, path)?.entity : undefined;
   }
 
+  /** Add from a device's parts for the chosen device (none before one is
+   *  chosen): its readings and switches as Parts items, and its readings as
+   *  "Add several…" lists them. A caption is the entity's label, with the
+   *  device's name before it when both boxes are ticked (`captionText`). Kept
+   *  as the same objects while the lists and the boxes are. */
+  private _fromParts(): { src: Addable; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] } {
+    const src = this._from ? this._rc.addable(this.hass, this._from.id) : NO_ADDABLE;
+    const withDevice = this._withName && this._withDevice;
+    const name = this._from?.id ? this._rc.deviceName(this.hass, this._from.id) : undefined;
+    const m = this._fromMemo;
+    if (m && m.src === src && m.withName === this._withName && m.withDevice === withDevice && m.name === name) return m;
+    const caption = (e: AddableEntity): string => captionText(e, name, withDevice);
+    const next = {
+      src, withName: this._withName, withDevice, name,
+      readings: fromDeviceItems(src.readings, this._withName, this.design, caption),
+      switches: fromDeviceItems(src.switches, this._withName, this.design, caption),
+      rows: src.readings.map(e => ({ ...e, label: captionText(e, name, withDevice) })),
+    };
+    this._fromMemo = next;
+    return next;
+  }
+
+  /** A device chosen in Add from a device (`null`: the entities on no device):
+   *  its parts shown, focus on "← All devices". */
+  private _chooseFrom(id: string | null): void {
+    this._from = { id };
+    this._focusBack = true;
+    this._slotWhy = undefined;
+  }
+
+  /** "← All devices": the list again, with focus on the device left. */
+  private _backFrom = (): void => {
+    this._focusFrom = this._from?.id ?? null;
+    this._from = undefined;
+    this._slotWhy = undefined;
+  };
+
+  private _onFind = (e: Event): void => {
+    this._find = (e.target as HTMLInputElement).value;
+  };
+
+  /** Up and Down move between the search field and the device rows; Home and
+   *  End to the first and last row. Tab moves as always. */
+  private _onFromKey = (e: KeyboardEvent): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const t = e.composedPath()[0] as HTMLElement | undefined;
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.from-devices .from-device')];
+    if (!rows.length || !t) return;
+    const search = t.id === 'dz-find';
+    if (search && (e.key === 'Home' || e.key === 'End')) return;
+    const at = rows.indexOf(t);
+    if (!search && at < 0) return;
+    let next: HTMLElement | undefined;
+    if (e.key === 'Home') next = rows[0];
+    else if (e.key === 'End') next = rows[rows.length - 1];
+    else if (e.key === 'ArrowDown') next = search ? rows[0] : rows[Math.min(at + 1, rows.length - 1)];
+    else next = search ? undefined : at === 0 ? this.renderRoot.querySelector<HTMLElement>('#dz-find') ?? undefined : rows[at - 1];
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    next.focus();
+  };
+
+  private _onWithDevice = (e: Event): void => {
+    const box = e.target as HTMLInputElement;
+    if (!this._withName) {
+      // Unavailable until Add with name is ticked: the box stays as it was and says why.
+      box.checked = this._withDevice;
+      this._sayWithDeviceWhy();
+      return;
+    }
+    this._withDevice = box.checked;
+    writeSensorDeviceName(browserStorage(), this._withDevice);
+    this._slotWhy = undefined;
+  };
+
+  /** The reason under Include device name, emptied first so a second press says it again. */
+  private _sayWithDeviceWhy(): void {
+    this._withDeviceWhy = '';
+    void this.updateComplete.then(() => { if (!this._withName) this._withDeviceWhy = WITH_DEVICE_WHY; });
+  }
+
+  /** A free tile's Add from a device: the search and the device list, or the
+   *  chosen device's Readings and Switches as parts. */
+  private _renderFrom(part: (i: PaletteItem) => TemplateResult): TemplateResult {
+    const header = html`<h4 id="dz-from-h">${FROM_HEADING}</h4>`;
+    if (!this._from) {
+      const all = this._rc.list(this.hass);
+      const rows = matchDevices(all.devices, this._find);
+      const loose = all.loose && looseShown(this._rc.addable(this.hass, null), this._find);
+      return html`${header}
+        <div class="from" @keydown=${this._onFromKey}>
+          <label class="find" for="dz-find">${FIND_LABEL}</label>
+          <input id="dz-find" type="search" autocomplete="off" spellcheck="false" placeholder=${FIND_PLACEHOLDER}
+            aria-controls="dz-from-list" .value=${live(this._find)} @input=${this._onFind}>
+          ${rows.length || loose ? html`
+            <ul role="list" class="from-devices" id="dz-from-list" aria-labelledby="dz-from-h">${rows.map(d => html`
+              <li><button type="button" class="from-device" data-from=${d.id} @click=${() => this._chooseFrom(d.id)}>${d.name}${d.area
+                ? html`<span class="area"> · ${d.area}</span>` : nothing}</button></li>`)}${loose ? html`
+              <li><button type="button" class="from-device loose" data-from="" @click=${() => this._chooseFrom(null)}>${NOT_ON_DEVICE}</button></li>` : nothing}
+            </ul>` : html`<p class="note from-none" role="status">${NO_MATCH}</p>`}
+        </div>`;
+    }
+    const { readings, switches, rows } = this._fromParts();
+    const name = this._from.id === null ? NOT_ON_DEVICE : this._rc.deviceName(this.hass, this._from.id) ?? '';
+    const offWhy = !this._withName;
+    return html`${header}
+      <div class="from chosen">
+        <button type="button" class="from-back" @click=${this._backFrom}>${BACK_LABEL}</button>
+        <p class="from-name" id="dz-from-name">${name}</p>
+        ${readings.length || switches.length ? html`
+          <div class="sensors-tools">${rows.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
+            @click=${this._openRows}>Add several…</button>` : nothing}<label class="sensor-name"><input type="checkbox" id="dz-sensor-name"
+            .checked=${this._withName} @change=${this._onSensorName}>Add with name</label><label class="sensor-device ${offWhy ? 'off' : ''}"><input type="checkbox"
+            id="dz-sensor-device" .checked=${live(this._withDevice)} aria-disabled=${offWhy ? 'true' : nothing}
+            aria-describedby=${offWhy ? 'dz-sensor-device-why' : nothing} @change=${this._onWithDevice}>${WITH_DEVICE}</label></div>
+          ${offWhy ? html`<p class="note sensor-device-why" id="dz-sensor-device-why">${WITH_DEVICE_WHY}</p>` : nothing}
+          <span class="sr" role="status">${this._withDeviceWhy}</span>
+          ${readings.length ? html`<h5 id="dz-from-readings">${READINGS_HEADING}</h5>
+            <ul role="list" class="sensors from-readings" aria-labelledby="dz-from-readings">${readings.map(part)}</ul>` : nothing}
+          ${switches.length ? html`<h5 id="dz-from-switches">${SWITCHES_HEADING}</h5>
+            <ul role="list" class="sensors from-switches" aria-labelledby="dz-from-switches">${switches.map(part)}</ul>` : nothing}`
+        : html`<p class="note from-nothing">${NOTHING_HERE}</p>`}
+      </div>`;
+  }
+
   /** The device on the workbench. */
   private get _benchDevice(): HADevice | undefined {
     return this._kindDevices.find(d => d.device_id === this._deviceId);
@@ -1716,6 +1913,18 @@ export class HddDzWorkbench extends LitElement {
     } : {};
     this._tiedMemo = { key, v };
     return v;
+  }
+
+  /** On a free tile, what Reads lists for the selected part bound to an entity:
+   *  the readings (a value, a bar) or the switches (a toggle) of that entity's
+   *  device, or of the entities on no device (`readsListFor`); and their ids,
+   *  each named as Add from a device names it. The same objects while equal. */
+  private _freeReads(sel: string | undefined): { list: DeviceSensor[]; own: ReadonlySet<string> } {
+    const n = sel && this.design ? nodeAt(this.design, sel) : undefined;
+    const lists = n?.entity ? this._rc.addable(this.hass, this._rc.ownerOf(this.hass, n.entity)) : NO_ADDABLE;
+    const list = readsListFor(lists, n?.type) ?? [];
+    if (this._freeReadsMemo?.list !== list) this._freeReadsMemo = { list, own: new Set(list.map(e => e.entityId)) };
+    return this._freeReadsMemo;
   }
 
   /** The workbench device's entity ids, the same Set while the device is. */
@@ -1949,7 +2158,8 @@ export class HddDzWorkbench extends LitElement {
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
-          .sensors=${this._sensors} .names=${this._names} .own=${this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
+          .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
+          .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
@@ -2028,14 +2238,16 @@ export class HddDzWorkbench extends LitElement {
    *  each, Select all / Clear, the count, Add and Cancel. Drawn only while open. */
   private _renderRows(): TemplateResult | typeof nothing {
     if (!this._rowsOpen) return nothing;
-    const list = this._sensors;
+    const list = this._rowsList();
     const ticked = list.filter(s => this._rowsTicked.has(s.entityId)).length;
     const none = ticked === 0;
     return html`
       <dialog class="sensor-rows" aria-labelledby="dz-rows-h" aria-describedby="dz-rows-help"
         @keydown=${this._onRowsKey} @cancel=${this._onRowsCancel} @close=${this._closeRows}>
         <h3 id="dz-rows-h">Add several sensors</h3>
-        <p class="note" id="dz-rows-help">Each one ticked becomes a row: its name as a label, then its reading. Rename, move or remove the rows afterwards like any part.</p>
+        <p class="note" id="dz-rows-help">${this._free
+          ? 'Each one ticked becomes a row: its name, then its reading. Rename, move or remove the rows afterwards like any part.'
+          : 'Each one ticked becomes a row: its name as a label, then its reading. Rename, move or remove the rows afterwards like any part.'}</p>
         <div class="rows-tools">
           <button type="button" class="rows-all" @click=${() => { this._rowsTicked = new Set(list.map(s => s.entityId)); this._setRowsWhy(''); }}>Select all</button>
           <button type="button" class="rows-clear" @click=${() => { this._rowsTicked = new Set(); this._setRowsWhy(''); }}>Clear</button>

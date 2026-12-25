@@ -212,7 +212,7 @@ const W = (v) => st(String(v), { device_class: 'power', unit_of_measurement: 'W'
 const LAP_HASHES = ['3f1a9c07d2b84e6f9a05c1e7b3d2f4a8', '8b02e4c6a9f14d3e8c7b6a5f40e1d2c9', 'c5d7e9f1a3b54c6d8e0f2a4b6c8d0e1f',
   '0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b', '71a2b3c4d5e6f7089a1b2c3d4e5f6a7b', 'd4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9', 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4'];
 
-function fakeFleet(fan = false, pc = false) {
+function fakeFleet(fan = false, pc = false, extra = '') {
   const devices = {
     pm1: dev('pm1', 'Eldhús relay', 'Shelly Plus 1PM', 'eldhus', 21),
     pm2: dev('pm2', 'Stofa relay', 'Shelly Plus 1PM', 'stofa', 22),
@@ -307,8 +307,62 @@ function fakeFleet(fan = false, pc = false) {
     entities[id] = { entity_id: id, device_id: device, platform: device === 'hue' ? 'hue' : device === 'pc' || device === 'srv' || device === 'lap' ? 'glances' : 'shelly',
       ...(cat ? { entity_category: cat } : {}) };
   }
+  // `extra` 'free' (a free tile's Add from a device): devices the card's
+  // discovery hides, entities no part can show, odd names, entities on no
+  // device; 'big' adds 300 devices and one with 60 readings on top.
+  if (extra === 'free' || extra === 'big') {
+    const add = (id, device, platform, s, more = {}) => {
+      if (s) { s.entity_id = id; states[id] = s; }
+      if (platform) entities[id] = { entity_id: id, device_id: device, platform, ...more };
+    };
+    // Not a Shelly: Shelly mode hides it.
+    devices.vs = { id: 'vs', name: 'Veðurstöð', manufacturer: 'Veðurtól', model: 'VS-1', area_id: 'uti', identifiers: [['tuya', 'vs']] };
+    add('sensor.vedurstod_hiti', 'vs', 'tuya', st('3.5', { friendly_name: 'Veðurstöð Hiti', device_class: 'temperature', unit_of_measurement: '°C' }));
+    add('sensor.vedurstod_raki', 'vs', 'tuya', st('81', { friendly_name: 'Veðurstöð Raki', device_class: 'humidity', unit_of_measurement: '%' }));
+    add('binary_sensor.vedurstod_rigning', 'vs', 'tuya', st('off', { friendly_name: 'Veðurstöð Rigning', device_class: 'moisture' }));
+    add('switch.vedurstod_hitari', 'vs', 'tuya', st('off', { friendly_name: 'Veðurstöð Hitari' }));
+    // Not offered: no state, disabled, unknown, a button and a number.
+    add('sensor.vedurstod_engin', 'vs', 'tuya', null);
+    add('sensor.vedurstod_ovirkt', 'vs', 'tuya', st('5', { friendly_name: 'Veðurstöð Óvirkt' }), { disabled_by: 'user' });
+    add('sensor.vedurstod_oljost', 'vs', 'tuya', st('unknown', { friendly_name: 'Veðurstöð Óljóst' }));
+    add('button.vedurstod_endurraesa', 'vs', 'tuya', st('unknown', { friendly_name: 'Veðurstöð Endurræsa' }));
+    add('number.vedurstod_bil', 'vs', 'tuya', st('30', { friendly_name: 'Veðurstöð Bil' }));
+    // An integration the card's universal mode leaves out by default.
+    devices.simi = { id: 'simi', name: 'Sími', manufacturer: 'Heimasmíð', model: 'Sími', area_id: null, identifiers: [['mobile_app', 'simi']] };
+    add('sensor.simi_rafhlada', 'simi', 'mobile_app', st('64', { friendly_name: 'Sími Rafhlaða', device_class: 'battery', unit_of_measurement: '%' }));
+    // Nothing a tile can show.
+    devices.hnapp = { id: 'hnapp', name: 'Hnappaborð', manufacturer: 'Heimasmíð', model: 'H4', area_id: 'stofa', identifiers: [['zha', 'hnapp']] };
+    add('button.hnappabord_1', 'hnapp', 'zha', st('unknown', { friendly_name: 'Hnappaborð 1' }));
+    add('event.hnappabord_smellur', 'hnapp', 'zha', st(T, { friendly_name: 'Hnappaborð Smellur' }));
+    add('number.hnappabord_birta', 'hnapp', 'zha', st('50', { friendly_name: 'Hnappaborð Birta' }));
+    add('sensor.hnappabord_ekkert', 'hnapp', 'zha', st('unavailable', { friendly_name: 'Hnappaborð Ekkert' }));
+    // A name with markup, quotes and an emoji.
+    devices.odd = { id: 'odd', name: '<Ský> "úti" ☁️', manufacturer: 'Heimasmíð', model: 'Ský', area_id: 'uti', identifiers: [['tuya', 'odd']] };
+    add('sensor.sky_uti_hiti', 'odd', 'tuya', st('2', { friendly_name: '<Ský> "úti" ☁️ Hiti <b>&amp;', unit_of_measurement: '°C' }));
+    // On no device: a helper in the registry, and a state no registry entry has.
+    add('input_boolean.gestir', undefined, 'input_boolean', st('off', { friendly_name: 'Gestir' }));
+    entities['input_boolean.gestir'].device_id = null;
+    add('sensor.sol_haed', undefined, null, st('12', { friendly_name: 'Sólarhæð', unit_of_measurement: '°' }));
+  }
+  if (extra === 'big') {
+    for (let i = 1; i <= 300; i++) {
+      const n = String(i).padStart(3, '0');
+      devices[`t${n}`] = { id: `t${n}`, name: `Tæki ${n}`, manufacturer: 'Heimasmíð', model: 'T', area_id: i % 3 ? 'stofa' : null, identifiers: [['zha', `t${n}`]] };
+      const id = `sensor.taeki_${n}_hiti`;
+      states[id] = { ...st(String(i % 30), { friendly_name: `Tæki ${n} Hiti`, unit_of_measurement: '°C' }), entity_id: id };
+      entities[id] = { entity_id: id, device_id: `t${n}`, platform: 'zha' };
+    }
+    devices.stor = { id: 'stor', name: 'Stórtæki með mjög langt nafn sem nær yfir alla línuna', manufacturer: 'Heimasmíð', model: 'S', area_id: 'geymsla', identifiers: [['zha', 'stor']] };
+    for (let i = 1; i <= 60; i++) {
+      const n = String(i).padStart(2, '0');
+      const id = `sensor.stortaeki_maeling_${n}`;
+      states[id] = { ...st(String(i), { friendly_name: `Stórtæki með mjög langt nafn sem nær yfir alla línuna Mæling ${n}`, unit_of_measurement: '%' }), entity_id: id };
+      entities[id] = { entity_id: id, device_id: 'stor', platform: 'zha' };
+    }
+  }
   const areas = Object.fromEntries([['eldhus', 'Eldhús'], ['stofa', 'Stofa'], ['herbergi', 'Herbergi'],
-    ['bilskur', 'Bílskúr'], ['bad', 'Baðherbergi'], ...(pc ? [['skrifstofa', 'Skrifstofa'], ['geymsla', 'Geymsla']] : [])]
+    ['bilskur', 'Bílskúr'], ['bad', 'Baðherbergi'], ...(pc ? [['skrifstofa', 'Skrifstofa'], ['geymsla', 'Geymsla']] : []),
+    ...(extra ? [['uti', 'Úti'], ...(pc ? [] : [['geymsla', 'Geymsla']])] : [])]
     .map(([area_id, name]) => [area_id, { area_id, name }]));
   return { states, entities, devices, areas, language: 'en',
     locale: { language: 'en', number_format: 'language', time_format: 'language' },
@@ -461,7 +515,7 @@ const srv = createServer((req, res) => {
     if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
     return js(mode === 'stale' ? STALE : DESIGNER);
   }
-  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '2' ? 2 : u.searchParams.get('pc') === '1'))); }
+  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '2' ? 2 : u.searchParams.get('pc') === '1', u.searchParams.get('x') ?? ''))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   // How the page loads the card: `module` a module script (the default),
   // `classic` a plain <script src> (a resource registered as JavaScript), with
@@ -497,14 +551,16 @@ const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_styl
 const LAYOUT_KEY = 'ha_device_dashboard_layout_view';
 /** Where it remembers Parts' "Add with name" box; every mount but 'keep' starts it off. */
 const SENSOR_NAME_KEY = 'ha_device_dashboard_sensor_name';
+/** Where it remembers a free tile's "Include device name" box; started off as that one is. */
+const SENSOR_DEVICE_NAME_KEY = 'ha_device_dashboard_sensor_device_name';
 
 /** The fake hass (spies, user data in memory) and the editor, on its Design tab.
  *  `layout`: the layout view's remembered choice — 'off' (every section measured
  *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'. */
-const MOUNT = (config, fan = false, layout = 'off', pc = false) => `(async () => {
+const MOUNT = (config, fan = false, layout = 'off', pc = false, extra = '') => `(async () => {
   ${layout === 'off' ? `try { localStorage.setItem('${LAYOUT_KEY}', '0'); } catch {}` : layout === 'unset' ? `try { localStorage.removeItem('${LAYOUT_KEY}'); } catch {}` : ''}
-  ${layout === 'keep' ? '' : `try { localStorage.removeItem('${SENSOR_NAME_KEY}'); } catch {}`}
-  const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}')).json();
+  ${layout === 'keep' ? '' : `try { localStorage.removeItem('${SENSOR_NAME_KEY}'); localStorage.removeItem('${SENSOR_DEVICE_NAME_KEY}'); } catch {}`}
+  const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}&x=${extra}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
   // __hold: writes wait in __held until released, so a test can act while a save runs.
@@ -646,11 +702,11 @@ async function openDesigner(p) {
   return s;
 }
 
-async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false, load = 'module', layout = 'off', pc = false) {
+async function newPage(mode = 'dist', config = CONFIG, size = [1280, 800], fan = false, load = 'module', layout = 'off', pc = false, extra = '') {
   const p = await browser.page(...size);
   await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${mode}&load=${load}` });
   await sleep(700);
-  await p.evaluate(MOUNT(config, fan, layout, pc));
+  await p.evaluate(MOUNT(config, fan, layout, pc, extra));
   return p;
 }
 
@@ -766,9 +822,9 @@ async function freeTiles() {
     sensors: !!w.querySelector('.sensors, .sensors-several'), status: [...w.querySelectorAll('.tile-status')].map(p => p.textContent.trim()) }; })()`);
   check('the workbench on a free tile: no device picker but its line, Show layout kept',
     !wb.picker && wb.line === 'A free tile belongs to no device.' && wb.layout, JSON.stringify(wb));
-  check('…Parts: Row, Column, Grid, Space, Text and Label, then the line on what comes next; no device parts, no sensors',
-    wb.parts.join() === 'row:Row,column:Column,grid:Grid,space:Space,text:Text,badge:Label' && wb.heads.join() === 'Layout,Show'
-    && wb.next === 'Readings and switches from your devices come next.' && !wb.sensors, JSON.stringify(wb));
+  check('…Parts: Row, Column, Grid, Space, Text and Label, then Add from a device (no device chosen yet); no device parts, no sensors, no "come next" line',
+    wb.parts.join() === 'row:Row,column:Column,grid:Grid,space:Space,text:Text,badge:Label' && wb.heads.join() === 'Layout,Show,Add from a device'
+    && wb.next === undefined && !wb.sensors, JSON.stringify(wb));
   check('…no line under the tile (no missing reading, no tied note, no layout note but the layout view\'s own)',
     wb.status.every(s => /^Layout view adds space/.test(s)), JSON.stringify(wb.status));
   const bc = await benchCard(r);
@@ -949,9 +1005,17 @@ async function freeTiles() {
   check('both lists mark Yfirlit Free tile', yrow.mine === 'Free tile' && yrow.dash === 'Free tile', JSON.stringify(yrow));
   await click(yv, R, '.mine .row[data-id="yfirlit"] .open'); await sleep(300); await yv.evaluate(settle);
   await click(yv, WR, '.outline [data-path="root.children.1"]');
-  const ent = await yv.evaluate(`(() => { const s = ${SET}; return { note: s.querySelector('.free-entity')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, reads: !!s.querySelector('#dz-set-entity') }; })()`);
-  check('a free design\'s value with an entity: the id shown, not chosen, and where another comes from',
-    ent.note === 'Reads sensor.eldhus_relay_switch_0_power. Change it by adding another from Parts.' && !ent.reads, JSON.stringify(ent));
+  const ent = await yv.evaluate(`(() => { const s = ${SET}; const r = s.querySelector('#dz-set-entity');
+    return { note: !!s.querySelector('.free-entity'), value: r?.value ?? null, options: [...(r?.options ?? [])].map(o => o.value) }; })()`);
+  check('a free design\'s value with an entity: Reads lists the readings of that entity\'s device (Eldhús relay\'s power and energy), its own chosen; no read-only note',
+    !ent.note && ent.value === 'sensor.eldhus_relay_switch_0_power'
+    && [...ent.options].sort().join() === 'sensor.eldhus_relay_switch_0_energy,sensor.eldhus_relay_switch_0_power', JSON.stringify(ent));
+  await setInput(yv, SET, '#dz-set-entity', 'sensor.eldhus_relay_switch_0_energy', 'change');
+  check('…choosing the other reading changes the part\'s entity, one edit, the design still free',
+    JSON.stringify((await design(yv)).root.children[1]) === JSON.stringify({ type: 'value', entity: 'sensor.eldhus_relay_switch_0_energy' }) && (await design(yv)).free === true,
+    JSON.stringify((await design(yv)).root.children[1]));
+  await yv.evaluate(`${R}.querySelector('.undo').click()`); await yv.evaluate(settle);
+  check('…and one undo puts it back', (await design(yv)).root.children[1].entity === 'sensor.eldhus_relay_switch_0_power');
   const pubY = await yv.evaluate(`(() => { const r = ${R}; return { unpublish: !!r.querySelector('header .unpublish'), aria: r.querySelector('header .publish')?.getAttribute('aria-disabled') ?? null }; })()`);
   const plY = await placeBits(yv);
   check('…published already: Unpublish in the bar, and Show on dashboard available (no Use on)',
@@ -1045,6 +1109,7 @@ async function freeTiles() {
   await ph.close();
 
   await freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFree });
+  await freeFromDevice({ stillFree });
 
   if (FREE_SHOT) {
     const shotOf = (v) => FREE_SHOT.replace('{v}', v);
@@ -1103,8 +1168,376 @@ async function freeTiles() {
     const pvBox = await fp.evaluate(`(() => { const b = ${PV}.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, 800 - b.y), scale: 1 }; })()`);
     await fp.shot(shotOf('-preview'), pvBox);
     await fp.close();
+    // Add from a device: the device list ('-from-list'), a chosen device with
+    // both boxes ticked ('-from-device'), and a finished mixed tile
+    // ('-from-tile') at 1280 × 800; the chosen device on a phone ('-from-phone').
+    const fd = await newPage('dist', freeCfg, [1280, 800], false, 'module', 'off', false, 'free');
+    await startFree(fd, 'Úti yfirlit', 'rows');
+    await click(fd, R, '.create'); await sleep(300); await fd.evaluate(settle);
+    await quiet(fd, 790);
+    await fd.shot(shotOf('-from-list'));
+    await click(fd, WR, '.from-device[data-from="vs"]');
+    await click(fd, WR, '#dz-sensor-name');
+    await click(fd, WR, '#dz-sensor-device');
+    await quiet(fd, 790);
+    await fd.shot(shotOf('-from-device'));
+    for (const id of ['sensor.vedurstod_hiti', 'sensor.vedurstod_raki']) {
+      await click(fd, WR, '.outline [data-path="root"]');
+      await click(fd, WR, `.part[data-part="entity:${id}"]`);
+    }
+    await click(fd, WR, '.outline [data-path="root"]');
+    await click(fd, WR, '.part[data-part="entity:switch.vedurstod_hitari"]');
+    await click(fd, WR, '.from-back');
+    await setInput(fd, WR, '#dz-find', 'eldhús');
+    await click(fd, WR, '.from-device');
+    await click(fd, WR, '.outline [data-path="root"]');
+    await click(fd, WR, '.from-readings .part');
+    await click(fd, WR, '.outline [data-path="root"]');
+    await click(fd, WR, '.part[data-part="badge"]');
+    await click(fd, WR, '.crumbs .crumb');
+    await sleep(300); await quiet(fd, 790);
+    await fd.shot(shotOf('-from-tile'));
+    await fd.close();
+    const fe = await newPage('dist', freeCfg, [412, 915], false, 'module', 'off', false, 'free');
+    await fe.phone();
+    await startFree(fe, 'Úti yfirlit');
+    await fe.touch.tap(await centre(fe, `${R}.querySelector('.create')`));
+    await sleep(300); await fe.evaluate(settle);
+    await chooseTab(fe, 'parts');
+    await fe.touch.tap(await centre(fe, `${WR}.querySelector('.from-device[data-from="vs"]')`));
+    await fe.touch.tap(await centre(fe, `${WR}.querySelector('#dz-sensor-name')`));
+    await fe.evaluate(`${WR}.querySelector('.from-back').scrollIntoView({ block: 'center' })`);
+    await sleep(200); await quiet(fe, 900);
+    await fe.shot(shotOf('-from-phone'));
+    await fe.close();
     console.log(`(free tile screenshots saved beside ${shotOf('')})`);
   }
+}
+
+/** A free tile's Add from a device: any device's readings and switches, by
+ *  keyboard, mouse and touch; the cases a card's discovery would hide. */
+async function freeFromDevice({ stillFree }) {
+  section('free tiles: Add from a device');
+  const typeIn = async (pg, t) => { await pg.S('Input.insertText', { text: t }); await pg.evaluate(settle); };
+  const focusNow = (pg) => pg.evaluate(`(() => { const a = ${DEEP}; return a ? { cls: String(a.className ?? ''), from: a.dataset?.from ?? null, id: a.id ?? '', part: a.dataset?.part ?? null } : null; })()`);
+  const devRows = (pg) => pg.evaluate(`[...${WR}.querySelectorAll('.from-devices .from-device')].map(b => b.textContent.replace(/\\s+/g, ' ').trim())`);
+  const chosen = (pg) => pg.evaluate(`(() => { const w = ${WR}; const parts = (sel) => [...w.querySelectorAll(sel + ' .part')];
+    return { name: w.querySelector('.from-name')?.textContent ?? null, heads: [...w.querySelectorAll('.from h5')].map(h => h.textContent.trim()),
+      readings: parts('.from-readings').map(b => b.textContent.trim()), switches: parts('.from-switches').map(b => b.textContent.trim()),
+      ids: [...parts('.from-readings'), ...parts('.from-switches')].map(b => b.title.split('\\n')[0]),
+      nothing: w.querySelector('.from-nothing')?.textContent.trim() ?? null, several: !!w.querySelector('.sensors-several'),
+      back: w.querySelector('.from-back')?.textContent.trim() ?? null }; })()`);
+  const pressKey = async (pg, sel, k = 'Enter') => {
+    await pg.evaluate(`${WR}.querySelector(${JSON.stringify(sel)}).focus()`);
+    if (k === 'Enter') await pg.key('Enter', 'Enter', 13); else await pg.key(' ', 'Space', 32);
+    await sleep(150); await pg.evaluate(settle);
+  };
+  const setState = (pg, id, state) => pg.evaluate(`(() => { const h = window.__hass; const n = { ...h, states: { ...h.states, ${JSON.stringify(id)}: { ...h.states[${JSON.stringify(id)}], state: ${JSON.stringify(state)} } } };
+    window.__hass = n; ${D}.hass = n; return 1; })()`).then(() => sleep(300)).then(() => pg.evaluate(settle));
+  /** An add with the tile's column selected, so it goes to the end of the tile. */
+  const atTile = (pg) => click(pg, WR, '.outline [data-path="root"]');
+  const freeTileText = (pg, card) => pg.evaluate(`${card}?.shadowRoot?.querySelector('.tile--free')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+  const PCARD1 = `${PR}.querySelector('.prev-host ha-device-dashboard')`;
+
+  // ── 1280 × 800, Shelly mode (the card hides every device below but the Shelly ones) ──
+  const a = await newPage('dist', freeCfg, [1280, 800], false, 'module', 'off', false, 'free');
+  await startFree(a, 'Úti yfirlit', 'rows');
+  await click(a, R, '.create'); await sleep(300); await a.evaluate(settle);
+  const top = await a.evaluate(`(() => { const w = ${WR}; const i = w.querySelector('#dz-find');
+    return { head: [...w.querySelectorAll('.palette h4')].map(h => h.textContent.trim()).at(-1), label: w.querySelector('label.find')?.textContent.trim(),
+      forId: w.querySelector('label.find')?.htmlFor, placeholder: i?.placeholder, type: i?.type, next: !!w.querySelector('.free-next') }; })()`);
+  check('Add from a device: its heading, "Find a device" labelling the search, "Search devices…" in it; no "come next" line',
+    top.head === 'Add from a device' && top.label === 'Find a device' && top.forId === 'dz-find' && top.placeholder === 'Search devices…' && top.type === 'search' && !top.next, JSON.stringify(top));
+  const all = await devRows(a);
+  check('…every device Home Assistant has, by name, the room after it; Not on a device last — the Hue lamp, the weather station and the phone included, which the card does not show here',
+    all.includes('Veðurstöð · Úti') && all.includes('Gangur pera · Stofa') && all.includes('Sími') && all.includes('Hnappaborð · Stofa')
+    && all.includes('Eldhús relay · Eldhús') && all.at(-1) === 'Not on a device'
+    && JSON.stringify(all.slice(0, -1)) === JSON.stringify([...all.slice(0, -1)].sort((x, y) => x.localeCompare(y))), JSON.stringify(all));
+  const shown = await a.evaluate(`(async () => { const c = document.createElement('ha-device-dashboard'); c.setConfig(${JSON.stringify(CONFIG)}); c.hass = window.__hass;
+    c.style.display = 'none'; document.body.appendChild(c); await c.updateComplete; await new Promise(r => setTimeout(r, 300)); await c.updateComplete;
+    const t = c.shadowRoot.textContent; c.remove(); return { vs: t.includes('Veðurstöð'), relay: t.includes('Eldhús relay') }; })()`);
+  check('…(the card itself, on the same hass, does not draw Veðurstöð: Shelly mode hides it)', !shown.vs && shown.relay, JSON.stringify(shown));
+  const oddRow = await a.evaluate(`(() => { const b = [...${WR}.querySelectorAll('.from-device')].find(x => x.dataset.from === 'odd');
+    return b ? { text: b.textContent.replace(/\\s+/g, ' ').trim(), els: b.querySelectorAll('*').length } : null; })()`);
+  check('…a name with markup, quotes and an emoji is shown as text', oddRow?.text === '<Ský> "úti" ☁️ · Úti' && oddRow.els === 1, JSON.stringify(oddRow));
+  // Keyboard: the search, an arrow to the device, Enter, back.
+  await a.evaluate(`${WR}.querySelector('#dz-find').focus()`);
+  for (const ch of ['v', 'e', 'ð']) await typeIn(a, ch);
+  const typed = await devRows(a);
+  check('typing "veð" in the search narrows the list as typed, to Veðurstöð', JSON.stringify(typed) === '["Veðurstöð · Úti"]', JSON.stringify(typed));
+  await a.key('ArrowDown', 'ArrowDown', 40); await a.evaluate(settle);
+  const f1 = await focusNow(a);
+  await a.key('Enter', 'Enter', 13); await sleep(150); await a.evaluate(settle);
+  const vs = await chosen(a);
+  const f2 = await focusNow(a);
+  check('…Down reaches the device, Enter chooses it and focus goes to "← All devices"',
+    f1?.from === 'vs' && /from-back/.test(f2?.cls ?? '') && vs.back === '← All devices' && vs.name === 'Veðurstöð', JSON.stringify({ f1, f2, vs }));
+  check('…its Readings and Switches, by name; nothing without a state, disabled, unknown, a button or a number',
+    vs.heads.join() === 'Readings,Switches' && vs.readings.join() === 'Hiti,Raki,Rigning' && vs.switches.join() === 'Hitari'
+    && vs.ids.join() === 'sensor.vedurstod_hiti,sensor.vedurstod_raki,binary_sensor.vedurstod_rigning,switch.vedurstod_hitari' && vs.several, JSON.stringify(vs));
+  // The two boxes: Include device name greyed until Add with name.
+  const boxes = (pg) => pg.evaluate(`(() => { const w = ${WR}; const n = w.querySelector('#dz-sensor-name'); const d = w.querySelector('#dz-sensor-device');
+    return { name: n?.checked, device: d?.checked, aria: d?.getAttribute('aria-disabled') ?? null, why: w.querySelector('#dz-sensor-device-why')?.textContent.trim() ?? null,
+      label: d?.closest('label')?.textContent.trim(), stored: localStorage.getItem('${SENSOR_DEVICE_NAME_KEY}') }; })()`);
+  const b0 = await boxes(a);
+  await pressKey(a, '#dz-sensor-device', ' ');
+  const b1 = await boxes(a);
+  const said = await a.evaluate(`[...${WR}.querySelectorAll('.from .sr[role="status"]')].map(s => s.textContent.trim()).join('|')`);
+  check('Include device name: unticked, unavailable with "Tick Add with name first." while Add with name is off; Space on it changes nothing and says why',
+    b0.label === 'Include device name' && b0.name === false && b0.device === false && b0.aria === 'true' && b0.why === 'Tick Add with name first.'
+    && b1.device === false && b1.stored === null && said === 'Tick Add with name first.', JSON.stringify({ b0, b1, said }));
+  await pressKey(a, '#dz-sensor-name', ' ');
+  await pressKey(a, '#dz-sensor-device', ' ');
+  const b2 = await boxes(a);
+  check('…Add with name ticked by Space, then Include device name: available, ticked, remembered in this browser',
+    b2.name === true && b2.device === true && b2.aria === null && b2.why === null && b2.stored === '1', JSON.stringify(b2));
+  // Enter on a reading: its row, captioned "Veðurstöð Hiti", a Text.
+  await pressKey(a, '.from-readings .part[data-part="entity:sensor.vedurstod_hiti"]');
+  const d1 = await design(a);
+  check('Enter on Hiti adds its row: a Text "Veðurstöð Hiti" (grow 1) and the value, under the first line',
+    JSON.stringify(d1.root.children.at(-1)) === JSON.stringify({ type: 'row', style: { align: 'center', gap: 8 }, children: [
+      { type: 'text', text: 'Veðurstöð Hiti', style: { grow: 1 } }, { type: 'value', entity: 'sensor.vedurstod_hiti' }] }), JSON.stringify(d1.root.children));
+  await stillFree(a, 'a reading from a device');
+  const valPath = `root.children.${d1.root.children.length - 1}.children.1`;
+  check('…the reading draws on the workbench\'s free tile (3.5)', /3[.,]5/.test(await freeTileText(a, BCARD) ?? ''), await freeTileText(a, BCARD));
+  await setState(a, 'sensor.vedurstod_hiti', '4.25');
+  check('…and live: a state push shows 4.25 there and on Preview\'s tile',
+    /4[.,]25/.test(await freeTileText(a, BCARD) ?? '') && /4[.,]25/.test(await freeTileText(a, PCARD1) ?? ''), JSON.stringify([await freeTileText(a, BCARD), await freeTileText(a, PCARD1)]));
+  // Identity across a push: the device list, the chosen device's parts.
+  await a.evaluate(`(() => { const w = ${WB}; window.__l0 = w._rc.list(w.hass); window.__p0 = w._fromParts(); return 1; })()`);
+  await setState(a, 'sensor.vedurstod_raki', '82');
+  const same = await a.evaluate(`(() => { const w = ${WB}; return { list: w._rc.list(w.hass) === window.__l0, parts: w._fromParts().readings === window.__p0.readings }; })()`);
+  check('…a state push rebuilds nothing: the same device list and the same parts', same.list && same.parts, JSON.stringify(same));
+  // A switch with its name; pressed on the workbench (inert) and on Preview.
+  // (The row just added is selected, and would take the next part: the tile's column first.)
+  await click(a, WR, '.outline [data-path="root"]');
+  await pressKey(a, '.from-switches .part[data-part="entity:switch.vedurstod_hitari"]');
+  const d2 = await design(a);
+  check('Enter on Hitari adds its row: a Text "Veðurstöð Hitari" and a toggle of it',
+    JSON.stringify(d2.root.children.at(-1)) === JSON.stringify({ type: 'row', style: { align: 'center', gap: 8 }, children: [
+      { type: 'text', text: 'Veðurstöð Hitari', style: { grow: 1 } }, { type: 'toggle', entity: 'switch.vedurstod_hitari' }] }), JSON.stringify(d2.root.children.at(-1)));
+  const swPath = `root.children.${d2.root.children.length - 1}.children.1`;
+  const swIn = (card) => `${card}?.shadowRoot?.querySelector('[data-p="${swPath}"]')`;
+  const benchSw = await centre(a, swIn(BCARD));
+  if (benchSw) await a.clickAt(benchSw);
+  await a.evaluate(`(() => { ${swIn(BCARD)}?.click(); return 1; })()`); await a.evaluate(settle);
+  check('…pressed on the workbench tile (inert), by pointer and by script: no call', !!benchSw && (await actuations(a)).length === 0, JSON.stringify(await actuations(a)));
+  const pvSw = await centre(a, swIn(PCARD1));
+  if (pvSw) await a.clickAt(pvSw);
+  await a.evaluate(`(() => { ${swIn(PCARD1)}?.click(); return 1; })()`); await a.evaluate(settle);
+  check('…on Preview with Live controls off: no call', !!pvSw && (await actuations(a)).length === 0, JSON.stringify(await actuations(a)));
+  await click(a, PR, '#dz-live');
+  await a.clickAt(await centre(a, swIn(PCARD1)));
+  const calls = await actuations(a);
+  check('…with Live controls on, one press is exactly one call: switch.turn_on for switch.vedurstod_hitari',
+    calls.length === 1 && calls[0].domain === 'switch' && calls[0].service === 'turn_on' && JSON.stringify(calls[0].data) === '{"entity_id":"switch.vedurstod_hitari"}', JSON.stringify(calls));
+  await click(a, PR, '#dz-live');
+  // Settings' Reads: the value's device's readings; the switch's, its switches.
+  await click(a, WR, `.outline [data-path="${valPath}"]`);
+  const rv = await a.evaluate(`[...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => o.value + ':' + o.textContent.trim())`);
+  check('Settings on that value: Reads lists Veðurstöð\'s readings, by name, the current one chosen',
+    rv.join() === 'sensor.vedurstod_hiti:Hiti,sensor.vedurstod_raki:Raki,binary_sensor.vedurstod_rigning:Rigning'
+    && (await a.evaluate(`${SET}.querySelector('#dz-set-entity').value`)) === 'sensor.vedurstod_hiti' && !(await a.evaluate(`!!${SET}.querySelector('.free-entity')`)), JSON.stringify(rv));
+  await setInput(a, SET, '#dz-set-entity', 'sensor.vedurstod_raki', 'change');
+  check('…choosing Raki changes the value\'s entity (one edit)', (await design(a)).root.children.at(-2).children[1].entity === 'sensor.vedurstod_raki');
+  await click(a, WR, `.outline [data-path="${swPath}"]`);
+  const rs = await a.evaluate(`[...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => o.value)`);
+  check('…on the switch: Reads lists its switches', rs.join() === 'switch.vedurstod_hitari', JSON.stringify(rs));
+  // Back: focus on the device left; the search kept.
+  await pressKey(a, '.from-back');
+  const f3 = await focusNow(a);
+  check('"← All devices" by Enter: the list again, focus on Veðurstöð, the search still "veð"',
+    f3?.from === 'vs' && (await a.evaluate(`${WR}.querySelector('#dz-find').value`)) === 'veð', JSON.stringify(f3));
+  // Up from the first row goes to the search; nothing found; the entities on no device.
+  await a.key('ArrowUp', 'ArrowUp', 38); await a.evaluate(settle);
+  check('…Up from the first row reaches the search', (await focusNow(a))?.id === 'dz-find');
+  await a.key('End', 'End', 35);
+  await typeIn(a, 'zzz');
+  check('nothing found: "No device matches."', (await text(a, WR, '.from-none')) === 'No device matches.' && (await devRows(a)).length === 0);
+  await setInput(a, WR, '#dz-find', 'sólar');
+  check('a search for one of their names shows Not on a device alone', JSON.stringify(await devRows(a)) === '["Not on a device"]', JSON.stringify(await devRows(a)));
+  await pressKey(a, '.from-device.loose');
+  const lo = await chosen(a);
+  await atTile(a);
+  check('…chosen: its readings and switches by friendly name, or the id when it has none',
+    lo.name === 'Not on a device' && lo.readings.join() === 'Sólarhæð' && lo.switches.join() === 'Gestir', JSON.stringify(lo));
+  await pressKey(a, '.from-readings .part');
+  check('…its caption is the name alone, with Include device name ticked', (await design(a)).root.children.at(-1).children[0].text === 'Sólarhæð',
+    JSON.stringify((await design(a)).root.children.at(-1)));
+  // A device with nothing to add.
+  await pressKey(a, '.from-back');
+  await setInput(a, WR, '#dz-find', 'hnapp');
+  await pressKey(a, '.from-device');
+  const hn = await chosen(a);
+  check('a device with nothing a tile can show: "Nothing on this device can be added to a tile.", no boxes, no Add several…',
+    hn.name === 'Hnappaborð' && hn.nothing === 'Nothing on this device can be added to a tile.' && !hn.several && hn.readings.length === 0 && hn.switches.length === 0
+    && !(await a.evaluate(`!!${WR}.querySelector('#dz-sensor-name')`)), JSON.stringify(hn));
+  // The odd name: text everywhere, the caption written as it is.
+  await pressKey(a, '.from-back');
+  await setInput(a, WR, '#dz-find', 'ský');
+  await pressKey(a, '.from-device');
+  const od = await chosen(a);
+  await atTile(a);
+  await pressKey(a, '.from-readings .part');
+  const oc = (await design(a)).root.children.at(-1).children[0];
+  const odDom = await a.evaluate(`(() => { const t = ${BCARD}.shadowRoot.querySelector('.tile--free'); return { b: !!t?.querySelector('b'), p: !!${WR}.querySelector('.palette b'), text: t?.textContent ?? '' }; })()`);
+  check('the odd name: the part reads "Hiti <b>&amp;", the caption written as "<Ský> "úti" ☁️ Hiti <b>&amp;", drawn as text (no <b> element anywhere)',
+    od.name === '<Ský> "úti" ☁️' && od.readings.join() === 'Hiti <b>&amp;' && oc.text === '<Ský> "úti" ☁️ Hiti <b>&amp;' && !odDom.b && !odDom.p
+    && odDom.text.includes('<Ský> "úti" ☁️ Hiti <b>&amp;'), JSON.stringify({ od, oc, odDom }));
+  // Add several… on Veðurstöð: its readings only, captions with the device name.
+  await pressKey(a, '.from-back');
+  await setInput(a, WR, '#dz-find', 'veð');
+  await pressKey(a, '.from-device');
+  await atTile(a);
+  await pressKey(a, '.sensors-several');
+  const dlg = await a.evaluate(`(() => { const d = ${WR}.querySelector('dialog.sensor-rows'); return d ? { open: d.open, items: [...d.querySelectorAll('.rows-item')].map(l => l.textContent.trim()),
+    help: d.querySelector('#dz-rows-help')?.textContent.trim() } : null; })()`);
+  check('Add several… lists Veðurstöð\'s readings only (no switch), named as their captions will be',
+    dlg?.open && dlg.items.join() === 'Veðurstöð Hiti,Veðurstöð Raki,Veðurstöð Rigning'
+    && dlg.help === 'Each one ticked becomes a row: its name, then its reading. Rename, move or remove the rows afterwards like any part.', JSON.stringify(dlg));
+  await a.evaluate(`${WR}.querySelector('dialog.sensor-rows .rows-all').click()`); await a.evaluate(settle);
+  await a.evaluate(`${WR}.querySelector('dialog.sensor-rows .rows-add').click()`); await sleep(150); await a.evaluate(settle);
+  const blk = (await design(a)).root.children.at(-1);
+  check('…Select all, Add: one Column of three rows, each a Text caption and the value',
+    blk.type === 'column' && blk.children.length === 3 && blk.children.every(c => c.children[0].type === 'text' && c.children[1].type === 'value')
+    && blk.children.map(c => c.children[0].text).join() === 'Veðurstöð Hiti,Veðurstöð Raki,Veðurstöð Rigning', JSON.stringify(blk));
+  await stillFree(a, 'Add several… on a free tile');
+  // Without the name: the part alone. A drag of one onto the tile.
+  await pressKey(a, '#dz-sensor-name', ' ');
+  const b3 = await boxes(a);
+  check('…Add with name unticked: Include device name unavailable again, its tick kept', b3.name === false && b3.device === true && b3.aria === 'true', JSON.stringify(b3));
+  const n0 = (await design(a)).root.children.length;
+  const tileB = await centre(a, `${WR}.querySelector('.tile-wrap')`);
+  await a.drag(await centre(a, `${WR}.querySelector('.from-readings .part[data-part="entity:sensor.vedurstod_raki"]')`), { x: tileB.x, y: tileB.b - 4 }, { steps: 12 });
+  await a.evaluate(settle);
+  const dr = (await design(a)).root.children;
+  check('a reading dragged onto the tile without its name: the value alone', dr.length === n0 + 1 && JSON.stringify(dr.at(-1)) === '{"type":"value","entity":"sensor.vedurstod_raki"}', JSON.stringify(dr.at(-1)));
+  // Kept across an edit (above), a state push (above) and a resize across 700 px.
+  await a.S('Emulation.setDeviceMetricsOverride', { width: 600, height: 800, deviceScaleFactor: DPR, mobile: false }); await sleep(300); await a.evaluate(settle);
+  await a.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: DPR, mobile: false }); await sleep(300); await a.evaluate(settle);
+  const kept = await chosen(a);
+  check('1280 → 600 → 1280 px: the chosen device kept', kept.name === 'Veðurstöð' && kept.readings.length === 3, JSON.stringify(kept));
+  await pressKey(a, '.from-back');
+  check('…and the search', (await a.evaluate(`${WR}.querySelector('#dz-find').value`)) === 'veð');
+  check('the whole page: no service call but the one, no page error', (await actuations(a)).length === 1 && a.errors.length === 0, JSON.stringify(a.errors));
+  // Another design opened: Add from a device starts again.
+  await a.evaluate(`${R}.querySelector('.back').click()`); await a.evaluate(settle);
+  if (await a.evaluate(`!!${R}.querySelector('.prompt')`)) await click(a, R, '.prompt .discard');
+  await startFree(a, 'Annað', 'rows');
+  await click(a, R, '.create'); await sleep(300); await a.evaluate(settle);
+  check('another design: the device list again, the search empty', !(await a.evaluate(`!!${WR}.querySelector('.from-back')`))
+    && (await a.evaluate(`${WR}.querySelector('#dz-find')?.value`)) === '' && (await devRows(a)).length > 5);
+  await a.close();
+
+  // ── a layout slot, and a free canvas ──
+  const s = await newPage('dist', freeCfg, [1280, 800], false, 'module', 'unset', false, 'free');
+  await startFree(s, 'Raufar', 'rows');
+  await click(s, R, '.create'); await sleep(300); await s.evaluate(settle);
+  await click(s, WR, '.outline [data-path="root"]');
+  await s.clickAt(await centre(s, `${WR}.querySelector('.part[data-part="row"]')`)); await s.evaluate(settle);
+  const rowAt = (await design(s)).root.children.findIndex(c => c.type === 'row');
+  await setInput(s, WR, '#dz-find', 'veð');
+  await click(s, WR, '.from-device');
+  const slotSel = `.slot[data-parent="root.children.${rowAt}"]`;
+  const hasSlot = await s.evaluate(`!!${WR}.querySelector('${slotSel}')`);
+  if (hasSlot) { await click(s, WR, slotSel); await s.clickAt(await centre(s, `${WR}.querySelector('.from-readings .part')`)); await s.evaluate(settle); }
+  const inRow = (await design(s)).root.children[rowAt]?.children ?? [];
+  check('a reading through a Row\'s layout slot goes into the Row', hasSlot && JSON.stringify(inRow) === '[{"type":"value","entity":"sensor.vedurstod_hiti"}]', JSON.stringify(inRow));
+  await s.close();
+  const c = await newPage('dist', freeCfg, [1280, 800], false, 'module', 'off', false, 'free');
+  await startFree(c, 'Veggur', 'canvas');
+  await click(c, R, '.create'); await sleep(300); await c.evaluate(settle);
+  await setInput(c, WR, '#dz-find', 'veð');
+  await click(c, WR, '.from-device');
+  await click(c, WR, '#dz-sensor-name');
+  await c.clickAt(await centre(c, `${WR}.querySelector('.from-readings .part')`)); await c.evaluate(settle);
+  await c.clickAt(await centre(c, `${WR}.querySelector('.from-switches .part')`)); await c.evaluate(settle);
+  const at = (await design(c)).root.children.map(n => `${n.type}:${n.text ?? n.entity}@${n.at.x},${n.at.y},${n.at.w},${n.at.h}`);
+  check('on a free canvas with the name: the caption 8 × 1 at column 1 and the reading 4 × 1 at column 9 on the first free row; a switch at its own 3 × 2',
+    at.join('|') === 'text:Veggur@1,1,8,1|text:Hiti@1,2,8,1|value:sensor.vedurstod_hiti@9,2,4,1|text:Hitari@1,3,8,1|toggle:switch.vedurstod_hitari@9,3,3,2', JSON.stringify(at));
+  await click(c, WR, '#dz-sensor-name');
+  await c.clickAt(await centre(c, `${WR}.querySelector('.from-readings .part[data-part="entity:sensor.vedurstod_raki"]')`)); await c.evaluate(settle);
+  const one = (await design(c)).root.children.at(-1);
+  check('…without it: the reading alone, 4 × 1 at the first free place', one.type === 'value' && one.at.w === 4 && one.at.h === 1, JSON.stringify(one));
+  await stillFree(c, 'a free canvas from a device');
+  check('free canvas: no service call, no page error', (await actuations(c)).length === 0 && c.errors.length === 0, JSON.stringify(c.errors));
+  await c.close();
+
+  // ── universal mode: an integration the card leaves out by default ──
+  const u = await newPage('dist', { ...freeCfg, mode: 'universal' }, [1280, 800], false, 'module', 'off', false, 'free');
+  await startFree(u, 'Sími', 'rows');
+  await click(u, R, '.create'); await sleep(300); await u.evaluate(settle);
+  await setInput(u, WR, '#dz-find', 'sími');
+  await click(u, WR, '.from-device');
+  const si = await chosen(u);
+  await click(u, WR, '.from-readings .part');
+  check('universal mode: the phone (mobile_app, left out by the card) is listed, and its battery draws on the free tile (64)',
+    si.name === 'Sími' && si.readings.join() === 'Rafhlaða' && /64/.test(await freeTileText(u, BCARD) ?? ''), JSON.stringify({ si, t: await freeTileText(u, BCARD) }));
+  await u.close();
+
+  // ── 300 devices, and one with 60 readings ──
+  for (const [w, h] of [[1280, 800], [412, 915]]) {
+    const g = await newPage('dist', freeCfg, [w, h], false, 'module', 'off', false, 'big');
+    const narrow = w < 700;
+    if (narrow) await g.phone();
+    await startFree(g, 'Stórt', 'rows');
+    if (narrow) await g.touch.tap(await centre(g, `${R}.querySelector('.create')`)); else await click(g, R, '.create');
+    await sleep(300); await g.evaluate(settle);
+    if (narrow) await chooseTab(g, 'parts');
+    const n = (await devRows(g)).length;
+    const size = await g.evaluate(`(() => { const w = ${WR}; const l = w.querySelector('.from-devices'); const p = w.querySelector('.palette');
+      const rows = [...w.querySelectorAll('.from-device')].slice(0, 20).map(b => b.getBoundingClientRect().height);
+      return { listScrolls: l.scrollHeight > l.clientHeight, listH: l.clientHeight, sideways: document.documentElement.scrollWidth > ${w} || p.scrollWidth > p.clientWidth + 1 || l.scrollWidth > l.clientWidth + 1,
+        minRow: Math.min(...rows) }; })()`);
+    check(`${w} px, 300 devices: every one listed, the list scrolling inside Parts, no sideways scroll${narrow ? ', rows 40 px' : ''}`,
+      n >= 300 + 8 && size.listScrolls && !size.sideways && (!narrow || size.minRow >= 40), JSON.stringify({ n, size }));
+    await g.evaluate(`${WR}.querySelector('#dz-find').focus()`);
+    const counts = [];
+    for (const ch of ['t', 'a', 'e', 'k', 'i', ' ', '2', '9']) { await typeIn(g, ch); counts.push((await devRows(g)).length); }
+    check(`…typing "taeki 29" narrows it as typed (æ read as ae), down to 13`, counts.at(-1) === 13 && counts.every((v, i) => i === 0 || v <= counts[i - 1]), JSON.stringify(counts));
+    await setInput(g, WR, '#dz-find', 'stórt');
+    if (narrow) await g.touch.tap(await centre(g, `${WR}.querySelector('.from-device')`)); else await click(g, WR, '.from-device');
+    const big = await chosen(g);
+    await g.evaluate(`(() => { const w = ${WB}; window.__l0 = w._rc.list(w.hass); window.__p0 = w._fromParts(); return 1; })()`);
+    await setState(g, 'sensor.taeki_001_hiti', '25');
+    await setState(g, 'sensor.stortaeki_maeling_01', '99');
+    const same = await g.evaluate(`(() => { const w = ${WB}; const p = w._fromParts(); return { list: w._rc.list(w.hass) === window.__l0, items: p.readings.length === window.__p0.readings.length,
+      kept: p.readings.every((x, i) => x === window.__p0.readings[i]) }; })()`);
+    const wide = await g.evaluate(`(() => { const p = ${WR}.querySelector('.palette'); return document.documentElement.scrollWidth > ${w} || p.scrollWidth > p.clientWidth + 1; })()`);
+    check(`…the device with 60 readings: all listed, no sideways scroll; state pushes rebuild nothing (the same list, the same parts)`,
+      big.readings.length === 60 && !wide && same.list && same.items && same.kept, JSON.stringify({ n: big.readings.length, wide, same }));
+    check(`…no page error, no call`, g.errors.length === 0 && (await actuations(g)).length === 0, JSON.stringify(g.errors));
+    await g.close();
+  }
+
+  // ── a phone, by touch ──
+  const ph = await newPage('dist', freeCfg, [412, 915], false, 'module', 'off', false, 'free');
+  await ph.phone();
+  await openDesigner(ph);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.new-design')`)); await ph.evaluate(settle);
+  await setInput(ph, R, '#dz-new-name', 'Sími yfirlit');
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('input[name="dz-for"][value="free"]')`)); await ph.evaluate(settle);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.create')`)); await sleep(300); await ph.evaluate(settle);
+  await chooseTab(ph, 'parts');
+  const pl = await ph.evaluate(`(() => { const w = ${WR}; const hs = (sel) => [...w.querySelectorAll(sel)].map(e => Math.round(e.getBoundingClientRect().height));
+    return { rows: hs('.from-device'), find: hs('#dz-find')[0] }; })()`);
+  check('on a phone: the device rows and the search 40 px tall', pl.rows.length > 5 && pl.rows.every(v => v >= 40) && pl.find >= 40, JSON.stringify(pl));
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('.from-device[data-from="vs"]')`));
+  const pc = await chosen(ph);
+  const pb = await ph.evaluate(`(() => { const w = ${WR}; const h = (sel) => Math.round(w.querySelector(sel)?.getBoundingClientRect().height ?? 0);
+    return { back: h('.from-back'), name: h('.sensor-name'), device: h('.sensor-device'), part: h('.from-readings .part') }; })()`);
+  check('…a tap chooses Veðurstöð; "← All devices", both boxes and the parts 40 px', pc.name === 'Veðurstöð' && Object.values(pb).every(v => v >= 40), JSON.stringify({ pc, pb }));
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('#dz-sensor-name')`));
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('#dz-sensor-device')`));
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('.from-readings .part')`));
+  const pd = (await design(ph)).root.children.at(-1);
+  check('…both boxes and a reading tapped: its row, captioned "Veðurstöð Hiti"', pd.type === 'row' && pd.children[0].text === 'Veðurstöð Hiti', JSON.stringify(pd));
+  await chooseTab(ph, 'parts');
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('.from-back')`));
+  const wideP = await ph.evaluate(`document.documentElement.scrollWidth <= 412`);
+  check('…back by a tap; nothing wider than the screen; no call, no page error', (await devRows(ph)).length > 5 && wideP && (await actuations(ph)).length === 0 && ph.errors.length === 0,
+    JSON.stringify(ph.errors));
+  await ph.close();
 }
 
 /** Placing a free tile: Show on dashboard, Special tiles, Unpublish, Preview's Live controls. */
