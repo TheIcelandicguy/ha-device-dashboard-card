@@ -72,8 +72,9 @@ free tile as Special tiles shows it ("As it shows in Special tiles.") and on a
 150 px tile ("On a 150 px tile."), with Live controls for the first one only; a
 free canvas gets the hard-to-press advice under its narrow tile. A hand-written
 Text showing the device's name on a free design reads so in Settings, with why,
-and choosing Own text fixes it. A device you picked on the workbench is kept when
-a free design is handed to it and taken away again.
+and choosing Own text fixes it. A workbench that is handed a free design and then
+a device design again keeps the device picked before; opening a design from the
+lists still starts a new workbench, so a pick does not carry over there.
 
 ### One sensor can come with its name
 
