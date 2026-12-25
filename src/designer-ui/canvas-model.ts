@@ -229,6 +229,10 @@ function freeFullRows(design: TileDesign): number {
   return k;
 }
 
+/** The cells one sensor with its name takes on the canvas itself: its caption
+ *  (8 × 1) and its reading (4 × 1) side by side, the full width of one row. */
+export const SENSOR_PAIR_SIZE: Readonly<{ w: number; h: number }> = { w: CANVAS_COLUMNS, h: 1 };
+
 /** A sensor as "Add several…" places it: its entity and its name (`sensorLabels`). */
 export interface SensorToPlace { entityId: string; label: string }
 
@@ -242,13 +246,22 @@ export interface SensorToPlace { entityId: string; label: string }
  * caption. Refused, with nothing added: more than fit in the free rows under
  * row 48 or under `MAX_DESIGN_NODES` (two nodes a sensor), saying how many do
  * (`sensorRowsRefusal`); no row free 12 wide at all, `FULL`.
+ *
+ * `row` (a drag of one sensor with "Add with name") puts the rows there
+ * instead, starting on that row; refused with `fits`' reason (`TAKEN`,
+ * `PAST_EDGE`) when any of their cells is taken or past the last row.
  */
-export function placeSensorParts(design: TileDesign, sensors: readonly SensorToPlace[]): EditResult {
+export function placeSensorParts(design: TileDesign, sensors: readonly SensorToPlace[], row?: number): EditResult {
   if (!isCanvas(design)) return { ok: false, reason: NOT_CANVAS };
   const n = sensors?.length ?? 0;
   if (!n) return { ok: false, reason: NO_SENSORS };
   const byNodes = Math.max(0, Math.floor((MAX_DESIGN_NODES - nodeCount(design)) / 2));
-  const at = n <= byNodes ? firstFree(design, CANVAS_COLUMNS, n) : undefined;
+  if (row !== undefined) {
+    if (n > byNodes) return { ok: false, reason: sensorRowsRefusal(byNodes) };
+    const f = fits(design, { x: 1, y: row, w: CANVAS_COLUMNS, h: n });
+    if ('reason' in f) return { ok: false, reason: f.reason };
+  }
+  const at = row !== undefined ? { x: 1, y: row } : n <= byNodes ? firstFree(design, CANVAS_COLUMNS, n) : undefined;
   if (!at) {
     if (byNodes === 0) return { ok: false, reason: sensorRowsRefusal(0) };
     const byRows = freeFullRows(design);

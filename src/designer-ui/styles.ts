@@ -406,7 +406,13 @@ export const workbenchStyles = css`
   /* "Add several sensors": a modal dialog above the designer. Its list scrolls
      inside it; a long object id wraps rather than widening it. On the phone
      layout it is the screen's width (inside the safe area) with 40 px rows. */
-  .sensors-several { width: 100%; margin: 0 0 6px; text-align: left; }
+  /* The line above the sensors: "Add several…" and the "Add with name" box. In
+     Parts' 168 px column the box wraps under the button, which keeps its full
+     width; on the phone they share the line. */
+  .sensors-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; }
+  .sensors-several { flex: 1 1 auto; margin: 0; text-align: left; }
+  .sensor-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
+  .sensor-name input { accent-color: var(--teal); margin: 0; }
   dialog.sensor-rows {
     background: var(--s1); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 16px;
     width: min(440px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow: hidden;
@@ -437,7 +443,7 @@ export const workbenchStyles = css`
   :host([narrow]) .rows-item { min-height: 40px; }
   :host([narrow]) .rows-tools button, :host([narrow]) dialog.sensor-rows .acts button { min-height: 40px; }
   :host([narrow]) dialog.sensor-rows .acts { flex-direction: column; align-items: stretch; }
-  :host([narrow]) .sensors-several { min-height: 40px; }
+  :host([narrow]) .sensors-several, :host([narrow]) .sensor-name { min-height: 40px; }
   /* The handle over the tab strip: a full-width button with a pill line in it.
      A finger on it drags (touch-action: none), it does not scroll the page. */
   .sheet-handle {

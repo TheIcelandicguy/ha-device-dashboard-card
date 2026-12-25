@@ -5,6 +5,22 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### One sensor can come with its name
+
+In the tile designer, Parts' **This device's sensors** has an **Add with name**
+checkbox on the line of **Add several…** (alone when the device has one sensor).
+Unticked, as it starts, nothing changes: a sensor adds its reading alone.
+Ticked, a sensor tapped, dragged or added at a layout slot comes as one Row of a
+Label with its name and the reading — the row Add several… makes for each
+sensor — wherever a single part goes, a Per channel block and a container on a
+canvas included. Onto a canvas itself it is the two parts Add several… places
+there: the caption 8 × 1 at column 1 and the reading 4 × 1 at column 9, on the
+first free full-width row by a tap, or by a drag on the row under the pointer,
+behind a 12 × 1 marker that turns red, and adds nothing, where any of those
+cells is taken. One edit, one undo step, said as "CPU load added to Row";
+`own_only` and the tied notes follow as for any sensor. The box is remembered in
+this browser, like Show layout. Add several… ignores it.
+
 ### A design tied to one device draws on that device only
 
 A design reading one device's own sensors could be used on a room or a type

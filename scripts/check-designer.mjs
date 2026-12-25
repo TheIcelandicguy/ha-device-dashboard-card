@@ -482,12 +482,15 @@ const CONFIG = { type: 'custom:ha-device-dashboard', title: 'Heimili', tile_styl
 
 /** Where the designer remembers the layout view's switch (bench-model.ts). */
 const LAYOUT_KEY = 'ha_device_dashboard_layout_view';
+/** Where it remembers Parts' "Add with name" box; every mount but 'keep' starts it off. */
+const SENSOR_NAME_KEY = 'ha_device_dashboard_sensor_name';
 
 /** The fake hass (spies, user data in memory) and the editor, on its Design tab.
  *  `layout`: the layout view's remembered choice — 'off' (every section measured
  *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'. */
 const MOUNT = (config, fan = false, layout = 'off', pc = false) => `(async () => {
   ${layout === 'off' ? `try { localStorage.setItem('${LAYOUT_KEY}', '0'); } catch {}` : layout === 'unset' ? `try { localStorage.removeItem('${LAYOUT_KEY}'); } catch {}` : ''}
+  ${layout === 'keep' ? '' : `try { localStorage.removeItem('${SENSOR_NAME_KEY}'); } catch {}`}
   const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
@@ -5890,6 +5893,232 @@ try {
   check('no uncaught exception on the page', ss.errors.length === 0, JSON.stringify(ss.errors));
   await ss.close();
   }
+  // ── one sensor with its name: Parts' "Add with name" box ──
+  {
+  section('sensors: "Add with name" — the box beside "Add several…", off by default, ticked by keyboard (1280 × 800)');
+  const nw = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+  const BOX = `${WR}.querySelector('#dz-sensor-name')`;
+  const boxNow = (pg) => pg.evaluate(`(() => { const b = ${BOX}; const sev = ${WR}.querySelector('.sensors-several'); const list = ${WR}.querySelector('.palette .sensors');
+    return b ? { checked: b.checked, type: b.type, label: b.closest('label')?.textContent.trim() ?? null, line: b.closest('.sensors-tools') === (sev?.parentElement ?? b.closest('.sensors-tools')),
+      withSeveral: !!sev, before: !!(b.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING), stored: localStorage.getItem('${SENSOR_NAME_KEY}') } : null; })()`);
+  /** Space as a person presses it. */
+  const spaceKey = async (pg) => {
+    await pg.S('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ', unmodifiedText: ' ' });
+    await pg.S('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await sleep(60); await pg.evaluate(settle);
+  };
+  const ROW_OF = (entity, label) => ({ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'badge', text: label, style: { grow: 1 } }, { type: 'value', entity }] });
+  /** The items of `list` from index `i` on. */
+  const from = (list, i) => list.filter((_, k) => k >= i);
+  const nSteps = (pg) => pg.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } for (let i = 0; i < n; i++) h.redo(); return n; })()`);
+  const TIED = 'This design reads Borðtölva\'s own sensors, so it fits that device only.';
+  const partSel = (id) => `${WR}.querySelector('[data-part="sensor:${id}"]')`;
+  const tapPart = async (pg, id) => {
+    await pg.evaluate(`${partSel(id)}.scrollIntoView({ block: 'nearest' })`);
+    await pg.clickAt(await centre(pg, partSel(id))); await pg.evaluate(settle);
+  };
+  await newPcDesign(nw, 'Tölva með nöfnum');
+  const nb0 = await boxNow(nw);
+  check('the PC\'s sensors: an "Add with name" checkbox on "Add several…"\'s line, before the list, unticked, nothing remembered',
+    !!nb0 && nb0.type === 'checkbox' && nb0.label === 'Add with name' && nb0.withSeveral && nb0.line && nb0.before && nb0.checked === false && nb0.stored === null, JSON.stringify(nb0));
+  const sevRect = await nw.evaluate(`(() => { const b = ${WR}.querySelector('.sensors-several').getBoundingClientRect(), p = ${WR}.querySelector('.palette').getBoundingClientRect(), x = ${BOX}.closest('label').getBoundingClientRect();
+    return { sevW: b.width, palW: p.width, boxRight: x.right, palRight: p.right, below: x.top >= b.bottom - 0.5 }; })()`);
+  check('…in Parts\' column the box wraps under the button, which keeps its full width; nothing past the column',
+    sevRect.below && sevRect.boxRight <= sevRect.palRight + 0.5 && sevRect.sevW >= sevRect.palW - 30, JSON.stringify(sevRect));
+  await nw.evaluate(`${WR}.querySelector('.sensors-several').focus()`);
+  await nw.key('Tab', 'Tab', 9);
+  const onBox = await nw.evaluate(`${WR}.activeElement?.id ?? null`);
+  await spaceKey(nw);
+  const nb1 = await boxNow(nw);
+  check('Tab from "Add several…" reaches the box; Space ticks it, remembered in this browser, focus kept',
+    onBox === 'dz-sensor-name' && nb1.checked === true && nb1.stored === '1' && (await nw.evaluate(`${WR}.activeElement?.id ?? null`)) === 'dz-sensor-name', JSON.stringify({ onBox, nb1 }));
+
+  section('sensors: "Add with name" ticked — a tap, a drag and a slot add the row of a caption and the reading');
+  const n0 = await design(nw);
+  const ns0 = await nSteps(nw);
+  await tapPart(nw, 'sensor.bordtolva_cpu_load');
+  const n1 = await design(nw);
+  const cpuRow = ROW_OF('sensor.bordtolva_cpu_load', 'CPU load');
+  const rowPath = `root.children.${n0.root.children.length}`;
+  check('CPU load tapped: exactly one part added at the end of the tile, the row "Add several…" makes for it (a Label with its name, then its value)',
+    JSON.stringify(n1.root.children) === JSON.stringify([...n0.root.children, cpuRow]), JSON.stringify(n1.root));
+  check('…one undo step, the row selected, said "CPU load added to the tile"',
+    (await nSteps(nw)) === ns0 + 1 && (await nw.evaluate(`${WB}._selected`)) === rowPath && (await text(nw, WR, '.refusal')) === 'CPU load added to the tile',
+    JSON.stringify({ sel: await nw.evaluate(`${WB}._selected`), said: await text(nw, WR, '.refusal') }));
+  check('…in the same step own_only set and the line that it fits Borðtölva only', n0.own_only === undefined && n1.own_only === true && (await text(nw, WR, '.tile-tied')) === TIED,
+    JSON.stringify({ own: [n0.own_only, n1.own_only], tied: await text(nw, WR, '.tile-tied') }));
+  const drawnN = await nw.evaluate(`(() => { const c = ${BCARD}.shadowRoot; return { cap: c.querySelector('[data-p="${rowPath}.children.0"]')?.textContent.trim() ?? null,
+    val: c.querySelector('[data-p="${rowPath}.children.1"]')?.textContent.trim() ?? null, error: !!c.querySelector('.dz-error') }; })()`);
+  check('…the tile draws the name and the reading', drawnN.cap === 'CPU load' && drawnN.val === '17 %' && !drawnN.error, JSON.stringify(drawnN));
+  await nw.key('z', 'KeyZ', 90, 2); await nw.evaluate(settle);
+  check('one Ctrl+Z removes it, own_only and all', JSON.stringify(await design(nw)) === JSON.stringify(n0), JSON.stringify(await design(nw)));
+  const lineR = (await rectsOf(nw, L))[0];
+  let nmid = {};
+  await nw.drag(await centre(nw, partSel('sensor.bordtolva_memory_use')), { x: lineR.x + lineR.w - 2, y: lineR.y + lineR.h / 2 }, { steps: 10,
+    beforeRelease: async () => { await nw.evaluate(settle); nmid = await nw.evaluate(`({ ghost: ${WR}.querySelector('.ghost')?.textContent.trim() ?? null, marker: !!${WR}.querySelector('.marker') })`); } });
+  await nw.evaluate(settle);
+  const n2 = await design(nw);
+  check('Memory use dragged onto the first line: the ghost names it as before; the row lands at the line\'s end, nothing else changed; one undo step',
+    nmid.ghost === 'Memory use' && nmid.marker && JSON.stringify(n2.root.children[0].children) === JSON.stringify([...n0.root.children[0].children, ROW_OF('sensor.bordtolva_memory_use', 'Memory use')])
+    && JSON.stringify(from(n2.root.children, 1)) === JSON.stringify(from(n0.root.children, 1)) && (await nSteps(nw)) === ns0 + 1, JSON.stringify({ nmid, line: n2.root.children[0] }));
+  check('…said "Memory use added to Row"', (await text(nw, WR, '.refusal')) === 'Memory use added to Row', await text(nw, WR, '.refusal'));
+  await nw.key('z', 'KeyZ', 90, 2); await nw.evaluate(settle);
+  await nw.evaluate(`${WR}.querySelector('#dz-layout').click()`); await nw.evaluate(settle);
+  await click(nw, WR, '.outline [data-path="root.children.0.children.0"]');
+  const n3 = await design(nw);
+  await nw.clickAt(await centre(nw, `${WR}.querySelector('.overlay .slot[data-parent="root"]')`)); await nw.evaluate(settle);
+  await tapPart(nw, 'sensor.bordtolva_disk_use');
+  const n4 = await design(nw);
+  check('the layout view on, the tile\'s slot chosen with a part in the first Row selected: the row lands at the slot, the end of the tile',
+    JSON.stringify(n4.root.children) === JSON.stringify([...n3.root.children, ROW_OF('sensor.bordtolva_disk_use', 'Disk use')]), JSON.stringify(n4.root));
+  await nw.evaluate(`${WR}.querySelector('#dz-layout').click()`); await nw.evaluate(settle);
+  await nw.key('z', 'KeyZ', 90, 2); await nw.evaluate(settle);
+  // "Add several…" ignores the box: the same Column of rows as with it off.
+  await click(nw, WR, '.outline [data-path="root"]');
+  const n5 = await design(nw);
+  await nw.evaluate(`${WR}.querySelector('.sensors-several').click()`); await nw.evaluate(settle);
+  await nw.evaluate(`(() => { const d = ${WR}.querySelector('dialog.sensor-rows'); for (const id of ['sensor.bordtolva_cpu_load', 'sensor.bordtolva_uptime']) d.querySelector('input[value="' + id + '"]').click(); return 1; })()`);
+  await nw.evaluate(settle);
+  await nw.evaluate(`${WR}.querySelector('dialog.sensor-rows .rows-add').click()`); await sleep(200); await nw.evaluate(settle);
+  const n6 = await design(nw);
+  check('"Add several…" with the box ticked: the same one Column of rows, "2 sensors added to the tile"',
+    JSON.stringify(n6.root.children.at(-1)) === JSON.stringify({ type: 'column', style: { gap: 4 }, children: [ROW_OF('sensor.bordtolva_cpu_load', 'CPU load'), ROW_OF('sensor.bordtolva_uptime', 'Uptime')] })
+    && n6.root.children.length === n5.root.children.length + 1 && (await text(nw, WR, '.refusal')) === '2 sensors added to the tile', JSON.stringify(n6.root.children.at(-1)));
+  await nw.key('z', 'KeyZ', 90, 2); await nw.evaluate(settle);
+
+  section('sensors: "Add with name" remembered across a reopen and a 1280 → 600 → 1280 resize; unticked, a tap adds the value alone');
+  await click(nw, R, '.close');
+  if (await nw.evaluate(`!!${D} && !!${R}.querySelector('.prompt .discard')`)) await click(nw, R, '.prompt .discard');
+  await nw.evaluate(settle);
+  const closed = !(await nw.evaluate(`!!${D}`));
+  await newPcDesign(nw, 'Tölva aftur');
+  check('the designer closed and opened again: the box still ticked', closed && (await boxNow(nw))?.checked === true, JSON.stringify({ closed, box: await boxNow(nw) }));
+  const wbEl = await nw.evaluate(`(() => { window.__wbBefore = ${WB}; return 1; })()`);
+  await nw.S('Emulation.setDeviceMetricsOverride', { width: 600, height: 800, deviceScaleFactor: DPR, mobile: false });
+  await sleep(400); await nw.evaluate(settle);
+  const at600 = await nw.evaluate(`({ narrow: ${WB}.narrow, same: window.__wbBefore === ${WB}, checked: ${BOX}?.checked ?? null })`);
+  await nw.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: DPR, mobile: false });
+  await sleep(400); await nw.evaluate(settle);
+  const at1280 = await nw.evaluate(`({ narrow: ${WB}.narrow, checked: ${BOX}?.checked ?? null })`);
+  check('…at 600 px (the phone layout) still ticked; back at 1280 px still ticked', wbEl === 1 && at600.narrow && at600.checked === true && !at1280.narrow && at1280.checked === true,
+    JSON.stringify({ at600, at1280 }));
+  await nw.evaluate(`${BOX}.click()`); await nw.evaluate(settle);
+  const u0 = await design(nw);
+  await tapPart(nw, 'sensor.bordtolva_cpu_load');
+  const u1 = await design(nw);
+  check('unticked (remembered off): CPU load tapped adds the value alone, said by its reading, as before',
+    (await boxNow(nw)).stored === '0' && JSON.stringify(u1.root.children) === JSON.stringify([...u0.root.children, { type: 'value', entity: 'sensor.bordtolva_cpu_load' }])
+    && (await text(nw, WR, '.refusal')) === 'CPU load value added to the tile', JSON.stringify({ last: u1.root.children.at(-1), said: await text(nw, WR, '.refusal') }));
+  await nw.evaluate(`${BOX}.click()`); await nw.evaluate(settle);
+
+  section('sensors: "Add with name" into a Per channel block on the 2-channel relay, whose one sensor has the box alone');
+  await click(nw, R, '.back');
+  if (await nw.evaluate(`!!${R}.querySelector('.discard')`)) await click(nw, R, '.discard');
+  await newPcDesign(nw, 'Skrifstofa með nafni', 'blank', 'relay', 'pm4');
+  const rb0 = await boxNow(nw);
+  check('Skrifstofa 2PM, Voltage alone: the box there, ticked, with no "Add several…"', !!rb0 && rb0.checked === true && !rb0.withSeveral && rb0.before, JSON.stringify(rb0));
+  await click(nw, WR, '[data-part="each"]');
+  const eachP = await nw.evaluate(`${WB}._selected`);
+  await tapPart(nw, 'sensor.skrifstofa_2pm_voltage');
+  const ed = await design(nw);
+  const eachN = from(eachP.split('.'), 1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), ed.root);
+  const relayDrawn = await nw.evaluate(`[...${BCARD}.shadowRoot.querySelectorAll('[data-p="${eachP}.children.0.children.1"]')].map(e => e.textContent.trim())`);
+  check('…tapped into the block: the row replaces its placeholder, no channel on either part; the tile draws the reading once per channel',
+    eachN?.type === 'each' && JSON.stringify(eachN.children) === JSON.stringify([ROW_OF('sensor.skrifstofa_2pm_voltage', 'Voltage')]) && JSON.stringify(relayDrawn) === '["231 V","231 V"]'
+    && (await text(nw, WR, '.refusal')) === 'Voltage added to Per channel', JSON.stringify({ eachN, relayDrawn, said: await text(nw, WR, '.refusal') }));
+
+  section('sensors: "Add with name" on a canvas — two parts on one row by tap and by drag (a 12 × 1 marker), refused on taken cells, into a Row as the row');
+  await click(nw, R, '.back');
+  if (await nw.evaluate(`!!${R}.querySelector('.discard')`)) await click(nw, R, '.discard');
+  await newPcDesign(nw, 'Striga með nöfnum', 'canvas');
+  await click(nw, WR, '.outline [data-path="root"]');
+  const k0 = await design(nw);
+  const ks0 = await nSteps(nw);
+  const kTop = Math.max(...k0.root.children.map(c => c.at.y + c.at.h));
+  const PAIR = (entity, label, y) => [{ type: 'badge', text: label, at: { x: 1, y, w: 8, h: 1 } }, { type: 'value', entity, at: { x: 9, y, w: 4, h: 1 } }];
+  await tapPart(nw, 'sensor.bordtolva_cpu_load');
+  const k1 = await design(nw);
+  check('CPU load tapped onto the canvas: its caption 8 × 1 at column 1 and its reading 4 × 1 at column 9 on the first free full-width row; nothing else changed',
+    JSON.stringify(k1.root.children) === JSON.stringify([...k0.root.children, ...PAIR('sensor.bordtolva_cpu_load', 'CPU load', kTop)]), JSON.stringify(from(k1.root.children, k0.root.children.length)));
+  check('…one undo step, the caption selected, "CPU load added to the tile", own_only set and the tied line',
+    (await nSteps(nw)) === ks0 + 1 && (await nw.evaluate(`${WB}._selected`)) === `root.children.${k0.root.children.length}` && (await text(nw, WR, '.refusal')) === 'CPU load added to the tile'
+    && k1.own_only === true && (await text(nw, WR, '.tile-tied')) === TIED, JSON.stringify({ sel: await nw.evaluate(`${WB}._selected`), said: await text(nw, WR, '.refusal'), own: k1.own_only }));
+  const kg = async () => { const r = (await rectsOf(nw, 'root'))[0]; return r ? { ...r, cell: r.w / 12 } : null; };
+  const kxy = (g, x, y) => ({ x: g.x + (x - 0.5) * g.cell, y: g.y + (y - 0.5) * g.cell });
+  let g1 = await kg();
+  let kmid = {};
+  await nw.drag(await centre(nw, partSel('sensor.bordtolva_disk_use')), kxy(g1, 6, kTop + 2), { steps: 10, beforeRelease: async () => {
+    await nw.evaluate(settle);
+    kmid = await nw.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); if (!m) return null; const b = m.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, refused: m.classList.contains('refused') }; })()`);
+  } });
+  await nw.evaluate(settle);
+  const k2 = await design(nw);
+  check('Disk use dragged to column 6 two rows lower: mid-drag a 12 × 1 marker across that row, not refused',
+    !!kmid && !kmid.refused && Math.abs(kmid.x - g1.x) <= 1 && Math.abs(kmid.y - (g1.y + (kTop + 1) * g1.cell)) <= 1 && Math.abs(kmid.w - 12 * g1.cell) <= 1 && Math.abs(kmid.h - g1.cell) <= 1,
+    JSON.stringify({ kmid, g1 }));
+  check('…dropped: the caption and the reading on that row, one undo step',
+    JSON.stringify(k2.root.children) === JSON.stringify([...k1.root.children, ...PAIR('sensor.bordtolva_disk_use', 'Disk use', kTop + 2)]) && (await nSteps(nw)) === ks0 + 2,
+    JSON.stringify(from(k2.root.children, k1.root.children.length)));
+  g1 = await kg();
+  let kref = {};
+  await nw.drag(await centre(nw, partSel('sensor.bordtolva_uptime')), kxy(g1, 3, kTop), { steps: 10, beforeRelease: async () => {
+    await nw.evaluate(settle);
+    kref = await nw.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused'), w: m.getBoundingClientRect().width } : null; })()`);
+  } });
+  await nw.evaluate(settle);
+  check('Uptime dragged onto CPU load\'s row: the marker refused (red), the drop changes nothing and says why',
+    !!kref?.refused && Math.abs(kref.w - 12 * g1.cell) <= 1 && JSON.stringify(await design(nw)) === JSON.stringify(k2) && (await text(nw, WR, '.refusal')) === 'Another part is there.'
+    && (await nSteps(nw)) === ks0 + 2, JSON.stringify({ kref, why: await text(nw, WR, '.refusal') }));
+  const k2b = { ...k2, root: { ...k2.root, children: [...k2.root.children, { type: 'text', source: 'name', at: { x: 11, y: kTop + 4, w: 1, h: 1 } }] } };
+  await nw.evaluate(`(async () => { ${WB}.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: ${JSON.stringify(k2b)} }, bubbles: true, composed: true })); return 1; })()`);
+  await sleep(200); await nw.evaluate(settle);
+  g1 = await kg();
+  let kref2 = {};
+  await nw.drag(await centre(nw, partSel('sensor.bordtolva_uptime')), kxy(g1, 2, kTop + 4), { steps: 10, beforeRelease: async () => {
+    await nw.evaluate(settle);
+    kref2 = await nw.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); if (!m) return null; const b = m.getBoundingClientRect(); return { refused: m.classList.contains('refused'), x: b.x, y: b.y, w: b.width }; })()`);
+  } });
+  await nw.evaluate(settle);
+  check('…and onto a row where only the reading\'s cells are taken (a part at column 11): the 12 × 1 marker on that row refused, nothing added, the reason said',
+    !!kref2?.refused && Math.abs(kref2.x - g1.x) <= 1 && Math.abs(kref2.y - (g1.y + (kTop + 3) * g1.cell)) <= 1 && Math.abs(kref2.w - 12 * g1.cell) <= 1
+    && JSON.stringify(await design(nw)) === JSON.stringify(k2b) && (await text(nw, WR, '.refusal')) === 'Another part is there.', JSON.stringify({ kref2, last: (await design(nw)).root.children.at(-1) }));
+  await click(nw, R, '.undo'); await nw.evaluate(settle);
+  await click(nw, WR, '.outline [data-path="root"]');
+  await click(nw, WR, '[data-part="row"]');
+  const kRow = await nw.evaluate(`${WB}._selected`);
+  await tapPart(nw, 'sensor.bordtolva_memory_use');
+  const k3 = await design(nw);
+  const kRowN = k3.root.children[Number(kRow.split('.').pop())];
+  check('a Row placed on the canvas and selected: the row goes into it, replacing its placeholder, "Memory use added to Row"',
+    kRowN?.type === 'row' && !!kRowN.at && JSON.stringify(kRowN.children) === JSON.stringify([ROW_OF('sensor.bordtolva_memory_use', 'Memory use')]) && (await text(nw, WR, '.refusal')) === 'Memory use added to Row',
+    JSON.stringify({ kRow, kRowN, said: await text(nw, WR, '.refusal') }));
+  check('nothing on this page made a service call', (await actuations(nw)).length === 0, JSON.stringify(await actuations(nw)));
+  check('no uncaught exception on the page', nw.errors.length === 0, JSON.stringify(nw.errors));
+  await nw.close();
+
+  section('sensors: "Add with name" on a phone (412 × 915, touch)');
+  const np = await newPage('dist', pcCfg, [412, 915], false, 'module', 'off', true);
+  await np.phone();
+  await newPcDesign(np, 'Tölva í síma með nafni');
+  await chooseTab(np, 'parts');
+  await np.evaluate(`${BOX}.scrollIntoView({ block: 'center' })`); await sleep(150); await np.evaluate(settle);
+  const npBox = await np.evaluate(`(() => { const l = ${BOX}.closest('label').getBoundingClientRect(), s = ${WR}.querySelector('.sensors-several').getBoundingClientRect();
+    return { h: l.height, l: l.left, r: l.right, sameLine: Math.abs((l.top + l.bottom) / 2 - (s.top + s.bottom) / 2) <= 2, doc: document.documentElement.scrollWidth }; })()`);
+  check('the box on the phone: its label at least 40 px high, inside 412 px, on the line of "Add several…"',
+    npBox.h >= 40 && npBox.l >= 0 && npBox.r <= 412 && npBox.sameLine && npBox.doc <= 412, JSON.stringify(npBox));
+  await np.touch.tap(await centre(np, `${BOX}.closest('label')`)); await np.evaluate(settle);
+  check('…tapped by a finger: ticked', (await boxNow(np))?.checked === true);
+  await np.evaluate(`${D}._toast = undefined`);
+  const p0 = await design(np);
+  await np.evaluate(`${partSel('sensor.bordtolva_cpu_load')}.scrollIntoView({ block: 'center' })`); await sleep(150); await np.evaluate(settle);
+  await np.touch.tap(await centre(np, partSel('sensor.bordtolva_cpu_load'))); await np.evaluate(settle);
+  const p1 = await design(np);
+  check('…CPU load tapped by a finger: the caption and reading row added at the end of the tile',
+    JSON.stringify(p1.root.children) === JSON.stringify([...p0.root.children, ROW_OF('sensor.bordtolva_cpu_load', 'CPU load')]), JSON.stringify(p1.root));
+  check('nothing on this page made a service call', (await actuations(np)).length === 0);
+  check('no uncaught exception on the page', np.errors.length === 0, JSON.stringify(np.errors));
+  await np.close();
+  }
   if (SENSOR_ROWS_SHOT) {
     // Parts with the sensors section at the top of its scroll, at 1280 × 800 and on a
     // phone; then, when the designer has it, the dialog with three ticked, and the
@@ -5960,6 +6189,19 @@ try {
       await rd.shot(shotOf('-canvas-phone'));
     }
     await rd.close();
+    // When the designer has "Add with name": ticked, CPU load tapped onto a new
+    // Simple design, the workbench after it at 1280 × 800 (`-named`).
+    const re = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
+    await newPcDesign(re, 'Tölva með nafni');
+    if (await re.evaluate(`!!${WR}.querySelector('#dz-sensor-name')`)) {
+      await re.evaluate(`${WR}.querySelector('#dz-sensor-name').click()`); await re.evaluate(settle);
+      await re.evaluate(`${WR}.querySelector('#dz-sensors-h')?.scrollIntoView({ block: 'start' })`);
+      await re.clickAt(await centre(re, `${WR}.querySelector('[data-part="sensor:sensor.bordtolva_cpu_load"]')`));
+      await sleep(300); await re.evaluate(settle);
+      await quiet(re, 790);
+      await re.shot(shotOf('-named'));
+    }
+    await re.close();
     console.log(`(sensor rows screenshots saved beside ${shotOf('')})`);
   }
   }
