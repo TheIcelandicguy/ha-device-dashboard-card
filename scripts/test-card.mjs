@@ -220,7 +220,7 @@ try {
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
-    'src/designer-ui/canvas-model.ts',
+    'src/designer-ui/canvas-model.ts', 'src/designer-ui/from-device.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -261,6 +261,7 @@ try {
   const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
   const uc  = req(join(process.cwd(), OUT, 'designer-ui', 'colour.js'));
   const cm  = req(join(process.cwd(), OUT, 'designer-ui', 'canvas-model.js'));
+  const fd  = req(join(process.cwd(), OUT, 'designer-ui', 'from-device.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -7502,7 +7503,20 @@ try {
       upl.paletteFor(rich, { free: true }).every(i => valid({ free: true, root: { type: 'column', children: [JSON.parse(JSON.stringify(i.node))] } }))
       && upl.paletteFor(rich, { free: true, canvas: true }).every(i => valid({ free: true, root: { type: 'canvas', children: [{ ...JSON.parse(JSON.stringify(i.node)), at: { x: 1, y: 1, w: 4, h: 1 } }] } })));
     ok('…a device design\'s palette is as before (no Text item)', !upl.paletteFor(rich).some(i => i.id === 'text') && upl.paletteFor(rich).some(i => i.id === 'name'));
-    eq('the line under a free tile\'s parts', upl.FREE_PARTS_NEXT, 'Readings and switches from your devices come next.');
+    // The "come next" line is gone: Add from a device is in its place.
+    ok('the line under a free tile\'s parts is gone (Add from a device replaces it)', !('FREE_PARTS_NEXT' in upl));
+    // "Include device name": remembered per browser, off by default, its own key.
+    {
+      const st = { m: new Map(), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, v); } };
+      ok('Include device name, nothing remembered: off', bm.readSensorDeviceName(st) === false);
+      bm.writeSensorDeviceName(st, true);
+      ok('…ticked: remembered on, under its own key', bm.readSensorDeviceName(st) === true && st.m.get(bm.SENSOR_DEVICE_NAME_KEY) === '1'
+        && bm.SENSOR_DEVICE_NAME_KEY !== bm.SENSOR_NAME_KEY && bm.SENSOR_DEVICE_NAME_KEY !== bm.LAYOUT_VIEW_KEY);
+      bm.writeSensorDeviceName(st, false);
+      ok('…unticked: remembered off', bm.readSensorDeviceName(st) === false && st.m.get(bm.SENSOR_DEVICE_NAME_KEY) === '0');
+      ok('…a storage that cannot be read: off, and no error', bm.readSensorDeviceName({ getItem() { throw new Error('x'); } }) === false);
+      ok('…no storage: off', bm.readSensorDeviceName(undefined) === false);
+    }
     // isFree: what the card reads, `free: true`, valid or not.
     eq('isFree', [bm.isFree({ free: true, root: {} }), bm.isFree({ name: 'x', root: {} }), bm.isFree({ free: 'yes' }), bm.isFree(undefined)], [true, false, false, false]);
     // The lists: a free row is marked, valid or not, and has no kinds.
@@ -7545,7 +7559,17 @@ try {
     eq('textShowsChoices: a device design\'s four; a free design\'s one',
       [bm.textShowsChoices(false).map(c => c.value), bm.textShowsChoices(true).map(c => [c.value, c.label])],
       [['name', 'area', 'model', 'own'], [['own', 'Own text']]]);
-    eq('the note under a free part\'s entity', bm.FREE_ENTITY_NOTE, 'Change it by adding another from Parts.');
+    // The read-only note under a free part's entity is gone: Reads lists its device's entities.
+    ok('the note under a free part\'s entity is gone (Reads replaces it)', !('FREE_ENTITY_NOTE' in bm));
+    {
+      const r = (id, numeric) => ({ entityId: id, label: id, numeric, diagnostic: false, kind: id.startsWith('sensor') ? 'value' : 'toggle', title: id });
+      const lists = { readings: [r('sensor.a', true), r('sensor.b', false)], switches: [r('switch.c')] };
+      eq('readsListFor: a value its device\'s readings, a bar the same (Reads keeps the numeric ones), a toggle its switches; anything else none',
+        [fd.readsListFor(lists, 'value').map(e => e.entityId), fd.readsListFor(lists, 'bar').map(e => e.entityId),
+          fd.readsListFor(lists, 'toggle').map(e => e.entityId), fd.readsListFor(lists, 'badge')],
+        [['sensor.a', 'sensor.b'], ['sensor.a', 'sensor.b'], ['switch.c'], undefined]);
+      ok('…the same arrays, not copies', fd.readsListFor(lists, 'value') === lists.readings && fd.readsListFor(lists, 'toggle') === lists.switches);
+    }
     // A hand-written free design with a part that reads a device: said in the designer's words.
     eq('designErrorText: a free design\'s part that reads a role, named',
       bm.designErrorText(broken, errs(broken)), 'The design has an error, so the card draws its error tile: Power value reads a device, and a free tile belongs to none. Remove it to fix this.');
@@ -7642,6 +7666,200 @@ try {
       [bm.freeTextNote(true, 'name'), bm.freeTextNote(true, 'model'), bm.freeTextNote(true, undefined), bm.freeTextNote(false, 'name')],
       ['Device name comes from a device, and a free tile belongs to none. Choose Own text to fix this.',
         'Model comes from a device, and a free tile belongs to none. Choose Own text to fix this.', undefined, undefined]);
+  }
+
+  console.log('\ndesigner — a free tile: Add from a device');
+  {
+    const S = (state, attributes = {}) => ({ state, attributes });
+    const E = (id, device, extra = {}) => [id, { entity_id: id, ...(device === undefined ? {} : { device_id: device }), platform: 'x', ...extra }];
+    const base = {
+      devices: {
+        pc: { id: 'pc', name: 'Borðtölva', name_by_user: null, area_id: 'skrif' },
+        lamp: { id: 'lamp', name: 'Gangur pera', area_id: null },
+        btn: { id: 'btn', name: 'Hnappar', area_id: 'stofa' },
+        odd: { id: 'odd', name: '<Ský> "úti" ☁️', area_id: null },
+        ren: { id: 'ren', name: 'Verksmiðjunafn', name_by_user: 'Ármann', area_id: 'stofa' },
+        off: { id: 'off', name: 'Óvirkt', area_id: null, disabled_by: 'user' },
+      },
+      areas: { skrif: { area_id: 'skrif', name: 'Skrifstofa' }, stofa: { area_id: 'stofa', name: 'Stofa' } },
+      entities: Object.fromEntries([
+        E('sensor.bordtolva_cpu_load', 'pc'), E('sensor.bordtolva_hiti_a', 'pc'), E('sensor.bordtolva_hiti_b', 'pc'),
+        E('binary_sensor.bordtolva_running', 'pc'), E('sensor.bordtolva_uptime', 'pc', { entity_category: 'diagnostic' }),
+        E('sensor.bordtolva_gone', 'pc'), E('sensor.bordtolva_off', 'pc', { disabled_by: 'user' }), E('sensor.bordtolva_falinn', 'pc', { hidden: true }),
+        E('switch.bordtolva_vifta', 'pc'), E('sensor.bordtolva_texti', 'pc'), E('event.bordtolva_hnappur', 'pc'),
+        E('light.gangur_pera', 'lamp'), E('button.hnappar_a', 'btn'), E('number.hnappar_b', 'btn'), E('sensor.sky_hiti', 'odd'),
+        E('input_boolean.gestir', null), E('sensor.sol', undefined), E('sensor.ekki_til', null), E('sensor.horfinn', null),
+      ]),
+      states: {
+        'sensor.bordtolva_cpu_load': S('17', { friendly_name: 'Borðtölva CPU load', unit_of_measurement: '%' }),
+        'sensor.bordtolva_hiti_a': S('40', { friendly_name: 'Borðtölva Hiti' }),
+        'sensor.bordtolva_hiti_b': S('41', { friendly_name: 'Borðtölva Hiti' }),
+        'binary_sensor.bordtolva_running': S('on', { friendly_name: 'Borðtölva Running' }),
+        'sensor.bordtolva_uptime': S('76', { friendly_name: 'Borðtölva Uptime' }),
+        'sensor.bordtolva_off': S('1', { friendly_name: 'Borðtölva Off' }),
+        'sensor.bordtolva_falinn': S('3', { friendly_name: 'Borðtölva Falinn' }),
+        'switch.bordtolva_vifta': S('off', { friendly_name: 'Borðtölva Vifta' }),
+        'sensor.bordtolva_texti': S('Linux', { friendly_name: 'Borðtölva Texti' }),
+        'event.bordtolva_hnappur': S('2026-12-20T10:00:00Z', { friendly_name: 'Borðtölva Hnappur' }),
+        'light.gangur_pera': S('on', { friendly_name: 'Gangur pera' }),
+        'button.hnappar_a': S('unknown', { friendly_name: 'Hnappar A' }), 'number.hnappar_b': S('3', { friendly_name: 'Hnappar B' }),
+        'sensor.sky_hiti': S('2', { friendly_name: '<Ský> "úti" ☁️ Hiti' }),
+        'input_boolean.gestir': S('off', { friendly_name: 'Gestir' }),
+        'sensor.sol': S('5', { friendly_name: 'Sól' }),
+        'sensor.ekki_til': S('unavailable', { friendly_name: 'Ekki til' }),
+        'sensor.yaml_hiti': S('3.5', { friendly_name: 'Úti hiti' }),
+        'switch.yaml_rofi': S('on'),
+        'sun.sun': S('above_horizon', { friendly_name: 'Sun' }),
+      },
+    };
+    const push = (h, edit) => ({ ...h, states: { ...h.states, ...edit } });
+
+    // The device list: every device in the registry, by its name (the user's first), area after it.
+    const list = fd.allDevices(base);
+    eq('allDevices: every device but a disabled one, by name (locale-aware), the user\'s name first, the area\'s name or none',
+      list.devices.map(d => [d.id, d.name, d.area]),
+      [['odd', '<Ský> "úti" ☁️', ''], ['ren', 'Ármann', 'Stofa'], ['pc', 'Borðtölva', 'Skrifstofa'], ['lamp', 'Gangur pera', ''], ['btn', 'Hnappar', 'Stofa']]);
+    eq('…and entities on no device exist (a helper, a template sensor, one only in the states)', list.loose, true);
+    eq('…a registry with none of those has no Not on a device group',
+      fd.allDevices({ ...base, entities: Object.fromEntries(Object.entries(base.entities).filter(([, e]) => e.device_id)),
+        states: Object.fromEntries(Object.entries(base.states).filter(([id]) => base.entities[id]?.device_id || id === 'sun.sun')) }).loose, false);
+    eq('…no hass: nothing', [fd.allDevices(undefined).devices.length, fd.allDevices(undefined).loose], [0, false]);
+    eq('the group\'s name', fd.NOT_ON_DEVICE, 'Not on a device');
+
+    // What a device offers: its readings and its switches, named as Parts names a device's sensors.
+    const pc = fd.addable(base, 'pc');
+    eq('addable: the readings, primary by name then diagnostic, twins told apart; one with no state, a disabled one, an event are left out; a hidden one offered',
+      pc.readings.map(r => [r.entityId, r.label, r.numeric, r.diagnostic, r.kind]),
+      [['sensor.bordtolva_cpu_load', 'CPU load', true, false, 'value'], ['sensor.bordtolva_falinn', 'Falinn', true, false, 'value'],
+        ['sensor.bordtolva_hiti_a', 'Hiti (a)', true, false, 'value'], ['sensor.bordtolva_hiti_b', 'Hiti (b)', true, false, 'value'],
+        ['binary_sensor.bordtolva_running', 'Running', false, false, 'value'], ['sensor.bordtolva_texti', 'Texti', false, false, 'value'],
+        ['sensor.bordtolva_uptime', 'Uptime', true, true, 'value']]);
+    eq('…the switches, of the toggle domains only', pc.switches.map(s => [s.entityId, s.label, s.kind]), [['switch.bordtolva_vifta', 'Vifta', 'toggle']]);
+    eq('…each with its whole entity id as its title', pc.readings.every(r => r.title === r.entityId) && pc.switches.every(s => s.title === s.entityId), true);
+    eq('a light named as its device keeps the name', fd.addable(base, 'lamp').switches.map(s => s.label), ['Gangur pera']);
+    eq('a device with only a button and a number: nothing offered', [fd.addable(base, 'btn').readings, fd.addable(base, 'btn').switches], [[], []]);
+    eq('a name with <, quotes and emoji is kept as text, stripped as any device name', fd.addable(base, 'odd').readings.map(r => r.label), ['Hiti']);
+    eq('Not on a device (null): by friendly name, the entity id when there is none; unavailable and other domains left out',
+      [fd.addable(base, null).readings.map(r => [r.entityId, r.label]), fd.addable(base, null).switches.map(s => [s.entityId, s.label])],
+      [[['sensor.sol', 'Sól'], ['sensor.yaml_hiti', 'Úti hiti']], [['input_boolean.gestir', 'Gestir'], ['switch.yaml_rofi', 'switch.yaml_rofi']]]);
+    const twinLoose = { ...base, entities: {}, devices: {}, states: { 'sensor.a_hiti': S('1', { friendly_name: 'Hiti' }), 'sensor.b_hiti': S('2', { friendly_name: 'Hiti' }) } };
+    eq('…twins on no device told apart the same way', fd.addable(twinLoose, null).readings.map(r => r.label), ['Hiti (a)', 'Hiti (b)']);
+    eq('an unknown device: nothing', [fd.addable(base, 'nope').readings.length, fd.addable(base, 'nope').switches.length], [0, 0]);
+    const twinSw = { ...base, entities: { ...base.entities, ...Object.fromEntries([E('switch.bordtolva_rofi_1', 'pc'), E('switch.bordtolva_rofi_2', 'pc')]) },
+      states: push(base, { 'switch.bordtolva_rofi_1': S('on', { friendly_name: 'Borðtölva Rofi' }), 'switch.bordtolva_rofi_2': S('off', { friendly_name: 'Borðtölva Rofi' }) }).states };
+    eq('two switches of one name are told apart as twin sensors are', fd.addable(twinSw, 'pc').switches.map(s => s.label), ['Rofi (1)', 'Rofi (2)', 'Vifta']);
+    ok('sensorLabels is as it was (entityLabels with the reading domains)',
+      JSON.stringify([...upl.sensorLabels({ name: 'Borðtölva', entities: [{ entity_id: 'sensor.bordtolva_x', domain: 'sensor', attributes: {} }, { entity_id: 'switch.bordtolva_y', domain: 'switch', attributes: {} }] }, {})])
+        === JSON.stringify([['sensor.bordtolva_x', 'bordtolva_x']]));
+
+    // Search: case and accent folded, as names are compared; by name or area.
+    const rows = list.devices;
+    eq('matchDevices: folded, as typed; by name or area; empty matches all; nothing matches nothing',
+      [fd.matchDevices(rows, 'bord').map(d => d.id), fd.matchDevices(rows, 'BORÐ').map(d => d.id), fd.matchDevices(rows, 'arm').map(d => d.id),
+        fd.matchDevices(rows, 'stofa').map(d => d.id), fd.matchDevices(rows, '').length, fd.matchDevices(rows, 'zzz'), fd.matchDevices(rows, 'ský úti').map(d => d.id)],
+      [['pc'], ['pc'], ['ren'], ['ren', 'pc', 'btn'], 5, [], ['odd']]);
+    ok('…the same array back for an empty search', fd.matchDevices(rows, '  ') === rows);
+    const loose = fd.addable(base, null);
+    eq('looseShown: an empty search, its own name, or one of its entities by name or id',
+      [fd.looseShown(loose, ''), fd.looseShown(loose, 'not on'), fd.looseShown(loose, 'gest'), fd.looseShown(loose, 'yaml_rofi'), fd.looseShown(loose, 'zzz'),
+        fd.looseShown({ readings: [], switches: [] }, '')],
+      [true, true, true, true, false, false]);
+    eq('the words', [fd.FIND_LABEL, fd.FIND_PLACEHOLDER, fd.NO_MATCH, fd.NOTHING_HERE, fd.FROM_HEADING, fd.BACK_LABEL, fd.WITH_DEVICE, fd.WITH_DEVICE_WHY],
+      ['Find a device', 'Search devices…', 'No device matches.', 'Nothing on this device can be added to a tile.', 'Add from a device', '← All devices',
+        'Include device name', 'Tick Add with name first.']);
+
+    // Captions.
+    const cpu = pc.readings[0];
+    eq('captionText: the label; with the device name "<device> <label>"; on no device the label either way; never the device name twice',
+      [fd.captionText(cpu, 'Borðtölva', false), fd.captionText(cpu, 'Borðtölva', true), fd.captionText(cpu, undefined, true),
+        fd.captionText({ label: 'Gangur pera' }, 'Gangur pera', true)],
+      ['CPU load', 'Borðtölva CPU load', 'CPU load', 'Gangur pera']);
+    const freeRows = { name: 'F', free: true, root: { type: 'column', children: [{ type: 'text', text: 'F' }] } };
+    const devRows = { name: 'D', applies_to: ['sensor'], root: { type: 'column', children: [{ type: 'text', source: 'name' }] } };
+    eq('captionType: a free design\'s caption is a Text, any other a Label', [upl.captionType(freeRows), upl.captionType(devRows), upl.captionType(undefined)], ['text', 'badge', 'badge']);
+    const c1 = { entityId: cpu.entityId, label: 'CPU load' };
+    eq('sensorRow on a free design: the caption a Text (grow 1), then the value', upl.sensorRow(c1, freeRows),
+      { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'text', text: 'CPU load', style: { grow: 1 } }, { type: 'value', entity: cpu.entityId }] });
+    eq('…a switch: the caption, then a toggle of its entity', upl.sensorRow({ entityId: 'switch.bordtolva_vifta', label: 'Vifta', kind: 'toggle' }, freeRows).children,
+      [{ type: 'text', text: 'Vifta', style: { grow: 1 } }, { type: 'toggle', entity: 'switch.bordtolva_vifta' }]);
+    ok('…on a device design, or with none, byte for byte the row as before',
+      JSON.stringify(upl.sensorRow(c1, devRows)) === JSON.stringify({ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'badge', text: 'CPU load', style: { grow: 1 } }, { type: 'value', entity: cpu.entityId }] })
+      && JSON.stringify(upl.sensorRow(c1)) === JSON.stringify(upl.sensorRow(c1, devRows)));
+    eq('sensorRows on a free design: Text captions', upl.sensorRows([c1, { entityId: 'sensor.bordtolva_hiti_a', label: 'Hiti (a)' }], freeRows).children.map(r => r.children[0].type), ['text', 'text']);
+    ok('…on a device design byte for byte as before', JSON.stringify(upl.sensorRows([c1], devRows)) === JSON.stringify(upl.sensorRows([c1])));
+    eq('sensorItems with the name on a free design: Text captions', upl.sensorItems([cpu], true, freeRows)[0].node.children[0].type, 'text');
+    ok('…on a device design as before', JSON.stringify(upl.sensorItems([cpu], true, devRows)) === JSON.stringify(upl.sensorItems([cpu], true)));
+    const validIn = (d, node) => { const r = bm.insertPart(d, 'root', d.root.children.length, node); return r.ok && dv.validateDesign(r.design).ok; };
+    ok('every row added to a free design is valid: a reading and a switch, with and without the name',
+      validIn(freeRows, upl.sensorRow(c1, freeRows)) && validIn(freeRows, upl.sensorRow({ entityId: 'light.gangur_pera', label: 'Pera', kind: 'toggle' }, freeRows))
+      && validIn(freeRows, { type: 'value', entity: cpu.entityId }) && validIn(freeRows, { type: 'toggle', entity: 'input_boolean.gestir' }));
+
+    // Parts items for a chosen device.
+    const capOf = (e) => fd.captionText(e, 'Borðtölva', true);
+    const items = fd.fromDeviceItems([cpu, pc.switches[0]], false, freeRows, capOf);
+    eq('fromDeviceItems: one part per entity, its label and id; a reading a value, a switch a toggle',
+      items.map(i => [i.id, i.label, i.group, i.node, i.named]),
+      [['entity:sensor.bordtolva_cpu_load', 'CPU load', 'sensor', { type: 'value', entity: 'sensor.bordtolva_cpu_load' }, undefined],
+        ['entity:switch.bordtolva_vifta', 'Vifta', 'sensor', { type: 'toggle', entity: 'switch.bordtolva_vifta' }, undefined]]);
+    const named = fd.fromDeviceItems([cpu, pc.switches[0]], true, freeRows, capOf);
+    eq('…with the name: the row, captioned as captionText says, and the entity named on the item (a switch with its kind)',
+      named.map(i => [i.node.children[0], i.named]),
+      [[{ type: 'text', text: 'Borðtölva CPU load', style: { grow: 1 } }, { entityId: 'sensor.bordtolva_cpu_load', label: 'Borðtölva CPU load' }],
+        [{ type: 'text', text: 'Borðtölva Vifta', style: { grow: 1 } }, { entityId: 'switch.bordtolva_vifta', label: 'Borðtölva Vifta', kind: 'toggle' }]]);
+    ok('…fresh nodes each call', fd.fromDeviceItems([cpu], false, freeRows, capOf)[0].node !== fd.fromDeviceItems([cpu], false, freeRows, capOf)[0].node);
+
+    // On a canvas: the caption a Text on a free design; a switch keeps its own size.
+    const fcv = upl.starterFree('Veggur', 'canvas');
+    const p1 = cm.placeSensorParts(fcv, [c1]);
+    ok('placeSensorParts on a free canvas: a Text caption 8 × 1 at column 1 and the value 4 × 1 at column 9, on the first free row',
+      p1.ok && JSON.stringify(p1.design.root.children.slice(1)) === JSON.stringify([{ type: 'text', text: 'CPU load', at: { x: 1, y: 2, w: 8, h: 1 } }, { type: 'value', entity: cpu.entityId, at: { x: 9, y: 2, w: 4, h: 1 } }])
+      && dv.validateDesign(p1.design).ok, JSON.stringify(p1));
+    const sw = { entityId: 'switch.bordtolva_vifta', label: 'Vifta', kind: 'toggle' };
+    const p2 = cm.placeSensorParts(fcv, [sw]);
+    ok('…a switch: its caption 8 × 1 and the switch at its own size, 3 × 2, at column 9; the row two high',
+      p2.ok && JSON.stringify(p2.design.root.children.slice(1)) === JSON.stringify([{ type: 'text', text: 'Vifta', at: { x: 1, y: 2, w: 8, h: 1 } }, { type: 'toggle', entity: sw.entityId, at: { x: 9, y: 2, w: 3, h: 2 } }])
+      && dv.validateDesign(p2.design).ok, JSON.stringify(p2));
+    const p3 = cm.placeSensorParts(p2.design, [c1]);
+    ok('…the next one under it, on row 4', p3.ok && p3.design.root.children.at(-1).at.y === 4, JSON.stringify(p3.design?.root.children.at(-1)));
+    eq('…at a given row: the switch\'s two rows must be free', [cm.placeSensorParts(fcv, [sw], 47).ok, cm.placeSensorParts(fcv, [sw], 48).reason], [true, cm.PAST_EDGE]);
+    eq('pairSize: a reading\'s pair 12 × 1, a switch\'s 12 × 2', [cm.pairSize(), cm.pairSize('value'), cm.pairSize('toggle')], [{ w: 12, h: 1 }, { w: 12, h: 1 }, { w: 12, h: 2 }]);
+    const dcv = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
+    ok('…on a device canvas the caption is a Label, as before', cm.placeSensorParts(dcv, [c1]).design.root.children.at(-2).type === 'badge');
+
+    // The cache: a state push rebuilds nothing.
+    const rc = fd.createRegistryCache();
+    const l0 = rc.list(base);
+    const a0 = rc.addable(base, 'pc');
+    const p = push(base, { 'sensor.bordtolva_cpu_load': S('40', { friendly_name: 'Borðtölva CPU load', unit_of_measurement: '%' }) });
+    ok('createRegistryCache: a push changing a reading returns the same list and the same entities', rc.list(p) === l0 && rc.addable(p, 'pc') === a0);
+    const p2s = push(p, { 'sensor.bordtolva_gone': S('1', { friendly_name: 'Borðtölva Gone' }) });
+    const a1 = rc.addable(p2s, 'pc');
+    ok('…a sensor gaining a state: a new entity list, the same device list', a1 !== a0 && a1.readings.some(r => r.entityId === 'sensor.bordtolva_gone') && rc.list(p2s).devices === l0.devices);
+    const p3s = push(p2s, { 'sensor.nyr': S('1', { friendly_name: 'Nýr' }) });
+    ok('…a new entity on no device: the same device array', rc.list(p3s).devices === l0.devices);
+    ok('…a new device registry: a new list', rc.list({ ...p3s, devices: { ...p3s.devices, nyr: { id: 'nyr', name: 'Nýtt' } } }).devices !== l0.devices);
+    eq('names: what Parts calls each entity; an unknown one by its id',
+      [...rc.names(base, ['sensor.bordtolva_hiti_a', 'switch.bordtolva_vifta', 'input_boolean.gestir', 'sensor.yaml_hiti', 'sensor.engin'])],
+      [['sensor.bordtolva_hiti_a', 'Hiti (a)'], ['switch.bordtolva_vifta', 'Vifta'], ['input_boolean.gestir', 'Gestir'], ['sensor.yaml_hiti', 'Úti hiti'], ['sensor.engin', 'sensor.engin']]);
+    eq('ownerOf: the device an entity is on, null for none', [rc.ownerOf(base, 'switch.bordtolva_vifta'), rc.ownerOf(base, 'input_boolean.gestir'), rc.ownerOf(base, 'sensor.yaml_hiti'), rc.ownerOf(base, 'sensor.engin')],
+      ['pc', null, null, null]);
+    eq('deviceName: the name the list shows; none for no device', [rc.deviceName(base, 'ren'), rc.deviceName(base, null), rc.deviceName(base, 'nope')], ['Ármann', undefined, undefined]);
+
+    // Many devices, one with 60 entities.
+    const big = { devices: {}, entities: {}, areas: {}, states: {} };
+    for (let i = 0; i < 300; i++) big.devices[`d${i}`] = { id: `d${i}`, name: `Tæki ${String(i).padStart(3, '0')}`, area_id: null };
+    for (let i = 0; i < 60; i++) {
+      const id = `sensor.taeki_000_m${i}`;
+      big.entities[id] = { entity_id: id, device_id: 'd0' }; big.states[id] = S(String(i), { friendly_name: `Tæki 000 Mæling ${String(i).padStart(2, '0')}` });
+    }
+    const rcb = fd.createRegistryCache();
+    const t0 = Date.now();
+    const bl = rcb.list(big), ba = rcb.addable(big, 'd0');
+    eq('300 devices listed, one with 60 readings', [bl.devices.length, ba.readings.length, ba.readings[0].label], [300, 60, 'Mæling 00']);
+    ok('…worked out quickly (under 200 ms here)', Date.now() - t0 < 200, String(Date.now() - t0));
+    const bp = { ...big, states: { ...big.states, 'sensor.taeki_000_m1': S('99', { friendly_name: 'Tæki 000 Mæling 01' }) } };
+    ok('…a push: the same objects', rcb.list(bp) === bl && rcb.addable(bp, 'd0') === ba);
+    eq('…search narrows as typed', [fd.matchDevices(bl.devices, 'taeki 29').length, fd.matchDevices(bl.devices, 'tæki 299').map(d => d.id)], [13, ['d299']]);
   }
 
 } finally {

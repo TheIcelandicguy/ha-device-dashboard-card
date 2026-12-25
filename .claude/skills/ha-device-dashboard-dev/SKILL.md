@@ -379,7 +379,18 @@ Special tiles* is `setSpecial` in `config-ops.ts` — the designer's one writer 
 `special_tiles`: appended once, every entry removed on untick, an emptied list
 dropped. Unpublishing a free design (`unpublishDesign`) removes its entries in
 the same edit. Preview draws it from `previewConfigFree` as Special tiles shows
-it and at 150 px; Live controls reaches the first card only.
+it and at 150 px; Live controls reaches the first card only. Its readings and
+switches come from Parts' **Add from a device** (`src/designer-ui/from-device.ts`,
+pure): every device in `hass.devices` — not the card's discovery, so whatever the
+mode, deny-lists or scope hide — searchable by name or room, then *Not on a
+device*; a chosen device's Readings (`sensor` / `binary_sensor`, values) and
+Switches (`TOGGLE_ENTITY_DOMAINS`, toggles) with a usable state, named by
+`entityLabels`. Add with name adds `sensorRow`'s row, whose caption is a Text on a
+free design (`captionType`; a Label elsewhere, unchanged), with the device's name
+first when **Include device name** is ticked (`captionText`,
+`SENSOR_DEVICE_NAME_KEY`, off by default). `createRegistryCache()` keeps the lists
+as the same objects over a push; Settings' Reads on a free design lists the same
+device's readings or switches.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

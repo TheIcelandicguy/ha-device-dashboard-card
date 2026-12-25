@@ -106,7 +106,7 @@ import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, readsChoices, readsNote, rolePatch, type EntityNames, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
-  sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, FREE_ENTITY_NOTE, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
+  sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
@@ -241,11 +241,10 @@ export class HddDzSettings extends LitElement {
   }
 
   private _roleSelect(n: DesignNode, roles: DesignRole[], label = 'Reads'): TemplateResult {
-    if (n.entity !== undefined && n.role === undefined && this.free) {
-      // A free tile has no device whose sensors Reads could list.
-      return html`<p class="note free-entity">Reads <span class="id">${n.entity}</span>. ${FREE_ENTITY_NOTE}</p>`;
-    }
     if (n.entity !== undefined && n.role === undefined) {
+      // On a free tile `sensors` is the entity's own device's readings (or,
+      // for a switch, its switches), as Add from a device lists them.
+      if (this.free && n.type === 'toggle') return this._readsSelect(n);
       // A value or bar picks another of the device's sensors; a toggle or a
       // Label bound to an entity stays YAML's.
       if (n.type === 'value' || n.type === 'bar') return this._readsSelect(n);

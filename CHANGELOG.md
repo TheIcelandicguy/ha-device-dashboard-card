@@ -41,16 +41,37 @@ which asks for no kinds and starts from Rows or a Canvas holding its name. The
 workbench draws it on the card's own Special tiles section — the one tile, no
 device tile, whatever devices are discovered — with "A free tile belongs to no
 device." in place of the device picker. Parts offers Row, Column, Grid, Space
-(not on a canvas), **Text** and Label, then "Readings and switches from your
-devices come next."; drag and drop, layout slots, the outline's buttons,
+(not on a canvas), **Text** and Label, then Add from a device (below); drag and drop, layout slots, the outline's buttons,
 Direction, the Tile settings, the colour picker and undo / redo work as on any
 design, and every edit keeps it a valid free design. A Text shows its own text
-only; a part with a fixed `entity` shows the id. Save, Open, Delete and a forced
+only. Save, Open, Delete and a forced
 close work as for any design; the lists mark it **Free tile** where a device
 design names its kinds. A hand-written free design that reads a
 device opens with that part named: "Power value reads a device, and a free tile
 belongs to none. Remove it to fix this." A free design's error tile now carries
 its `data-d`, as a drawn one does.
+
+### A free tile takes readings and switches from any device
+
+On a free tile, Parts ends with **Add from a device**: a search ("Find a
+device") over every device Home Assistant has — including ones the card itself
+does not show, by its mode, deny-lists or scope — each with its room after the
+name, and **Not on a device** last for helpers and other entities on no device.
+Choose one (by mouse, touch, or the arrow keys and Enter; "← All devices" goes
+back) and its **Readings** (sensors and binary sensors) and **Switches** (lights,
+switches, fans, input booleans, valves) are parts: tap, drag, a layout slot, or a
+place on a canvas, as a device's own sensors are. Only entities with a current
+state are offered; a device with none says "Nothing on this device can be added
+to a tile.", and a search that finds nothing "No device matches.". **Add with
+name** adds a reading or switch with its name as a Text beside it (on a canvas,
+the name 8 × 1 and the reading 4 × 1, or the switch at its own size, on one row),
+and the new **Include device name** box (off by default, remembered in this
+browser; available once Add with name is ticked) puts the device's name before
+it ("Veðurstöð Hiti"). **Add several…** adds a device's readings as rows at once.
+In Settings, a reading's or switch's **Reads** lists the other readings or
+switches of the same device. The chosen device and the search stay while you
+edit and start again for another design. On a device design, captions stay
+Labels, exactly as before.
 
 ### A free tile can be placed on the dashboard from the designer
 
