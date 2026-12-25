@@ -368,7 +368,14 @@ repeat. With views the section shows only where `show_special: true`, never in a
 glance view; a card with no devices or a view filtering all of them out still
 draws it. Its entities join the re-render scan (`freeEntities` in
 `computeUpdateReason`: sensors throttled, the rest at once). `takeDesignKeys`
-carries `special_tiles` back from the designer. Free designs are YAML-only for now.
+carries `special_tiles` back from the designer. The designer can start one (New
+design → *A tile for* → Free tile, Rows or Canvas; `starterFree`), edit it on a
+card made by `benchConfigFree` (no devices, the draft as the one special tile,
+hit-testing on `special:0`), save, open and delete it; Parts are layout parts,
+Text and Label (`paletteFor(roles, { free: true })`). Publish and Use on are
+aria-disabled with `FREE_PUBLISH_LATER`, Preview shows a line only, and
+`designErrorText` names a part that reads a device. Placing one on the dashboard
+is not in the designer yet.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

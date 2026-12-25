@@ -50,6 +50,14 @@
  *                            with an iPhone's safe-area insets (top 59, bottom
  *                            34), the status bar and home indicator marked in
  *                            red ({v} '')
+ *   npm run check:designer -- --free-only
+ *                            only the free tiles' section
+ *   npm run check:designer -- --free-shot <name{v}.png>
+ *                            also save the design list with free designs
+ *                            ({v} '-list'), New design with Free tile chosen
+ *                            ({v} '-new'), and a new free tile with a Label at
+ *                            1280×800, rows ({v} '') and canvas ({v} '-canvas'),
+ *                            and on a phone ({v} '-phone')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -147,8 +155,11 @@ const TWINS_SHOT = opt('--twins-shot');
 const SENSOR_ROWS_SHOT = opt('--sensor-rows-shot');
 const USEON_SHOT = opt('--useon-shot');
 const OWN_SHOT = opt('--own-shot');
+const FREE_SHOT = opt('--free-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
+/** Only the free tiles' section (`--free-only`), as `--sensors-only` is for the sensors'. */
+const FREE_ONLY = args.includes('--free-only');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -655,11 +666,365 @@ const ONLY_DESIGN_KEYS = `(() => {
   for (const c of window.__configs) { if (strip(c) !== strip(prev)) bad.push(JSON.stringify(c).slice(0, 300)); prev = c; }
   return bad; })()`;
 
+// ── free tiles: a tile of its own, tied to no device ─────────────────────────
+
+/** A free design as YAML gives it, a canvas one kept privately, and a device design beside them. */
+const FREE_YF = { name: 'Yfirlit', free: true, root: { type: 'column', style: { gap: 8 }, children: [
+  { type: 'text', text: 'Yfirlit' }, { type: 'value', entity: 'sensor.eldhus_relay_switch_0_power' }] } };
+const FREE_VS = { name: 'Veggspjald', free: true, root: { type: 'canvas', children: [
+  { type: 'text', text: 'Veggspjald', at: { x: 1, y: 1, w: 8, h: 1 } }, { type: 'badge', text: 'Heima', at: { x: 9, y: 1, w: 4, h: 1 } }] } };
+const FREE_KORT = { name: 'Kort', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] } };
+const freeCfg = { ...CONFIG, designs: { yfirlit: FREE_YF, kort: FREE_KORT }, special_tiles: [{ design: 'yfirlit' }] };
+/** The private store: Yfirlit's copy, and Veggspjald, never published. */
+const FREE_STORE = { version: 1, designs: [
+  { id: 'yfirlit', design: FREE_YF, updated: T, publishedAs: 'yfirlit' },
+  { id: 'veggspjald', design: FREE_VS, updated: T }] };
+const seedFree = (pg, store = FREE_STORE) => pg.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = ${JSON.stringify(store)}; return 1; })()`);
+
+/** New design → name → Free tile (by click) → layout; true when the designer offers Free tile. */
+async function startFree(pg, name, layout = 'rows') {
+  if (!(await pg.evaluate(`!!${D}`))) await openDesigner(pg);
+  await click(pg, R, '.new-design');
+  await setInput(pg, R, '#dz-new-name', name);
+  if (!(await pg.evaluate(`!!${R}.querySelector('input[name="dz-for"][value="free"]')`))) return false;
+  await click(pg, R, 'input[name="dz-for"][value="free"]');
+  await click(pg, R, `input[name="dz-free-layout"][value="${layout}"]`);
+  return true;
+}
+
+async function freeTiles() {
+  section('free tiles: a tile of its own, tied to no device');
+  const LATER = 'Placing a free tile on the dashboard comes in a later version.';
+  const FORBIDDEN = /"(applies_to|own_only|role|channel|source|states)"|"type":"(slider|icon|each)"/;
+  /** The open design: free, no key only a device design has, valid by the designer's own count. */
+  const freeState = (pg) => pg.evaluate(`(() => { const d = ${WB}.design; const s = JSON.stringify(d);
+    return { free: d?.free === true, json: s, errors: [...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent)) }; })()`);
+  const stillFree = async (pg, what) => {
+    const s = await freeState(pg);
+    check(`${what}: the design stays a free tile, valid, with nothing only a device design has`, s.free && !s.errors && !FORBIDDEN.test(s.json), s.json);
+  };
+  /** The workbench card: its tiles, its free tiles, the device tiles' ids, a notice, "No devices found". */
+  const benchCard = (pg) => pg.evaluate(`(() => { const c = ${BCARD}; const sr = c?.shadowRoot; if (!sr) return null;
+    return { tiles: sr.querySelectorAll('.tile').length, free: sr.querySelectorAll('.tile--free').length,
+      ids: [...new Set([...sr.querySelectorAll('[data-d]')].map(e => e.dataset.d))],
+      notices: sr.querySelectorAll('.delegate-notice').length, empty: /No devices found/i.test(sr.textContent) }; })()`);
+  const stored = (pg, id) => pg.evaluate(`JSON.stringify((window.__userData.ha_device_dashboard_designs?.designs ?? []).find(d => d.id === ${JSON.stringify(id)})?.design ?? null)`);
+  const toast = (pg) => text(pg, R, '.toast-text');
+
+  // ── New design's fourth start, by keyboard ──
+  const f = await newPage('dist', freeCfg);
+  await seedFree(f);
+  await openDesigner(f);
+  await click(f, R, '.new-design');
+  const nd = await f.evaluate(`(() => { const r = ${R}; const fr = r.querySelector('input[name="dz-for"][value="free"]');
+    return { starts: [...r.querySelectorAll('input[name="dz-start"]')].map(i => i.value), free: !!fr, label: fr?.closest('label')?.textContent.trim(),
+      line: r.querySelector('#dz-free-line')?.textContent.trim(), desc: fr?.getAttribute('aria-describedby'), device: r.querySelector('input[name="dz-for"][value="device"]')?.checked }; })()`);
+  check('New design: Free tile is offered, with its line, and a device tile is still the default (Start from keeps Simple, Blank, Canvas)',
+    nd.free && nd.label === 'Free tile' && nd.line === 'A tile of its own, tied to no device. It shows in Special tiles.' && nd.desc === 'dz-free-line'
+    && nd.device === true && nd.starts.join() === 'simple,blank,canvas', JSON.stringify(nd));
+  await setInput(f, R, '#dz-new-name', 'Stofa yfirlit');
+  await f.evaluate(`${R}.querySelector('#dz-new-name').focus()`);
+  await f.key('Tab', 'Tab', 9); await f.evaluate(settle);
+  const onFor = await f.evaluate(`(${DEEP})?.name ?? null`);
+  await f.key('ArrowDown', 'ArrowDown', 40); await f.evaluate(settle);
+  const nf = await f.evaluate(`(() => { const r = ${R}; return { kinds: r.querySelectorAll('.pill').length, layouts: [...r.querySelectorAll('input[name="dz-free-layout"]')].map(i => i.value + ':' + i.checked),
+    create: r.querySelector('.create').disabled, focus: (${DEEP})?.value ?? null }; })()`);
+  check('…Tab from the name reaches the question, an arrow picks Free tile: no kinds asked, Rows or Canvas, Create enabled',
+    onFor === 'dz-for' && nf.focus === 'free' && nf.kinds === 0 && nf.layouts.join() === 'rows:true,canvas:false' && !nf.create, JSON.stringify({ onFor, nf }));
+  await f.key('Tab', 'Tab', 9); await f.key('ArrowDown', 'ArrowDown', 40); await f.evaluate(settle);
+  await f.key('Enter', 'Enter', 13); await sleep(300); await f.evaluate(settle);
+  const made = await design(f);
+  check('…an arrow picks Canvas and Enter creates it: a free canvas holding one Text, opened unsaved',
+    JSON.stringify(made) === JSON.stringify({ name: 'Stofa yfirlit', free: true, root: { type: 'canvas', children: [{ type: 'text', text: 'Stofa yfirlit', at: { x: 1, y: 1, w: 8, h: 1 } }] } })
+    && (await text(f, R, 'header .id')) === 'stofa_yfirlit', JSON.stringify(made));
+  await f.evaluate(`${R}.querySelector('.back').click()`); await f.evaluate(settle);
+  // Leave without saving: Discard.
+  if (await f.evaluate(`!!${R}.querySelector('.prompt')`)) await click(f, R, '.prompt .discard');
+  await f.close();
+
+  // ── a free rows design: the workbench, its parts, its settings, every edit ──
+  const r = await newPage('dist', freeCfg, [1280, 800], false, 'module', 'unset');
+  await seedFree(r);
+  await startFree(r, 'Stofa yfirlit', 'rows');
+  await click(r, R, '.create'); await sleep(300); await r.evaluate(settle);
+  const wb = await r.evaluate(`(() => { const w = ${WR}; return { picker: !!w.querySelector('#dz-device'), line: w.querySelector('.free-bench')?.textContent.trim(),
+    layout: !!w.querySelector('#dz-layout'), parts: [...w.querySelectorAll('.palette .part')].map(b => b.dataset.part + ':' + b.textContent.trim()),
+    heads: [...w.querySelectorAll('.palette h4')].map(h => h.textContent.trim()), next: w.querySelector('.free-next')?.textContent.trim(),
+    sensors: !!w.querySelector('.sensors, .sensors-several'), status: [...w.querySelectorAll('.tile-status')].map(p => p.textContent.trim()) }; })()`);
+  check('the workbench on a free tile: no device picker but its line, Show layout kept',
+    !wb.picker && wb.line === 'A free tile belongs to no device.' && wb.layout, JSON.stringify(wb));
+  check('…Parts: Row, Column, Grid, Space, Text and Label, then the line on what comes next; no device parts, no sensors',
+    wb.parts.join() === 'row:Row,column:Column,grid:Grid,space:Space,text:Text,badge:Label' && wb.heads.join() === 'Layout,Show'
+    && wb.next === 'Readings and switches from your devices come next.' && !wb.sensors, JSON.stringify(wb));
+  check('…no line under the tile (no missing reading, no tied note, no layout note but the layout view\'s own)',
+    wb.status.every(s => /^Layout view adds space/.test(s)), JSON.stringify(wb.status));
+  const bc = await benchCard(r);
+  check('…the card draws exactly one tile, the free one (special:0): no device tile, no notice, no "No devices found."',
+    bc && bc.tiles === 1 && bc.free === 1 && bc.ids.join() === 'special:0' && bc.notices === 0 && !bc.empty, JSON.stringify(bc));
+  // Palette tap: Text, then Label.
+  await r.clickAt(await centre(r, `${WR}.querySelector('.part[data-part="text"]')`)); await r.evaluate(settle);
+  await r.clickAt(await centre(r, `${WR}.querySelector('.part[data-part="badge"]')`)); await r.evaluate(settle);
+  const tapped = (await design(r)).root.children.map(c => c.type + ':' + c.text);
+  check('a tap on Text and one on Label add them under the first line', tapped.join() === 'text:Stofa yfirlit,text:Text,badge:Label', JSON.stringify(tapped));
+  check('…said in the status region', /Label added/.test(await text(r, WR, '.refusal') ?? ''), await text(r, WR, '.refusal'));
+  await stillFree(r, 'palette taps');
+  const fr = await rectsOf(r, 'root.children.0');
+  check('…drawn on the free tile and hit-tested there (its rect read through special:0)', fr.length === 1 && fr[0].w > 0, JSON.stringify(fr));
+  // Drag: Text from Parts onto the tile, under the Label.
+  const tileB = await centre(r, `${WR}.querySelector('.tile-wrap')`);
+  await r.drag(await centre(r, `${WR}.querySelector('.part[data-part="text"]')`), { x: tileB.x, y: tileB.b - 4 }, { steps: 12 });
+  await r.evaluate(settle);
+  check('a Text dragged onto the tile is added', (await design(r)).root.children.length === 4, JSON.stringify((await design(r)).root.children));
+  await stillFree(r, 'a drag');
+  // Slot (layout view on): a Row by tap, its slot chosen, a Label into it.
+  await click(r, WR, '.outline [data-path="root"]');
+  await r.clickAt(await centre(r, `${WR}.querySelector('.part[data-part="row"]')`)); await r.evaluate(settle);
+  const rowPath = (await design(r)).root.children.findIndex(c => c.type === 'row');
+  await r.evaluate(settle);
+  const slot = await r.evaluate(`!!${WR}.querySelector('.slot[data-parent="root.children.${rowPath}"]')`);
+  if (slot) { await click(r, WR, `.slot[data-parent="root.children.${rowPath}"]`); await r.clickAt(await centre(r, `${WR}.querySelector('.part[data-part="badge"]')`)); await r.evaluate(settle); }
+  const inRow = (await design(r)).root.children[rowPath]?.children?.map(c => c.type) ?? [];
+  check('a Label through a Row\'s layout slot goes into the Row', slot && inRow.join() === 'badge', JSON.stringify({ slot, inRow }));
+  await stillFree(r, 'a slot');
+  // Move buttons: the selected Label up; Direction of the root; Remove; a Tile setting; a colour draft; undo and redo.
+  await click(r, WR, '.outline [data-path="root.children.2"]');
+  await click(r, WR, '.outline .moves [data-dir="up"]');
+  check('the move button Up moves the Label above the Text', (await design(r)).root.children[1]?.type === 'badge', JSON.stringify((await design(r)).root.children.map(c => c.type)));
+  await stillFree(r, 'a move button');
+  await click(r, WR, '.outline [data-path="root"]');
+  await setInput(r, SET, '#dz-set-dir', 'row', 'change');
+  check('Direction Side by side makes the root a row', (await design(r)).root.type === 'row', (await design(r)).root.type);
+  await stillFree(r, 'Direction');
+  await setInput(r, SET, '#dz-set-dir', 'column', 'change');
+  await click(r, WR, '.outline [data-path="root.children.1"]');
+  await click(r, SET, '.remove-part');
+  check('Remove part removes the Label', (await design(r)).root.children.filter(c => c.type === 'badge').length === 0, JSON.stringify((await design(r)).root.children.map(c => c.type)));
+  await stillFree(r, 'a remove');
+  await click(r, WR, '.crumb');
+  await setInput(r, SET, '#dz-set-tile-radius', '20', 'change');
+  check('a Tile setting (Radius 20) is written to the free design\'s tile', (await design(r)).tile?.radius === 20, JSON.stringify((await design(r)).tile));
+  await stillFree(r, 'a Tile setting');
+  const before = await r.evaluate(`window.__configs.length`);
+  await click(r, SET, '.colour[data-key="tile-background"] .swatch[data-colour="custom"]');
+  await r.evaluate(`(() => { const i = ${SET}.querySelector('#dz-set-tile-background-pick'); for (const v of ['#203040', '#304050']) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } return 1; })()`);
+  await r.evaluate(settle);
+  check('…a colour picker\'s draft is drawn and is no edit', !(await design(r)).tile?.background, JSON.stringify((await design(r)).tile));
+  await r.evaluate(`(() => { const i = ${SET}.querySelector('#dz-set-tile-background-pick'); i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+  await r.evaluate(settle);
+  check('…its change is the edit', (await design(r)).tile?.background === '#304050', JSON.stringify((await design(r)).tile));
+  await stillFree(r, 'a colour picker');
+  for (let i = 0; i < 3; i++) await click(r, R, '.undo');
+  await stillFree(r, 'three undos');
+  for (let i = 0; i < 3; i++) await click(r, R, '.redo');
+  check('…and three redos bring the colour back', (await design(r)).tile?.background === '#304050', JSON.stringify((await design(r)).tile));
+  await stillFree(r, 'three redos');
+  // Text's settings: Shows has Own text only; the text edited.
+  await click(r, WR, '.outline [data-path="root.children.1"]');
+  const ts = await r.evaluate(`(() => { const s = ${SET}; return { shows: [...(s.querySelector('#dz-set-source')?.options ?? [])].map(o => o.value + ':' + o.textContent.trim()), text: !!s.querySelector('#dz-set-text') }; })()`);
+  check('a Text\'s settings: Shows offers Own text alone, and the Text field', ts.shows.join() === 'own:Own text' && ts.text, JSON.stringify(ts));
+  await setInput(r, SET, '#dz-set-text', 'Góðan dag', 'change');
+  check('…a text typed there is the part\'s text', (await design(r)).root.children[1]?.text === 'Góðan dag', JSON.stringify((await design(r)).root.children[1]));
+  await stillFree(r, 'a text edit');
+  // Publish and Use on: unavailable, saying why, writing nothing.
+  const pb = await r.evaluate(`(() => { const r = ${R}; const p = r.querySelector('header .publish'); const u = r.querySelector('.useon-btn');
+    const d = (b) => { const id = b?.getAttribute('aria-describedby'); return id ? r.getElementById(id)?.textContent.trim() : null; };
+    return { p: p?.getAttribute('aria-disabled'), pNative: p?.disabled, pWhy: d(p), u: u?.getAttribute('aria-disabled'), uWhy: d(u) }; })()`);
+  check('Publish and Use on are marked unavailable (still buttons), each describing why',
+    pb.p === 'true' && pb.pNative === false && pb.pWhy === LATER && pb.u === 'true' && pb.uWhy === LATER, JSON.stringify(pb));
+  const cfgN = await r.evaluate(`window.__configs.length`);
+  await r.clickAt(await centre(r, `${R}.querySelector('header .publish')`)); await r.evaluate(settle);
+  const pSaid = await toast(r);
+  await r.clickAt(await centre(r, `${R}.querySelector('.useon-btn')`)); await r.evaluate(settle);
+  const uSaid = await toast(r);
+  check('…pressed, each says why, opens nothing and sends no config', pSaid === LATER && uSaid === LATER
+    && !(await r.evaluate(`!!${R}.querySelector('.useon')`)) && (await r.evaluate(`window.__configs.length`)) === cfgN && before <= cfgN, JSON.stringify({ pSaid, uSaid }));
+  // Save, back to the list, reopen: the same JSON, still free.
+  await click(r, R, 'header .save'); await sleep(200); await r.evaluate(settle);
+  const saved = await stored(r, 'stofa_yfirlit');
+  const drawnJ = JSON.stringify(await design(r));
+  check('Save stores the free design as it is', saved === drawnJ && JSON.parse(saved).free === true, saved);
+  await r.evaluate(`${R}.querySelector('.back').click()`); await r.evaluate(settle);
+  const row = await r.evaluate(`(() => { const w = ${R}.querySelector('.mine .row[data-id="stofa_yfirlit"]'); return w ? { chip: w.querySelector('.chip.free')?.textContent.trim(), kinds: !!w.querySelector('.kinds') } : null; })()`);
+  check('…My designs lists it with the chip Free tile and no kinds', row?.chip === 'Free tile' && !row.kinds, JSON.stringify(row));
+  await click(r, R, '.mine .row[data-id="stofa_yfirlit"] .open'); await sleep(200); await r.evaluate(settle);
+  check('…reopened: the same JSON, still free, not unsaved', JSON.stringify(await design(r)) === saved
+    && !(await r.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'unsaved')`)), JSON.stringify(await design(r)));
+  // Closing the designer (forced close) and opening again: still the same.
+  await r.evaluate(`${R}.querySelector('dialog').close()`); await sleep(300);
+  await openDesigner(r);
+  await click(r, R, '.mine .row[data-id="stofa_yfirlit"] .open'); await sleep(200); await r.evaluate(settle);
+  check('…closed and opened again: the same JSON', JSON.stringify(await design(r)) === saved, JSON.stringify(await design(r)));
+  // Zero and many devices: the one free tile either way.
+  await r.evaluate(`(() => { ${D}.hass = { ...window.__hass, devices: {}, entities: {}, states: {} }; return 1; })()`);
+  await sleep(300); await r.evaluate(settle); await sleep(200);
+  const none = await benchCard(r);
+  check('with no device discovered at all: still exactly the one free tile, no "No devices found."',
+    none && none.tiles === 1 && none.free === 1 && none.ids.join() === 'special:0' && !none.empty && none.notices === 0, JSON.stringify(none));
+  await r.evaluate(`(() => { ${D}.hass = window.__hass; return 1; })()`); await sleep(300); await r.evaluate(settle);
+  const prev = await r.evaluate(`(() => { const p = ${PR}; return { note: p.querySelector('.prev-free')?.textContent.trim() ?? null, card: !!p.querySelector('ha-device-dashboard') }; })()`);
+  check('Preview: a line saying there is nothing to preview it on, and no card',
+    prev.note === 'A free tile belongs to no device, so there is nothing to preview it on. The workbench draws it as the card does.' && !prev.card, JSON.stringify(prev));
+  check('free tiles, rows: no service call and no page error', (await actuations(r)).length === 0 && r.errors.length === 0, JSON.stringify(r.errors));
+  await r.close();
+
+  // ── from a free design to a device design and back ──
+  const KT = { name: 'Kort mælt', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'value', entity: 'sensor.eldhus_relay_switch_0_power' }] } };
+  const sw = await newPage('dist', { ...freeCfg, designs: { ...freeCfg.designs, kort_maelt: KT } });
+  await seedFree(sw);
+  await openDesigner(sw);
+  const deviceBench = () => sw.evaluate(`(() => { const w = ${WR}; return { picker: !!w.querySelector('#dz-device'), device: w.querySelector('#dz-device')?.value ?? '',
+    parts: w.querySelectorAll('.palette .part').length, toggle: !!w.querySelector('.part[data-part="switch"]'), tied: w.querySelector('.tile-tied')?.textContent.trim() ?? null,
+    layout: w.querySelector('#dz-layout')?.checked ?? null, free: !!w.querySelector('.free-bench') }; })()`);
+  await click(sw, R, '.dash .row[data-id="kort_maelt"] .open'); await sleep(300); await sw.evaluate(settle);
+  const d0 = await deviceBench();
+  await sw.evaluate(`${R}.querySelector('.back').click()`); await sw.evaluate(settle);
+  await click(sw, R, '.mine .row[data-id="veggspjald"] .open'); await sleep(300); await sw.evaluate(settle);
+  const fv = await deviceBench();
+  const fvCard = await benchCard(sw);
+  check('a free canvas opened after a device design: the line, no picker, its one tile',
+    fv.free && !fv.picker && fv.tied === null && fvCard?.tiles === 1 && fvCard.ids.join() === 'special:0', JSON.stringify({ fv, fvCard }));
+  await sw.evaluate(`${R}.querySelector('.back').click()`); await sw.evaluate(settle);
+  await click(sw, R, '.dash .row[data-id="kort_maelt"] .open'); await sleep(300); await sw.evaluate(settle);
+  const d1 = await deviceBench();
+  check('…the device design opened again: its picker and device, its parts, its tied note and Show layout as remembered, as the first time',
+    d1.picker && !d1.free && d1.device !== '' && d1.device === d0.device && d1.parts === d0.parts && d1.toggle && d1.tied && d1.tied === d0.tied
+    && d1.layout === false && d0.layout === false, JSON.stringify({ d0, d1 }));
+  const dc = await benchCard(sw);
+  check('…its card draws the device\'s tile, not a free one', dc && dc.free === 0 && dc.ids.length === 1 && dc.ids[0] === d1.device, JSON.stringify(dc));
+  check('switching: no service call and no page error', (await actuations(sw)).length === 0 && sw.errors.length === 0, JSON.stringify(sw.errors));
+  await sw.close();
+
+  // ── the free design from the dashboard: its value's entity, read-only ──
+  const yv = await newPage('dist', freeCfg);
+  await seedFree(yv);
+  await openDesigner(yv);
+  const yrow = await yv.evaluate(`(() => { const out = {}; for (const l of ['mine', 'dash']) { const w = ${R}.querySelector('.' + l + ' .row[data-id="yfirlit"]');
+    out[l] = w ? (w.querySelector('.chip.free')?.textContent.trim() ?? null) : 'no row'; } return out; })()`);
+  check('both lists mark Yfirlit Free tile', yrow.mine === 'Free tile' && yrow.dash === 'Free tile', JSON.stringify(yrow));
+  await click(yv, R, '.mine .row[data-id="yfirlit"] .open'); await sleep(300); await yv.evaluate(settle);
+  await click(yv, WR, '.outline [data-path="root.children.1"]');
+  const ent = await yv.evaluate(`(() => { const s = ${SET}; return { note: s.querySelector('.free-entity')?.textContent.replace(/\\s+/g, ' ').trim() ?? null, reads: !!s.querySelector('#dz-set-entity') }; })()`);
+  check('a free design\'s value with an entity: the id shown, not chosen, and where another comes from',
+    ent.note === 'Reads sensor.eldhus_relay_switch_0_power. Change it by adding another from Parts.' && !ent.reads, JSON.stringify(ent));
+  const pubY = await yv.evaluate(`${R}.querySelector('header .publish')?.getAttribute('aria-disabled')`);
+  check('…published already, its Publish is still unavailable', pubY === 'true', String(pubY));
+  await yv.close();
+
+  // ── an invalid free design ──
+  const BROTIN = { name: 'Brotin', free: true, root: { type: 'column', children: [{ type: 'text', text: 'Brotin' }, { type: 'value', role: 'power' }] } };
+  const iv = await newPage('dist', freeCfg);
+  await seedFree(iv, { version: 1, designs: [...FREE_STORE.designs, { id: 'brotin', design: BROTIN, updated: T }] });
+  await openDesigner(iv);
+  check('an invalid free design is listed with the chip Free tile', (await text(iv, R, '.mine .row[data-id="brotin"] .chip.free')) === 'Free tile');
+  await click(iv, R, '.mine .row[data-id="brotin"] .open'); await sleep(300); await iv.evaluate(settle);
+  const ivs = await iv.evaluate(`(() => { const w = ${WR}; return { status: w.querySelector('.tile-status.warn')?.textContent.trim() ?? null,
+    errors: [...${R}.querySelectorAll('.chip.warn')].map(c => c.textContent.trim()), outline: w.querySelectorAll('.outline [data-path]').length }; })()`);
+  const ivc = await benchCard(iv);
+  check('…opened: the line under the tile names the part in the designer\'s words, the error chip, the outline drawn',
+    ivs.status === 'The design has an error, so the card draws its error tile: Power value reads a device, and a free tile belongs to none. Remove it to fix this.'
+    && ivs.errors.includes('1 error') && ivs.outline === 3, JSON.stringify(ivs));
+  check('…the card draws its error tile as the one free tile (special:0)', ivc && ivc.tiles === 1 && ivc.free === 1 && ivc.ids.join() === 'special:0', JSON.stringify(ivc));
+  await click(iv, WR, '.outline [data-path="root.children.1"]');
+  await click(iv, SET, '.remove-part');
+  const fixed = await design(iv);
+  check('…removing that part makes it valid and free; nothing crashed', fixed.root.children.length === 1 && fixed.free === true
+    && !(await iv.evaluate(`[...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent))`)) && iv.errors.length === 0, JSON.stringify({ fixed, errors: iv.errors }));
+  await iv.close();
+
+  // ── a free canvas: Text and Label by tap and by drag ──
+  const cv = await newPage('dist', freeCfg);
+  await startFree(cv, 'Veggur', 'canvas');
+  await click(cv, R, '.create'); await sleep(300); await cv.evaluate(settle);
+  const cparts = await cv.evaluate(`[...${WR}.querySelectorAll('.palette .part')].map(b => b.dataset.part)`);
+  check('a free canvas offers Row, Column, Grid, Text and Label (no Space)', cparts.join() === 'row,column,grid,text,badge', JSON.stringify(cparts));
+  await cv.clickAt(await centre(cv, `${WR}.querySelector('.part[data-part="badge"]')`)); await cv.evaluate(settle);
+  const ct = (await design(cv)).root.children.map(c => `${c.type}@${c.at.x},${c.at.y},${c.at.w},${c.at.h}`);
+  check('…a tap on Label places it at the first free place, 4 × 1', ct.join() === 'text@1,1,8,1,badge@9,1,4,1', JSON.stringify(ct));
+  const cr = await rectsOf(cv, 'root');
+  await cv.drag(await centre(cv, `${WR}.querySelector('.part[data-part="text"]')`), { x: cr[0].x + cr[0].w * 0.4, y: cr[0].y + cr[0].w / 12 * 2.5 }, { steps: 12 });
+  await cv.evaluate(settle);
+  const cd = (await design(cv)).root.children.map(c => `${c.type}@${c.at.y}`);
+  check('…a Text dragged onto row 3 is placed there', cd.join() === 'text@1,badge@1,text@3', JSON.stringify(cd));
+  await stillFree(cv, 'canvas adds');
+  const cvc = await benchCard(cv);
+  check('…one free tile on the card', cvc && cvc.tiles === 1 && cvc.ids.join() === 'special:0', JSON.stringify(cvc));
+  check('free canvas: no service call and no page error', (await actuations(cv)).length === 0 && cv.errors.length === 0, JSON.stringify(cv.errors));
+  await cv.close();
+
+  // ── a phone ──
+  const ph = await newPage('dist', freeCfg, [412, 915]);
+  await ph.phone();
+  await openDesigner(ph);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.new-design')`)); await ph.evaluate(settle);
+  await setInput(ph, R, '#dz-new-name', 'Sími');
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('input[name="dz-for"][value="free"]')`)); await ph.evaluate(settle);
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.create')`)); await sleep(300); await ph.evaluate(settle);
+  check('on a phone: a free tile started by touch opens the workbench', (await design(ph))?.free === true && !!(await ph.evaluate(`${WR}.querySelector('.free-bench')`)));
+  await chooseTab(ph, 'parts');
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('.part[data-part="text"]')`)); await ph.evaluate(settle);
+  check('…a tap on Text adds it', (await design(ph)).root.children.filter(c => c.type === 'text').length === 2, JSON.stringify((await design(ph)).root));
+  await chooseTab(ph, 'outline');
+  const po = await ph.evaluate(PANELS);
+  await chooseTab(ph, 'preview');
+  const pp = await ph.evaluate(PANELS);
+  const ppNote = await text(ph, PR, '.prev-free');
+  check('…the tabs: Outline shows the outline alone, Preview its line',
+    po.outline && !po.parts && po.selected.join() === 'outline' && pp.preview && !pp.outline && !!ppNote, JSON.stringify({ po, pp, ppNote }));
+  const wide = await ph.evaluate(`document.documentElement.scrollWidth <= 412`);
+  check('…nothing wider than the screen; no service call, no page error', wide && (await actuations(ph)).length === 0 && ph.errors.length === 0, JSON.stringify(ph.errors));
+  await ph.close();
+
+  if (FREE_SHOT) {
+    const shotOf = (v) => FREE_SHOT.replace('{v}', v);
+    const quiet = async (pg, y) => { await pg.mouse.move(2, y, false); await pg.evaluate(`${D} && (${D}._toast = undefined)`); await sleep(200); };
+    // The design list with a free row, and New design with Free tile chosen, at 1280 × 800.
+    const fa = await newPage('dist', freeCfg);
+    await seedFree(fa);
+    await openDesigner(fa);
+    await sleep(200); await fa.evaluate(settle);
+    await quiet(fa, 790);
+    await fa.shot(shotOf('-list'));
+    await click(fa, R, '.new-design');
+    await setInput(fa, R, '#dz-new-name', 'Stofa yfirlit');
+    const has = await fa.evaluate(`!!${R}.querySelector('input[name="dz-for"][value="free"]')`);
+    if (has) await click(fa, R, 'input[name="dz-for"][value="free"]');
+    await quiet(fa, 790);
+    await fa.shot(shotOf('-new'));
+    await fa.close();
+    if (has) {
+      // The workbench with a new free tile: rows and canvas at 1280 × 800, rows on a phone.
+      for (const [layout, v] of [['rows', ''], ['canvas', '-canvas']]) {
+        const fb = await newPage('dist', freeCfg);
+        await startFree(fb, 'Stofa yfirlit', layout);
+        await click(fb, R, '.create');
+        await sleep(300); await fb.evaluate(settle);
+        await click(fb, WR, '.part[data-part="badge"]');
+        await sleep(300); await fb.evaluate(settle);
+        await quiet(fb, 790);
+        await fb.shot(shotOf(v));
+        await fb.close();
+      }
+      const fc = await newPage('dist', freeCfg, [412, 915]);
+      await fc.phone();
+      await startFree(fc, 'Stofa yfirlit');
+      await fc.touch.tap(await centre(fc, `${R}.querySelector('.create')`));
+      await sleep(300); await fc.evaluate(settle);
+      await chooseTab(fc, 'parts');
+      await fc.touch.tap(await centre(fc, `${WR}.querySelector('.part[data-part="badge"]')`));
+      await sleep(300); await fc.evaluate(settle);
+      await quiet(fc, 900);
+      await fc.shot(shotOf('-phone'));
+      await fc.close();
+    }
+    console.log(`(free tile screenshots saved beside ${shotOf('')})`);
+  }
+}
+
 // ── run ──────────────────────────────────────────────────────────────────────
 
 const browser = await launch();
 try {
-  if (!SENSORS_ONLY) {
+  if (!SENSORS_ONLY && !FREE_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
   for (const [mode, want] of [['missing', /^The designer could not be loaded \(.+\)\. Reinstall or update the card, then hard-refresh\.$/],
@@ -4801,7 +5166,7 @@ try {
   }
 
   // ── a device's own sensors: a PC whose readings have no role ──
-  {
+  if (!FREE_ONLY) {
   /** The node at a path such as `root.children.0.children.1`. */
   const nodeAtPath = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
   /** A design for the PC holding one of its sensors, as YAML gives it. */
@@ -6205,6 +6570,8 @@ try {
     console.log(`(sensor rows screenshots saved beside ${shotOf('')})`);
   }
   }
+
+  if (!SENSORS_ONLY) await freeTiles();
 } finally {
   browser.close();
   srv.close();
