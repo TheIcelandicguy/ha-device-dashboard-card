@@ -11,6 +11,34 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: a free tile is placed on the dashboard
+
+`npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
+(fake `hass`, invented names). The account and dashboard as in the entry below,
+plus *Rofar*, a published free tile with a reading and a switch, not yet in
+Special tiles; the card has one view, which does not turn Special tiles on. The
+befores are the bundle before the change, same store, config and viewport; the
+before of the bar shows it after **Use on** was pressed, which then only said
+why it could not open.
+
+**What to look at:**
+
+- **The edit bar.** Before: *Use on* (unavailable) and a *Publish* that could not
+  publish. After: **Show on dashboard**, open, holding one box, *Show in Special
+  tiles*, the note that this card's view does not show Special tiles, and Done;
+  the bar has *Unpublish*, as any published design does.
+- **Preview.** Before: a line saying there is nothing to preview a free tile on.
+  After: the tile as Special tiles draws it ("As it shows in Special tiles."), and
+  at 150 px ("On a 150 px tile."), with Live controls at the top.
+- **The design list.** A free design's row now says where it is used: *In Special
+  tiles* or *Not shown*. Device designs' rows are unchanged.
+
+| Before | After |
+|---|---|
+| ![Before: Use on unavailable on a free tile, and Publish that only said why not](images/editor/unreleased-designer-free-place-before.png) | ![After: Show on dashboard open on a published free tile, with Show in Special tiles and the views note](images/editor/unreleased-designer-free-place-after.png) |
+| ![Before: Preview says there is nothing to preview a free tile on](images/editor/unreleased-designer-free-preview-before.png) | ![After: Preview draws the free tile as Special tiles shows it, and on a 150 px tile](images/editor/unreleased-designer-free-preview-after.png) |
+| ![Before: free rows carry the chip Free tile only](images/editor/unreleased-designer-free-where-before.png) | ![After: free rows also say In Special tiles or Not shown](images/editor/unreleased-designer-free-where-after.png) |
+
 ## Unreleased — the tile designer: a free tile can be started
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800

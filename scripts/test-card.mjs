@@ -7526,7 +7526,7 @@ try {
     const devs = [{ device_id: 'a', name: 'A', entities: [] }];
     eq('devicesForDesign: a free design has none; a device design its kinds\' devices',
       [ush.devicesForDesign(devs, {}, yf).length, ush.devicesForDesign(devs, {}, broken).length, ush.devicesForDesign(devs, {}, { name: 'n', root: {} }).length], [0, 0, 1]);
-    eq('the reason Publish and Use on give on a free design', ush.FREE_PUBLISH_LATER, 'Placing a free tile on the dashboard comes in a later version.');
+    eq('Publish works on a free design: there is no reason it gives in place of publishing any more', ush.FREE_PUBLISH_LATER, undefined);
     // The workbench card for a free design: no device, the draft as the one free tile.
     const user = { type: 'custom:ha-device-dashboard', theme: 'nord', columns: 3, devices: ['a'], areas: ['Eldhús'], hidden_devices: ['b'],
       favorites: ['a'], views: [{ id: 'v' }], header_cards: [{ type: 'markdown' }], footer_cards: [{}], area_cards: {}, design: 'kort',
@@ -7558,6 +7558,90 @@ try {
     eq('…a device design, or any other error, as before',
       [bm.designErrorText(kort, [{ path: 'root', message: 'x' }]), bm.designErrorText({ free: true, root: {} }, [{ path: 'root', message: 'odd' }])],
       [um.designErrorLine([{ message: 'x' }]), um.designErrorLine([{ message: 'odd' }])]);
+    const oo = { name: 'O', free: true, own_only: true, root: { type: 'column', children: [{ type: 'text', text: 'x' }] } };
+    eq('…own_only on a free design reads as a sentence', bm.designErrorText(oo, errs(oo)),
+      'The design has an error, so the card draws its error tile: a free tile has no "Only on" setting. Remove own_only in YAML to fix this.');
+  }
+
+  console.log('\ndesigner — a free tile on the dashboard: Special tiles, Unpublish, Preview');
+  {
+    const deepFreeze = (o) => {
+      if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) deepFreeze(v); }
+      return o;
+    };
+    const yf = upl.starterFree('Yfirlit', 'rows');
+    const kort = { name: 'Kort', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }] } };
+    const base = deepFreeze({ title: 'Heimili', designs: { yfirlit: yf, kort }, special_tiles: [{ design: 'annad' }] });
+    // specialPlaced: an entry naming the id; never a guess on a malformed list.
+    eq('specialPlaced: named, not named, no list, a malformed list',
+      [co.specialPlaced(base, 'annad'), co.specialPlaced(base, 'yfirlit'), co.specialPlaced({}, 'yfirlit'),
+        co.specialPlaced({ special_tiles: 'yfirlit' }, 'yfirlit'), co.specialPlaced({ special_tiles: ['yfirlit', null] }, 'yfirlit')],
+      [true, false, false, false, false]);
+    // setSpecial on: appended once at the end, the other entries and their order kept.
+    const on = co.setSpecial(base, 'yfirlit', true);
+    eq('setSpecial on: appended at the end, the others kept in order', on.special_tiles, [{ design: 'annad' }, { design: 'yfirlit' }]);
+    ok('…the input is not written', base.special_tiles.length === 1);
+    ok('…on again: the same object back', co.setSpecial(on, 'yfirlit', true) === on);
+    eq('…on a config with no list: the list made', co.setSpecial({ designs: { yfirlit: yf } }, 'yfirlit', true).special_tiles, [{ design: 'yfirlit' }]);
+    ok('…a list that is not a list is not ours to rewrite: the same object', (() => { const c = { special_tiles: 'x' }; return co.setSpecial(c, 'yfirlit', true) === c; })());
+    ok('…an id that cannot be a design id: the same object', co.setSpecial(base, 'none', true) === base && co.setSpecial(base, '', true) === base);
+    // setSpecial off: every entry naming it goes; an emptied list goes too.
+    const twice = deepFreeze({ special_tiles: [{ design: 'yfirlit' }, { design: 'annad', extra: 1 }, { design: 'yfirlit' }] });
+    eq('setSpecial off: both entries of an id named twice go, the rest as it was', co.setSpecial(twice, 'yfirlit', false).special_tiles, [{ design: 'annad', extra: 1 }]);
+    ok('…named twice reads as placed', co.specialPlaced(twice, 'yfirlit'));
+    const only = co.setSpecial(deepFreeze({ title: 'H', special_tiles: [{ design: 'yfirlit' }, { design: 'yfirlit' }] }), 'yfirlit', false);
+    eq('…an emptied list is removed, not left as []', ['special_tiles' in only, only.title], [false, 'H']);
+    ok('…off when not there: the same object back', co.setSpecial(base, 'yfirlit', false) === base && co.setSpecial({}, 'yfirlit', false).special_tiles === undefined);
+    // Unpublish of a free design takes it out of Special tiles in the same edit.
+    const placed = deepFreeze({ designs: { yfirlit: yf, kort }, special_tiles: [{ design: 'yfirlit' }, { design: 'annad' }, { design: 'yfirlit' }], design: 'kort' });
+    const up = co.unpublishDesign(placed, 'yfirlit');
+    eq('unpublishDesign of a placed free design: the design and every entry naming it gone; the rest kept',
+      [Object.keys(up.config.designs), up.config.special_tiles, up.config.design, up.special], [['kort'], [{ design: 'annad' }], 'kort', true]);
+    const upLast = co.unpublishDesign(deepFreeze({ designs: { yfirlit: yf }, special_tiles: [{ design: 'yfirlit' }] }), 'yfirlit');
+    eq('…the last entry gone removes the key', ['special_tiles' in upLast.config, 'designs' in upLast.config], [false, false]);
+    const upDev = co.unpublishDesign(deepFreeze({ designs: { kort }, special_tiles: [{ design: 'kort' }] }), 'kort');
+    eq('…a device design leaves special_tiles as it is (only a free design is placed there)', [upDev.config.special_tiles, upDev.special], [[{ design: 'kort' }], false]);
+    eq('…a free design not placed: no special', co.unpublishDesign(deepFreeze({ designs: { yfirlit: yf } }), 'yfirlit').special, false);
+    // The views note.
+    const NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+    eq('specialViewsNote: views and none turns it on; one does; no views; an empty list',
+      [co.specialViewsNote({ views: [{ id: 'a' }, { id: 'b', show_special: false }] }), co.specialViewsNote({ views: [{ id: 'a' }, { id: 'b', show_special: true }] }),
+        co.specialViewsNote({}), co.specialViewsNote({ views: [] })],
+      [NOTE, undefined, undefined, undefined]);
+    // The words the shell shows.
+    eq('the first publish of a free design', ush.publishedText({ where: 'account', free: true }), 'Published. Tick Show in Special tiles to put it on the dashboard.');
+    eq('…an update says what it always did', ush.publishedText({ where: 'account', free: true, update: true }), ush.publishedText({ where: 'account', update: true }));
+    eq('…a device design\'s as before', ush.publishedText({ where: 'account' }), 'Published. Choose where it is used with Use on, then press Save in the card editor.');
+    eq('Unpublish\'s line for a free design, placed and not',
+      [ush.unpublishFreeText(true), ush.unpublishFreeText(false)],
+      ['It is in Special tiles on this dashboard. Unpublishing takes it out of there too.', 'It is not shown on this dashboard.']);
+    eq('the button, the box and the panel\'s words', [ush.SPECIAL_BUTTON, ush.SPECIAL_BOX, ush.SPECIAL_FIRST], ['Show on dashboard', 'Show in Special tiles', 'Publish this tile to show it on the dashboard.']);
+    const cfgR = { designs: { yfirlit: yf, kort, laus: { ...yf, name: 'Laus' } }, special_tiles: [{ design: 'yfirlit' }] };
+    eq('dashboardRows: where a free design is used; nothing for a device design',
+      ush.dashboardRows([], cfgR).map(r => [r.id, r.where]), [['yfirlit', 'In Special tiles'], ['kort', undefined], ['laus', 'Not shown']]);
+    eq('myDesignRows: the same, by the id it is published as',
+      ush.myDesignRows([{ id: 'mitt', design: yf, updated: 'x', publishedAs: 'yfirlit' }, { id: 'laus', design: yf, updated: 'x' }, { id: 'kort', design: kort, updated: 'x' }], cfgR)
+        .map(r => [r.id, r.where]), [['mitt', 'In Special tiles'], ['laus', 'Not shown'], ['kort', undefined]]);
+    // Preview's cards for a free design.
+    const user = { type: 'custom:ha-device-dashboard', theme: 'nord', columns: 3, devices: ['a'], views: [{ id: 'v' }], special_tiles: [{ design: 'kort' }],
+      special_tiles_title: 'Sérflísar', designs: { kort } };
+    const wideYf = { ...yf, tile: { span: 2, radius: 8 } };
+    const pv = bm.previewConfigFree(user, wideYf, { narrow: false });
+    eq('previewConfigFree: no device, the draft the one special tile and the only design, the user\'s theme and title kept',
+      [pv.areas, 'devices' in pv, pv.designs, pv.special_tiles, pv.theme, pv.special_tiles_title, 'views' in pv],
+      [[], false, { __draft: wideYf }, [{ design: '__draft' }], 'nord', 'Sérflísar', false]);
+    const pn = bm.previewConfigFree(user, wideYf, { narrow: true });
+    eq('…narrow: the draft without its width (a 150 px tile is one column), the rest the same', [pn.designs.__draft.tile, pn.special_tiles], [{ radius: 8 }, [{ design: '__draft' }]]);
+    ok('…never the user\'s special_tiles; the input untouched', user.special_tiles[0].design === 'kort' && wideYf.tile.span === 2);
+    // A hand-written Text showing the device's name on a free design: shown as it is, with why.
+    eq('textShowsChoices on a free design keeps what a hand-written Text shows, then Own text',
+      [bm.textShowsChoices(true, 'name').map(c => c.value), bm.textShowsChoices(true, 'area').map(c => c.label), bm.textShowsChoices(true, 'own').map(c => c.value),
+        bm.textShowsChoices(true).map(c => c.value), bm.textShowsChoices(false, 'name').map(c => c.value)],
+      [['name', 'own'], ['Room', 'Own text'], ['own'], ['own'], ['name', 'area', 'model', 'own']]);
+    eq('freeTextNote: why, in the designer\'s words; nothing for own text or a device design',
+      [bm.freeTextNote(true, 'name'), bm.freeTextNote(true, 'model'), bm.freeTextNote(true, undefined), bm.freeTextNote(false, 'name')],
+      ['Device name comes from a device, and a free tile belongs to none. Choose Own text to fix this.',
+        'Model comes from a device, and a free tile belongs to none. Choose Own text to fix this.', undefined, undefined]);
   }
 
 } finally {

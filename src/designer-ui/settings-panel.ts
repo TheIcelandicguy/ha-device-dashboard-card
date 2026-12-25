@@ -106,7 +106,7 @@ import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, readsChoices, readsNote, rolePatch, type EntityNames, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
-  sliderRoles, spanNote, stylePatch, textBindingNote, textShowsChoices, FREE_ENTITY_NOTE, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
+  sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, FREE_ENTITY_NOTE, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
@@ -285,13 +285,17 @@ export class HddDzSettings extends LitElement {
     const bound = textBindingNote(n);
     if (bound) return html`<p class="note text-binding">${bound}</p>${this._size(n)}`;
     const own = n.source === undefined;
+    // A free design's Text showing the device's name (hand-written, invalid):
+    // Shows says so, a line says why, and Own text fixes it.
+    const why = freeTextNote(this.free, n.source);
     return html`
       ${this._select('dz-set-source', 'Shows', own ? 'own' : n.source,
-        textShowsChoices(this.free),
+        textShowsChoices(this.free, n.source),
         v => {
           if (v === 'own') { if (!own) this._patch({ source: undefined, text: n.text ?? 'Text' }); }
           else if (v) this._patch({ source: v as DesignNode['source'], text: undefined });
         }, false)}
+      ${why ? html`<p class="note warn free-text-why">${why}</p>` : nothing}
       ${own ? html`
         <div class="field">
           <label for="dz-set-text">Text</label>

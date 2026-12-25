@@ -20,7 +20,7 @@ import { isPlainObject } from '../import-guards';
 import type { States } from '../channels';
 import { NO_DESIGN } from '../cascade';
 import { compiledFor } from '../designer/compile';
-import { STORED_WHEN, publishedStatus, rungIds, usesOf, type UseOn } from './config-ops';
+import { STORED_WHEN, publishedStatus, rungIds, specialPlaced, usesOf, type UseOn } from './config-ops';
 import { boundEntityIds, deviceSensors, newDesignId, rolesAvailable, type AvailableRoles, type DeviceSensor } from './palette';
 import type { PrivateDesign } from './store';
 
@@ -184,8 +184,21 @@ function isFreeDesign(design: unknown): boolean {
 /** The chip a free design's row carries in both lists, in place of its kinds. */
 export const FREE_CHIP = 'Free tile';
 
-/** Why Publish and Use on do nothing on a free design, for now. */
-export const FREE_PUBLISH_LATER = 'Placing a free tile on the dashboard comes in a later version.';
+/** On a free design, Use on's place in the edit bar: the button, its one box,
+ *  and the panel's line while the design is unpublished. */
+export const SPECIAL_BUTTON = 'Show on dashboard';
+export const SPECIAL_BOX = 'Show in Special tiles';
+export const SPECIAL_FIRST = 'Publish this tile to show it on the dashboard.';
+
+/** Unpublish's line for a free design: whether Special tiles shows it here. */
+export function unpublishFreeText(placed: boolean): string {
+  return placed
+    ? 'It is in Special tiles on this dashboard. Unpublishing takes it out of there too.'
+    : 'It is not shown on this dashboard.';
+}
+
+/** A free design's row: where it is used, for the place a device design's kinds go. */
+const freeWhere = (placed: boolean): string => (placed ? 'In Special tiles' : 'Not shown');
 
 /** The kinds at least one device is, for enabling the "What is it for?" pills. */
 export function profilesPresent(fleet: readonly FleetDevice[]): Set<DeviceProfile> {
@@ -241,6 +254,9 @@ export interface MyDesignRow {
   kinds: string;
   /** A free design (`free: true`, valid or not): the row's chip says so. */
   free: boolean;
+  /** A free design's row only: "In Special tiles" when Special tiles shows the
+   *  id it is published as, else "Not shown". */
+  where?: string;
   /** Under its publish id, the card holds it: as saved here, or another version. */
   published: 'no' | 'same' | 'differs';
 }
@@ -250,11 +266,13 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
   return privates.map(p => {
     const at = p.publishedAs ?? p.id;
     const s = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
+    const free = isFreeDesign(p.design);
     return {
       id: p.id,
       name: designName(p.design, p.id),
-      kinds: isFreeDesign(p.design) ? '' : kindsLabel(p.design?.applies_to),
-      free: isFreeDesign(p.design),
+      kinds: free ? '' : kindsLabel(p.design?.applies_to),
+      free,
+      ...(free ? { where: freeWhere(!!p.publishedAs && specialPlaced(config, p.publishedAs)) } : {}),
       published: s === 'unpublished' ? 'no' : s,
     };
   });
@@ -309,13 +327,15 @@ export const USE_ON_FIRST = 'Publish first to choose where it is used.';
  * or under a new id — `note`), a different design the dashboard keeps beside it,
  * then what is left to do.
  */
-export function publishedText(o: { where: 'account' | 'browser'; note?: string; beside?: string; update?: boolean }): string {
+export function publishedText(o: { where: 'account' | 'browser'; note?: string; beside?: string; update?: boolean; free?: boolean }): string {
   const saved = o.note ?? (o.where === 'browser' ? BROWSER_ONLY : undefined);
   return [
     o.update ? 'Published copy updated.' : 'Published.',
     saved,
     o.beside ? `This dashboard's own “${o.beside}” is a different design and is kept as it is.` : undefined,
-    o.update ? 'Press Save in the card editor to keep it.' : 'Choose where it is used with Use on, then press Save in the card editor.',
+    o.update ? 'Press Save in the card editor to keep it.'
+      : o.free ? 'Tick Show in Special tiles to put it on the dashboard.'
+      : 'Choose where it is used with Use on, then press Save in the card editor.',
   ].filter(Boolean).join(' ');
 }
 
@@ -328,6 +348,8 @@ export interface DashboardRow {
   /** As `MyDesignRow`'s: empty for a free design. */
   kinds: string;
   free: boolean;
+  /** As `MyDesignRow`'s: a free design's row only. */
+  where?: string;
   /** One of the private designs is this design's copy (`privateFor`). */
   hasPrivate: boolean;
 }
@@ -339,6 +361,7 @@ export function dashboardRows(privates: readonly PrivateDesign[], config: Config
     name: designName(d, id),
     kinds: isFreeDesign(d) ? '' : kindsLabel(isPlainObject(d) ? d.applies_to : undefined),
     free: isFreeDesign(d),
+    ...(isFreeDesign(d) ? { where: freeWhere(specialPlaced(config, id)) } : {}),
     hasPrivate: !!privateFor(privates, config, id),
   }));
 }
