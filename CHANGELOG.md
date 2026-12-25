@@ -5,6 +5,35 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Special tiles: free tiles that belong to no device
+
+A design can now be a **free tile** (`free: true`): a tile of its own, not a
+device's, mixing readings and switches from anywhere in Home Assistant — a
+device the card does not discover, or a helper on no device. `special_tiles`
+lists free designs by id, in order, and the card draws them in a **Special
+tiles** section after Favourites and before the rooms (Icelandic *Sérflísar*;
+`special_tiles_title` sets another heading). Its grid takes the view's or the
+card's columns and gap, and a design's `span` works there. A free design may
+hold containers, spaces, own text, and values, bars, switches and Labels with a
+fixed `entity`; the validator refuses, by name and path, anything that reads a
+device (a role, a channel, a text's `source`, a slider, an icon, a Per channel
+block, `states`, `applies_to`, `own_only`). A free tile has no tap, long-press
+or focus of its own and never dims as offline; its switches go through the
+card's usual action, so an inert designer preview calls nothing. Its readings
+redraw on a state push even when no discovered device has changed — a sensor
+within the usual 2 s window, anything else at once. With views, the section
+shows only in a view with `show_special: true`, as `show_favourites` does, and
+never in a glance view; a view that filters every device out, or a card with no
+devices, still draws it. A missing id, or one naming a design that is not free,
+draws nothing; an invalid free design draws its error tile there, naming no
+device; the same id may be listed twice. A free design named at a device, type,
+room, view or card `design` is skipped on every device tile, valid or not, so
+neither it nor its errors show there. The editor's Design picker leaves free
+designs out, and its Conflicts panel names a missing or non-free id in
+`special_tiles` and a rung that picks a free design. A card without
+`special_tiles` draws exactly as before. Free tiles are written in YAML for now;
+the designer comes later.
+
 ### One sensor can come with its name
 
 In the tile designer, Parts' **This device's sensors** has an **Add with name**

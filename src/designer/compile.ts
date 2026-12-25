@@ -42,6 +42,14 @@ export interface CompiledDesign {
    * `appliesTo`; its ids are read off the raw tree, bounded by the node cap.
    */
   ownEntities?: string[];
+  /**
+   * True for a free design (`free: true`), valid or not. An INVALID design has
+   * it whenever its `free` is the boolean true — read off the raw object, so a
+   * full error list does not hide it: a design that says it is free is never
+   * drawn on a device tile, and its error tile shows in Special tiles only.
+   * Absent otherwise (a device design, or a `free` that is not a boolean).
+   */
+  free?: true;
   /** Stable hash of the design's JSON; the cache key. */
   hash: string;
 }
@@ -100,15 +108,25 @@ function build(raw: unknown, json: string | undefined): CompiledDesign {
   const v = validateDesign(raw);
   if (v.ok === true) {
     const own = v.design.own_only === true ? { ownEntities: namedEntities(v.design) } : {};
-    return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own };
+    const free = v.design.free === true ? { free: true as const } : {};
+    return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own, ...free };
   }
   const errors = (v as { errors: DesignError[] }).errors;
-  return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors), ...readableOwnOnly(raw, errors) };
+  return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors), ...readableOwnOnly(raw, errors), ...readableFree(raw) };
+}
+
+/** `free` off a design that failed validation: the boolean true, read off the
+ *  raw object. Only that value passes the validator, so it is readable whatever
+ *  else failed; the safe direction, since it only ever keeps a design off device tiles. */
+function readableFree(raw: unknown): { free?: true } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  return (raw as { free?: unknown }).free === true ? { free: true } : {};
 }
 
 /** Every string `entity` in the tree, once each, in tree order. Walks at most
- *  `MAX_DESIGN_NODES` nodes, so it is bounded on a raw (unvalidated) tree too. */
-function namedEntities(raw: unknown): string[] {
+ *  `MAX_DESIGN_NODES` nodes, so it is bounded on a raw (unvalidated) tree too.
+ *  The card reads it for the entities its free tiles name (its re-render set). */
+export function namedEntities(raw: unknown): string[] {
   const out: string[] = [];
   const root = typeof raw === 'object' && raw !== null ? (raw as { root?: unknown }).root : undefined;
   const stack: unknown[] = [root];

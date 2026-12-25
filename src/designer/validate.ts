@@ -58,6 +58,10 @@ const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each', 'canvas']);
 /** Style keys a canvas does not take: its cells place and space the parts. */
 const NOT_ON_CANVAS = ['gap', 'align', 'justify'] as const;
 const SLIDER_ROLES = new Set<string>(['brightness', 'cover', 'climate']);
+/** Parts a free design cannot hold: each reads a device's roles. */
+const NOT_FREE: Record<string, string> = { slider: 'a slider', icon: 'an icon', each: 'an each' };
+/** What a free design's design-level key is refused with. */
+const NOT_ON_FREE = (key: string): string => `a free tile is drawn in Special tiles, never on a device tile, so it has no ${key}`;
 const ENUMS: Record<string, readonly string[]> = {
   align: ['start', 'center', 'end', 'stretch'],
   justify: ['start', 'center', 'end', 'between'],
@@ -76,7 +80,7 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
 };
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
 const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
-const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, own_only: true, root: true, states: true, tile: true };
+const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, own_only: true, free: true, root: true, states: true, tile: true };
 const TILE_KEY_SET: Record<keyof DesignTile, true> = {
   background: true, accent: true, radius: true, padding: true, min_height: true, span: true,
 };
@@ -136,6 +140,8 @@ export function validateDesign(raw: unknown):
     if (errors.length < MAX_DESIGN_ERRORS) errors.push({ path, message });
   };
   const full = (): boolean => errors.length >= MAX_DESIGN_ERRORS;
+  /** `free: true` on the design: its nodes may read no device. */
+  let free = false;
 
   /** `role` / `channel` pair, shared by nodes and `states[].when`. */
   const checkRoleChannel = (o: Record<string, unknown>, path: string, inEach: boolean): void => {
@@ -242,10 +248,28 @@ export function validateDesign(raw: unknown):
       err(`${path}.columns`, 'columns must be a whole number from 1 to 6');
     }
 
-    checkRoleChannel(n, path, inEach);
+    if (free) {
+      // A free tile belongs to no device: nothing on it may read one.
+      if (own(NOT_FREE, type)) err(path, `a free tile cannot hold ${NOT_FREE[type]}: ${NOT_FREE[type]} reads a device's roles`);
+      if (n.role !== undefined && isRole(n.role)) {
+        err(`${path}.role`, `${type} on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead`);
+      }
+      if (n.channel !== undefined) err(`${path}.channel`, `${type} on a free tile has no channel: a free tile belongs to no device`);
+      if (type === 'text' && n.source !== undefined) {
+        err(`${path}.source`, `text on a free tile cannot show the device's ${String(n.source).slice(0, 40)}: a free tile belongs to no device. Give it its own text`);
+      }
+      if ((type === 'value' || type === 'bar' || type === 'toggle') && n.role === undefined && n.entity === undefined) {
+        err(path, `${type} on a free tile needs an entity to ${type === 'toggle' ? 'switch' : 'read'}`);
+      }
+      if (type === 'badge' && n.role === undefined && n.entity === undefined && n.text === undefined) {
+        err(path, 'badge on a free tile needs a text or an entity');
+      }
+    }
+    // On a free design a channel has had its one message above.
+    checkRoleChannel(free ? { ...n, channel: undefined } : n, path, inEach);
     if (n.role !== undefined && n.entity !== undefined) err(`${path}.entity`, 'use either role or entity, not both');
     if (n.entity !== undefined && typeof n.entity !== 'string') err(`${path}.entity`, 'entity must be an entity id string');
-    if ((type === 'value' || type === 'bar' || type === 'icon') && n.role === undefined && n.entity === undefined) {
+    if (!free && (type === 'value' || type === 'bar' || type === 'icon') && n.role === undefined && n.entity === undefined) {
       err(path, `${type} needs a role or an entity to read`);
     }
     // `state` switches an output; `input` presses an input channel (render.ts
@@ -256,7 +280,7 @@ export function validateDesign(raw: unknown):
     if (type === 'slider' && n.role !== undefined && isRole(n.role) && !SLIDER_ROLES.has(n.role)) {
       err(`${path}.role`, 'a slider can only be bound to brightness, cover or climate');
     }
-    if ((type === 'toggle' || type === 'slider') && n.role === undefined && n.entity === undefined) {
+    if (!free && (type === 'toggle' || type === 'slider') && n.role === undefined && n.entity === undefined) {
       err(path, type === 'toggle' ? 'toggle needs a role (state or input) or an entity to switch' : 'slider needs a role (brightness, cover or climate) to drive');
     }
     // A slider's action is chosen by its role (brightness, position, temperature);
@@ -271,8 +295,8 @@ export function validateDesign(raw: unknown):
       }
     }
     if (type === 'text') {
-      if (n.source === undefined && n.text === undefined) err(path, 'text needs a source (name, area, model) or a text');
-      else if (n.source !== undefined && n.source !== 'name' && n.source !== 'area' && n.source !== 'model') {
+      if (n.source === undefined && n.text === undefined) err(path, free ? 'text on a free tile needs a text' : 'text needs a source (name, area, model) or a text');
+      else if (!free && n.source !== undefined && n.source !== 'name' && n.source !== 'area' && n.source !== 'model') {
         err(`${path}.source`, 'source must be name, area or model');
       }
     }
@@ -325,8 +349,11 @@ export function validateDesign(raw: unknown):
     }
     checkKeys(raw, DESIGN_KEY_SET, '', 'a design');
     if (raw.name !== undefined && typeof raw.name !== 'string') err('name', 'name must be a string');
+    if (raw.free !== undefined && typeof raw.free !== 'boolean') err('free', 'free must be true or false');
+    free = raw.free === true;
 
-    if (raw.applies_to !== undefined) {
+    if (free && raw.applies_to !== undefined) err('applies_to', NOT_ON_FREE('applies_to'));
+    else if (raw.applies_to !== undefined) {
       if (!Array.isArray(raw.applies_to)) err('applies_to', 'applies_to must be a list of device types');
       else {
         const known = ALL_PROFILES as readonly string[];
@@ -339,7 +366,8 @@ export function validateDesign(raw: unknown):
       }
     }
 
-    if (raw.own_only !== undefined && typeof raw.own_only !== 'boolean') err('own_only', 'own_only must be true or false');
+    if (free && raw.own_only !== undefined) err('own_only', NOT_ON_FREE('own_only'));
+    else if (raw.own_only !== undefined && typeof raw.own_only !== 'boolean') err('own_only', 'own_only must be true or false');
 
     if (raw.tile !== undefined) {
       const t = raw.tile;
@@ -361,7 +389,8 @@ export function validateDesign(raw: unknown):
       }
     }
 
-    if (raw.states !== undefined) {
+    if (free && raw.states !== undefined) err('states', 'a free tile has no states: every when reads a device role');
+    else if (raw.states !== undefined) {
       if (!Array.isArray(raw.states)) err('states', 'states must be a list');
       else {
         for (let i = 0; i < raw.states.length && !full(); i++) {

@@ -1685,6 +1685,30 @@ export const mainCss = css`
 
     .fav-grid { padding:4px 12px 14px; }
 
+    /* ── Special tiles (free tiles): Favourites' frame, the title alone ── */
+    .special-section {
+      position:relative; overflow:hidden; margin:6px 10px 2px;
+      border:1px solid var(--sc-tile-border); border-radius:10px;
+    }
+
+    .special-header {
+      display:flex; align-items:center; gap:8px;
+      background:rgba(255,255,255,0.04);
+      padding:8px 14px; border-radius:10px 10px 0 0;
+      border-bottom:1px solid var(--sc-tile-border);
+    }
+
+    .special-label {
+      font-size:var(--area-name-size,0.78em); font-weight:var(--area-name-weight,700);
+      text-transform:var(--sc-text-transform,uppercase); letter-spacing:0.08em;
+      color:var(--sc-accent); flex:1;
+    }
+
+    .special-grid { padding:4px 12px 14px; }
+
+    /* A free tile has no tap of its own: it does not lift as if it had. */
+    .tile.tile--free:hover { transform:none; box-shadow:none; }
+
 
     /* Tile wrapper — stacks the room label above the tile */
     .fav-tile-wrap { display:flex; flex-direction:column; gap:3px; }

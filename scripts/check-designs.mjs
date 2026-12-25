@@ -197,6 +197,19 @@ function pcFleet() {
   return f;
 }
 
+/** The fake fleet and what a free tile reads beyond it: a weather station's
+ *  temperature on a device the card does not discover (not Shelly) and a helper
+ *  on no device. Neither is any tile's own entity. */
+function freeFleet() {
+  const f = fakeFleet();
+  f.devices.vedur = { id: 'vedur', name: 'Veðurstöð', manufacturer: 'Veðurstofa', model: 'Stöð', area_id: 'uti', connections: [], identifiers: [['met', 'vedur']] };
+  f.states['sensor.vedurstod_hiti'] = { ...st('-3.5', { device_class: 'temperature', unit_of_measurement: '°C', friendly_name: 'Veðurstöð hiti' }), entity_id: 'sensor.vedurstod_hiti' };
+  f.entities['sensor.vedurstod_hiti'] = { entity_id: 'sensor.vedurstod_hiti', device_id: 'vedur', platform: 'met' };
+  f.states['input_boolean.gestir'] = { ...st('off', { friendly_name: 'Gestir' }), entity_id: 'input_boolean.gestir' };
+  f.entities['input_boolean.gestir'] = { entity_id: 'input_boolean.gestir', platform: 'input_boolean' };
+  return f;
+}
+
 /** One state push: a relay flips, a light dims, a cover moves, a sensor ticks. */
 const PUSH = {
   'switch.eldhus_relay_switch_0': { state: 'off' },
@@ -1418,6 +1431,146 @@ async function runOn(b, port) {
     + `caption ${p150.capH} px and value ${p150.valH} px high in a ${p150.boxH} px box, so the box clips up to ${p150.capCut} px of a caption and ${p150.valCut} px of a value `
     + `(half above, half below); their unclipped rectangles ${p150.elsApart ? 'do not reach' : 'reach'} into the next row's box, what shows does not`);
 
+  // ── Special tiles: free designs, in their own section ──
+  // A free design reads fixed entities on any device, discovered or not. The
+  // card draws `special_tiles` after Favourites; a device rung that names a
+  // free design (valid or not) skips it, so no device tile shows it or its errors.
+  const FREE_ROWS = { name: 'Úti', free: true, root: { type: 'column', style: { gap: 6 }, children: [
+    { type: 'text', text: 'Úti', style: { size: 'm' } },
+    { type: 'row', style: { gap: 8, align: 'center' }, children: [
+      { type: 'value', entity: 'sensor.vedurstod_hiti' },
+      { type: 'badge', text: 'Gestir' },
+      { type: 'toggle', entity: 'input_boolean.gestir' },
+      { type: 'value', entity: 'sensor.eldhus_relay_switch_0_power' },
+    ] },
+  ] } };
+  const FREE_CANVAS = { name: 'Reitur', free: true, tile: { span: 2 }, root: { type: 'canvas', children: [
+    { type: 'text', text: 'Reitur', at: at(1, 1, 8, 1) },
+    { type: 'value', entity: 'sensor.vedurstod_hiti', at: at(9, 1, 4, 1) },
+    { type: 'toggle', entity: 'switch.uti_relay_switch_0', at: at(1, 2, 3, 2) },
+  ] } };
+  const FREE_BROKEN = { free: true, root: { type: 'row', children: [{ type: 'value', role: 'power' }] } };
+  const FREE_CONFIG = {
+    type: 'custom:ha-device-dashboard', favorites: ['pm1'],
+    // The card rung names a free design and the 1PM an invalid free one: both skipped on device tiles.
+    design: 'uti', device_styles: { pm1: { design: 'brotin' } },
+    designs: { uti: FREE_ROWS, reitur: FREE_CANVAS, brotin: FREE_BROKEN, main: MAIN },
+    // A missing id and a device design draw nothing; a repeated id draws twice.
+    special_tiles: [{ design: 'uti' }, { design: 'vantar' }, { design: 'main' }, { design: 'uti' }, { design: 'reitur' }, { design: 'brotin' }],
+  };
+  const pf = await mount(FREE_CONFIG, '/fake-free.json');
+  await againstBaseline(pf, 'free-tiles');
+  const fr = await J(pf, `(() => { const r = window.__card.shadowRoot; const sec = r.querySelector('.special-section');
+    const before = (a, b) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const tiles = [...(sec?.querySelectorAll('.special-grid > .tile') ?? [])];
+    const devTiles = [...r.querySelectorAll('.tile')].filter(t => !t.closest('.special-section'));
+    return { title: sec?.querySelector('.special-header')?.textContent.trim() ?? null,
+      header: sec ? [...sec.querySelector('.special-header').children].map(c => c.className) : null,
+      afterFav: before(r.querySelector('.fav-section'), sec), beforeRooms: before(sec, r.querySelector('.area-section')),
+      keys: tiles.map(t => t.querySelector('[data-d]')?.dataset.d ?? (t.querySelector('.dz-error') ? 'error' : '?')),
+      cls: tiles.map(t => t.className.replace(/\\s+/g, ' ').trim()),
+      tabindex: tiles.some(t => t.hasAttribute('tabindex')),
+      error: sec?.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      first: tiles[0]?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      label: tiles[0]?.querySelector('.dz-toggle')?.getAttribute('aria-label') ?? null,
+      devDesigned: devTiles.filter(t => t.classList.contains('tile--designed')).length, devErrors: devTiles.filter(t => t.querySelector('.dz-error')).length,
+      devTiles: devTiles.length,
+      rects: window.__card.designRects().filter(x => x.deviceId.startsWith('special:')).map(x => x.deviceId + ' ' + x.path),
+      wide: (() => { const t = tiles[2]; const one = tiles[0]; return t && one ? Math.round(t.getBoundingClientRect().width / one.getBoundingClientRect().width * 10) / 10 : null; })() }; })()`);
+  check('Special tiles: drawn after Favourites and before the rooms, its header the title alone',
+    fr.afterFav && fr.beforeRooms && fr.title === 'Special tiles' && JSON.stringify(fr.header) === '["special-label"]', JSON.stringify(fr));
+  check('…a missing id and a device design draw nothing, a repeated id draws twice, each keyed by its place: special:0, special:3, special:4, then the error tile',
+    JSON.stringify(fr.keys) === '["special:0","special:3","special:4","error"]', JSON.stringify(fr.keys));
+  check('…each free tile is tile--designed tile--free, not focusable, not clickable, not offline',
+    fr.cls.every(c => /\btile\b/.test(c) && /tile--designed/.test(c) && /tile--free/.test(c) && !/tile--clickable|offline/.test(c)) && !fr.tabindex, JSON.stringify(fr.cls));
+  check('…the invalid free design draws its error tile in Special tiles, naming the design and no device',
+    /brotin/.test(fr.error ?? '') && /root\.children\[0\]\.role/.test(fr.error ?? '') && !/Eldhús|Stofa|Herbergi|relay/.test(fr.error ?? ''), fr.error);
+  check('…a reading of a device the card does not discover, own text, a Label and a discovered reading, the switch named by its entity',
+    /Úti/.test(fr.first ?? '') && /-3\.5 °C/.test(fr.first ?? '') && /Gestir/.test(fr.first ?? '') && /42\.5 W/.test(fr.first ?? '') && fr.label === 'Gestir', `${fr.first} / ${fr.label}`);
+  check(`…no device tile (${fr.devTiles}) draws a free design or its error tile, though the card and the 1PM name one`,
+    fr.devTiles >= 11 && fr.devDesigned === 0 && fr.devErrors === 0, JSON.stringify({ devDesigned: fr.devDesigned, devErrors: fr.devErrors }));
+  check('…designRects() names the free tiles special:<index> with their paths',
+    fr.rects.includes('special:0 root') && fr.rects.includes('special:3 root.children.1.children.2') && fr.rects.includes('special:4 root.children.2'), JSON.stringify(fr.rects));
+  check('…a span-2 canvas tile is about twice as wide as a one-column one', fr.wide >= 1.9 && fr.wide <= 2.2 && /tile-span-2/.test(fr.cls[2]), `${fr.wide} ${fr.cls[2]}`);
+
+  // A tap on a free tile's switch: one call, on that entity. A tap on its text: nothing.
+  await reset(pf);
+  await click(pf, await J(pf, `window.__center(window.__card.shadowRoot.querySelector('.special-grid > .tile .dz-toggle'))`));
+  let fc = await calls(pf);
+  check('…tapping a free tile\'s switch calls input_boolean.turn_on on its helper, once',
+    fc.length === 1 && fc[0].domain === 'input_boolean' && fc[0].service === 'turn_on' && fc[0].data.entity_id === 'input_boolean.gestir', JSON.stringify(fc));
+  await reset(pf);
+  await click(pf, await J(pf, `window.__center(window.__card.shadowRoot.querySelector('.special-grid > .tile .dz-text'))`));
+  const sheetFree = await J(pf, `({ dev: window.__card._detailDevice ?? null, more: window.__moreInfo.length, goto: 0 })`);
+  check('…tapping its text opens no detail sheet and calls nothing', !sheetFree.dev && sheetFree.more === 0 && (await calls(pf)).length === 0, JSON.stringify(sheetFree));
+  await reset(pf);
+  await click(pf, await J(pf, `window.__center(window.__card.shadowRoot.querySelectorAll('.special-grid > .tile')[2].querySelector('.dz-toggle'))`));
+  fc = await calls(pf);
+  check('…on the canvas tile the switch calls switch.turn_on on the relay it names', fc.length === 1 && fc[0].service === 'turn_on' && fc[0].data.entity_id === 'switch.uti_relay_switch_0', JSON.stringify(fc));
+
+  // The reading updates on a state push that touches nothing a device tile reads,
+  // and a second change within the 2 s window waits for it, as any sensor does.
+  const readHiti = `window.__card.shadowRoot.querySelector('.special-grid > .tile [data-p="root.children.1.children.0"]').textContent.trim()`;
+  const pushNow = (v) => `(async () => { const s = { ...window.__hass.states }; s['sensor.vedurstod_hiti'] = { ...s['sensor.vedurstod_hiti'], state: '${v}' };
+    window.__hass = { ...window.__hass, states: s }; window.__card.hass = window.__hass; await new Promise(r => setTimeout(r, 200)); await window.__card.updateComplete; return 1; })()`;
+  await sleep(2200);
+  await pf.evaluate(pushNow('-4.0'));
+  const firstPush = await J(pf, readHiti);
+  await pf.evaluate(pushNow('-4.5'));
+  const inWindow = await J(pf, readHiti);
+  await sleep(2400);
+  await pf.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const afterWindow = await J(pf, readHiti);
+  check('…a push changing only the weather station\'s temperature redraws it; a second within 2 s waits, then shows',
+    firstPush === '-4 °C' && inWindow === '-4 °C' && afterWindow === '-4.5 °C', JSON.stringify([firstPush, inWindow, afterWindow]));
+
+  // Inert: a scripted press on a free tile's switch makes no call.
+  await reset(pf);
+  const inertCalls = await J(pf, `(async () => { const c = window.__card; c.inert = true; await c.updateComplete;
+    c.shadowRoot.querySelector('.special-grid > .tile .dz-toggle').click();
+    c.shadowRoot.querySelectorAll('.special-grid > .tile')[2].querySelector('.dz-toggle').click();
+    await new Promise(r => setTimeout(r, 200)); c.inert = false;
+    return window.__calls.filter(x => x.kind === 'service').length; })()`);
+  check('…on an inert card a scripted press on a free tile\'s switch calls nothing', inertCalls === 0, String(inertCalls));
+  await pf.close();
+
+  // In Icelandic the section is Sérflísar; a title of one's own wins in any language.
+  const pfi = await mount(FREE_CONFIG, '/fake-free-is.json');
+  const isTitle = await J(pfi, `window.__card.shadowRoot.querySelector('.special-label')?.textContent.trim() ?? null`);
+  await pfi.close();
+  const pft = await mount({ ...FREE_CONFIG, special_tiles_title: 'Yfirlit' }, '/fake-free-is.json');
+  const ownTitle = await J(pft, `window.__card.shadowRoot.querySelector('.special-label')?.textContent.trim() ?? null`);
+  await pft.close();
+  check('…the title reads Sérflísar in Icelandic, and special_tiles_title when set', isTitle === 'Sérflísar' && ownTitle === 'Yfirlit', `${isTitle} / ${ownTitle}`);
+
+  // Views: shown only where show_special is true, never in a glance view; a view
+  // that filters every device out still draws it; so does a card with no devices.
+  const sectionState = (pp) => J(pp, `(() => { const r = window.__card.shadowRoot;
+    return { special: r.querySelectorAll('.special-grid > .tile').length, empty: !!r.querySelector('.empty'),
+      devTiles: [...r.querySelectorAll('.tile')].filter(t => !t.closest('.special-section')).length }; })()`);
+  const viewsCfg = { ...FREE_CONFIG, views: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B', show_special: true },
+    { id: 'g', name: 'G', show_special: true, layout: 'glance' }, { id: 'tom', name: 'Tóm', show_special: true, filter: { integrations: ['ekki_til'] } },
+    { id: 'tom2', name: 'Tóm 2', filter: { integrations: ['ekki_til'] } }] };
+  const pv = await mount(viewsCfg, '/fake-free.json');
+  const inView = {};
+  for (const v of ['a', 'b', 'g', 'tom', 'tom2']) {
+    await pv.evaluate(`(window.__card._activeViewId = '${v}', window.__card.updateComplete.then(() => 1))`);
+    inView[v] = await sectionState(pv);
+  }
+  await pv.close();
+  check('…views: not in a view without show_special, in one with it, not in a glance view',
+    inView.a.special === 0 && inView.b.special === 4 && inView.g.special === 0, JSON.stringify(inView));
+  check('…a view that filters every device out still draws Special tiles when it shows them, and explains itself otherwise',
+    inView.tom.special === 4 && !inView.tom.empty && inView.tom.devTiles === 0 && inView.tom2.special === 0 && inView.tom2.empty, JSON.stringify([inView.tom, inView.tom2]));
+  const pz = await mount({ ...FREE_CONFIG, areas: [] }, '/fake-free.json');
+  const zero = await sectionState(pz);
+  await pz.close();
+  const pz2 = await mount({ type: 'custom:ha-device-dashboard', areas: [], designs: { main: MAIN }, special_tiles: [{ design: 'main' }] }, '/fake-free.json');
+  const zero2 = await sectionState(pz2);
+  await pz2.close();
+  check('…a card with no devices draws its free tiles instead of "No devices found", and says it when nothing free is listed',
+    zero.special === 4 && !zero.empty && zero.devTiles === 0 && zero2.special === 0 && zero2.empty, JSON.stringify([zero, zero2]));
+
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
   const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),
@@ -1441,6 +1594,8 @@ const srv = await serve(PORT, {
   '/fake.json': JSON.stringify(fleet),
   '/fake-is.json': JSON.stringify({ ...fleet, language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-pc.json': JSON.stringify(pcFleet()),
+  '/fake-free.json': JSON.stringify(freeFleet()),
+  '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   // The H&T's humidity sensor hidden in the registry: discovery leaves it out
   // of the device's entities, the registry still says whose it is.
   '/fake-hidden.json': JSON.stringify({ ...fleet, entities: { ...fleet.entities,
