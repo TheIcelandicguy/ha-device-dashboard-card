@@ -716,7 +716,7 @@ function e(e,t,i,n){var s,o=arguments.length,r=o<3?t:null===n?n=Object.getOwnPro
           <p class="useon-why">${jo}</p>
           <button type="button" class="primary useon-publish" ?disabled=${this._busy}
             @click=${()=>{this._publishFromUseOn()}}>Publish</button>
-        </div>`;const i=this._cfg??{},n=function(e){const t=e?.views;if(Array.isArray(t)&&t.length)return t.some(e=>Ot(e)&&!0===e.show_special)?void 0:"This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view's YAML)."}(i);return W`
+        </div>`;const i=this._cfg??{},n=function(e){const t=e?.views;if(Array.isArray(t)&&t.length)return t.some(e=>Ot(e)&&!0===e.show_special)?void 0:"This card has views. Special tiles shows only in a view that turns it on (Views tab, Show Special tiles section)."}(i);return W`
         <div class="useon special" id="dz-special" role="group" aria-label=${Io}>
           <label class="check">
             <input type="checkbox" id="dz-special-box" .checked=${wi(i,t)}

@@ -123,6 +123,17 @@ change, same config and viewport.
 | ![Before: the Design row shows Yfirlit with an unknown-key error under it](images/editor/unreleased-special-tiles-design-row-before.png) | ![After: Yfirlit marked as a free tile, with a line saying device tiles skip it](images/editor/unreleased-special-tiles-design-row-after.png) |
 | ![Before: Conflicts lists the design's error and an unknown special_tiles key](images/editor/unreleased-special-tiles-conflicts-before.png) | ![After: Conflicts lists a non-free and a missing special tile, and a card pick of a free design](images/editor/unreleased-special-tiles-conflicts-after.png) |
 
+## Unreleased — Views tab: Show Special tiles section
+
+From `npm run check:designer -- --views-only --views-shot <png>`: the view card
+*Allt* of a card with one special tile, expanded, at 1280 px wide. The new
+switch sits under Show Favourites section. It is drawn only when the card has
+special tiles, or the view already sets `show_special`.
+
+| Before | After |
+|---|---|
+| ![Before: the view card has Show Favourites section and Group by room](images/editor/unreleased-view-show-special-before.png) | ![After: Show Special tiles section between Show Favourites section and Group by room](images/editor/unreleased-view-show-special-after.png) |
+
 ## Unreleased — the tile designer: one sensor with its name
 
 From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new
