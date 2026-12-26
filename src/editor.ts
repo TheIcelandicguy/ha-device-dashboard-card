@@ -5258,6 +5258,13 @@ export class HADeviceDashboardEditor extends LitElement {
                 @change=${(e: Event) => setViewField('show_favourites', (e.target as HTMLInputElement).checked ? true : undefined)}>
                 <span class="sw-t"></span><span class="sw-b"></span></label>
             </div>
+            ${this._config.special_tiles?.length || v.show_special !== undefined ? html`
+            <div class="tog-row" style="border:none;padding:4px 0 0">
+              <div class="tog-lbl">Show Special tiles section</div>
+              <label class="sw"><input type="checkbox" .checked=${v.show_special === true}
+                @change=${(e: Event) => setViewField('show_special', (e.target as HTMLInputElement).checked ? true : undefined)}>
+                <span class="sw-t"></span><span class="sw-b"></span></label>
+            </div>` : nothing}
             <div class="tog-row" style="border:none;padding:4px 0 0">
               <div class="tog-lbl">Group by room</div>
               <label class="sw"><input type="checkbox" .checked=${v.show_rooms !== false}

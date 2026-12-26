@@ -525,7 +525,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `header_cards` / `footer_cards` / `area_cards`, `extra_card_style`,
   `area_card_placement`, `delegate_controls`, `energy_period`, `devices`,
   `show_rooms`, `show_header`, `show_collapse_all`, `special_tiles` /
-  `special_tiles_title` and a view's `show_special`.
+  `special_tiles_title` and a view's `show_special` (the Views tab's "Show
+  Special tiles section" switch on a view card, drawn when the card has
+  `special_tiles` or the view already sets the key).
+- `npm run check:designer -- --views-only` runs only that switch's checks (under
+  Show Favourites section and off, on writes `show_special: true`, off removes
+  the key, absent with no special tiles unless the view sets it);
+  `--views-shot <png>` saves the view card.
 - The `docs/tools/*.html` designers inline their own copy of `card-reference.json`
   and are hand-synced.
 
