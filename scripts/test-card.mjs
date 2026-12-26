@@ -6588,16 +6588,16 @@ try {
     ok('…nor written: no error', (() => { bm.writeLayoutView(broken, false); return true; })());
     ok('no storage at all: on', bm.readLayoutView(undefined) === true);
 
-    // readSensorName / writeSensorName: "Add with name", remembered off by default
+    // readSensorName / writeSensorName: "Add with name", on unless remembered off
     const sn = mem();
-    ok('Add with name, nothing remembered: off', bm.readSensorName(sn) === false);
+    ok('Add with name, nothing remembered: on', bm.readSensorName(sn) === true);
     bm.writeSensorName(sn, true);
     ok('…ticked: remembered on, under its own key', bm.readSensorName(sn) === true && sn.m.get(bm.SENSOR_NAME_KEY) === '1' && bm.SENSOR_NAME_KEY !== bm.LAYOUT_VIEW_KEY);
     bm.writeSensorName(sn, false);
     ok('…unticked: remembered off', bm.readSensorName(sn) === false && sn.m.get(bm.SENSOR_NAME_KEY) === '0');
-    ok('…a storage that cannot be read: off, and no error', bm.readSensorName(broken) === false);
+    ok('…a storage that cannot be read: on, and no error', bm.readSensorName(broken) === true);
     ok('…nor written: no error', (() => { bm.writeSensorName(broken, true); return true; })());
-    ok('…no storage at all: off', bm.readSensorName(undefined) === false);
+    ok('…no storage at all: on', bm.readSensorName(undefined) === true);
   }
 
   console.log('\ncanvas-model — a design whose root is a canvas: cells, free places, place and move');

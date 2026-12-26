@@ -398,8 +398,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   server's, Save, Update published copy and Use on with `false`, and a reopen;
   and a refused Save of the untouched design leaving it as it was (no key, not
   unsaved, Undo off). Then "Add with name": on "Add several…"'s line (wrapping
-  under it in Parts' column), unticked with nothing remembered, alone with one
-  sensor, ticked by Tab and Space; ticked, a tap adding exactly the row (JSON
+  under it in Parts' column), ticked with nothing remembered (every other
+  section mounts with it remembered off), alone with one sensor, unticked and
+  ticked by Space, reached by Tab; ticked, a tap adding exactly the row (JSON
   compared; the row selected, "CPU load added to the tile", `own_only` and the
   tied line in the same step, one Ctrl+Z removing it), a drag onto the first line
   ("Memory use added to Row"), a chosen slot, "Add several…" unchanged; kept
@@ -781,8 +782,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
   `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`; and
   Parts' "Add with name" box, `readSensorName` / `writeSensorName`
-  (`SENSOR_NAME_KEY`; nothing remembered, or a storage that cannot be read, is
-  off).
+  (`SENSOR_NAME_KEY`; on unless remembered off — nothing remembered, or a
+  storage that cannot be read, is on).
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no
@@ -1644,7 +1645,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   with name** checkbox (`#dz-sensor-name`, `label.sensor-name`) on the line of
   "Add several…" (`.sensors-tools`, which wraps: in Parts' 168 px column the box
   sits under the full-width button, on a phone beside it), alone when there is
-  one sensor. Off by default, remembered per browser like Show layout
+  one sensor. Ticked unless this browser remembers it off, like Show layout
   (`readSensorName` / `writeSensorName`, `SENSOR_NAME_KEY`); the workbench holds
   it (`_withName`), so a reopen and a resize across 700 px keep it. Off, nothing
   changes: a tap or drag adds `{ type: 'value', entity }`. On, Parts' items are

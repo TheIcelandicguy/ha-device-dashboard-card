@@ -101,8 +101,8 @@ lists still starts a new workbench, so a pick does not carry over there.
 
 In the tile designer, Parts' **This device's sensors** has an **Add with name**
 checkbox on the line of **Add several…** (alone when the device has one sensor).
-Unticked, as it starts, nothing changes: a sensor adds its reading alone.
-Ticked, a sensor tapped, dragged or added at a layout slot comes as one Row of a
+It starts ticked, and this browser remembers the choice. Unticked, a sensor
+adds its reading alone. Ticked, a sensor tapped, dragged or added at a layout slot comes as one Row of a
 Label with its name and the reading — the row Add several… makes for each
 sensor — wherever a single part goes, a Per channel block and a container on a
 canvas included. Onto a canvas itself it is the two parts Add several… places

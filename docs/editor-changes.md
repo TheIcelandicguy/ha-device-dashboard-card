@@ -134,7 +134,9 @@ the change, same viewport and same steps.
 
 **What to look at:**
 
-- **The line under the hint.** After: an **Add with name** checkbox, unticked.
+- **The line under the hint.** After: an **Add with name** checkbox, unticked
+  in these pictures; it has since been made to start ticked, unless the browser
+  remembers it off.
   In Parts' 168 px column it sits under **Add several…**, which keeps its full
   width and its place; the list starts one line lower. On the phone it shares
   the button's line, at the right, 40 px high.
