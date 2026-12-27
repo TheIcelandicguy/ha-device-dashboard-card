@@ -1359,8 +1359,9 @@ slider's `max` is untouched. `expandFree` reads such a part through
 `dz-info-warn` (above zero) or `dz-info-clear` (zero), coloured with the glance
 view's amber and teal (`--hdd-glance-warn` / `--hdd-glance-clear`, same
 fallbacks). The card passes `houseInfo` (`src/house-info.ts`) over its devices
-after the card-wide filters — before `show_offline`, so offline devices count —
-and Needs attention's and the Lights chip's options; every number is
+as the header and Needs attention get them (after the card-wide filters,
+`show_offline` included; the `offline` item alone also counts the offline
+devices that setting hides) and Needs attention's and the Lights chip's options; every number is
 `lightCounts`, the Needs attention pipeline, `isOnline`, `batteryLevel`,
 `environmentAlarms`, `hasUpdate` or `devicePower` (helpers.ts, which `_getPower`
 now calls), worked out once per `states` object. There is no `energy_today`:

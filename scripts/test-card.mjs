@@ -2246,6 +2246,15 @@ try {
       hi.houseInfo('updates', { ...input, states: { ...states, 'update.uti_relay_firmware': { state: 'off' } } }).value,
     ], [1, 0]);
 
+    // A card that hides offline devices (show_offline: false): `devices` is what it
+    // shows, `all` the fleet with the hidden ones. Only `offline` reads `all`.
+    const hid = { ...input, devices: devs.filter(d => d.device_id !== 'dead'), all: devs };
+    eq('hidden offline devices: offline still counts and names them, in their room too; attention and devices are of what the card shows',
+      [hi.houseInfo('offline', hid).value, hi.houseInfo('offline', hid, { show: 'list' }).text, hi.houseInfo('offline', hid, { area: 'bílskúr' }).value,
+        hi.houseInfo('offline', hid, { area: 'Stofa' }).value, hi.houseInfo('attention', hid).value, hi.houseInfo('devices', hid).value],
+      [1, 'Bílskúr relay', 1, 0, 3, 10]);
+    eq('…and attention is then the glance summary\'s count over the shown devices',
+      hi.houseInfo('attention', hid).value, gl.glanceSummary(hid.devices, states, { attention: hid.attention }).count);
     console.log('\nhouse info — lists, rooms and none');
     eq('a list is the names joined, the count still the value', n('lights_on', { show: 'list' }),
       { text: 'Loftljós, Lampi, Eldhúsljós', value: 3, available: true });

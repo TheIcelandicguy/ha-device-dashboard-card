@@ -1947,8 +1947,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   The entities join `shouldUpdate` as `freeEntities`. `_special()` also says
   whether a valid one has a house info part (`info`) and whether one is `clock`
   or `date` (`clock`): `_renderSpecialSection` then passes `_renderFreeTile` an
-  `info` reader over one `_houseInfoInput()` per render (the device cache after
-  `applyCardFilter`, before `show_offline`; the attention and light options;
+  `info` reader over one `_houseInfoInput()` per render (`_getDevices()`, the
+  devices the header and Needs attention get, as `devices`, and the same fleet
+  before `show_offline` as `all`, which only the `offline` item reads; the
+  attention and light options;
   `hass.config.version`, `hass.language`, `t('design.none')`), `shouldUpdate`
   passes `freeInfo` while the section shows, and `_syncClock` (in `updated()`
   and on connect) keeps one timer to the next minute and then a minute interval

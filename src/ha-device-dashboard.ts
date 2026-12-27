@@ -3999,16 +3999,18 @@ export class HADeviceDashboard extends LitElement {
   }
 
   /** What a house info part reads (`houseInfo`), built once per render of the
-   *  section: the card's devices after the card-wide filters (before
-   *  `show_offline`, so offline devices are counted), Needs attention's and the
-   *  Lights chip's options, and the time now. */
+   *  section: the card's devices as the header and Needs attention get them
+   *  (after `show_offline`), the same fleet with the hidden offline devices for
+   *  the `offline` item, Needs attention's and the Lights chip's options, and
+   *  the time now. */
   private _houseInfoInput(): HouseInfoInput {
-    this._getDevices();
+    const devices = this._getDevices();
     const hass = this.hass as unknown as { states: HouseInfoInput['states']; language?: string;
       config?: { version?: string }; locale?: { time_format?: string } };
     const tf = hass.locale?.time_format;
     return {
-      devices: this._cachedDevices ?? [],
+      devices,
+      all: this._cachedDevices ?? devices,
       states: hass.states,
       attention: { batteryBelow: this._config.attention_battery, includeBeta: this._config.include_beta_updates },
       muted: this._config.attention_muted_integrations,

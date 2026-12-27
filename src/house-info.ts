@@ -42,8 +42,14 @@ type StateLike = { state?: string; attributes?: Record<string, unknown> };
 export type InfoStates = Readonly<Record<string, StateLike | undefined>>;
 
 export interface HouseInfoInput {
-  /** The card's devices: its fleet after the card-wide filters. */
+  /** The card's devices: what the card shows, after the card-wide filters
+   *  (`show_offline` included), so every item but `offline` agrees with the
+   *  header and Needs attention. */
   devices: readonly HADevice[];
+  /** The same fleet with the offline devices `show_offline: false` hides. Only
+   *  `offline` reads it, or that item would always be 0 on such a card. Absent:
+   *  `devices`. */
+  all?: readonly HADevice[];
   states: InfoStates;
   /** `attention_battery` and `include_beta_updates`, as Needs attention reads them. */
   attention?: AttentionOptions;
@@ -133,9 +139,13 @@ function lights(input: HouseInfoInput, area: string | undefined): Tally {
   return { count: r.on, names: r.onNames };
 }
 
+/** The devices an item is counted over: `all` for `offline`, else `devices`. */
+const fleetFor = (key: InfoKey, input: HouseInfoInput): readonly HADevice[] =>
+  key === 'offline' ? input.all ?? input.devices : input.devices;
+
 function compute(key: InfoKey, input: HouseInfoInput, area: string | undefined): Answer {
   const { states } = input;
-  const ds = inArea(input.devices, area);
+  const ds = inArea(fleetFor(key, input), area);
   switch (key) {
     case 'lights_on': return lights(input, area);
     case 'switches_on': {
@@ -208,8 +218,9 @@ function optionsKey(i: HouseInfoInput): string {
 function answer(key: InfoKey, input: HouseInfoInput, area: string | undefined): Answer {
   let byDevices = memo.get(input.states);
   if (!byDevices) memo.set(input.states, byDevices = new WeakMap());
-  let m = byDevices.get(input.devices);
-  if (!m) byDevices.set(input.devices, m = new Map());
+  const fleet = fleetFor(key, input);
+  let m = byDevices.get(fleet);
+  if (!m) byDevices.set(fleet, m = new Map());
   const k = `${key}\u0000${area ?? '\u0001'}\u0000${optionsKey(input)}`;
   if (m.has(k)) return m.get(k)!;
   const a = compute(key, input, area);
