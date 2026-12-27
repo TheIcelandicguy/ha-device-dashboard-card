@@ -73,6 +73,11 @@ export interface UpdatePolicyInput {
    *  card does not discover. Scanned like a device's entities: a `sensor.*`
    *  waits out the window, anything else renders at once. */
   freeEntities?: Iterable<string>;
+  /** True while a shown free tile has a house info part (`info`): such a part
+   *  can read any entity (people at home, every device), so any state push
+   *  counts as a sensor change and waits out the window. It never renders at
+   *  once on its own. */
+  freeInfo?: boolean;
   now: number;
   lastSensorRender: number;
   throttleMs?: number;
@@ -125,6 +130,9 @@ export function computeUpdateReason(i: UpdatePolicyInput): UpdateDecision {
       }
     }
   }
+
+  // House info reads the whole house: a new states object is a change.
+  if (!sensorChanged && i.freeInfo === true && i.oldStates !== i.newStates) sensorChanged = true;
 
   if (!sensorChanged) {
     return { render: false, reason: 'none', stampSensorRender: false, scheduleIn: null };

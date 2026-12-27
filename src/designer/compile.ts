@@ -143,6 +143,26 @@ export function namedEntities(raw: unknown): string[] {
   return out;
 }
 
+/** Every string `info` (a house info item) in the tree, once each, in tree
+ *  order; bounded as `namedEntities`. The card reads it to know whether its
+ *  free tiles need any state push (and a clock) to stay current. */
+export function namedInfo(raw: unknown): string[] {
+  const out: string[] = [];
+  const root = typeof raw === 'object' && raw !== null ? (raw as { root?: unknown }).root : undefined;
+  const stack: unknown[] = [root];
+  let seen = 0;
+  while (stack.length && seen < MAX_DESIGN_NODES) {
+    const n = stack.pop();
+    if (typeof n !== 'object' || n === null || Array.isArray(n)) continue;
+    seen++;
+    const k = (n as { info?: unknown }).info;
+    if (typeof k === 'string' && !out.includes(k)) out.push(k);
+    const kids = (n as { children?: unknown }).children;
+    if (Array.isArray(kids)) for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+  }
+  return out;
+}
+
 /** `own_only` off a design that failed validation, as `readableAppliesTo`. */
 function readableOwnOnly(raw: unknown, errors: DesignError[]): { ownEntities?: string[] } {
   if (errors.length >= MAX_DESIGN_ERRORS || typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};

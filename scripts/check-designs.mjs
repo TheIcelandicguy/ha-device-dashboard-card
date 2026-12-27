@@ -50,6 +50,11 @@
  * channel box with equal repeats, an invalid canvas's error tile, and at three
  * tile widths square cells and parts filling their boxes; then taps, a slider
  * drag, the detail sheet and an inert card on canvas tiles.
+ * Then house info on a free tile (`info`): the numbers and a list drawn, a
+ * room's devices, the alert tones and their colours, an unknown item's error
+ * tile, a light going off and a person coming home redrawn (the second inside
+ * the 2 s window), the none word in Icelandic, and a clock redrawn by the
+ * minute tick with the page's clock moved to just before the minute turns.
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -210,6 +215,18 @@ function freeFleet() {
   return f;
 }
 
+/** The free fleet, two people and Home Assistant's version: what house info
+ *  reads beyond the card's devices. */
+function infoFleet() {
+  const f = freeFleet();
+  for (const [id, name, state] of [['person.anna', 'Anna', 'home'], ['person.bjarni', 'Bjarni', 'not_home']]) {
+    f.states[id] = { ...st(state, { friendly_name: name }), entity_id: id };
+    f.entities[id] = { entity_id: id, platform: 'person' };
+  }
+  f.config = { ...f.config, version: '2026.12.3' };
+  return f;
+}
+
 /** One state push: a relay flips, a light dims, a cover moves, a sensor ticks. */
 const PUSH = {
   'switch.eldhus_relay_switch_0': { state: 'off' },
@@ -310,7 +327,8 @@ const INIT = `(() => {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const FIXED = Date.parse('2026-12-20T12:00:00Z'); const t0 = performance.now();
   const RealDate = Date;
-  const now = () => FIXED + Math.floor(performance.now() - t0);
+  // __clockShift (ms, 0 unless a check sets it first) moves this page's clock.
+  const now = () => FIXED + Math.floor(performance.now() - t0) + (globalThis.__clockShift || 0);
   class FakeDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } }
   globalThis.Date = FakeDate;
   try { localStorage.clear(); } catch {}
@@ -1571,6 +1589,91 @@ async function runOn(b, port) {
   check('…a card with no devices draws its free tiles instead of "No devices found", and says it when nothing free is listed',
     zero.special === 4 && !zero.empty && zero.devTiles === 0 && zero2.special === 0 && zero2.empty, JSON.stringify([zero, zero2]));
 
+  // ── House info: facts about the house on a free tile ──
+  // `info` parts read what the card works out: lights on, switches, devices in a
+  // room, offline, power, people at home, the version, the clock.
+  const INFO_ROWS = { name: 'Hús', free: true, root: { type: 'column', style: { gap: 4 }, children: [
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Ljós' }, { type: 'value', info: 'lights_on', alert: true }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Rofar' }, { type: 'value', info: 'switches_on', show: 'list', max: 2 }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Stofa' }, { type: 'value', info: 'devices', area: 'stofa', unit: 'tæki' }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Ótengd' }, { type: 'value', info: 'offline', alert: true }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Afl' }, { type: 'value', info: 'power_now' }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', info: 'people_home', show: 'list' }, { type: 'value', info: 'ha_version' }] },
+    { type: 'row', style: { gap: 8 }, children: [{ type: 'badge', text: 'Lásar' }, { type: 'value', info: 'locks_unlocked', show: 'list' }] },
+  ] } };
+  const INFO_BAD = { free: true, root: { type: 'row', children: [{ type: 'value', info: 'ljos_kveikt' }] } };
+  const INFO_CONFIG = { type: 'custom:ha-device-dashboard', designs: { hus: INFO_ROWS, villa: INFO_BAD }, special_tiles: [{ design: 'hus' }, { design: 'villa' }] };
+  const ph = await mount(INFO_CONFIG, '/fake-info.json');
+  await againstBaseline(ph, 'house-info');
+  const readInfo = (pp) => J(pp, `(() => { const t = window.__card.shadowRoot.querySelectorAll('.special-grid > .tile');
+    const at = (path) => { const el = t[0]?.querySelector('[data-p="' + path + '"]'); return el ? { text: el.textContent.trim(), cls: el.className } : null; };
+    return { lights: at('root.children.0.children.1'), switches: at('root.children.1.children.1'), stofa: at('root.children.2.children.1'),
+      offline: at('root.children.3.children.1'), power: at('root.children.4.children.1'), people: at('root.children.5.children.0'),
+      version: at('root.children.5.children.1'), locks: at('root.children.6.children.1'),
+      error: t[1]?.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      timer: window.__card._clockTimeout != null || window.__card._clockInterval != null }; })()`);
+  const hi0 = await readInfo(ph);
+  check('House info: lights on, a list of switches cut at 2 with +1, the devices in Stofa (any case) with a unit, offline, power, people at home, the version, an empty list',
+    hi0.lights?.text === '1' && hi0.switches?.text === 'Eldhús relay, Herbergi 2PM Lampi +1' && hi0.stofa?.text === '4 tæki'
+    && hi0.offline?.text === '0' && hi0.power?.text === '125.6 W' && hi0.people?.text === 'Anna' && hi0.version?.text === '2026.12.3'
+    && hi0.locks?.text === 'None', JSON.stringify(hi0));
+  check('…alert: amber (dz-info-warn) at 1 light, teal (dz-info-clear) at 0 offline; no tone without alert',
+    /\bdz-info-warn\b/.test(hi0.lights?.cls ?? '') && /\bdz-info-clear\b/.test(hi0.offline?.cls ?? '')
+    && !/dz-info/.test(hi0.switches?.cls ?? '') && !/dz-info/.test(hi0.power?.cls ?? ''), JSON.stringify([hi0.lights?.cls, hi0.offline?.cls, hi0.switches?.cls]));
+  check('…an unknown item is the error tile, naming it', /villa/.test(hi0.error ?? '') && /root\.children\[0\]\.info/.test(hi0.error ?? '') && /ljos_kveikt/.test(hi0.error ?? ''), hi0.error);
+  check('…a card whose free tiles show no clock or date has no minute timer', hi0.timer === false, String(hi0.timer));
+  const amber = await J(ph, `(() => { const el = window.__card.shadowRoot.querySelector('.special-grid > .tile [data-p="root.children.0.children.1"]');
+    const el2 = window.__card.shadowRoot.querySelector('.special-grid > .tile [data-p="root.children.3.children.1"]');
+    return [getComputedStyle(el).color, getComputedStyle(el2).color]; })()`);
+  check('…drawn in the glance view\'s fixed amber and teal', amber[0] === 'rgb(245, 166, 35)' && amber[1] === 'rgb(56, 217, 192)', JSON.stringify(amber));
+  // A light going off is a device's change: the count follows within the window.
+  await ph.evaluate(`window.__push({ 'light.herbergi_dimmer_light_0': { state: 'off' } })`);
+  const hi1 = await readInfo(ph);
+  check('…a push turning the light off redraws the count (0) and its tone (dz-info-clear)', hi1.lights?.text === '0' && /\bdz-info-clear\b/.test(hi1.lights?.cls ?? ''), JSON.stringify(hi1.lights));
+  // A person on no device and named by no part: house info reads it, so the push
+  // counts as a sensor change and shows after the 2 s window, not before.
+  await sleep(2200);
+  const personNow = (who, state) => `(async () => { const s = { ...window.__hass.states }; s['${who}'] = { ...s['${who}'], state: '${state}' };
+    window.__hass = { ...window.__hass, states: s }; window.__card.hass = window.__hass; await new Promise(r => setTimeout(r, 200)); await window.__card.updateComplete; return 1; })()`;
+  await ph.evaluate(personNow('person.bjarni', 'home'));
+  const ppl1 = (await readInfo(ph)).people?.text;
+  await ph.evaluate(personNow('person.anna', 'not_home'));
+  const ppl2 = (await readInfo(ph)).people?.text;
+  await sleep(2400);
+  await ph.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const ppl3 = (await readInfo(ph)).people?.text;
+  check('…a person coming home redraws the list; a second change within 2 s waits for the window, then shows',
+    ppl1 === 'Anna, Bjarni' && ppl2 === 'Anna, Bjarni' && ppl3 === 'Bjarni', JSON.stringify([ppl1, ppl2, ppl3]));
+  await ph.close();
+  const phi = await mount(INFO_CONFIG, '/fake-info-is.json');
+  const isNone = (await readInfo(phi)).locks?.text;
+  await phi.close();
+  check('…in Icelandic an empty list reads Ekkert', isNone === 'Ekkert', isNone);
+
+  // The clock: the page's clock set to just before a minute turns over; the
+  // card's minute tick redraws it, and the timer goes with the card.
+  const INFO_CLOCK = { name: 'Klukka', free: true, root: { type: 'column', children: [{ type: 'value', info: 'clock' }, { type: 'badge', info: 'date' }] } };
+  const pc = await b.page();
+  await pc.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
+  await pc.S('Page.addScriptToEvaluateOnNewDocument', { source: 'globalThis.__clockShift = 50000;' });
+  await pc.S('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1400, deviceScaleFactor: 1, mobile: false });
+  await pc.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=branch` });
+  await sleep(800);
+  await pc.evaluate(MOUNT('/fake-info.json', { type: 'custom:ha-device-dashboard', designs: { klukka: INFO_CLOCK }, special_tiles: [{ design: 'klukka' }] }));
+  const readClock = `(() => { const t = window.__card.shadowRoot.querySelector('.special-grid > .tile');
+    const fmt = (o) => new Intl.DateTimeFormat('en', o).format(new Date(Date.now()));
+    return { clock: t?.querySelector('[data-p="root.children.0"]')?.textContent.trim(), date: t?.querySelector('[data-p="root.children.1"]')?.textContent.trim(),
+      want: fmt({ hour: '2-digit', minute: '2-digit' }), wantDate: fmt({ weekday: 'long', day: 'numeric', month: 'long' }),
+      second: new Date(Date.now()).getUTCSeconds(), timer: window.__card._clockTimeout != null || window.__card._clockInterval != null }; })()`;
+  const c0 = await J(pc, readClock);
+  await sleep(Math.max(0, (61 - c0.second) * 1000) + 800);
+  const c1 = await J(pc, readClock);
+  const gone = await J(pc, `(() => { const c = window.__card; c.remove(); return c._clockTimeout != null || c._clockInterval != null; })()`);
+  await pc.close();
+  check('…a clock and a date in the language; the minute tick redraws the clock when the minute turns over, with no state push',
+    c0.clock === c0.want && c0.date === c0.wantDate && c0.second >= 50 && c1.clock === c1.want && c1.clock !== c0.clock && c0.timer, JSON.stringify([c0, c1]));
+  check('…the minute timer stops when the card leaves the page', gone === false, String(gone));
+
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
   const is = await J(p3, `({ pm1: window.__tile('Eldhús relay').textContent.replace(/\\s+/g, ' '),
@@ -1596,6 +1699,8 @@ const srv = await serve(PORT, {
   '/fake-pc.json': JSON.stringify(pcFleet()),
   '/fake-free.json': JSON.stringify(freeFleet()),
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
+  '/fake-info.json': JSON.stringify(infoFleet()),
+  '/fake-info-is.json': JSON.stringify({ ...infoFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   // The H&T's humidity sensor hidden in the registry: discovery leaves it out
   // of the device's entities, the registry still says whose it is.
   '/fake-hidden.json': JSON.stringify({ ...fleet, entities: { ...fleet.entities,

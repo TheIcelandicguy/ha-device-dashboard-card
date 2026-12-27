@@ -5,6 +5,27 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### House info on a free tile
+
+A value or a Label on a free tile can show a fact about the house instead of an
+entity, with `info:` — lights on, switches on, covers and openings open, locks
+unlocked, smoke / water / gas alarms, the power the house draws, devices
+offline, the Needs attention count, low batteries and the lowest one, updates,
+the number of devices, people at home, Home Assistant's version, the clock and
+the date (`lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`). Each is counted as the rest of the
+dashboard counts it — the Lights chip's `light_labels` and `light_entities`,
+Needs attention's items, muting, `attention_battery` and `include_beta_updates`
+— over the card's devices after its card-wide filters. `area:` narrows a device
+item to one room (`''` for the devices with no room), `show: list` prints the
+names with `max` before "+N" (an empty list says None, in Icelandic Ekkert), and
+`alert: true` draws the number amber while it is not zero and teal at zero. The
+validator refuses `info` on a device design, on any other part, beside an
+`entity`, or unknown, and `area`, `show` and `alert` without it. The tile
+redraws within 2 s of any change, and a clock or a date each minute; a card
+whose free tiles show none of these draws and updates exactly as before. There
+is no energy-today item: today's energy needs a statistics fetch the card makes
+only for tiles.
+
 ### Special tiles: free tiles that belong to no device
 
 A design can now be a **free tile** (`free: true`): a tile of its own, not a

@@ -53,7 +53,10 @@
  * matches.
  *
  * A free design (`free: true`) has no device: `expandFree` expands it with no
- * roles, so only its fixed entities, own text and Labels draw. Every device rung
+ * roles, so only its fixed entities, house info parts (read through
+ * `opts.info`; `—` without it), own text and Labels draw. A house info part
+ * with `alert: true` carries `tone`, and its `max` (the list's length) is not
+ * copied. Every device rung
  * skips a free design (`skippedBeforeRoles`), valid or not.
  *
  * Pure: no DOM, no Lit. Never mutates the compiled design (`compiledFor` hands
@@ -75,6 +78,10 @@ export interface ExpandOptions {
   labels?: RoleLabels;
   /** The name an entity goes by under its device, for an accessible label. */
   entityName?: (entityId: string) => string | undefined;
+  /** A free design's house info part (`info`) as a reading: the card passes
+   *  `houseInfo` over its fleet. Without it such a part reads as unavailable
+   *  (`—`), as a missing entity does. */
+  info?: (node: DesignNode) => RoleReading;
 }
 
 export interface DrawNode {
@@ -109,6 +116,9 @@ export interface DrawNode {
   min?: number; max?: number;
   /** Accessible name of a toggle, slider or bar. */
   label?: string;
+  /** A house info part with `alert: true`: `warn` while its number is above
+   *  zero, `clear` at zero; absent when the reading has no number. */
+  tone?: 'warn' | 'clear';
   /** Node style with every matching `states` style applied over it. */
   style: DesignStyle;
 }
@@ -133,6 +143,7 @@ interface Ctx {
   designStates: DesignState[];
   labels: RoleLabels;
   entityName?: (entityId: string) => string | undefined;
+  info?: (node: DesignNode) => RoleReading;
   bound: number;
 }
 
@@ -238,6 +249,9 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
       style = merged ? Object.assign(style, s.style) : { ...style, ...s.style };
       merged = true;
     }
+  } else if (node.info !== undefined) {
+    // A house info item: worked out by the card, or unavailable without it.
+    reading = ctx.info ? ctx.info(node) : { text: '—', available: false };
   } else if (node.entity !== undefined) {
     entityId = node.entity;
     reading = readEntity(node.entity, ctx.states, ctx.labels);
@@ -270,7 +284,9 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (node.thickness !== undefined && node.type === 'slider') d.thickness = node.thickness;
   if (node.orientation !== undefined) d.orientation = node.orientation;
   if (node.min !== undefined) d.min = node.min;
-  if (node.max !== undefined) d.max = node.max;
+  // On a house info part `max` is the list's length, which the reading has used.
+  if (node.max !== undefined && node.info === undefined) d.max = node.max;
+  if (node.alert === true && reading?.available && reading.value !== undefined) d.tone = reading.value > 0 ? 'warn' : 'clear';
   if (LABELLED.has(node.type)) {
     const named = entityId !== undefined ? ctx.entityName?.(entityId) : undefined;
     d.label = named
@@ -327,7 +343,7 @@ export function expandFree(compiled: CompiledDesign, states: States, opts: Expan
   if (!design) return { root: null, bound: 0, tileStyle: EMPTY };
   const ctx: Ctx = {
     roles: NO_ROLES, states, designStates: [],
-    labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, bound: 0,
+    labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, info: opts.info, bound: 0,
   };
   const out: DrawNode[] = [];
   expandInto(design.root, ctx, out, undefined, 'root');
