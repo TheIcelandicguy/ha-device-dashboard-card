@@ -11,6 +11,40 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: House info on a free tile
+
+`npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
+and on a 412 × 915 phone (fake `hass`, invented names): a new free rows tile,
+*Hús* (the befores are *Stofa yfirlit* with a Label tapped in, the same
+`--free-shot` pictures from the bundle before the change). The settings picture
+has no before of its own, since nothing like it existed; the first before is
+repeated beside it. Its clock is the time the picture was taken.
+
+**What to look at:**
+
+- **Parts on a free tile.** Before: Show, then Add from a device. After: **House
+  info** between them — an *Add with name* box, then **House** (Lights on,
+  Switches on, Covers open, Doors / windows open, Locks unlocked, Alerts, Power
+  now, People home, Clock, Date) and **System** (Devices offline, Needs
+  attention, Low batteries, Lowest battery, Updates waiting, Devices, Home
+  Assistant version), each a part. Layout, Show and Add from a device are
+  unchanged.
+- **A house info tile and its settings.** Five items added with their names;
+  Devices offline is amber (one relay is unavailable) and Low batteries teal
+  (none), the colours of Highlight when not zero. The selected Lights on part,
+  set to List, draws the two lamps' names; Settings has **Shows**, **Room**,
+  **As**, **Names shown**, **Unit** and **Highlight when not zero** above Size
+  and the look. The numbers are the fake fleet's, on the workbench and in
+  Preview alike.
+- **On a phone.** The same group, its parts two to a line and 40 px tall, and
+  the box 40 px tall.
+
+| Before | After |
+|---|---|
+| ![Before: a free tile's Parts, Show then Add from a device](images/editor/unreleased-house-info-parts-before.png) | ![After: House info between Show and Add from a device, its House and System parts](images/editor/unreleased-house-info-parts-after.png) |
+| ![Before: a free tile's Parts, Show then Add from a device](images/editor/unreleased-house-info-parts-before.png) | ![After: a tile of house info items, Lights on selected as a list, with its settings](images/editor/unreleased-house-info-settings-after.png) |
+| ![Before: on a phone, Show then Add from a device](images/editor/unreleased-house-info-phone-before.png) | ![After: on a phone, House info's parts two to a line](images/editor/unreleased-house-info-phone-after.png) |
+
 ## Unreleased — the tile designer: Parts on a free tile
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800

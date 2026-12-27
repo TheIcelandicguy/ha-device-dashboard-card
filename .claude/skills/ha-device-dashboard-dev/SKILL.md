@@ -403,6 +403,15 @@ attention.ts like glance.ts, memo per `states`) over its devices after
 `applyCardFilter`. `_special()` reports `info` / `clock`; `computeUpdateReason`'s
 `freeInfo` makes any states push a throttled sensor change; `_syncClock` runs a
 minute timer only for a shown clock or date. No `energy_today` (no pure source).
+In the designer a free design's Parts has **House info** (House / System) before
+Add from a device, from `src/designer-ui/house-info-parts.ts` (pure: `INFO_NAMES`
+— a test fails on an `INFO_KEYS` item without a name or heading —, `INFO_GROUPS`,
+`infoItems`, `infoLabel`, the Settings patches). Each item adds `{ type: 'value',
+info }` (`alert: true` for the problem items), honouring Add with name (row, or
+the canvas pair via `named.part`). Settings `_infoBody`: Shows, Room, As, Names
+shown, Unit, Highlight. `benchConfigFree` keeps the user's card-wide filters and
+hides the device tiles with one view (`FREE_BENCH_VIEW`, pattern `(?!)`,
+`show_special: true`), so the workbench and Preview read the real fleet.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

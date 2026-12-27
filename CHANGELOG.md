@@ -26,6 +26,19 @@ whose free tiles show none of these draws and updates exactly as before. There
 is no energy-today item: today's energy needs a statistics fetch the card makes
 only for tiles.
 
+In the tile designer, a free tile's Parts has **House info** between Show and
+Add from a device: every item, under **House** and **System**, added by tap,
+drag, a layout slot or onto a canvas (4 × 1) like any part, with **Add with
+name** adding the item's name beside it. The items that mean something needs
+looking at — doors and windows open, locks unlocked, alerts, devices offline,
+Needs attention, low batteries, updates — come with Highlight on. Settings on
+such a part: **Shows** (the item), **Room** (Whole house, a room, No room),
+**As** (Number or List), **Names shown** and **Highlight when not zero**, each
+one undo step; the outline and the announcements name it by its item ("Lights
+on in Stofa value"). The workbench and Preview draw the real numbers: their
+cards now keep the dashboard's devices and card-wide filters for house info,
+while still showing only the one free tile.
+
 ### Special tiles: free tiles that belong to no device
 
 A design can now be a **free tile** (`free: true`): a tile of its own, not a

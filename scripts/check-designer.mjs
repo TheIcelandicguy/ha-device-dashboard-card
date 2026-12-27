@@ -59,7 +59,10 @@
  *                            1280×800, rows ({v} '') and canvas ({v} '-canvas'),
  *                            and on a phone ({v} '-phone'); and a published free
  *                            tile with Show on dashboard open ({v} '-place') and
- *                            its Preview cut to its box ({v} '-preview')
+ *                            its Preview cut to its box ({v} '-preview'); House
+ *                            info in Parts at 1280×800 ({v} '-info'), a tile of
+ *                            house info items with one selected ({v}
+ *                            '-info-settings') and on a phone ({v} '-info-phone')
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -873,8 +876,8 @@ async function freeTiles() {
     sensors: !!w.querySelector('.sensors, .sensors-several'), status: [...w.querySelectorAll('.tile-status')].map(p => p.textContent.trim()) }; })()`);
   check('the workbench on a free tile: no device picker but its line, Show layout kept',
     !wb.picker && wb.line === 'A free tile belongs to no device.' && wb.layout, JSON.stringify(wb));
-  check('…Parts: Row, Column, Grid, Space, Text and Label, then Add from a device (no device chosen yet); no device parts, no sensors, no "come next" line',
-    wb.parts.join() === 'row:Row,column:Column,grid:Grid,space:Space,text:Text,badge:Label' && wb.heads.join() === 'Layout,Show,Add from a device'
+  check('…Parts: Row, Column, Grid, Space, Text and Label, then House info, then Add from a device (no device chosen yet); no device parts, no sensors, no "come next" line',
+    wb.parts.filter(p => !p.startsWith('info:')).join() === 'row:Row,column:Column,grid:Grid,space:Space,text:Text,badge:Label' && wb.heads.join() === 'Layout,Show,House info,Add from a device'
     && wb.next === undefined && !wb.sensors, JSON.stringify(wb));
   check('…no line under the tile (no missing reading, no tied note, no layout note but the layout view\'s own)',
     wb.status.every(s => /^Layout view adds space/.test(s)), JSON.stringify(wb.status));
@@ -1115,7 +1118,7 @@ async function freeTiles() {
   const cv = await newPage('dist', freeCfg);
   await startFree(cv, 'Veggur', 'canvas');
   await click(cv, R, '.create'); await sleep(300); await cv.evaluate(settle);
-  const cparts = await cv.evaluate(`[...${WR}.querySelectorAll('.palette .part')].map(b => b.dataset.part)`);
+  const cparts = await cv.evaluate(`[...${WR}.querySelectorAll('.palette .part')].map(b => b.dataset.part).filter(p => !p.startsWith('info:'))`);
   check('a free canvas offers Row, Column, Grid, Text and Label (no Space)', cparts.join() === 'row,column,grid,text,badge', JSON.stringify(cparts));
   await cv.clickAt(await centre(cv, `${WR}.querySelector('.part[data-part="badge"]')`)); await cv.evaluate(settle);
   const ct = (await design(cv)).root.children.map(c => `${c.type}@${c.at.x},${c.at.y},${c.at.w},${c.at.h}`);
@@ -1161,6 +1164,7 @@ async function freeTiles() {
 
   await freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFree });
   await freeFromDevice({ stillFree });
+  await freeHouseInfo({ stillFree, benchCard, stored });
 
   if (FREE_SHOT) {
     const shotOf = (v) => FREE_SHOT.replace('{v}', v);
@@ -1203,6 +1207,41 @@ async function freeTiles() {
       await quiet(fc, 900);
       await fc.shot(shotOf('-phone'));
       await fc.close();
+      // House info: Parts at 1280 × 800 ('-info'), a tile of several items with
+      // one selected ('-info-settings'), and Parts on a phone ('-info-phone').
+      const hasInfo = async (pg) => pg.evaluate(`!!${WR}.querySelector('#dz-info-h')`);
+      const fi = await newPage('dist', freeCfg);
+      await startFree(fi, 'Hús', 'rows');
+      await click(fi, R, '.create'); await sleep(300); await fi.evaluate(settle);
+      if (await hasInfo(fi)) {
+        await fi.evaluate(`[...${WR}.querySelectorAll('.info-parts .part')].at(-1).scrollIntoView({ block: 'end' })`);
+        await quiet(fi, 790);
+        await fi.shot(shotOf('-info'));
+        await click(fi, WR, '#dz-info-name');
+        for (const k of ['lights_on', 'offline', 'low_battery', 'power_now', 'clock']) {
+          await click(fi, WR, '.outline [data-path="root"]');
+          await click(fi, WR, `.part[data-part="info:${k}"]`);
+        }
+        await click(fi, WR, '#dz-info-name');
+        await click(fi, WR, '.outline [data-path="root.children.1.children.1"]');
+        await setInput(fi, SET, '#dz-set-as', 'list', 'change');
+        await fi.evaluate(`${WR}.querySelector('hdd-dz-settings').scrollIntoView({ block: 'end' })`);
+        await sleep(300); await quiet(fi, 790);
+        await fi.shot(shotOf('-info-settings'));
+      }
+      await fi.close();
+      const fj = await newPage('dist', freeCfg, [412, 915]);
+      await fj.phone();
+      await startFree(fj, 'Hús');
+      await fj.touch.tap(await centre(fj, `${R}.querySelector('.create')`));
+      await sleep(300); await fj.evaluate(settle);
+      await chooseTab(fj, 'parts');
+      if (await hasInfo(fj)) {
+        await fj.evaluate(`${WR}.querySelector('#dz-info-h').scrollIntoView({ block: 'center' })`);
+        await quiet(fj, 900);
+        await fj.shot(shotOf('-info-phone'));
+      }
+      await fj.close();
     }
     // A published free tile with a reading and a switch: the edit bar with its
     // panel open ('-place'), and Preview cut to its own box ('-preview').
@@ -1267,6 +1306,271 @@ async function freeTiles() {
 
 /** A free tile's Add from a device: any device's readings and switches, by
  *  keyboard, mouse and touch; the cases a card's discovery would hide. */
+/** The house info items as Parts lists them, under House and System. */
+const INFO_HOUSE = ['lights_on:Lights on', 'switches_on:Switches on', 'covers_open:Covers open', 'openings_open:Doors / windows open', 'locks_unlocked:Locks unlocked',
+  'alerts:Alerts', 'power_now:Power now', 'people_home:People home', 'clock:Clock', 'date:Date'];
+const INFO_SYSTEM = ['offline:Devices offline', 'attention:Needs attention', 'low_battery:Low batteries', 'lowest_battery:Lowest battery',
+  'updates:Updates waiting', 'devices:Devices', 'ha_version:Home Assistant version'];
+
+async function freeHouseInfo({ stillFree, benchCard, stored }) {
+  section('free tiles: House info');
+  const PCARD1 = `${PR}.querySelector('.prev-host ha-device-dashboard')`;
+  const infoBits = (pg) => pg.evaluate(`(() => { const w = ${WR}; const h = w.querySelector('#dz-info-h');
+    const heads = [...w.querySelectorAll('.palette h4')].map(x => x.textContent.trim());
+    return { head: h?.textContent.trim() ?? null, heads, subs: [...w.querySelectorAll('.palette > h5')].map(x => x.textContent.trim()),
+      house: [...w.querySelectorAll('.info-parts[aria-labelledby="dz-info-house"] .part')].map(b => b.dataset.part.slice(5) + ':' + b.textContent.trim()),
+      system: [...w.querySelectorAll('.info-parts[aria-labelledby="dz-info-system"] .part')].map(b => b.dataset.part.slice(5) + ':' + b.textContent.trim()),
+      box: w.querySelector('#dz-info-name')?.closest('label')?.textContent.trim() ?? null }; })()`);
+  /** The text a part draws on a card's free tile, by its design path, and its classes. */
+  const drawn = (pg, card, path) => pg.evaluate(`(() => { const el = ${card}?.shadowRoot?.querySelector('.tile--free [data-p="${path}"]');
+    return el ? { text: el.textContent.replace(/\\s+/g, ' ').trim(), warn: el.classList.contains('dz-info-warn'), clear: el.classList.contains('dz-info-clear') } : null; })()`);
+  const said = (pg) => text(pg, WR, '.refusal');
+  const atTile = (pg) => click(pg, WR, '.outline [data-path="root"]');
+  const tapPart = async (pg, id) => { await pg.clickAt(await centre(pg, `${WR}.querySelector('.part[data-part="${id}"]')`)); await pg.evaluate(settle); };
+  const setState = async (pg, id, state) => {
+    await pg.evaluate(`(() => { const h = window.__hass; const n = { ...h, states: { ...h.states, ${JSON.stringify(id)}: { ...h.states[${JSON.stringify(id)}], state: ${JSON.stringify(state)} } } };
+      window.__hass = n; ${D}.hass = n; return 1; })()`);
+    // A house info tile takes a push as a sensor change: drawn within the card's 2 s window.
+    await sleep(2400); await pg.evaluate(settle);
+  };
+  /** One change in Settings is one undo step: Undo gives `before`, Redo `after` again. */
+  const oneStep = async (pg, before, label) => {
+    const after = JSON.stringify(await design(pg));
+    await click(pg, R, '.undo');
+    const undone = JSON.stringify(await design(pg));
+    await click(pg, R, '.redo');
+    const redone = JSON.stringify(await design(pg));
+    check(`…${label}: one undo step`, undone === before && redone === after && after !== before, JSON.stringify({ before, undone, after }));
+  };
+  const select = (pg, sel, value) => setInput(pg, SET, sel, value, 'change');
+  const now = async (pg) => JSON.stringify(await design(pg));
+
+  // ── a device design has no House info ──
+  const dv = await newPage('dist', CONFIG);
+  await openDesigner(dv);
+  await click(dv, R, '.new-design');
+  await setInput(dv, R, '#dz-new-name', 'Eldhús rofi');
+  await click(dv, R, '.pill[data-kind="relay"]');
+  await click(dv, R, '.create'); await sleep(300); await dv.evaluate(settle);
+  const dvb = await infoBits(dv);
+  check('a device design: no House info, no house info part, no box', dvb.head === null && !dvb.heads.includes('House info') && !dvb.house.length && !dvb.system.length && dvb.box === null, JSON.stringify(dvb));
+  await dv.close();
+
+  // ── a free rows design ──
+  const a = await newPage('dist', freeCfg);
+  await startFree(a, 'Hús', 'rows');
+  await click(a, R, '.create'); await sleep(300); await a.evaluate(settle);
+  const ib = await infoBits(a);
+  check('a free design: House info after Show and before Add from a device, its House and System headings and the Add with name box',
+    ib.head === 'House info' && ib.heads.join() === 'Layout,Show,House info,Add from a device' && ib.subs.join() === 'House,System' && ib.box === 'Add with name', JSON.stringify(ib));
+  check('…every item listed, by its name, under its heading', ib.house.join() === INFO_HOUSE.join() && ib.system.join() === INFO_SYSTEM.join(), JSON.stringify(ib));
+  // A tap: the part.
+  await atTile(a);
+  await tapPart(a, 'info:lights_on');
+  let d = await design(a);
+  check('a tap on Lights on adds { type: value, info: lights_on } at the end of the tile', JSON.stringify(d.root.children.at(-1)) === JSON.stringify({ type: 'value', info: 'lights_on' }), JSON.stringify(d.root.children));
+  check('…said "Lights on value added to the tile"', (await said(a)) === 'Lights on value added to the tile', await said(a));
+  await stillFree(a, 'a house info part');
+  const LP = `root.children.${d.root.children.length - 1}`;
+  const l0 = await drawn(a, BCARD, LP);
+  check('…the workbench tile draws the fleet\'s real count: 2 lights on (the two dimmers), not 0', l0?.text === '2', JSON.stringify(l0));
+  const bc = await benchCard(a);
+  check('…still exactly one tile on the workbench card, special:0, no notice, no "No devices found."',
+    bc && bc.tiles === 1 && bc.free === 1 && bc.ids.join() === 'special:0' && bc.notices === 0 && !bc.empty, JSON.stringify(bc));
+  const tabs = await a.evaluate(`(() => { const sr = ${BCARD}.shadowRoot; return { tabs: sr.querySelectorAll('.view-tab').length, empty: !!sr.querySelector('.empty') }; })()`);
+  check('…no view tabs and no empty-view line on it', tabs.tabs === 0 && !tabs.empty, JSON.stringify(tabs));
+  await setState(a, 'light.herbergi_dimmer_light_0', 'off');
+  const l1 = await drawn(a, BCARD, LP);
+  await setState(a, 'light.herbergi_dimmer_light_0', 'on');
+  const l2 = await drawn(a, BCARD, LP);
+  check('…a light turned off reads 1, turned on again 2 (state pushes)', l1?.text === '1' && l2?.text === '2', JSON.stringify({ l1, l2 }));
+  // An item read as a problem.
+  await atTile(a);
+  await tapPart(a, 'info:offline');
+  d = await design(a);
+  const OP = `root.children.${d.root.children.length - 1}`;
+  const o0 = await drawn(a, BCARD, OP);
+  check('Devices offline is added with alert: true, and draws amber (the garage relay is unavailable: 1)',
+    JSON.stringify(d.root.children.at(-1)) === JSON.stringify({ type: 'value', info: 'offline', alert: true }) && o0?.text === '1' && o0.warn, JSON.stringify({ last: d.root.children.at(-1), o0 }));
+  // Add with name: the row.
+  await click(a, WR, '#dz-info-name');
+  await atTile(a);
+  await tapPart(a, 'info:people_home');
+  d = await design(a);
+  check('Add with name ticked: People home comes as its row, a Text with its name and the part',
+    JSON.stringify(d.root.children.at(-1)) === JSON.stringify({ type: 'row', style: { align: 'center', gap: 8 }, children: [
+      { type: 'text', text: 'People home', style: { grow: 1 } }, { type: 'value', info: 'people_home' }] }), JSON.stringify(d.root.children.at(-1)));
+  check('…said "People home added to the tile"; the box is the same choice as Add from a device\'s (remembered)',
+    (await said(a)) === 'People home added to the tile' && (await a.evaluate(`localStorage.getItem('${SENSOR_NAME_KEY}')`)) === '1', await said(a));
+  await click(a, WR, '#dz-info-name');
+  // A drag onto the tile.
+  const tileB = await centre(a, `${BCARD}.shadowRoot.querySelector('.tile--free')`);
+  const n0 = (await design(a)).root.children.length;
+  await a.drag(await centre(a, `${WR}.querySelector('.part[data-part="info:devices"]')`), { x: tileB.x, y: tileB.b - 4 }, { steps: 12 });
+  await a.evaluate(settle);
+  d = await design(a);
+  check('a drag of Devices onto the tile adds its part', d.root.children.length === n0 + 1 && d.root.children.some(c => c.info === 'devices'), JSON.stringify(d.root.children));
+  await stillFree(a, 'a drag');
+  // A slot: a Row, its slot chosen, Clock into it.
+  await click(a, WR, '#dz-layout');
+  await atTile(a);
+  await tapPart(a, 'row');
+  const rowAt = (await design(a)).root.children.findIndex(c => c.type === 'row' && c.children?.[0]?.type === 'spacer');
+  await a.evaluate(settle);
+  const hasSlot = await a.evaluate(`!!${WR}.querySelector('.slot[data-parent="root.children.${rowAt}"]')`);
+  if (hasSlot) { await click(a, WR, `.slot[data-parent="root.children.${rowAt}"]`); await tapPart(a, 'info:clock'); }
+  const inRow = (await design(a)).root.children[rowAt]?.children ?? [];
+  check('Clock through a Row\'s layout slot goes into the Row', hasSlot && JSON.stringify(inRow) === JSON.stringify([{ type: 'value', info: 'clock' }]), JSON.stringify({ hasSlot, inRow }));
+  await click(a, WR, '#dz-layout');
+  await stillFree(a, 'a slot');
+
+  // ── Settings ──
+  await click(a, WR, `.outline [data-path="${LP}"]`);
+  const st0 = await a.evaluate(`(() => { const s = ${SET}; const sel = s.querySelector('#dz-set-info');
+    return { head: s.querySelector('h4')?.textContent.trim(), groups: [...(sel?.querySelectorAll('optgroup') ?? [])].map(g => g.label + ':' + g.querySelectorAll('option').length),
+      value: sel?.value, room: s.querySelector('#dz-set-area')?.value, rooms: [...(s.querySelector('#dz-set-area')?.options ?? [])].map(o => o.textContent.trim()),
+      as: s.querySelector('#dz-set-as')?.value, names: !!s.querySelector('#dz-set-names'), alert: s.querySelector('#dz-set-alert')?.checked,
+      reads: !!s.querySelector('#dz-set-role, #dz-set-entity'), unit: !!s.querySelector('#dz-set-unit'), size: !!s.querySelector('#dz-set-size') }; })()`);
+  check('an info part\'s Settings: "Lights on value"; Shows grouped House (10) / System (7); Room Whole house over the fleet\'s rooms and No room; As Number; Highlight off; Unit; Size; no Reads',
+    st0.head === 'Lights on value' && st0.groups.join() === 'House:10,System:7' && st0.value === 'lights_on' && st0.room === 'all'
+    && st0.rooms.join() === 'Whole house,Baðherbergi,Bílskúr,Eldhús,Herbergi,Stofa,No room' && st0.as === 'count' && !st0.names && st0.alert === false
+    && !st0.reads && st0.unit && st0.size, JSON.stringify(st0));
+  let b = await now(a);
+  await select(a, '#dz-set-area', 'room:Stofa');
+  d = await design(a);
+  const r1 = await drawn(a, BCARD, LP);
+  const crumb = await a.evaluate(`[...${WR}.querySelectorAll('.crumbs .crumb')].map(c => c.textContent.trim()).at(-1)`);
+  const orow = await text(a, WR, `.outline [data-path="${LP}"]`);
+  check('Room Stofa: area Stofa, the number narrowed to 1; the heading, crumb and outline say "Lights on in Stofa value"',
+    d.root.children[LP.split('.').pop()].area === 'Stofa' && r1?.text === '1' && (await text(a, SET, 'h4')) === 'Lights on in Stofa value' && crumb === 'Lights on in Stofa value' && orow === 'Lights on in Stofa value',
+    JSON.stringify({ node: d.root.children[LP.split('.').pop()], r1, crumb, orow }));
+  await oneStep(a, b, 'Room');
+  b = await now(a);
+  await select(a, '#dz-set-area', 'none');
+  const r2 = await drawn(a, BCARD, LP);
+  check('Room No room: area \'\', 0 lights (the unassigned relay is no light)', (await design(a)).root.children[LP.split('.').pop()].area === '' && r2?.text === '0', JSON.stringify(r2));
+  await oneStep(a, b, 'No room');
+  b = await now(a);
+  await select(a, '#dz-set-area', 'all');
+  check('Room Whole house removes area', !('area' in (await design(a)).root.children[LP.split('.').pop()]));
+  await oneStep(a, b, 'Whole house');
+  b = await now(a);
+  await select(a, '#dz-set-as', 'list');
+  const ls = await drawn(a, BCARD, LP);
+  check('As List: show list; the names drawn; Names shown offered',
+    (await design(a)).root.children[LP.split('.').pop()].show === 'list' && /Herbergi dimmer/.test(ls?.text ?? '') && /Stofa loftljós/.test(ls?.text ?? '')
+    && (await a.evaluate(`!!${SET}.querySelector('#dz-set-names')`)), JSON.stringify(ls));
+  await oneStep(a, b, 'As List');
+  b = await now(a);
+  await select(a, '#dz-set-names', '1');
+  const ln = await drawn(a, BCARD, LP);
+  check('Names shown 1: max 1, one name and "+1"', (await design(a)).root.children[LP.split('.').pop()].max === 1 && /\+1/.test(ln?.text ?? ''), JSON.stringify(ln));
+  await oneStep(a, b, 'Names shown');
+  b = await now(a);
+  await select(a, '#dz-set-names', '40');
+  check('…40 typed: clamped to 10, and the field shows 10', (await design(a)).root.children[LP.split('.').pop()].max === 10
+    && (await a.evaluate(`${SET}.querySelector('#dz-set-names').value`)) === '10');
+  await oneStep(a, b, 'Names shown 10');
+  b = await now(a);
+  await select(a, '#dz-set-as', 'count');
+  const nn = (await design(a)).root.children[LP.split('.').pop()];
+  check('As Number removes show and max; back to 2', !('show' in nn) && !('max' in nn) && (await drawn(a, BCARD, LP))?.text === '2', JSON.stringify(nn));
+  await oneStep(a, b, 'As Number');
+  b = await now(a);
+  await click(a, SET, '#dz-set-alert');
+  const h1 = await drawn(a, BCARD, LP);
+  check('Highlight when not zero: alert true, and the drawn part turns amber', (await design(a)).root.children[LP.split('.').pop()].alert === true && h1?.warn, JSON.stringify(h1));
+  await oneStep(a, b, 'Highlight on');
+  b = await now(a);
+  await click(a, SET, '#dz-set-alert');
+  const h2 = await drawn(a, BCARD, LP);
+  check('…off: alert removed, the class gone', !('alert' in (await design(a)).root.children[LP.split('.').pop()]) && h2 && !h2.warn && !h2.clear, JSON.stringify(h2));
+  await oneStep(a, b, 'Highlight off');
+  await select(a, '#dz-set-area', 'room:Stofa');
+  b = await now(a);
+  await select(a, '#dz-set-info', 'people_home');
+  const sp = await a.evaluate(`(() => { const s = ${SET}; return { room: !!s.querySelector('#dz-set-area'), as: !!s.querySelector('#dz-set-as'), alert: !!s.querySelector('#dz-set-alert'), head: s.querySelector('h4')?.textContent.trim() }; })()`);
+  check('Shows People home: info changed and area dropped in the same edit; Room gone, As and Highlight kept',
+    JSON.stringify((await design(a)).root.children[LP.split('.').pop()]) === JSON.stringify({ type: 'value', info: 'people_home' }) && !sp.room && sp.as && sp.alert && sp.head === 'People home value', JSON.stringify(sp));
+  await oneStep(a, b, 'Shows');
+  b = await now(a);
+  await select(a, '#dz-set-info', 'clock');
+  const sc = await a.evaluate(`(() => { const s = ${SET}; return { room: !!s.querySelector('#dz-set-area'), as: !!s.querySelector('#dz-set-as'), alert: !!s.querySelector('#dz-set-alert') }; })()`);
+  check('Shows Clock: no Room, no As, no Highlight', !sc.room && !sc.as && !sc.alert, JSON.stringify(sc));
+  await oneStep(a, b, 'Shows Clock');
+  await select(a, '#dz-set-info', 'lights_on');
+  await stillFree(a, 'the info settings');
+  // Preview draws the same numbers.
+  await sleep(500); await a.evaluate(settle);
+  const infoPaths = (await design(a)).root.children.map((c, i) => c.info ? `root.children.${i}` : null).filter(Boolean);
+  const onBench = [], onPrev = [];
+  for (const p of infoPaths) { onBench.push((await drawn(a, BCARD, p))?.text); onPrev.push((await drawn(a, PCARD1, p))?.text); }
+  check('Preview draws the same house info as the workbench', onBench.length >= 3 && JSON.stringify(onBench) === JSON.stringify(onPrev) && onBench.every(t => t && t !== '—'), JSON.stringify({ onBench, onPrev }));
+  // Save and reopen.
+  await click(a, R, 'header .save'); await sleep(200); await a.evaluate(settle);
+  const saved = await stored(a, 'hus');
+  check('Save stores the house info parts as they are', saved === JSON.stringify(await design(a)) && /"info":"lights_on"/.test(saved ?? ''), saved);
+  await a.evaluate(`${R}.querySelector('.back').click()`); await a.evaluate(settle);
+  await click(a, R, '.mine .row[data-id="hus"] .open'); await sleep(200); await a.evaluate(settle);
+  check('…reopened: the same JSON', JSON.stringify(await design(a)) === saved, JSON.stringify(await design(a)));
+  check('House info: no service call, no page error', (await actuations(a)).length === 0 && a.errors.length === 0, JSON.stringify(a.errors));
+  await a.close();
+
+  // ── a Label with info, written in YAML: the same settings ──
+  const MERKI = { name: 'Húsmerki', free: true, root: { type: 'column', children: [{ type: 'badge', info: 'offline', area: 'Bílskúr', alert: true }] } };
+  const lb = await newPage('dist', { ...freeCfg, designs: { ...freeCfg.designs, husmerki: MERKI } });
+  await openDesigner(lb);
+  await click(lb, R, '.dash .row[data-id="husmerki"] .open'); await sleep(300); await lb.evaluate(settle);
+  await click(lb, WR, '.outline [data-path="root.children.0"]');
+  const lbs = await lb.evaluate(`(() => { const s = ${SET}; return { head: s.querySelector('h4')?.textContent.trim(), info: s.querySelector('#dz-set-info')?.value,
+    room: s.querySelector('#dz-set-area')?.value, as: s.querySelector('#dz-set-as')?.value, alert: s.querySelector('#dz-set-alert')?.checked, text: !!s.querySelector('#dz-set-text') }; })()`);
+  const lbd = await drawn(lb, BCARD, 'root.children.0');
+  check('a Label with info from YAML: "Devices offline in Bílskúr label", the same settings (Shows, Room, As, Highlight), no Text field; it draws 1, amber',
+    lbs.head === 'Devices offline in Bílskúr label' && lbs.info === 'offline' && lbs.room === 'room:Bílskúr' && lbs.as === 'count' && lbs.alert === true && !lbs.text
+    && lbd?.text === '1' && lbd.warn, JSON.stringify({ lbs, lbd }));
+  const lb0 = await now(lb);
+  await select(lb, '#dz-set-area', 'all');
+  check('…Room Whole house on it removes area', !('area' in (await design(lb)).root.children[0]));
+  await oneStep(lb, lb0, 'a Label\'s Room');
+  check('a Label with info: no service call, no page error', (await actuations(lb)).length === 0 && lb.errors.length === 0, JSON.stringify(lb.errors));
+  await lb.close();
+
+  // ── a free canvas ──
+  const cv = await newPage('dist', freeCfg);
+  await startFree(cv, 'Hússpjald', 'canvas');
+  await click(cv, R, '.create'); await sleep(300); await cv.evaluate(settle);
+  await tapPart(cv, 'info:devices');
+  let c = (await design(cv)).root.children;
+  check('a free canvas: a tap on Devices places its part at the value size, 4 × 1, at the first free place',
+    JSON.stringify(c.at(-1)) === JSON.stringify({ type: 'value', info: 'devices', at: { x: 9, y: 1, w: 4, h: 1 } }), JSON.stringify(c));
+  const dvc = await drawn(cv, BCARD, `root.children.${c.length - 1}`);
+  check('…it draws the card\'s 8 devices', dvc?.text === '8', JSON.stringify(dvc));
+  await click(cv, WR, '#dz-info-name');
+  await click(cv, WR, '.crumbs .crumb');
+  await tapPart(cv, 'info:updates');
+  c = (await design(cv)).root.children;
+  check('…with Add with name, Updates waiting comes as two parts on one row: a Text 8 × 1 and its value 4 × 1 (alert)',
+    JSON.stringify(c.slice(-2)) === JSON.stringify([{ type: 'text', text: 'Updates waiting', at: { x: 1, y: 2, w: 8, h: 1 } },
+      { type: 'value', info: 'updates', alert: true, at: { x: 9, y: 2, w: 4, h: 1 } }]), JSON.stringify(c));
+  await stillFree(cv, 'canvas house info');
+  check('free canvas house info: no service call, no page error', (await actuations(cv)).length === 0 && cv.errors.length === 0, JSON.stringify(cv.errors));
+  await cv.close();
+
+  // ── a phone ──
+  const ph = await newPage('dist', freeCfg, [412, 915]);
+  await ph.phone();
+  await startFree(ph, 'Hús');
+  await ph.touch.tap(await centre(ph, `${R}.querySelector('.create')`)); await sleep(300); await ph.evaluate(settle);
+  await chooseTab(ph, 'parts');
+  const pr = await ph.evaluate(`(() => { const w = ${WR}; const hs = [...w.querySelectorAll('.info-parts .part')].map(b => b.getBoundingClientRect().height);
+    const box = w.querySelector('label.info-name').getBoundingClientRect(); return { n: hs.length, min: Math.min(...hs), box: box.height, right: Math.max(...[...w.querySelectorAll('.info-parts .part')].map(b => b.getBoundingClientRect().right)) }; })()`);
+  check('on a phone: House info\'s parts and box at least 40 px, within 412 px', pr.n === 17 && pr.min >= 40 && pr.box >= 40 && pr.right <= 412, JSON.stringify(pr));
+  await ph.touch.tap(await centre(ph, `${WR}.querySelector('.part[data-part="info:lights_on"]')`)); await ph.evaluate(settle);
+  check('…a touch tap on Lights on adds its part', JSON.stringify((await design(ph)).root.children.at(-1)) === JSON.stringify({ type: 'value', info: 'lights_on' }), JSON.stringify((await design(ph)).root.children));
+  check('…nothing wider than the screen; no service call, no page error', (await ph.evaluate(`document.documentElement.scrollWidth <= 412`)) && (await actuations(ph)).length === 0 && ph.errors.length === 0, JSON.stringify(ph.errors));
+  await ph.close();
+}
+
 async function freeFromDevice({ stillFree }) {
   section('free tiles: Add from a device');
   const typeIn = async (pg, t) => { await pg.S('Input.insertText', { text: t }); await pg.evaluate(settle); };

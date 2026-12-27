@@ -220,7 +220,7 @@ try {
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
-    'src/designer-ui/canvas-model.ts', 'src/designer-ui/from-device.ts',
+    'src/designer-ui/canvas-model.ts', 'src/designer-ui/from-device.ts', 'src/designer-ui/house-info-parts.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -262,6 +262,7 @@ try {
   const uc  = req(join(process.cwd(), OUT, 'designer-ui', 'colour.js'));
   const cm  = req(join(process.cwd(), OUT, 'designer-ui', 'canvas-model.js'));
   const fd  = req(join(process.cwd(), OUT, 'designer-ui', 'from-device.js'));
+  const hip = req(join(process.cwd(), OUT, 'designer-ui', 'house-info-parts.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -7778,12 +7779,16 @@ try {
       favorites: ['a'], views: [{ id: 'v' }], header_cards: [{ type: 'markdown' }], footer_cards: [{}], area_cards: {}, design: 'kort',
       designs: { kort }, special_tiles: [{ design: 'kort' }, { design: 'yfirlit' }], special_tiles_title: 'Sérflísar', device_styles: { a: { design: 'kort', color: 'red' } } };
     const fc = bm.benchConfigFree(user, yf);
-    eq('benchConfigFree: no device (areas: []), the draft the only design and the only special tile; the user\'s theme kept',
-      [fc.areas, 'devices' in fc, fc.designs, fc.special_tiles, fc.theme, fc.special_tiles_title, fc.columns],
-      [[], false, { __draft: yf }, [{ design: '__draft' }], 'nord', 'Sérflísar', 1]);
-    eq('…no header, attention, rooms, views, pins, embedded cards, or design at the card rung',
-      [fc.show_header, fc.show_attention, fc.show_rooms, 'views' in fc, 'favorites' in fc, 'header_cards' in fc, 'footer_cards' in fc, 'area_cards' in fc, 'design' in fc, 'hidden_devices' in fc],
-      [false, false, false, false, false, false, false, false, false, false]);
+    eq('benchConfigFree: the user\'s card-wide filters kept (house info counts their fleet), the draft the only design and the only special tile; the user\'s theme kept',
+      [fc.areas, fc.devices, fc.hidden_devices, 'show_offline' in fc, fc.designs, fc.special_tiles, fc.theme, fc.special_tiles_title, fc.columns],
+      [['Eldhús'], ['a'], ['b'], false, { __draft: yf }, [{ design: '__draft' }], 'nord', 'Sérflísar', 1]);
+    eq('…the devices kept off the card by one view that filters every device out and shows Special tiles (one view: no tabs)',
+      fc.views, [{ id: 'hdd_free_tile', name: 'Free tile', filter: { entity_id_pattern: '(?!)' }, show_special: true }]);
+    ok('…that view\'s pattern matches no entity id', !['light.stofa', 'sensor.x', 'binary_sensor.hurd'].some(id => new RegExp(fc.views[0].filter.entity_id_pattern).test(id)));
+    eq('…show_offline: false kept; default_view dropped', [bm.benchConfigFree({ show_offline: false, default_view: 'v' }, yf).show_offline, 'default_view' in bm.benchConfigFree({ default_view: 'v' }, yf)], [false, false]);
+    eq('…no header, attention, rooms, pins, embedded cards, or design at the card rung',
+      [fc.show_header, fc.show_attention, fc.show_rooms, 'favorites' in fc, 'header_cards' in fc, 'footer_cards' in fc, 'area_cards' in fc, 'design' in fc],
+      [false, false, false, false, false, false, false, false]);
     ok('…the user\'s config is not changed', user.special_tiles.length === 2 && user.areas[0] === 'Eldhús');
     eq('benchConfig and previewConfig for a device design drop the user\'s special_tiles',
       ['special_tiles' in bm.benchConfig(user, 'a', kort), 'special_tiles' in bm.previewConfig(user, ['a'], kort)], [false, false]);
@@ -7883,9 +7888,9 @@ try {
       special_tiles_title: 'Sérflísar', designs: { kort } };
     const wideYf = { ...yf, tile: { span: 2, radius: 8 } };
     const pv = bm.previewConfigFree(user, wideYf, { narrow: false });
-    eq('previewConfigFree: no device, the draft the one special tile and the only design, the user\'s theme and title kept',
-      [pv.areas, 'devices' in pv, pv.designs, pv.special_tiles, pv.theme, pv.special_tiles_title, 'views' in pv],
-      [[], false, { __draft: wideYf }, [{ design: '__draft' }], 'nord', 'Sérflísar', false]);
+    eq('previewConfigFree: no device tile (the one view), the user\'s devices filter kept, the draft the one special tile and the only design, the user\'s theme and title kept',
+      [pv.devices, pv.designs, pv.special_tiles, pv.theme, pv.special_tiles_title, pv.views.map(v => v.id)],
+      [['a'], { __draft: wideYf }, [{ design: '__draft' }], 'nord', 'Sérflísar', ['hdd_free_tile']]);
     const pn = bm.previewConfigFree(user, wideYf, { narrow: true });
     eq('…narrow: the draft without its width (a 150 px tile is one column), the rest the same', [pn.designs.__draft.tile, pn.special_tiles], [{ radius: 8 }, [{ design: '__draft' }]]);
     ok('…never the user\'s special_tiles; the input untouched', user.special_tiles[0].design === 'kort' && wideYf.tile.span === 2);
@@ -8092,6 +8097,79 @@ try {
     const bp = { ...big, states: { ...big.states, 'sensor.taeki_000_m1': S('99', { friendly_name: 'Tæki 000 Mæling 01' }) } };
     ok('…a push: the same objects', rcb.list(bp) === bl && rcb.addable(bp, 'd0') === ba);
     eq('…search narrows as typed', [fd.matchDevices(bl.devices, 'taeki 29').length, fd.matchDevices(bl.devices, 'tæki 299').map(d => d.id)], [13, ['d299']]);
+  }
+
+  // ── house info in the designer (house-info-parts.ts) ──
+  {
+    // Every item of the card's vocabulary has a name and a heading here.
+    const grouped = hip.INFO_GROUPS.flatMap(g => g.keys);
+    eq('every INFO_KEYS item has an English name', dv.INFO_KEYS.filter(k => typeof hip.INFO_NAMES[k] !== 'string' || !hip.INFO_NAMES[k]), []);
+    eq('every INFO_KEYS item is under exactly one heading, and nothing else is', [dv.INFO_KEYS.filter(k => grouped.filter(g => g === k).length !== 1), grouped.filter(k => !dv.INFO_KEYS.includes(k))], [[], []]);
+    eq('no name for anything not in INFO_KEYS', Object.keys(hip.INFO_NAMES).filter(k => !dv.INFO_KEYS.includes(k)), []);
+    eq('the headings: House, then System', hip.INFO_GROUPS.map(g => [g.id, g.label, g.keys.length]), [['house', 'House', 10], ['system', 'System', 7]]);
+    eq('the items read as problems carry alert', [...hip.INFO_ALERT_KEYS].sort(),
+      ['alerts', 'attention', 'locks_unlocked', 'low_battery', 'offline', 'openings_open', 'updates']);
+    eq('infoPart: a value reading the item; alert on a problem item only',
+      [hip.infoPart('lights_on'), hip.infoPart('offline')], [{ type: 'value', info: 'lights_on' }, { type: 'value', info: 'offline', alert: true }]);
+    const free = { name: 'Yfirlit', free: true, root: { type: 'column', children: [] } };
+    const items = hip.infoItems(false, free);
+    eq('infoItems: every item once, in heading order, ids info:<key>, group info, the part as node',
+      [items.map(i => i.id.slice(5)), items.every(i => i.group === 'info' && !i.named), items[0].label, items[0].node], [grouped, true, 'Lights on', { type: 'value', info: 'lights_on' }]);
+    const named = hip.infoItems(true, free);
+    const lo = named.find(i => i.id === 'info:locks_unlocked');
+    eq('…with Add with name: the row, captioned by a Text with the item\'s name, and named with the part',
+      [lo.node, lo.named], [{ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'text', text: 'Locks unlocked', style: { grow: 1 } }, { type: 'value', info: 'locks_unlocked', alert: true }] },
+        { entityId: '', label: 'Locks unlocked', part: { type: 'value', info: 'locks_unlocked', alert: true } }]);
+    ok('…each part valid on a free design (alone and as the row)', [...items, ...named].every(i => dv.validateDesign({ ...free, root: { type: 'column', children: [i.node] } }).ok));
+    ok('…fresh nodes each call', hip.infoItems(false, free)[0].node !== items[0].node);
+    // The canvas pair through placeSensorParts.
+    const fcv = { name: 'V', free: true, root: { type: 'canvas', children: [] } };
+    const pr = cm.placeSensorParts(fcv, [lo.named]);
+    eq('placeSensorParts with a house info item: a Text 8 × 1 and the item\'s value 4 × 1 on one row',
+      pr.ok && pr.design.root.children, [{ type: 'text', text: 'Locks unlocked', at: { x: 1, y: 1, w: 8, h: 1 } }, { type: 'value', info: 'locks_unlocked', alert: true, at: { x: 9, y: 1, w: 4, h: 1 } }]);
+    ok('…the item\'s part is not changed by it', !('at' in lo.named.part));
+    eq('…and a plain info part on the canvas is the value size', cm.sizeOf(hip.infoPart('devices')), { w: 4, h: 1 });
+    // Names.
+    eq('infoLabel / nodeLabel: the item, with its room; a Label without its own text the same',
+      [hip.infoLabel({ info: 'lights_on' }), hip.infoLabel({ info: 'lights_on', area: 'Stofa' }), hip.infoLabel({ info: 'offline', area: '' }), hip.infoLabel({ info: 'clock', area: 'Stofa' }),
+        bm.nodeLabel({ type: 'value', info: 'lights_on' }), bm.nodeLabel({ type: 'value', info: 'lights_on', area: 'Stofa' }), bm.nodeLabel({ type: 'badge', info: 'people_home' }), bm.nodeLabel({ type: 'badge', info: 'people_home', text: 'Heima' })],
+      ['Lights on', 'Lights on in Stofa', 'Devices offline in No room', 'Clock', 'Lights on value', 'Lights on in Stofa value', 'People home label', 'Heima']);
+    const withRow = { name: 'Y', free: true, root: { type: 'column', children: [{ type: 'row', children: [{ type: 'value', info: 'lights_on' }] }] } };
+    eq('addedText, the breadcrumb and the outline name an info part by its item',
+      [bm.addedText(withRow, 'root.children.0.children.0'), bm.breadcrumb(withRow, 'root.children.0.children.0').map(c => c.label).pop(), bm.outlineOf(withRow).map(r => r.label).pop()],
+      ['Lights on value added to Row', 'Lights on value', 'Lights on value']);
+    // Settings' patches.
+    eq('infoShowsChoices: every item, under House and System', hip.infoShowsChoices().map(g => [g.label, g.options.map(o => o.value)]), hip.INFO_GROUPS.map(g => [g.label, g.keys]));
+    eq('infoShowsPatch: drops area for an item not about devices, show and max for one with no names, alert for one with no number',
+      [hip.infoShowsPatch({ type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2, alert: true }, 'people_home'),
+        hip.infoShowsPatch({ type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2 }, 'power_now'),
+        hip.infoShowsPatch({ type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2, alert: true }, 'offline'),
+        hip.infoShowsPatch({ type: 'value', info: 'offline', alert: true }, 'clock'),
+        hip.infoShowsPatch({ type: 'value', info: 'offline' }, 'clock')],
+      [{ info: 'people_home', area: undefined }, { info: 'power_now', show: undefined, max: undefined }, { info: 'offline' }, { info: 'clock', alert: undefined }, { info: 'clock' }]);
+    eq('the offers: Room for device items, As for items with names, Highlight for items with a number',
+      [dv.INFO_KEYS.filter(k => !hip.infoTakesArea(k)), dv.INFO_KEYS.filter(k => !hip.infoTakesList(k)), dv.INFO_KEYS.filter(k => !hip.infoHasNumber(k))],
+      [['people_home', 'ha_version', 'clock', 'date'], ['power_now', 'lowest_battery', 'devices', 'ha_version', 'clock', 'date'], ['ha_version', 'clock', 'date']]);
+    eq('infoRoomNames: the devices\' rooms, by name, each once; no room adds none',
+      hip.infoRoomNames([{ area: 'Stofa' }, { area: 'Eldhús' }, { area: '' }, { area: null }, {}, { area: 'stofa' }, { area: 'Bílskúr' }]), ['Bílskúr', 'Eldhús', 'Stofa']);
+    const rc = hip.infoRoomChoices(['Eldhús', 'Stofa'], undefined);
+    eq('infoRoomChoices: Whole house, each room, No room; Whole house when no area',
+      [rc.value, rc.options.map(o => o.label)], ['all', ['Whole house', 'Eldhús', 'Stofa', 'No room']]);
+    eq('…a room (any case), No room, and a room not among the devices\' kept',
+      [hip.infoRoomChoices(['Eldhús', 'Stofa'], 'stofa').value, hip.infoRoomChoices(['Stofa'], '').value, hip.infoRoomChoices(['Stofa'], 'Gangur').value, hip.infoRoomChoices(['Stofa'], 'Gangur').options.map(o => o.label)],
+      ['room:Stofa', 'none', 'room:Gangur', ['Whole house', 'Stofa', 'Gangur', 'No room']]);
+    eq('infoRoomPatch: Whole house removes area, No room is \'\', a room its name',
+      [hip.infoRoomPatch('all'), hip.infoRoomPatch('none'), hip.infoRoomPatch('room:Stofa')], [{ area: undefined }, { area: '' }, { area: 'Stofa' }]);
+    eq('infoAsPatch: List sets show; Number removes show and max', [hip.infoAsPatch('list'), hip.infoAsPatch('count')], [{ show: 'list' }, { show: undefined, max: undefined }]);
+    eq('infoNamesPatch: rounded and clamped to 1–10, empty or not a number clears',
+      ['4', '0', '12', '2.6', '', 'x'].map(r => hip.infoNamesPatch(r).max), [4, 1, 10, 3, undefined, undefined]);
+    eq('infoAlertPatch: on sets alert, off removes it', [hip.infoAlertPatch(true), hip.infoAlertPatch(false)], [{ alert: true }, { alert: undefined }]);
+    // Each patch keeps the design valid.
+    const one = (n) => ({ name: 'Y', free: true, root: { type: 'column', children: [n] } });
+    const applied = (n, patch) => { const out = { ...n }; for (const [k, v] of Object.entries(patch)) { if (v === undefined) delete out[k]; else out[k] = v; } return out; };
+    const start = { type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2, alert: true };
+    ok('…every patch leaves a valid design', [hip.infoShowsPatch(start, 'people_home'), hip.infoShowsPatch(start, 'clock'), hip.infoShowsPatch(start, 'power_now'), hip.infoRoomPatch('none'), hip.infoAsPatch('count'), hip.infoNamesPatch('9'), hip.infoAlertPatch(false)]
+      .every(p => dv.validateDesign(one(applied(start, p))).ok));
   }
 
 } finally {

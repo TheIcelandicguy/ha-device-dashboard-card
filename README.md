@@ -1540,6 +1540,15 @@ special_tiles:
   - design: hus
 ```
 
+In the tile designer, a free tile's Parts lists every item under **House info**
+(headed **House** and **System**), between Show and Add from a device. Tap or
+drag one onto the tile like any part; with **Add with name** ticked it comes with
+its name beside it. Doors and windows open, locks unlocked, alerts, devices
+offline, Needs attention, low batteries and updates come with Highlight on.
+Select one and Settings has **Shows**, **Room** (Whole house, a room, No room),
+**As** (Number or List), **Names shown**, **Unit** and **Highlight when not
+zero**. The workbench and Preview show your real numbers.
+
 ---
 
 ## Views

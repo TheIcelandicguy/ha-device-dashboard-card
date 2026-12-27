@@ -29,7 +29,7 @@ import {
   type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
-import { captionType, sensorRowsRefusal } from './palette';
+import { captionType, readingPart, sensorRowsRefusal } from './palette';
 
 export type At = DesignAt;
 
@@ -242,7 +242,11 @@ export function pairSize(kind?: 'value' | 'toggle'): { w: number; h: number } {
 
 /** A sensor as "Add several…" places it: its entity and its name (`sensorLabels`);
  *  `kind` `'toggle'` for a switch (Add from a device, with its name). */
-export interface SensorToPlace { entityId: string; label: string; kind?: 'value' | 'toggle' }
+export interface SensorToPlace {
+  entityId: string; label: string; kind?: 'value' | 'toggle';
+  /** A house info item's value, placed in place of an entity's (`entityId` ''). */
+  part?: DesignNode;
+}
 
 /**
  * "Add several…" onto the canvas itself: per sensor, in the order given, a
@@ -290,7 +294,9 @@ export function placeSensorParts(design: TileDesign, sensors: readonly SensorToP
       { type: caption, text: s.label, at: { x: 1, y: top, w: cap.w, h: cap.h } },
       s.kind === 'toggle'
         ? { type: 'toggle', entity: s.entityId, at: { x: 1 + cap.w, y: top, w: sw.w, h: sw.h } }
-        : { type: 'value', entity: s.entityId, at: { x: 1 + cap.w, y: top, w: val.w, h: val.h } },
+        : s.part
+          ? { ...readingPart(s), at: { x: 1 + cap.w, y: top, w: val.w, h: val.h } }
+          : { type: 'value', entity: s.entityId, at: { x: 1 + cap.w, y: top, w: val.w, h: val.h } },
     ];
   });
   const before = parts(design);
