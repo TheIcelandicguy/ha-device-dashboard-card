@@ -41,7 +41,7 @@
  * has no such tile.
  *
  * A free design (`free: true`) belongs to no device: the preview draws it as
- * Special tiles does, on a card with no device (`previewConfigFree`), captioned
+ * Special tiles does, on a card drawing no device tile (`previewConfigFree`), captioned
  * "As it shows in Special tiles.", and on a second card at a 150 px tile ("On a
  * 150 px tile.", the same width correction), rows or canvas. Live controls
  * works on the first card only; the narrow one is never live. There are no pins

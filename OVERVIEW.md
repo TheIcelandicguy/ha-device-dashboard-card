@@ -1316,8 +1316,9 @@ tab's "Show Special tiles section" switch writes).
 
 The designer starts and edits one (`src/designer-ui/`): New design's *A tile
 for* question offers **Free tile** (Rows or Canvas, `starterFree`); the workbench
-mounts its card with `benchConfigFree` — no devices (`areas: []`), the draft as
-the one `special_tiles` entry — and keys hit-testing on `special:0`
+mounts its card with `benchConfigFree` — the draft as the one `special_tiles`
+entry, and no devices (`areas: []`) unless the draft has a house info part,
+when the user's fleet stays behind one view that shows none of it — and keys hit-testing on `special:0`
 (`FREE_BENCH_ID`). Parts are `paletteFor(roles, { free: true })`: layout parts,
 Text and Label. Free designs fit no kind (`devicesForDesign` is empty), so they
 never get a Use on rung. Publish, Update published copy and Unpublish work as for

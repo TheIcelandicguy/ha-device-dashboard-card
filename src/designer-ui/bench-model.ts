@@ -1251,21 +1251,46 @@ export const FREE_BENCH_VIEW = Object.freeze({
  *  info counts the devices the dashboard counts. */
 const CARD_FILTERS: ReadonlyArray<string> = ['devices', 'areas', 'hidden_devices', 'show_offline'];
 
+/** True when any part of the design reads a house info item (`info`). */
+export function hasInfoPart(design: TileDesign | undefined): boolean {
+  const todo: unknown[] = [design?.root];
+  while (todo.length) {
+    const n = todo.pop();
+    if (!n || typeof n !== 'object') continue;
+    const node = n as { info?: unknown; children?: unknown };
+    if (node.info !== undefined) return true;
+    if (Array.isArray(node.children)) todo.push(...node.children);
+  }
+  return false;
+}
+
 /**
  * The config of the workbench's card for a free design: the same narrowing as
  * `benchConfig` (the user's theme and style kept; no header, attention, rooms,
  * pins or embedded cards), and the draft as the one free tile
  * (`special_tiles: [{ design: '__draft' }]`; the user's own special tiles are not
- * drawn). The user's discovery and card-wide filters (`devices`, `areas`,
- * `hidden_devices`, `show_offline`) stay, so a house info part reads the fleet
- * the dashboard reads; the devices are kept off the card by one view
- * (`FREE_BENCH_VIEW`) that filters every device out and shows Special tiles. One
- * view draws no tabs, and a view showing Special tiles draws no "No devices
- * found." or empty-view line, with devices or without. Never written back
- * anywhere.
+ * drawn).
+ *
+ * A draft with no house info part gets no device at all — `areas: []`, since
+ * `devices: []` is no gate — so nothing in the house redraws the card but the
+ * entities the draft names.
+ *
+ * A draft with one (`hasInfoPart`) keeps the user's discovery and card-wide
+ * filters (`devices`, `areas`, `hidden_devices`, `show_offline`), so the part
+ * reads the fleet the dashboard reads; the devices are kept off the card by one
+ * view (`FREE_BENCH_VIEW`) that filters every device out and shows Special
+ * tiles. One view draws no tabs, and a view showing Special tiles draws no "No
+ * devices found." or empty-view line, with devices or without. That card
+ * follows the fleet's state changes as the dashboard does.
+ *
+ * Never written back anywhere.
  */
 export function benchConfigFree(config: Config | undefined, design: TileDesign): Config {
   const c = narrowed(config, [], design);
+  if (!hasInfoPart(design)) {
+    delete c.devices;
+    return { ...c, areas: [], special_tiles: [{ design: DRAFT_ID }] } as unknown as Config;
+  }
   const user = (config ?? {}) as Record<string, unknown>;
   for (const k of CARD_FILTERS) {
     if (user[k] !== undefined) c[k] = user[k]; else delete c[k];

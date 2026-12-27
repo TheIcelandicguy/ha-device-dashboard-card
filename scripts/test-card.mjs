@@ -7778,14 +7778,21 @@ try {
     const user = { type: 'custom:ha-device-dashboard', theme: 'nord', columns: 3, devices: ['a'], areas: ['Eldhús'], hidden_devices: ['b'],
       favorites: ['a'], views: [{ id: 'v' }], header_cards: [{ type: 'markdown' }], footer_cards: [{}], area_cards: {}, design: 'kort',
       designs: { kort }, special_tiles: [{ design: 'kort' }, { design: 'yfirlit' }], special_tiles_title: 'Sérflísar', device_styles: { a: { design: 'kort', color: 'red' } } };
-    const fc = bm.benchConfigFree(user, yf);
+    // A draft with no house info part needs no fleet: no device at all, as before
+    // house info, so nothing in the house redraws the designer's cards.
+    const plain = bm.benchConfigFree(user, yf);
+    eq('benchConfigFree, a draft with no house info part: no device (areas: []), no views, the draft the only special tile',
+      [plain.areas, 'devices' in plain, 'views' in plain, plain.designs, plain.special_tiles, plain.theme], [[], false, false, { __draft: yf }, [{ design: '__draft' }], 'nord']);
+    const yfInfo = { ...yf, root: { ...yf.root, children: [...yf.root.children, { type: 'row', children: [{ type: 'value', info: 'lights_on' }] }] } };
+    eq('hasInfoPart: a part anywhere in the design that reads house info', [bm.hasInfoPart(yf), bm.hasInfoPart(yfInfo), bm.hasInfoPart(undefined)], [false, true, false]);
+    const fc = bm.benchConfigFree(user, yfInfo);
     eq('benchConfigFree: the user\'s card-wide filters kept (house info counts their fleet), the draft the only design and the only special tile; the user\'s theme kept',
       [fc.areas, fc.devices, fc.hidden_devices, 'show_offline' in fc, fc.designs, fc.special_tiles, fc.theme, fc.special_tiles_title, fc.columns],
-      [['Eldhús'], ['a'], ['b'], false, { __draft: yf }, [{ design: '__draft' }], 'nord', 'Sérflísar', 1]);
+      [['Eldhús'], ['a'], ['b'], false, { __draft: yfInfo }, [{ design: '__draft' }], 'nord', 'Sérflísar', 1]);
     eq('…the devices kept off the card by one view that filters every device out and shows Special tiles (one view: no tabs)',
       fc.views, [{ id: 'hdd_free_tile', name: 'Free tile', filter: { entity_id_pattern: '(?!)' }, show_special: true }]);
     ok('…that view\'s pattern matches no entity id', !['light.stofa', 'sensor.x', 'binary_sensor.hurd'].some(id => new RegExp(fc.views[0].filter.entity_id_pattern).test(id)));
-    eq('…show_offline: false kept; default_view dropped', [bm.benchConfigFree({ show_offline: false, default_view: 'v' }, yf).show_offline, 'default_view' in bm.benchConfigFree({ default_view: 'v' }, yf)], [false, false]);
+    eq('…show_offline: false kept; default_view dropped', [bm.benchConfigFree({ show_offline: false, default_view: 'v' }, yfInfo).show_offline, 'default_view' in bm.benchConfigFree({ default_view: 'v' }, yfInfo)], [false, false]);
     eq('…no header, attention, rooms, pins, embedded cards, or design at the card rung',
       [fc.show_header, fc.show_attention, fc.show_rooms, 'favorites' in fc, 'header_cards' in fc, 'footer_cards' in fc, 'area_cards' in fc, 'design' in fc],
       [false, false, false, false, false, false, false, false]);
@@ -7886,7 +7893,9 @@ try {
     // Preview's cards for a free design.
     const user = { type: 'custom:ha-device-dashboard', theme: 'nord', columns: 3, devices: ['a'], views: [{ id: 'v' }], special_tiles: [{ design: 'kort' }],
       special_tiles_title: 'Sérflísar', designs: { kort } };
-    const wideYf = { ...yf, tile: { span: 2, radius: 8 } };
+    const plainPv = bm.previewConfigFree(user, { ...yf, tile: { span: 2, radius: 8 } }, { narrow: false });
+    eq('previewConfigFree, a draft with no house info part: no device (areas: []) and no views', [plainPv.areas, 'devices' in plainPv, 'views' in plainPv], [[], false, false]);
+    const wideYf = { ...yf, tile: { span: 2, radius: 8 }, root: { ...yf.root, children: [...yf.root.children, { type: 'value', info: 'offline' }] } };
     const pv = bm.previewConfigFree(user, wideYf, { narrow: false });
     eq('previewConfigFree: no device tile (the one view), the user\'s devices filter kept, the draft the one special tile and the only design, the user\'s theme and title kept',
       [pv.devices, pv.designs, pv.special_tiles, pv.theme, pv.special_tiles_title, pv.views.map(v => v.id)],

@@ -751,7 +751,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `SPECIAL_FIRST`, `unpublishFreeText(placed)`, and `publishedText`'s `free`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig` — both drop the user's `special_tiles` —; for a
-  free design `isFree`, `benchConfigFree` (the user's look and card-wide
+  free design `isFree`, `hasInfoPart`, `benchConfigFree` (a draft with no house
+  info part: the user's look, `areas: []` so no device; a draft with one: the
+  user's look and card-wide
   filters — `devices`, `areas`, `hidden_devices`, `show_offline` — so house info
   counts the dashboard's fleet; no device tile, by one view, `FREE_BENCH_VIEW`,
   whose `entity_id_pattern` `(?!)` matches nothing and which has `show_special:
@@ -1788,7 +1790,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   discovered devices' rooms), As, Names shown (number field, shown back),
   a value's Unit, Highlight when not zero, Size and the look; no Reads. The numbers are
   the card's: the workbench and Preview cards keep the user's fleet
-  (`benchConfigFree`). A device design gets none of it.
+  (`benchConfigFree`) while the draft has a house info part, and only then — a
+  card holding the fleet redraws at once on any light or switch in the house,
+  which a free tile with no such part has no use for. A device design gets none
+  of it.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

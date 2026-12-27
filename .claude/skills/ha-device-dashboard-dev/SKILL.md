@@ -409,7 +409,7 @@ Add from a device, from `src/designer-ui/house-info-parts.ts` (pure: `INFO_NAMES
 `infoItems`, `infoLabel`, the Settings patches). Each item adds `{ type: 'value',
 info }` (`alert: true` for the problem items), honouring Add with name (row, or
 the canvas pair via `named.part`). Settings `_infoBody`: Shows, Room, As, Names
-shown, Unit, Highlight. `benchConfigFree` keeps the user's card-wide filters and
+shown, Unit, Highlight. While the draft has a house info part (`hasInfoPart`), `benchConfigFree` keeps the user's card-wide filters and
 hides the device tiles with one view (`FREE_BENCH_VIEW`, pattern `(?!)`,
 `show_special: true`), so the workbench and Preview read the real fleet.
 
