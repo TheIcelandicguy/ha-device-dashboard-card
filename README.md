@@ -907,12 +907,13 @@ something is not saved.
   have can be picked), and starts from *Simple* (the name and, where there is one,
   a switch, with a brightness slider under them for lights that dim) or *Blank*. The tile stacks its parts top to bottom: a part added to
   it goes under what is there, and a **Row** is one more line of parts side by
-  side.
+  side. A **Grid** lays its parts out in columns (two to start; 1–6 in its
+  settings), filling each line before the next.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
   change it on the right, Delete to remove it, Ctrl+Z / Ctrl+Shift+Z to undo and
-  redo. A row or column, and the tile itself, has a **Direction**: *Side by side*
-  or *Stacked* — a design made as one long line is fixed by setting its tile to
+  redo. A row, column or grid, and the tile itself, has a **Direction**: *Side by
+  side*, *Stacked* or *Grid* — a design made as one long line is fixed by setting its tile to
   Stacked. The outline on the right reaches every part from the keyboard: Enter on a
   part in the list adds it, Alt with an arrow key moves the selected one.
 - **The preview** shows the design on a few of your own devices of those kinds —
@@ -924,14 +925,27 @@ something is not saved.
   for as long as it is. It is off again whenever the designer or another design
   is opened.
 
-**What it can do so far.** The parts are a row, a column, the name or the room as
-text, a reading as a value (with its unit and size), a switch, and a slider for
-brightness, a cover's position or a thermostat's temperature — offered when the
-devices have one — with its own Min and Max (empty: 0–100, or the thermostat's
-own range). A slider takes the room its line has spare. The other parts
-(icon, bar, badge, grid, a repeat per channel), colours, `states` rules,
-and starting from one of the built-in tiles are not in the designer yet: add them
-in YAML. A design that has them still opens, and the designer keeps them.
+**What it can do so far.** The parts are a row, a column, a **Space**, the name
+or the room as text, a reading as a value (with its unit and size), a **bar** for
+a reading with a natural range (power, brightness, humidity, battery, signal
+strength, a cover's position) with its own Min and Max and a horizontal or
+vertical Direction, an **icon** showing a state (on/off, battery, signal, online,
+update), a **Label** with its own text or a reading, a switch, and a slider for
+brightness, a cover's position or a thermostat's temperature — each offered only
+when the devices have the reading — with its own Min and Max (empty: 0–100, or
+the thermostat's own range). A slider, a bar and a Space take the room their line
+has spare. When the device on the workbench lacks a reading a part needs, the
+card leaves that part out, and a line under the tile names the reading and the
+parts. **Per channel** is a block whose parts the card draws once for every
+channel of the device — a 2PM's two switches and their power, one under the
+other in a column or side by side in a row — offered when the devices have
+channels; a part inside it reads each channel in turn. A part outside it reads
+the first channel unless its **Channel** setting picks another, and a device
+with fewer channels leaves it out and the line under the tile says so ("…has no
+channel 2"). A part moved into the block loses its own channel, and a block
+cannot go inside another. Colours, `states` rules, and starting from one of the
+built-in tiles are not in the designer yet: add them in YAML. A design that has
+them still opens, and the designer keeps them.
 
 **Private and published.** **Save** keeps a design private to you — in your Home
 Assistant user data, or in this browser when that cannot be written — and no

@@ -128,7 +128,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   on a Simple design, a touch drag into a fresh Row), a dimmer design's
   Brightness slider (starter line, tap and drag, widths in a row and a column,
   settings, zero calls from drags on the inert tiles, a brightness call with Live
-  controls on), Direction, and the
+  controls on), a bar, an icon, a Label and a Space by tap and by drag (real
+  sizes — `ha-icon` gets a stand-in sized by `--mdc-icon-size`, since the page has
+  none —, the Label's text, the missing-reading line on a relay), Direction, and the
   1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
   a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
   the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
@@ -241,9 +243,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
   `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
   name, room, values, switch, input button and a slider per slider role
-  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`) — the starter
-  design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on), `store.ts` (private designs: the user's HA storage, then
+  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`); `paletteFor(roles, 2)`,
+  which the workbench uses, adds a Grid (`{ grid, columns: 2, gap: 8 }` holding the
+  placeholder), a Space (`{ spacer, grow: 1 }`), a bar per `BARS`
+  reading (power, brightness, humidity, battery, signal at -100–0, cover; `grow: 1`),
+  an icon per `ICONS` role (state, battery, signal, online, update), a Label
+  (`{ badge, text: 'Label' }`) and Per channel (`{ each, of: channels }` holding the
+  placeholder; offered when a device has more than one channel or any channel role);
+  `paletteFor(roles, 1)` is slice 1's list, unchanged —
+  the starter design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
+  preview on; `pickBenchDevice`, the workbench's first device — the most channels
+  for a design with a per-channel block), `store.ts` (private designs: the user's HA storage, then
   localStorage) and `config-ops.ts` (publish, unpublish, Use on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
@@ -604,16 +614,48 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   so `targetRect` grows its drop box, hit area and selection outline to 24 px each
   way, and `boxesFor(…, tile)` stretches the root's drop box over the whole
   tile area (a column root with one line is only as tall as that line, so nothing
-  could otherwise be dropped under it). A row or column — the root included — has a
-  **Direction** setting (Side by side / Stacked): a `type` patch the workbench sends
-  through `setDirection`, one undo step, children and style kept; a grid or an
-  `each` has none. That is how a design made with a row root is fixed.
+  could otherwise be dropped under it). A row, column or grid — the root included —
+  has a **Direction** setting (Side by side / Stacked / Grid): a `type` patch the
+  workbench sends through `setDirection`, one undo step, children and style kept;
+  becoming a grid adds `columns: 2` when absent, leaving one drops `columns`; an
+  `each` has none. That is how a design made with a row root is fixed. A grid also
+  has Columns (1–6, `gridColumnsPatch`; empty clears, i.e. the card's one column).
+  A grid wraps, so `dropTarget` judges it by line (`gridTarget` in `drop.ts`): cells
+  overlapping vertically are one line, the nearest line by y is picked, then the gap
+  by x midpoints; past a line's last cell is the next line's first index, below the
+  last line `n`; the marker is a vertical bar as tall as the line, beside the cell.
   A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
   empty clears) — the format has no `step` (1, or the thermostat's own) — and a
-  YAML-only `orientation` or `channel` survives an edit, since a patch names only
-  what it changes. A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
+  YAML-only `orientation` survives an edit, since a patch names only
+  what it changes. **Per channel** (an `each`) draws once per channel, so it and
+  every part in it has one rect per repeat under one `data-p`: `childrenIn` in
+  `drop.ts` counts only the parts inside the repeat under the pointer, and the
+  selection outline draws every rect of the path. It has no Direction (each
+  channel's parts stack — the card draws a `column` per channel — and those
+  columns are items of whatever holds the block; the settings say so in one
+  line). A part bound to a channel role has **Channel** — First (unset, read as 1)
+  or 1…n (`channelChoices(maxChannels, current)`, `channelPatch`) — outside a
+  block, and reads "Channel: each" inside one (`channelSetting`); a Reads change
+  to a device role drops the channel (`rolePatch`). `insertPart` / `movePart`
+  strip every `channel` from a part (and its insides) landing in a block
+  (`insideEach`), in the same edit; a block into a block is the validator's
+  refusal, "each cannot be nested inside another each". A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
   puts its `grow` on the wrapper too; on the control alone it never reached the
   row, and a slider kept the browser's ~130 px.
+  A bar's settings are Reads (`barRoles`), Min, Max (`barBoundPatch`, the slider's
+  rule), Direction (`orientation`; Horizontal removes it) and Size; an icon's Reads
+  (`iconRoles`) and Size; a Label's Shows (own text or a reading — choosing text
+  clears `role` and `channel`, choosing a reading clears `text`, which would win)
+  and Size; a Space only Grow. Only the bare `{ type: 'spacer' }` is the
+  placeholder (`isPlaceholder`): a user Space carries `grow`, replaces a fresh
+  Row's placeholder like any part, and is never replaced itself. It has no height,
+  so on the tile it is a gap in a row and nothing in a column: select it in the
+  outline. Clearing its Grow makes it the bare spacer, i.e. a placeholder again.
+  `missingFor` / `missingLine` name the role-bound parts the chosen device cannot
+  draw (the card drops them) — a fixed channel past the device's last is named as
+  the channel ("…has no channel 2 and no Battery reading, so…"); the workbench shows that line under the tile, in
+  the same place as its other tile notes. A vertical bar is `max-width:.5em` in
+  `designer.ts`, or `grow` stretched it into a block.
   A drop on a part's own place is not an edit; a refused one shows its reason
   under the tile for 4 s. A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
