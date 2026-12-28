@@ -31,6 +31,29 @@ import { css } from 'lit';
  * - .dz-ctl: a finger-sized target on a 4-inch wall panel: the wrapper, not the control, is at
  *   least 40px each way. Only designed tiles have .dz-ctl.
  * - .dz-slider.dz-vert: slider-vertical first, for engines that predate writing-mode on a range input.
+ *
+ * The canvas (render.ts, drawCanvas), the last block below:
+ * - .dz-canvas is an inline-size container, so .dz-cv-grid's rows can be 100cqw / 12 tall: square
+ *   cells. A container cannot size its own rows from itself, hence two elements. The canvas's
+ *   padding is on .dz-canvas, so the cells are inside it.
+ * - .dz-cv-item is one part's box, placed by grid-column / grid-row, and a size container of its
+ *   own: what is inside reads its width and height as cqw / cqh. Its padding, 8cqw / 12, is 8 % of
+ *   a cell (cqw there is the canvas's), so neighbours do not touch.
+ * - Text, a value and a Label: one line at 60 % of the box's height, never under 10 px; the
+ *   Size setting's classes lose to it. Longer text is cut with an ellipsis; text taller than a
+ *   very short box is cut too.
+ * - An icon is the smaller of the box's width and height. A switch is as tall as the box at its
+ *   own 2.4 : 1.3 ratio, or narrower boxes make it smaller so it fits; a button (2.2 : 2.2) and
+ *   a pill (3.2 : 1.7, at least) the same. A bar fills the box. A slider is the box's width
+ *   (its height when vertical); its Thickness still sets the track.
+ * - .dz-ctl drops its 40px minimum for a part placed straight on the canvas: the box decides.
+ *   It stops pointer events, so it is only as big as what it holds: a switch's own size, centred,
+ *   so a tap on the rest of a wide box is a tile tap; a slider's full length (dz-cv-vert: height).
+ *   Inside a row, column or grid on a canvas everything is drawn as anywhere else.
+ * - .dz-cv-box (a row, column or grid) and .dz-cv-each (a Per channel block) fill the box and
+ *   clip what does not fit. A Per channel block's repeats share its height equally.
+ * - Focus rings inside a canvas are drawn inside the control (outline-offset:-2px), so no clip
+ *   cuts them; overflow-clip-margin is not something every engine has.
  */
 export const designerStyles = css`
 .dz-root { display:flex; flex-direction:column; min-width:0; width:100%; box-sizing:border-box; color:var(--sc-text-primary); }
@@ -90,4 +113,27 @@ export const designerStyles = css`
 .dz-error-name { font-weight:600; color:var(--sc-text-primary); margin-bottom:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dz-error { padding:8px; font-size:.8em; color:var(--sc-offline-dot); border:1px solid var(--sc-offline-dot);
   border-radius:8px; overflow-wrap:anywhere; }
+.dz-canvas{container-type:inline-size;width:100%;min-width:0;box-sizing:border-box}
+.dz-cv-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:0}
+.dz-cv-item{container-type:size;min-width:0;min-height:0;box-sizing:border-box;padding:calc(8cqw / 12);display:flex;align-items:center;justify-content:flex-start}
+.dz-cv-text,.dz-cv-value,.dz-cv-badge{overflow:hidden}
+.dz-cv-item>.dz-text,.dz-cv-item>.dz-value,.dz-cv-item>.dz-badge{font-size:max(10px,60cqh);line-height:1.2;max-width:100%}
+.dz-cv-item>.dz-text,.dz-cv-item>.dz-value{width:100%}
+.dz-cv-item>.dz-badge{line-height:1;padding:.1em .35em;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.dz-cv-icon,.dz-cv-toggle,.dz-cv-slider{justify-content:center}
+.dz-cv-item>.dz-icon{display:flex;width:min(100cqw,100cqh);height:min(100cqw,100cqh);--mdc-icon-size:min(100cqw,100cqh)}
+.dz-cv-item>.dz-ctl{min-width:0;min-height:0;max-width:100%;max-height:100%}
+.dz-cv-slider>.dz-ctl{width:100%}
+.dz-cv-slider.dz-cv-vert>.dz-ctl{width:auto;height:100%}
+.dz-cv-item>.dz-ctl>.dz-toggle{font-size:min(100cqh / 1.3,100cqw / 2.4)}
+.dz-cv-item>.dz-ctl>.dz-toggle.dz-t-button{font-size:min(100cqh / 2.2,100cqw / 2.2)}
+.dz-cv-item>.dz-ctl>.dz-toggle.dz-t-pill{font-size:min(100cqh / 1.7,100cqw / 3.2);max-width:100%}
+.dz-cv-item>.dz-bar{width:100%;height:100%;min-width:0;max-width:none;flex:none}
+.dz-cv-item>.dz-ctl>.dz-slider{width:100%;min-width:0;flex:none}
+.dz-cv-item>.dz-ctl>.dz-slider.dz-vert{width:1.6em;height:100%}
+.dz-cv-box,.dz-cv-each{align-items:stretch;overflow:clip;overflow-clip-margin:4px}
+.dz-cv-box>.dz-box{flex:1 1 0;min-width:0}
+.dz-cv-each{flex-direction:column}
+.dz-cv-each>.dz-box{flex:1 1 0;min-height:0;overflow:clip;overflow-clip-margin:4px}
+.dz-cv-item .dz-toggle:focus-visible,.dz-cv-item .dz-slider:focus-visible{outline-offset:-2px}
 `;

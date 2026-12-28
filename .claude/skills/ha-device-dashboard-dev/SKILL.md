@@ -282,6 +282,18 @@ set `icon: true`; a `toggle` `shape: switch | button | pill` (an `input` toggle
 shaped `button` or `pill` is momentary, never on); a `slider` `thickness: s | m |
 l`. A design's `tile` block sets that tile's `background`, `accent`, `radius` and
 `padding` 0–32, `min_height` 0–400 and `span` 1–4.
+A root may instead be a `canvas` (root only): 12 columns of square cells
+(`CANVAS_COLUMNS`, `CANVAS_MAX_ROWS` 48, `CANVAS_EMPTY_ROWS` 4 in validate.ts),
+every child placed by `at: { x, y, w, h }` (whole cells, inside the grid, no two
+sharing a cell — `atInBounds`, `atOverlap`; `at` anywhere else, a `spacer` on it, or
+its `gap` / `align` / `justify` are errors by name). The expander keeps a copy of
+`at` on each drawn child, gives the canvas `rows` (the lowest row in the *design*,
+so a part a device lacks leaves a hole and the height holds) and draws an `each`
+on it as one `column` with `perChannel: true` holding the repeats. `render.ts`
+draws `dz-canvas` (inline-size container, padding) holding `dz-cv-grid` (the
+`data-p`, rows `100cqw / 12`) and a `dz-cv-item` per part, a size container placed
+by `canvasPlacement` (integers clamped again); content fills the box (text at
+`max(10px, 60cqh)`, controls without `.dz-ctl`'s 40 px minimum).
 `states[].when` (`role`, `channel`, `is` / `above` / `below`) restyles the tile as
 a whole (channel 1 unless named) and every leaf bound to the same role whose own
 reading matches. Quote `"on"` / `"off"` in YAML. An empty `applies_to` means every

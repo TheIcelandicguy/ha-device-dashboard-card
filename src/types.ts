@@ -1138,9 +1138,16 @@ export interface RoleReading {
 
 // ─── Designed tiles: the design format ──────────────────────────────────────────
 
-/** What a design node is: four containers (row, column, grid, each) and eight leaves. */
-export type DesignNodeType = 'row' | 'column' | 'grid' | 'each'
+/** What a design node is: five containers (row, column, grid, each, and canvas,
+ *  which is a root only) and eight leaves. */
+export type DesignNodeType = 'row' | 'column' | 'grid' | 'each' | 'canvas'
   | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer';
+
+/** Where a part sits on a canvas, in cells: `x` and `y` are the 1-based column
+ *  and row of its top left cell, `w` and `h` its width and height. Whole numbers;
+ *  `x` 1–12 with `x + w - 1` at most 12, `y` 1–48 with `y + h - 1` at most 48
+ *  (`CANVAS_COLUMNS`, `CANVAS_MAX_ROWS` in validate.ts). */
+export interface DesignAt { x: number; y: number; w: number; h: number }
 
 /** A theme colour a design may use: follows the theme. */
 export type DesignToken = 'accent' | 'text' | 'muted' | 'surface' | 'warn' | 'ok';
@@ -1171,8 +1178,11 @@ export interface DesignStyle {
 /** One node of a design tree. Which fields apply depends on `type`. */
 export interface DesignNode {
   type: DesignNodeType;
-  /** row, column, grid, each */
+  /** row, column, grid, each, canvas (a canvas's list may be empty) */
   children?: DesignNode[];
+  /** Every child of a canvas, and only those: its cells. Two children of one
+   *  canvas never share a cell. */
+  at?: DesignAt;
   /** each: what to repeat over */
   of?: 'channels';
   /** grid, 1–6 */

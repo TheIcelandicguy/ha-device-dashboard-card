@@ -46,6 +46,10 @@
  * that falls back; span 2 and 4 in a room, at 560 and 360 px, order, overflow,
  * Favourites and a glance view unchanged; a 400 px compact tile beside its
  * neighbours; and the offline dimming under a background in the text colour.
+ * Then a canvas design: the same height whatever a device draws, holes, a Per
+ * channel box with equal repeats, an invalid canvas's error tile, and at three
+ * tile widths square cells and parts filling their boxes; then taps, a slider
+ * drag, the detail sheet and an inert card on canvas tiles.
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -1042,6 +1046,207 @@ async function runOn(b, port) {
   check('tile: a background in the text colour on an offline device is still dimmed', off.designed && off.offline && Number(off.opacity) < 1
     && /grayscale/.test(off.filter) && off.bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(off));
   await pO.close();
+
+  // a canvas: parts placed on 12 columns of square cells
+  const at = (x, y, w, h) => ({ x, y, w, h });
+  const CANVAS = { name: 'Strigi', root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: at(1, 1, 9, 1) },
+    { type: 'toggle', role: 'state', at: at(10, 1, 3, 2) },
+    { type: 'slider', role: 'brightness', at: at(1, 3, 12, 2) },
+    { type: 'value', role: 'power', at: at(1, 5, 5, 1) },
+    { type: 'badge', role: 'online', at: at(6, 5, 4, 1) },
+    { type: 'icon', role: 'state', at: at(11, 5, 2, 2) },
+    { type: 'bar', role: 'power', max: 100, at: at(1, 7, 12, 1) },
+    { type: 'each', of: 'channels', at: at(1, 8, 12, 4), children: [
+      { type: 'row', style: { gap: 4 }, children: [{ type: 'badge', role: 'input' }, { type: 'value', role: 'power' }] }] },
+    { type: 'row', at: at(1, 12, 12, 2), style: { gap: 4 }, children: [{ type: 'text', source: 'area' }, { type: 'toggle', role: 'state' }] },
+    { type: 'toggle', role: 'state', at: at(1, 14, 12, 2) },
+  ] } };
+  /** Listed out of order: the card draws, and so tabs, row by row, left to right. */
+  const CANVAS_ORDER = { root: { type: 'canvas', children: [
+    { type: 'toggle', role: 'state', channel: 2, at: at(7, 1, 3, 2) },
+    { type: 'toggle', role: 'state', at: at(1, 1, 3, 2) },
+    { type: 'text', source: 'name', at: at(1, 3, 12, 1) },
+  ] } };
+  /** Invalid: two parts on one cell, and an at that is text. Neither may reach a style. */
+  const CANVAS_BAD = { root: { type: 'canvas', children: [
+    { type: 'text', source: 'name', at: at(1, 1, 6, 2) },
+    { type: 'toggle', role: 'state', at: at(5, 2, 3, 2) },
+    { type: 'value', role: 'power', at: { x: '1; background:url(/probe)', y: 5, w: 2, h: 2 } },
+  ] } };
+  const CANVAS_CONFIG = { type: 'custom:ha-device-dashboard', show_rooms: false, design: 'cv',
+    designs: { cv: CANVAS, cv_bad: CANVAS_BAD, cv_order: CANVAS_ORDER }, device_styles: { spare: { design: 'cv_bad' }, ren: { design: 'cv_order' } } };
+  const pC = await mount(CANVAS_CONFIG);
+  await againstBaseline(pC, 'canvas');
+  const cvInfo = () => J(pC, `(() => {
+    const R = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+    const out = {};
+    for (const [k, n] of [['pm1', 'Eldhús relay'], ['pm2', 'Stofa 2PM'], ['dim', 'Herbergi dimmer'], ['i4', 'Forstofa i4'], ['ht', 'H&T'], ['spare', 'ERROR']]) {
+      const t = window.__tile(n); if (!t) { out[k] = null; continue; }
+      const grid = t.querySelector('.dz-cv-grid');
+      const items = [...t.querySelectorAll('.dz-cv-item')];
+      const inner = (el) => { const r = R(el); const cs = getComputedStyle(el); const p = parseFloat(cs.paddingTop);
+        return { ...r, cw: r.w - 2 * p, ch: r.h - 2 * p, pad: p }; };
+      const part = (sel) => { const el = t.querySelector(sel); return el ? { ...R(el), item: inner(el.closest('.dz-cv-item')) } : null; };
+      const each = t.querySelector('.dz-cv-each');
+      out[k] = {
+        designed: t.classList.contains('tile--designed'),
+        tileH: R(t).h,
+        grid: grid && { ...R(grid), p: grid.dataset.p, rows: getComputedStyle(grid).gridTemplateRows.split(' ').length },
+        canvas: !!t.querySelector('.dz-canvas'),
+        styles: items.map(i => i.getAttribute('style')),
+        classes: items.map(i => i.className),
+        text: part('.dz-cv-text > .dz-text'), textFont: t.querySelector('.dz-cv-text > .dz-text') && parseFloat(getComputedStyle(t.querySelector('.dz-cv-text > .dz-text')).fontSize),
+        toggle: part('.dz-cv-toggle .dz-toggle'), ctl: part('.dz-cv-toggle > .dz-ctl'),
+        boxCtl: (() => { const c = t.querySelector('.dz-cv-box .dz-ctl'); return c ? R(c) : null; })(),
+        slider: part('.dz-cv-slider .dz-slider'), bar: part('.dz-cv-bar > .dz-bar'), icon: part('.dz-cv-icon > .dz-icon'),
+        value: part('.dz-cv-value > .dz-value'), badge: part('.dz-cv-badge > .dz-badge'),
+        each: each && { ...inner(each), reps: [...each.children].map(R), p: each.dataset.p ?? null, repP: [...each.children].map(c => c.dataset.p) },
+        eachCount: t.querySelectorAll('.dz-cv-each').length,
+        error: t.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+        rel: grid ? Object.fromEntries([...t.querySelectorAll('[data-p]')].filter(e => e !== grid).map(e => { const r = R(e); const g = R(grid);
+          return [e.dataset.p, [Math.round(r.x - g.x), Math.round(r.y - g.y)]]; })) : {},
+      };
+    }
+    return out; })()`);
+  const cv = await cvInfo();
+  const near = (a, b, d = 1) => Math.abs(a - b) <= d;
+  check('canvas: every device draws it on the canvas grid, carrying the root path; the H&T too',
+    ['pm1', 'pm2', 'dim', 'i4', 'ht'].every(k => cv[k]?.designed && cv[k].canvas && cv[k].grid?.p === 'root'), JSON.stringify(Object.fromEntries(Object.entries(cv).map(([k, v]) => [k, v && [v.designed, v.grid?.p]]))));
+  check('canvas: 15 rows, the lowest row in the design, on every device',
+    ['pm1', 'pm2', 'dim', 'i4', 'ht'].every(k => cv[k].grid.rows === 15), JSON.stringify(['pm1', 'i4', 'ht'].map(k => cv[k].grid.rows)));
+  check('canvas: the same height on a device with a power reading (1PM) and without (i4, H&T), within 1 px',
+    near(cv.pm1.grid.h, cv.i4.grid.h) && near(cv.pm1.grid.h, cv.ht.grid.h) && near(cv.pm1.grid.h, cv.pm2.grid.h) && near(cv.pm1.grid.h, cv.dim.grid.h),
+    JSON.stringify(['pm1', 'pm2', 'dim', 'i4', 'ht'].map(k => cv[k].grid.h)));
+  check('canvas: …and the tiles are the same height too, within 1 px',
+    ['pm2', 'dim', 'i4', 'ht'].every(k => near(cv.pm1.tileH, cv[k].tileH)), JSON.stringify(['pm1', 'pm2', 'dim', 'i4', 'ht'].map(k => cv[k].tileH)));
+  check('canvas: a part the device cannot draw leaves its cells empty and nothing else moves',
+    !cv.ht.toggle && !cv.ht.slider && !cv.ht.value && !cv.ht.bar && !cv.i4.toggle && !cv.i4.value
+    && ['root.children.0', 'root.children.4'].every(p => JSON.stringify(cv.ht.rel[p]) === JSON.stringify(cv.pm1.rel[p]) && JSON.stringify(cv.i4.rel[p]) === JSON.stringify(cv.pm1.rel[p])),
+    JSON.stringify({ pm1: cv.pm1.rel, ht: cv.ht.rel, i4: cv.i4.rel }));
+  check('canvas: every item is placed by grid-column / grid-row alone, as whole numbers',
+    cv.pm1.styles.length === 9 && cv.dim.styles.length === 10 && [cv.pm1, cv.ht, cv.i4].every(t => t.styles.every(s => /^grid-column: ?\d+ \/ span \d+; ?grid-row: ?\d+ \/ span \d+;?$/.test(s ?? ''))), JSON.stringify(cv.pm1.styles));
+  check('canvas: a Per channel block is one box: 1 repeat on a 1PM, 2 on a 2PM, 4 on an i4, none on an H&T',
+    [cv.pm1, cv.pm2, cv.i4].every(t => t.eachCount === 1) && cv.pm1.each.reps.length === 1 && cv.pm2.each.reps.length === 2 && cv.i4.each.reps.length === 4
+    && cv.ht.eachCount === 0, JSON.stringify([cv.pm1.each, cv.pm2.each, cv.i4.each]));
+  check('canvas: the block\'s box is the same size on every device, and its repeats share it equally',
+    [cv.pm2, cv.i4].every(t => near(t.each.h, cv.pm1.each.h) && near(t.each.w, cv.pm1.each.w)
+      && t.each.reps.every(r => near(r.h, t.each.ch / t.each.reps.length)) && near(t.each.reps.reduce((s, r) => s + r.h, 0), t.each.ch)),
+    JSON.stringify([cv.pm1.each, cv.pm2.each, cv.i4.each]));
+  check('canvas: the box carries no path; its repeats carry the block\'s, as elsewhere',
+    cv.i4.each.p === null && cv.i4.each.repP.every(p => p === 'root.children.7'), JSON.stringify(cv.i4.each));
+  check('canvas: an invalid canvas draws the error tile naming the overlap and the at, and no canvas',
+    /root\.children\[1\]\.at/.test(cv.spare?.error ?? '') && /root\.children\[2\]\.at\.x/.test(cv.spare.error) && !cv.spare.canvas && cv.spare.styles.length === 0
+    && !(await J(pC, `[...window.__card.shadowRoot.querySelectorAll('[style]')].some(e => /url\\(/.test(e.getAttribute('style')))`)), cv.spare?.error);
+  check('canvas: a part in a row on the canvas keeps today\'s 40 px control', cv.pm1.boxCtl && cv.pm1.boxCtl.w >= 40 && cv.pm1.boxCtl.h >= 40, JSON.stringify(cv.pm1.boxCtl));
+
+  // at three tile widths: square cells, parts filling their boxes
+  const widths = {};
+  for (const w of [150, 280, 400]) {
+    await pC.evaluate(`(() => { for (const n of ['Eldhús relay', 'Herbergi dimmer']) { const t = window.__tile(n); t.style.boxSizing = 'border-box'; t.style.width = '${w}px'; t.style.justifySelf = 'start'; }
+      return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1)))); })()`);
+    const all = await cvInfo();
+    widths[w] = { pm1: all.pm1, dim: all.dim, tileW: await J(pC, `window.__tile('Eldhús relay').getBoundingClientRect().width`) };
+  }
+  for (const [w, { pm1, dim, tileW }] of Object.entries(widths)) {
+    const cell = pm1.grid.w / 12;
+    check(`canvas at ${w} px: the tile is ${w} px; a 2×2 box is square and a 12-wide part spans the canvas (±1 px)`,
+      near(tileW, Number(w)) && near(pm1.icon.item.w, pm1.icon.item.h) && near(pm1.icon.item.w, 2 * cell) && near(dim.slider.item.w, pm1.grid.w)
+      && near(pm1.bar.item.w, pm1.grid.w) && near(pm1.grid.h, 15 * cell, 1.5),
+      JSON.stringify({ tileW, grid: pm1.grid, icon: pm1.icon.item, slider: dim.slider.item, cell }));
+    check(`canvas at ${w} px: text is one line at about 60 % of its box, never under 10 px`,
+      pm1.textFont >= 10 && (pm1.textFont === 10 ? 0.6 * pm1.text.item.ch <= 10.5 : near(pm1.textFont, 0.6 * pm1.text.item.ch, 0.6)), JSON.stringify({ font: pm1.textFont, text: pm1.text }));
+    check(`canvas at ${w} px: the icon is the smaller side of its box, the bar fills its box`,
+      near(pm1.icon.w, Math.min(pm1.icon.item.cw, pm1.icon.item.ch)) && near(pm1.icon.h, pm1.icon.w)
+      && near(pm1.bar.w, pm1.bar.item.cw) && near(pm1.bar.h, pm1.bar.item.ch), JSON.stringify({ icon: pm1.icon, bar: pm1.bar }));
+    check(`canvas at ${w} px: the switch fits its box at its own ratio, as tall as it or as wide`,
+      pm1.toggle.w <= pm1.toggle.item.cw + 1 && pm1.toggle.h <= pm1.toggle.item.ch + 1
+      && (near(pm1.toggle.h, pm1.toggle.item.ch, 1.5) || near(pm1.toggle.w, pm1.toggle.item.cw, 1.5)) && near(pm1.toggle.w / pm1.toggle.h, 2.4 / 1.3, 0.12),
+      JSON.stringify(pm1.toggle));
+    check(`canvas at ${w} px: the slider is as wide as its box`, near(dim.slider.w, dim.slider.item.cw, 1.5), JSON.stringify(dim.slider));
+  }
+  check('canvas: a control placed on the canvas has no 40 px minimum — at 150 px its wrapper is the switch\'s own size, under 40 px high',
+    widths[150].pm1.ctl.h < 40 && near(widths[150].pm1.ctl.h, widths[150].pm1.toggle.h, 1) && near(widths[150].pm1.ctl.w, widths[150].pm1.toggle.w, 1),
+    JSON.stringify({ ctl: widths[150].pm1.ctl, toggle: widths[150].pm1.toggle }));
+  await pC.close();
+
+  // a canvas acts like any designed tile: taps, a slider drag, the tile tap, inert
+  const pA = await mount(CANVAS_CONFIG);
+  await reset(pA);
+  await click(pA, await J(pA, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-cv-toggle .dz-toggle'))`));
+  c = await calls(pA);
+  check('canvas: tapping the 1PM switch calls switch.turn_off on its relay, no sheet',
+    c.length === 1 && c[0].service === 'turn_off' && c[0].data.entity_id === 'switch.eldhus_relay_switch_0' && !(await J(pA, `window.__card._detailDevice`)), JSON.stringify(c));
+  await reset(pA);
+  {
+    const r = await J(pA, `(() => { const el = window.__tile('Herbergi dimmer').querySelector('.dz-cv-slider .dz-slider'); el.scrollIntoView({ block: 'center' });
+      const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`);
+    const from = { x: r.x + r.w * 0.3, y: r.y + r.h / 2 }; const to = { x: r.x + r.w * 0.85, y: from.y };
+    await pA.S('Input.dispatchMouseEvent', { type: 'mousePressed', ...from, button: 'left', buttons: 1, clickCount: 1 });
+    for (let s = 1; s <= 5; s++) {
+      await pA.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x + (to.x - from.x) * s / 5, y: from.y, button: 'left', buttons: 1 });
+      await sleep(20);
+    }
+    await pA.S('Input.dispatchMouseEvent', { type: 'mouseReleased', ...to, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(200);
+  }
+  c = await calls(pA);
+  check('canvas: a drag on the dimmer\'s slider sends one brightness call', c.length === 1 && c[0].domain === 'light'
+    && c[0].data.entity_id === 'light.herbergi_dimmer_light_0' && c[0].data.brightness_pct > 60, JSON.stringify(c));
+  await reset(pA);
+  await click(pA, await J(pA, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-cv-text .dz-text'))`));
+  await pA.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const cvSheet = await J(pA, `({ dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet') })`);
+  check('canvas: tapping its text opens the detail sheet, with no call', cvSheet.dev === 'pm1' && cvSheet.sheet && (await calls(pA)).length === 0, JSON.stringify(cvSheet));
+  // a switch in a 12-wide box: the box's empty part is the tile, the switch is the switch
+  await reset(pA);
+  const wide = await J(pA, `(() => { const t = window.__tile('Eldhús relay'); const item = [...t.querySelectorAll('.dz-cv-toggle')].at(-1);
+    item.scrollIntoView({ block: 'center' }); const b = item.getBoundingClientRect(); const s = item.querySelector('.dz-toggle').getBoundingClientRect();
+    return { edge: { x: b.x + 4, y: b.y + b.height / 2 }, sw: window.__center(item.querySelector('.dz-toggle')), boxW: b.width, swW: s.width, p: item.querySelector('[data-p]')?.dataset.p }; })()`);
+  await click(pA, wide.edge);
+  await pA.evaluate(`window.__card.updateComplete.then(() => 1)`);
+  const wideSheet = await J(pA, `({ dev: window.__card._detailDevice, sheet: !!window.__card.shadowRoot.querySelector('.ds-sheet') })`);
+  check('canvas: a tap on the empty part of a wide switch\'s box opens the detail sheet, with no call',
+    wide.swW < wide.boxW / 2 && wideSheet.dev === 'pm1' && wideSheet.sheet && (await calls(pA)).length === 0, JSON.stringify({ wide, wideSheet }));
+  await reset(pA);
+  await click(pA, wide.sw);
+  c = await calls(pA);
+  check('canvas: a tap on that switch toggles the relay, no sheet', c.length === 1 && c[0].domain === 'switch'
+    && c[0].data.entity_id === 'switch.eldhus_relay_switch_0' && !(await J(pA, `window.__card._detailDevice`)), JSON.stringify(c));
+  await reset(pA);
+  // a canvas listed out of order tabs in reading order, its paths the design's
+  const tabbed = [];
+  await pA.evaluate(`(() => { const t = window.__tile('Herbergi 2PM'); t.scrollIntoView({ block: 'center' }); t.focus(); return 1; })()`);
+  for (let i = 0; i < 2; i++) {
+    await pA.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await pA.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await sleep(80);
+    tabbed.push(await J(pA, `(() => { const a = window.__card.shadowRoot.activeElement; return a ? [a.closest('[data-p]')?.dataset.p ?? null, a.closest('.tile')?.querySelector('[data-d]')?.dataset.d ?? null] : null; })()`));
+  }
+  check('canvas: parts listed out of order are tabbed in reading order, each keeping its own path',
+    JSON.stringify(tabbed) === JSON.stringify([['root.children.1', 'ren'], ['root.children.0', 'ren']]), JSON.stringify(tabbed));
+  const ring = await J(pA, `(() => { const a = window.__card.shadowRoot.activeElement; const cs = getComputedStyle(a);
+    return { visible: a.matches(':focus-visible'), style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset }; })()`);
+  check('canvas: a focused switch on a canvas draws its focus ring inside itself, where no clip can cut it',
+    ring.visible && ring.style === 'solid' && ring.offset === '-2px', JSON.stringify(ring));
+  const cvRects = await J(pA, `window.__card.designRects().filter(r => r.deviceId === 'pm1').map(r => r.path)`);
+  const RECT_PATHS = ['root', 'root.children.0', 'root.children.1', 'root.children.3', 'root.children.4', 'root.children.5', 'root.children.6',
+    'root.children.7', 'root.children.7.children.0', 'root.children.7.children.0.children.1',
+    'root.children.8', 'root.children.8.children.0', 'root.children.8.children.1', 'root.children.9'];
+  check('canvas: designRects lists the canvas as root and each part by its own path, and nothing else',
+    JSON.stringify([...new Set(cvRects)].sort()) === JSON.stringify([...RECT_PATHS].sort()) && cvRects.filter(p => p === 'root').length === 1, JSON.stringify(cvRects));
+  await pA.evaluate(`(async () => { window.__card._detailDevice = null; window.__card.inert = true; await window.__card.updateComplete; return 1; })()`);
+  await reset(pA);
+  await click(pA, await J(pA, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-cv-toggle .dz-toggle'))`));
+  await click(pA, await J(pA, `window.__center(window.__tile('Eldhús relay').querySelector('.dz-cv-text .dz-text'))`));
+  await pA.evaluate(`(async () => {
+    window.__tile('Eldhús relay').querySelectorAll('.dz-toggle').forEach(t => t.click());
+    const s = window.__tile('Herbergi dimmer').querySelector('.dz-cv-slider .dz-slider');
+    s.value = '70'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 300)); await window.__card.updateComplete; return 1; })()`);
+  check('canvas: an inert card makes no call and opens nothing on real and scripted taps and a slider change',
+    (await calls(pA)).length === 0 && !(await J(pA, `window.__card._detailDevice`)) && !(await J(pA, `!!window.__card.shadowRoot.querySelector('.ds-sheet')`)));
+  await pA.close();
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
