@@ -1479,6 +1479,26 @@ export function writeLayoutView(storage: Pick<Storage, 'setItem'> | undefined, o
   } catch { /* not remembered */ }
 }
 
+/** Where this browser remembers Parts' "Add with name" box. */
+export const SENSOR_NAME_KEY = 'ha_device_dashboard_sensor_name';
+
+/** Whether a sensor from "This device's sensors" is added with its name: what
+ *  this browser remembered, else off. A storage that cannot be read gets off. */
+export function readSensorName(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(SENSOR_NAME_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Remember the "Add with name" box in this browser; a refused write keeps nothing. */
+export function writeSensorName(storage: Pick<Storage, 'setItem'> | undefined, on: boolean): void {
+  try {
+    storage?.setItem(SENSOR_NAME_KEY, on ? '1' : '0');
+  } catch { /* not remembered */ }
+}
+
 /** Why `node` cannot be added at `slot` — in the designer's words, as for a
  *  drop — or undefined when it can. */
 export function slotRefusal(design: TileDesign, slot: { parent: string; index: number }, node: DesignNode): string | undefined {

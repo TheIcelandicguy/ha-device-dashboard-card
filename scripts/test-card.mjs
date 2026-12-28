@@ -6444,6 +6444,17 @@ try {
     ok('a storage that cannot be read: on, and no error', bm.readLayoutView(broken) === true);
     ok('…nor written: no error', (() => { bm.writeLayoutView(broken, false); return true; })());
     ok('no storage at all: on', bm.readLayoutView(undefined) === true);
+
+    // readSensorName / writeSensorName: "Add with name", remembered off by default
+    const sn = mem();
+    ok('Add with name, nothing remembered: off', bm.readSensorName(sn) === false);
+    bm.writeSensorName(sn, true);
+    ok('…ticked: remembered on, under its own key', bm.readSensorName(sn) === true && sn.m.get(bm.SENSOR_NAME_KEY) === '1' && bm.SENSOR_NAME_KEY !== bm.LAYOUT_VIEW_KEY);
+    bm.writeSensorName(sn, false);
+    ok('…unticked: remembered off', bm.readSensorName(sn) === false && sn.m.get(bm.SENSOR_NAME_KEY) === '0');
+    ok('…a storage that cannot be read: off, and no error', bm.readSensorName(broken) === false);
+    ok('…nor written: no error', (() => { bm.writeSensorName(broken, true); return true; })());
+    ok('…no storage at all: off', bm.readSensorName(undefined) === false);
   }
 
   console.log('\ncanvas-model — a design whose root is a canvas: cells, free places, place and move');
@@ -7246,6 +7257,59 @@ try {
     eq('uiReason: the validator\'s depth message in the designer\'s words; the validator\'s own unchanged',
       [um.uiReason(`nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`), dv.validateDesign({ root: (() => { let n = { type: 'text', source: 'name' }; for (let i = 0; i < 12; i++) n = { type: 'column', children: [n] }; return n; })() }).errors?.[0]?.message],
       [DEEP_WHY, `nested deeper than ${dv.MAX_DESIGN_DEPTH} levels`]);
+  }
+
+  console.log('\ndesigner — one sensor with its name ("Add with name")');
+  {
+    const S = (id, label) => ({ entityId: `sensor.bordtolva_${id}`, label, diagnostic: false, numeric: true });
+    const cpu = S('cpu_load', 'CPU load'), twin = S('hiti_a', 'Hiti (a)');
+    const rowOf = (s) => ({ type: 'row', style: { align: 'center', gap: 8 }, children: [
+      { type: 'badge', text: s.label, style: { grow: 1 } }, { type: 'value', entity: s.entityId }] });
+    eq('sensorRow: the row "Add several…" makes for one sensor: a Label with its name (grow 1) and its value', upl.sensorRow(cpu), rowOf(cpu));
+    eq('…the same row sensorRows puts in its Column, for each sensor', upl.sensorRows([cpu, twin]).children, [upl.sensorRow(cpu), upl.sensorRow(twin)]);
+    ok('…fresh nodes each call', upl.sensorRow(cpu) !== upl.sensorRow(cpu) && upl.sensorRow(cpu).children[1] !== upl.sensorRow(cpu).children[1]);
+    eq('sensorItems with the name: the same ids and labels, each node the row, the sensor named on the item',
+      upl.sensorItems([cpu, twin], true).map(i => [i.id, i.label, i.group, i.node, i.named]),
+      [['sensor:sensor.bordtolva_cpu_load', 'CPU load', 'sensor', rowOf(cpu), { entityId: cpu.entityId, label: 'CPU load' }],
+        ['sensor:sensor.bordtolva_hiti_a', 'Hiti (a)', 'sensor', rowOf(twin), { entityId: twin.entityId, label: 'Hiti (a)' }]]);
+    eq('…without it: exactly the items as before, no named key', upl.sensorItems([cpu], false).map(i => Object.keys(i).sort()), [['group', 'id', 'label', 'node']]);
+    eq('namedSensorText: "CPU load added to Row"', [upl.namedSensorText('CPU load', 'Row'), upl.namedSensorText('Hiti (a)', 'the tile')],
+      ['CPU load added to Row', 'Hiti (a) added to the tile']);
+
+    // the row is an ordinary part wherever one goes
+    const simple = upl.simpleDesign('Tölva', ['sensor'], { device: ['online'], channel: [], maxChannels: 1 });
+    const r1 = bm.insertPart(simple, 'root', simple.root.children.length, upl.sensorRow(cpu));
+    ok('into a Row / Column design: one insert, the row at the end, valid', r1.ok && JSON.stringify(um.nodeAt(r1.design, r1.path)) === JSON.stringify(rowOf(cpu)) && dv.validateDesign(r1.design).ok);
+    const each = { name: 'E', root: { type: 'column', children: [{ type: 'each', of: 'channels', children: [{ type: 'spacer' }] }] } };
+    const r2 = bm.insertPart(each, 'root.children.0', 0, upl.sensorRow(cpu));
+    ok('…into a Per channel block: the placeholder replaced, no channel on either part, valid',
+      r2.ok && JSON.stringify(r2.design.root.children[0].children) === JSON.stringify([rowOf(cpu)]) && dv.validateDesign(r2.design).ok, JSON.stringify(r2));
+    const cvBox = { name: 'C', root: { type: 'canvas', children: [{ type: 'row', at: { x: 1, y: 1, w: 12, h: 4 }, children: [{ type: 'spacer' }] }] } };
+    const r3 = bm.insertPart(cvBox, 'root.children.0', 0, upl.sensorRow(cpu));
+    ok('…into a Row on a canvas: the row goes in, no at of its own, valid',
+      r3.ok && JSON.stringify(um.nodeAt(r3.design, r3.path)) === JSON.stringify(rowOf(cpu)) && dv.validateDesign(r3.design).ok, JSON.stringify(r3));
+
+    // onto the canvas itself, at a chosen row (a drag)
+    const cv = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
+    const pair = (s, y) => [{ type: 'badge', text: s.label, at: { x: 1, y, w: 8, h: 1 } }, { type: 'value', entity: s.entityId, at: { x: 9, y, w: 4, h: 1 } }];
+    eq('SENSOR_PAIR_SIZE: the two parts\' row, 12 × 1', cm.SENSOR_PAIR_SIZE, { w: 12, h: 1 });
+    const free = Math.max(...cv.root.children.map(c => c.at.y + c.at.h));
+    const t1 = cm.placeSensorParts(cv, [cpu]);
+    ok('placeSensorParts for one sensor: the caption 8 × 1 at column 1 and the reading 4 × 1 at column 9, on the first free full-width row; the caption\'s path',
+      t1.ok && JSON.stringify(t1.design.root.children.filter((_, i) => i >= 2)) === JSON.stringify(pair(cpu, free)) && t1.path === 'root.children.2', JSON.stringify(t1));
+    const at6 = cm.placeSensorParts(cv, [cpu], 6);
+    ok('…given a row: on that row, the rest unchanged, valid, the caption\'s path',
+      at6.ok && JSON.stringify(at6.design.root.children) === JSON.stringify([...cv.root.children, ...pair(cpu, 6)]) && at6.path === 'root.children.2' && dv.validateDesign(at6.design).ok, JSON.stringify(at6));
+    const half = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 10, y: 3, w: 2, h: 1 } }] } };
+    eq('…a row where the reading\'s cells are taken: refused, Another part is there., no design',
+      [cm.placeSensorParts(half, [cpu], 3).ok, cm.placeSensorParts(half, [cpu], 3).reason, 'design' in cm.placeSensorParts(half, [cpu], 3)], [false, cm.TAKEN, false]);
+    const left = { name: 'C', root: { type: 'canvas', children: [{ type: 'text', source: 'name', at: { x: 2, y: 3, w: 1, h: 1 } }] } };
+    eq('…where the caption\'s cells are taken: refused the same way', cm.placeSensorParts(left, [cpu], 3).reason, cm.TAKEN);
+    eq('…row 48 takes it; past it: past the edge', [cm.placeSensorParts(cv, [cpu], 48).ok, cm.placeSensorParts(cv, [cpu], 49).reason], [true, cm.PAST_EDGE]);
+    const cells = (n) => ({ name: 'C', root: { type: 'canvas', children: Array.from({ length: n }, (_, i) => ({ type: 'text', source: 'name', at: { x: (i % 12) + 1, y: Math.floor(i / 12) + 1, w: 1, h: 1 } })) } });
+    eq('…at the node cap: the words "Add several…" uses', [cm.placeSensorParts(cells(197), [cpu], 30).ok, cm.placeSensorParts(cells(198), [cpu], 30).reason],
+      [true, 'No more sensors fit in this design.']);
+    eq('…not a canvas: refused', cm.placeSensorParts(simple, [cpu], 2).ok, false);
   }
 
   console.log('\ndesigner shell — the workbench device\'s sensors, per hass push');

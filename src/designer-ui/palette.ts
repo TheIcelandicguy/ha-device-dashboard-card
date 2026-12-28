@@ -55,6 +55,10 @@ export interface PaletteItem {
   /** `sensor`: one of the chosen device's own sensors (`sensorItems`). */
   group: 'layout' | 'show' | 'control' | 'sensor';
   node: DesignNode;
+  /** A sensor item made with "Add with name" (`sensorItems(…, true)`): the
+   *  sensor its row reads, which on the canvas itself is placed as two parts
+   *  (`placeSensorParts`) rather than as the row. */
+  named?: { entityId: string; label: string };
 }
 
 export function rolesAvailable(
@@ -371,9 +375,19 @@ export function sensorPart(entityId: string): DesignNode {
   return { type: 'value', entity: entityId };
 }
 
-/** Parts items for the sensors, in their order. Fresh nodes each call. */
-export function sensorItems(sensors: readonly DeviceSensor[]): PaletteItem[] {
-  return (sensors ?? []).map(s => ({ id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+/** Parts items for the sensors, in their order. Fresh nodes each call. With
+ *  `withName` ("Add with name") each item's node is the sensor's row
+ *  (`sensorRow`) and the item carries the sensor as `named`; the ids and
+ *  labels are the same either way. */
+export function sensorItems(sensors: readonly DeviceSensor[], withName = false): PaletteItem[] {
+  return (sensors ?? []).map(s => (withName
+    ? { id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorRow(s), named: { entityId: s.entityId, label: s.label } }
+    : { id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+}
+
+/** What adding one sensor with its name says: "CPU load added to Row". */
+export function namedSensorText(name: string, container: string): string {
+  return `${name} added to ${container}`;
 }
 
 /** The gap between the rows of a sensors block ("Add several…"). */
@@ -387,12 +401,19 @@ const ROWS_GAP = 4;
  * is 1 + 3n nodes. Fresh nodes each call.
  */
 export function sensorRows(sensors: readonly DeviceSensor[]): DesignNode {
+  return { type: 'column', style: { gap: ROWS_GAP }, children: (sensors ?? []).map(sensorRow) };
+}
+
+/**
+ * One sensor with its name, as a single part: a Row (the palette Row's style)
+ * of a Label with the sensor's name as its own text (`grow` 1) and the value
+ * reading it. The row `sensorRows` makes for each sensor, and what a tap or a
+ * drag of a sensor adds while "Add with name" is ticked. Fresh nodes each call.
+ */
+export function sensorRow(sensor: { entityId: string; label: string }): DesignNode {
   return {
-    type: 'column', style: { gap: ROWS_GAP },
-    children: (sensors ?? []).map(s => ({
-      type: 'row', style: { ...ROW_STYLE },
-      children: [{ type: 'badge', text: s.label, style: { grow: 1 } }, sensorPart(s.entityId)],
-    }) as DesignNode),
+    type: 'row', style: { ...ROW_STYLE },
+    children: [{ type: 'badge', text: sensor.label, style: { grow: 1 } }, sensorPart(sensor.entityId)],
   };
 }
 

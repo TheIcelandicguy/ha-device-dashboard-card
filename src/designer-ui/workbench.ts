@@ -128,7 +128,7 @@ import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { designErrorLine, nodeAt, updateNode, updateTile, type EditResult } from './model';
 import {
-  entityNames, entityOwners, paletteFor, paletteNote, sensorItems, sensorRows, sensorRowsRefusal, sensorRowsRoom, sensorsAddedText,
+  entityNames, entityOwners, namedSensorText, paletteFor, paletteNote, sensorItems, sensorRows, sensorRowsRefusal, sensorRowsRoom, sensorsAddedText,
   type AvailableRoles, type DeviceSensor, type PaletteItem,
 } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
@@ -138,8 +138,8 @@ import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
   addedText, axisOf, benchConfig, sameApartFromOwnOnly, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
-  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, removeButton, removedText,
-  ownOnlyChoice, ownOnlyEdit, sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
+  layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, readSensorName, removeButton, removedText,
+  ownOnlyChoice, ownOnlyEdit, sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView, writeSensorName,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
@@ -147,7 +147,7 @@ import {
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import {
-  CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
+  CORNERS, FULL, SENSOR_PAIR_SIZE, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
   firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, placeSensorParts, sizeOf, sizedText,
   HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
@@ -337,6 +337,10 @@ export class HddDzWorkbench extends LitElement {
   @state() private _theme: Partial<Record<DesignToken, string>> = {};
   /** The layout view's switch ("Show layout"), remembered in this browser. */
   @state() private _layout = readLayoutView(browserStorage());
+  /** Parts' "Add with name": a sensor tapped or dragged from "This device's
+   *  sensors" comes with its name. Remembered in this browser (`readSensorName`),
+   *  off when nothing is. */
+  @state() private _withName = readSensorName(browserStorage());
   /** The add-here slot a palette tap adds at, while one is chosen. */
   @state() private _slot?: ChosenSlot;
   /** The overlay's own area, from its corner: the slots are kept inside it. */
@@ -414,7 +418,7 @@ export class HddDzWorkbench extends LitElement {
   /** The tied and foreign lines, for what they were made from (not per pointer move). */
   private _tiedMemo?: { key: unknown[]; v: { tied?: string; foreign?: string } };
   /** Parts items for `_sensors`, made again only when that list is another object. */
-  private _sensorMemo?: { src: DeviceSensor[]; items: PaletteItem[] };
+  private _sensorMemo?: { src: DeviceSensor[]; withName: boolean; items: PaletteItem[] };
   /** The workbench device's entity ids, for Reads (its own reading named, not by id). */
   private _ownMemo?: { device?: HADevice; ids: ReadonlySet<string> };
   /** The device list the owner was last looked for in. */
@@ -766,6 +770,13 @@ export class HddDzWorkbench extends LitElement {
     if (!this._layout) this._slot = undefined;
   };
 
+  private _onSensorName = (e: Event): void => {
+    this._withName = (e.target as HTMLInputElement).checked;
+    writeSensorName(browserStorage(), this._withName);
+    // The sensor items' nodes change, so what a slot refuses is asked again.
+    this._slotWhy = undefined;
+  };
+
   /** A slot pressed (tap, click or Enter): the next palette part goes there. */
   private _chooseSlot(s: LayoutSlot): void {
     if (this.design) this._slot = { parent: s.parent, index: s.index, on: this.design };
@@ -858,7 +869,27 @@ export class HddDzWorkbench extends LitElement {
 
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
-    this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node)));
+    if (item.named && this._canvas && !this._canvasContainerPlace()) { this._placeNamed(item.named); return; }
+    this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node)), this._sayFor(item));
+  }
+
+  /** The words for an add from Parts: a sensor with its name is said by its
+   *  name ("CPU load added to Row"), any other part as always (`_added`). */
+  private _sayFor(item: PaletteItem | undefined): (design: TileDesign, path: string | undefined) => string {
+    const named = item?.named;
+    if (!named) return this._added;
+    return (d, p) => namedSensorText(named.label, containerName(d, p === undefined ? undefined : parentOf(p)));
+  }
+
+  /** A sensor with its name onto the canvas itself: its caption and its reading
+   *  as two parts on one row (`placeSensorParts`) — the first free full-width
+   *  row, or (a drag) `row` — the caption selected. One edit, one undo step. */
+  private _placeNamed(named: { entityId: string; label: string }, row?: number): void {
+    const d = this.design;
+    if (!d) return;
+    if (this._commit(placeSensorParts(d, [named], row), undefined, () => namedSensorText(named.label, containerName(d, 'root')))) {
+      this._tabEvent({ kind: 'add' });
+    }
   }
 
   /** On a canvas design, the place inside a container an add goes to: a
@@ -916,9 +947,9 @@ export class HddDzWorkbench extends LitElement {
     return true;
   }
 
-  /** A part dropped at a gap (`_addWhere`). */
-  private _addAt(parent: string, index: number, node: DesignNode): void {
-    this._addWhere(node, { parent, index });
+  /** A part dropped at a gap (`_addWhere`), said as `item` is (`_sayFor`). */
+  private _addAt(parent: string, index: number, node: DesignNode, item?: PaletteItem): void {
+    this._addWhere(node, { parent, index }, this._sayFor(item));
   }
 
   /** A palette part placed on the canvas at `at` (`_addWhere`). */
@@ -1290,7 +1321,9 @@ export class HddDzWorkbench extends LitElement {
     // From Parts, or out of a container, the part is centred on the pointer's
     // column; a part already on the canvas keeps the cell it was picked up by.
     // Either is kept inside the columns (`dropPlace`).
-    const at = dropPlace(cellAt(root, { x, y }), sizeOf(node), d.kind === 'move' && node.at ? d.grab : undefined);
+    // A sensor with its name lands as two parts across one row: 12 × 1.
+    const size = d.kind === 'new' && d.item?.named ? SENSOR_PAIR_SIZE : sizeOf(node);
+    const at = dropPlace(cellAt(root, { x, y }), size, d.kind === 'move' && node.at ? d.grab : undefined);
     let reason: string | undefined;
     if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
       const r = movePartTo(design, d.from, at);
@@ -1384,7 +1417,7 @@ export class HddDzWorkbench extends LitElement {
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
     const before = this.design;
-    if (d.kind === 'new') this._addAt(target.parentPath, target.index, d.item!.node);
+    if (d.kind === 'new') this._addAt(target.parentPath, target.index, d.item!.node, d.item);
     else this._commit(movePart(before, d.from!, target.parentPath, target.index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, target.parentPath));
   };
 
@@ -1397,8 +1430,13 @@ export class HddDzWorkbench extends LitElement {
     if (!t || !before) return;   // dropped outside the tile: nothing happens
     if (t.kind === 'into') {
       const { parentPath, index } = t.target;
-      if (d.kind === 'new') this._addAt(parentPath, index, d.item!.node);
+      if (d.kind === 'new') this._addAt(parentPath, index, d.item!.node, d.item);
       else this._commit(canvasMove(before, d.from!, parentPath, index), undefined, (dn, p) => movedText(before, d.from!, dn, p ?? d.from!, undefined, parentPath));
+      return;
+    }
+    if (d.kind === 'new' && d.item?.named) {
+      // A refused place says why under the tile and adds nothing, as for any part.
+      if (t.reason) this._refuse(t.reason); else this._placeNamed(d.item.named, t.at.y);
       return;
     }
     if (d.kind === 'new') { this._placeAt(d.item!.node, t.at); return; }
@@ -1556,7 +1594,9 @@ export class HddDzWorkbench extends LitElement {
   private _renderPalette(): TemplateResult {
     const items = paletteFor(this._roles, { canvas: this._canvas });
     const note = paletteNote(this._roles);
-    if (this._sensorMemo?.src !== this._sensors) this._sensorMemo = { src: this._sensors, items: sensorItems(this._sensors) };
+    if (this._sensorMemo?.src !== this._sensors || this._sensorMemo.withName !== this._withName) {
+      this._sensorMemo = { src: this._sensors, withName: this._withName, items: sensorItems(this._sensors, this._withName) };
+    }
     const sensors = this._sensorMemo.items;
     const part = (i: PaletteItem): TemplateResult => {
       // A part the chosen slot cannot take stays focusable, says why
@@ -1591,8 +1631,9 @@ export class HddDzWorkbench extends LitElement {
         ${sensors.length ? html`
           <h4 id="dz-sensors-h">This device's sensors</h4>
           <p class="note sensors-hint">Readings of ${this._benchDevice?.name ?? 'this device'} with no part of their own. A design with one fits this device only.</p>
-          ${sensors.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
-            @click=${this._openRows}>Add several…</button>` : nothing}
+          <div class="sensors-tools">${sensors.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
+            @click=${this._openRows}>Add several…</button>` : nothing}<label class="sensor-name"><input type="checkbox" id="dz-sensor-name"
+            .checked=${this._withName} @change=${this._onSensorName}>Add with name</label></div>
           <ul role="list" class="sensors" aria-labelledby="dz-sensors-h">${sensors.map(part)}</ul>` : nothing}
       </section>`;
   }
