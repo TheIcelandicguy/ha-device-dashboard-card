@@ -31,8 +31,8 @@
  *   design after one edit; it becomes an undo step; `hdd-dz-tab` —
  *   `detail: { event }`, something that may change the phone layout's tab.
  *
- * Phone layout: below 700 px of the dialog's own width (a ResizeObserver on the
- * dialog, not a device or viewport check — `isNarrow`) the top bar is two lines,
+ * Phone layout: below 700 px of the dialog's own width, or 500 px of its height
+ * (a ResizeObserver on the dialog, not a device or viewport check — `isNarrow`) the top bar is two lines,
  * the second scrolling sideways, and the workbench's panels and the preview take
  * turns behind a tab strip the workbench draws. The tab is view state here
  * (`tabAfter` in `phone-tabs.ts`); the preview gets `shown`, and turns Live
@@ -50,16 +50,16 @@ import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
-  PUBLISH_NOTE, publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
+  publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign } from './palette';
 import {
-  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
-  idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, saveKind, savedAsNewText,
+  BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
+  historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
-import { DEFAULT_TAB, isNarrow, liveAllowed, tabAfter, type DzTab, type TabEvent } from './phone-tabs';
+import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -110,7 +110,11 @@ export class HddDesigner extends LitElement {
   @state() private _narrow = false;
   /** The phone layout's tab; kept, unseen, while wide. */
   @state() private _tab: DzTab = DEFAULT_TAB;
+  /** The phone bar's second line: 'fade-start' / 'fade-end' where it hides more. */
+  @state() private _moreFade = '';
   private _widthWatch?: ResizeObserver;
+  /** The dialog's width and the tallest it has been at that width. */
+  private _seen?: SizeSeen;
   /** The name field's text while it is being typed (until `change`). */
   private _nameDraft?: string;
   /** Whether the last list of private designs included the account's. */
@@ -209,12 +213,13 @@ export class HddDesigner extends LitElement {
     const dlg = this._dialog;
     if (dlg) {
       try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
-      // The dialog's own width decides the phone layout — never the device.
-      this._setNarrow(isNarrow(dlg.getBoundingClientRect().width));
+      // The dialog's own size decides the phone layout — never the device.
+      const box = dlg.getBoundingClientRect();
+      this._onSize(box.width, box.height);
       if (typeof ResizeObserver !== 'undefined') {
         this._widthWatch = new ResizeObserver(entries => {
-          const w = entries[entries.length - 1]?.contentRect.width;
-          if (w !== undefined) this._setNarrow(isNarrow(w));
+          const r = entries[entries.length - 1]?.contentRect;
+          if (r) this._onSize(r.width, r.height);
         });
         this._widthWatch.observe(dlg);
       }
@@ -225,10 +230,34 @@ export class HddDesigner extends LitElement {
   }
 
   protected updated(): void {
+    if (this._narrow) this._checkMore();
     const sel = this._focusAfterRender;
     if (!sel) return;
     this._focusAfterRender = undefined;
     this.renderRoot.querySelector<HTMLElement>(sel)?.focus();
+  }
+
+  /** Which edges of the phone bar's second line hide more of it: a fade there
+   *  shows it scrolls. Set only when it changes. */
+  private _checkMore(): void {
+    const m = this.renderRoot.querySelector<HTMLElement>('.more');
+    const next = m ? moreFade(m.scrollLeft, m.clientWidth, m.scrollWidth) : '';
+    if (next !== this._moreFade) this._moreFade = next;
+  }
+
+  /** A resize of the dialog: the tallest height at this width, and the layout
+   *  that follows (`narrowAfter`; never narrow on height while typing). */
+  private _onSize(width: number, height: number): void {
+    this._seen = sizeAfter(this._seen, width, height);
+    this._setNarrow(narrowAfter(this._seen, this._narrow, this._typing()));
+    if (this._narrow) this._checkMore();
+  }
+
+  /** True while a field of the designer a user types into has focus. */
+  private _typing(): boolean {
+    if (document.activeElement !== this) return false;
+    const a = deepActiveElement();
+    return !!a && isTypingTarget(a.tagName, a.getAttribute('type'));
   }
 
   private _setNarrow(narrow: boolean): void {
@@ -454,7 +483,7 @@ export class HddDesigner extends LitElement {
       const r = await this._storeNew(copy);
       this._say(r.where === 'account'
         ? 'A private copy was made and saved to your account'
-        : 'A private copy was made and saved in this browser only');
+        : `A private copy was made. ${BROWSER_ONLY}`);
       await this._reload();
       this._openDesign({ ...copy, id: r.id });
     } catch (e) {
@@ -617,7 +646,7 @@ export class HddDesigner extends LitElement {
       }
       if (r.id !== tried) why = 'taken';
       const note = why ? savedAsNewText(r.where, why) : undefined;
-      if (!opts.quiet) this._say(note ?? (r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only'));
+      if (!opts.quiet) this._say(note ?? (r.where === 'account' ? 'Saved to your account' : BROWSER_ONLY));
       void this._reload();
       this._rev++;
       return { where: r.where, note };
@@ -632,12 +661,13 @@ export class HddDesigner extends LitElement {
   /** Save, then put the design in the card's config. Also "Update published
    *  copy". Where it goes is `publishTarget`'s: never over a different design
    *  the dashboard holds. */
-  private async _publish(): Promise<void> {
+  private async _publish(fromButton = false): Promise<void> {
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
     const design = this._design, own = this._id;
     if (!design || !own) return;
     const cfg0 = this._cfg ?? ({} as Config);
+    const update = !!this._publishedAs && publishedStatus(cfg0, this._publishedAs, design) === 'differs';
     const t = publishTarget({
       config: cfg0, id: own, publishedAs: this._publishedAs, design, privates: this._privates, accountRead: this._accountRead,
     });
@@ -648,13 +678,15 @@ export class HddDesigner extends LitElement {
     this._publishedAs = id;
     const saved = await this._save({ quiet: true });
     if (!saved) { this._publishedAs = before; return; }
-    const where = saved.where;
     const cfg = this._cfg ?? ({} as Config);
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
     // A save that went under a new id says so in the same message.
-    this._say(`Published, and ${saved.note ? saved.note.replace(/^Saved/, 'saved') : `saved ${where === 'account' ? 'to your account' : 'in this browser only'}.`} `
-      + (t.beside ? `This dashboard's own “${t.beside}” is a different design and is kept as it is. ` : '') + PUBLISH_NOTE);
+    this._say(publishedText({ where: saved.where, note: saved.note, beside: t.beside, update }));
+    // The button pressed is gone: Unpublish stands where it was. A first
+    // publish opens Use on, the next thing to choose.
+    if (fromButton) this._focusAfterRender = '.unpublish';
+    if (before === undefined) this._useOnOpen = true;
   }
 
   private _toggleUse(c: UseOnChoice, used: boolean): void {
@@ -817,34 +849,42 @@ export class HddDesigner extends LitElement {
         </div>
         <section aria-labelledby="dz-h-mine">
           <h3 id="dz-h-mine">My designs</h3>
+          <p class="note list-note">${MINE_NOTE}</p>
           ${!this._loaded ? html`<p class="note">Loading…</p>`
             : mine.length ? html`<ul class="list mine">${mine.map(r => html`
               <li class="row" data-id=${r.id}>
-                <span class="nm">${r.name}</span>
-                ${r.published === 'no' ? nothing
-                  : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
-                <span class="kinds">${r.kinds}</span>
-                <span class="grow"></span>
-                <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
-                  @click=${() => { const p = byId.get(r.id); if (p) this._openDesign(p); }}>Open</button>
-                <button type="button" class="danger delete" aria-label="Delete ${r.name}" ?disabled=${this._busy}
-                  @click=${() => { const p = byId.get(r.id); if (p) this._askDelete(p); }}>Delete</button>
+                <span class="what">
+                  <span class="nm">${r.name}</span>
+                  ${r.published === 'no' ? nothing
+                    : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
+                  <span class="kinds">${r.kinds}</span>
+                </span>
+                <span class="acts">
+                  <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
+                    @click=${() => { const p = byId.get(r.id); if (p) this._openDesign(p); }}>Open</button>
+                  <button type="button" class="danger delete" aria-label="Delete ${r.name}" ?disabled=${this._busy}
+                    @click=${() => { const p = byId.get(r.id); if (p) this._askDelete(p); }}>Delete</button>
+                </span>
               </li>`)}</ul>`
             : html`<div class="list"><p class="empty">No designs yet. Press New design to make one.</p></div>`}
         </section>
         <section aria-labelledby="dz-h-dash">
           <h3 id="dz-h-dash">On this dashboard</h3>
+          <p class="note list-note">${DASH_NOTE}</p>
           ${dash.length ? html`<ul class="list dash">${dash.map(r => html`
             <li class="row" data-id=${r.id}>
-              <span class="nm">${r.name}</span>
-              <span class="id">${r.id}</span>
-              ${r.hasPrivate ? nothing : html`<span class="chip">no private copy</span>`}
-              <span class="kinds">${r.kinds}</span>
-              <span class="grow"></span>
-              <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
-                @click=${() => this._openPublished(r.id)}>Open</button>
-              <button type="button" class="danger delete" aria-label="Unpublish ${r.name}" ?disabled=${this._busy}
-                @click=${() => this._askUnpublish(r.id)}>Unpublish</button>
+              <span class="what">
+                <span class="nm">${r.name}</span>
+                ${this._narrow ? nothing : html`<span class="id">${r.id}</span>`}
+                ${r.hasPrivate ? nothing : html`<span class="chip">No private copy</span>`}
+                <span class="kinds">${r.kinds}</span>
+              </span>
+              <span class="acts">
+                <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
+                  @click=${() => this._openPublished(r.id)}>Open</button>
+                <button type="button" class="danger delete" aria-label="Unpublish ${r.name}" ?disabled=${this._busy}
+                  @click=${() => this._askUnpublish(r.id)}>Unpublish</button>
+              </span>
             </li>`)}</ul>`
           : html`<div class="list"><p class="empty">No design is published on this dashboard.</p></div>`}
         </section>
@@ -888,9 +928,9 @@ export class HddDesigner extends LitElement {
           <fieldset>
             <legend>Start from</legend>
             <label class="radio"><input type="radio" name="dz-start" value="simple" .checked=${this._newStart === 'simple'}
-              @change=${() => { this._newStart = 'simple'; }}>Simple — the name and, where there is one, a switch</label>
+              @change=${() => { this._newStart = 'simple'; }}>Simple — the name, plus a switch or slider where the device has one</label>
             <label class="radio"><input type="radio" name="dz-start" value="blank" .checked=${this._newStart === 'blank'}
-              @change=${() => { this._newStart = 'blank'; }}>Blank — a single empty row</label>
+              @change=${() => { this._newStart = 'blank'; }}>Blank — nothing yet; parts stack top to bottom</label>
           </fieldset>
           <div class="form-actions">
             <button type="submit" class="primary create" ?disabled=${!canCreate}>Create</button>
@@ -938,16 +978,19 @@ export class HddDesigner extends LitElement {
           ${this._useOnPanel(status !== 'unpublished', pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
-        ${this._publishButtons(status, pubId)}
+        ${this._stateChip(status)}
+        ${this._publishActions(status, pubId)}
         ${this._saveButton()}
         ${this._closeButton()}
       </header>`;
   }
 
   /** The top bar below 700 px: back, the name (which shrinks) and Save on one
-   *  line; everything else on a second that scrolls sideways, never a third. Use
-   *  on's panel opens under the bar, outside the scrolling line, which would clip it.
-   *  Both bars are built from the same pieces, so a button's rule cannot differ. */
+   *  line; everything else on a second that scrolls sideways, never a third,
+   *  Publish (or Unpublish) first on it and a fade at an edge that hides more
+   *  (`_moreFade`). Use on's panel opens under the bar, outside the scrolling
+   *  line, which would clip it. Both bars are built from the same pieces, so a
+   *  button's rule cannot differ. */
   private _renderBarNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
     errors: number): TemplateResult {
     return html`
@@ -957,12 +1000,13 @@ export class HddDesigner extends LitElement {
           ${this._nameInput(design)}
           ${this._saveButton()}
         </div>
-        <div class="more">
-          <span class="id" title="Design id">${id}</span>
+        <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
+          ${this._publishActions(status, pubId)}
+          ${this._stateChip(status)}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
           <div class="useon-wrap">${this._useOnButton(status !== 'unpublished')}</div>
-          ${this._publishButtons(status, pubId)}
+          <span class="id" title="Design id">${id}</span>
           ${this._closeButton()}
         </div>
       </header>
@@ -992,9 +1036,18 @@ export class HddDesigner extends LitElement {
     const h = this._history;
     return html`
       <button type="button" class="undo" ?disabled=${!h?.canUndo()} title="Undo (Ctrl+Z)"
-        @click=${() => this._undo()}>↶ Undo</button>
+        @click=${() => { this._undo(); this._historyFocus('undo'); }}>↶ Undo</button>
       <button type="button" class="redo" ?disabled=${!h?.canRedo()} title="Redo (Ctrl+Shift+Z)"
-        @click=${() => this._redo()}>↷ Redo</button>`;
+        @click=${() => { this._redo(); this._historyFocus('redo'); }}>↷ Redo</button>`;
+  }
+
+  /** A history button that has just disabled itself would drop focus to the
+   *  page: it goes to the other one, or to the name field (`historyFocusAfter`). */
+  private _historyFocus(pressed: 'undo' | 'redo'): void {
+    const h = this._history;
+    if (!h) return;
+    const to = historyFocusAfter(pressed, h.canUndo(), h.canRedo());
+    if (to) this._focusAfterRender = to === 'name' ? '.name-input' : `.${to}`;
   }
 
   /** The errors count, when there are any, and *unsaved*. */
@@ -1004,18 +1057,20 @@ export class HddDesigner extends LitElement {
       ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}`;
   }
 
-  /** The state chip, then Publish — or Update published copy (when it differs)
-   *  and Unpublish. */
-  private _publishButtons(status: PublishStatus, pubId: string): TemplateResult {
-    return html`
-      <span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>
-      ${status === 'unpublished'
-        ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
-        : html`
+  /** The state chip: Private, or published and when it is kept. */
+  private _stateChip(status: PublishStatus): TemplateResult {
+    return html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
+  }
+
+  /** Publish — or Update published copy (when it differs) and Unpublish. */
+  private _publishActions(status: PublishStatus, pubId: string): TemplateResult {
+    return status === 'unpublished'
+      ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish(true)}>Publish</button>`
+      : html`
           ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
-            @click=${() => this._publish()}>Update published copy</button>` : nothing}
+            @click=${() => this._publish(true)}>Update published copy</button>` : nothing}
           <button type="button" class="publish unpublish" ?disabled=${this._busy}
-            @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}`;
+            @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`;
   }
 
   private _saveButton(): TemplateResult {
@@ -1054,15 +1109,38 @@ export class HddDesigner extends LitElement {
       </div>`;
   }
 
+  /** Use on. While the design is unpublished it is marked unavailable
+   *  (`aria-disabled`, never `disabled`, so it keeps focus) and a press opens
+   *  its panel with why, and a Publish button, in place of the choices. Its
+   *  description says why too, in a hidden line that is always there. */
   private _useOnButton(enabled: boolean): TemplateResult {
-    const open = enabled && this._useOnOpen;
-    return html`<button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
-          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
-          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>`;
+    return html`<button type="button" class="useon-btn" aria-expanded=${this._useOnOpen ? 'true' : 'false'} aria-controls="dz-useon"
+          aria-disabled=${enabled ? nothing : 'true'} aria-describedby=${enabled ? nothing : 'dz-useon-why'}
+          title=${enabled ? 'Where this design is used' : nothing}
+          @click=${() => {
+            this._useOnOpen = !this._useOnOpen;
+            if (this._useOnOpen) this._focusAfterRender = enabled ? '.useon input' : '.useon .useon-publish';
+          }}>Use on ▾</button>
+        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${USE_ON_FIRST}</span>`}`;
+  }
+
+  /** Publish from Use on's panel: what the bar's Publish does, then the panel
+   *  (opened by the first publish) shows its choices, focus on the first. */
+  private async _publishFromUseOn(): Promise<void> {
+    await this._publish(false);
+    if (this._useOnOpen && this._pubId) this._focusAfterRender = '.useon input';
   }
 
   private _useOnPanel(enabled: boolean, id: string): TemplateResult | typeof nothing {
-    if (!(enabled && this._useOnOpen)) return nothing;
+    if (!this._useOnOpen) return nothing;
+    if (!enabled) {
+      return html`
+        <div class="useon" id="dz-useon" role="group" aria-label="Use on">
+          <p class="useon-why">${USE_ON_FIRST}</p>
+          <button type="button" class="primary useon-publish" ?disabled=${this._busy}
+            @click=${() => { void this._publishFromUseOn(); }}>Publish</button>
+        </div>`;
+    }
     const box = (c: UseOnChoice) => html`
       <label class="check" data-key=${c.key}>
         <input type="checkbox" .checked=${c.ticked}
@@ -1072,13 +1150,13 @@ export class HddDesigner extends LitElement {
       </label>`;
     const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
     return html`
-        <div class="useon" role="group" aria-label="Use on">
+        <div class="useon" id="dz-useon" role="group" aria-label="Use on">
           <h4>Card</h4>
           ${box(ch.everywhere)}
           <p class="note">Every device of the kinds this design is for.</p>
           ${ch.views.length ? html`<h4>Views</h4>${ch.views.map(box)}` : nothing}
           ${ch.rooms.length ? html`<h4>Rooms</h4>${ch.rooms.map(box)}` : nothing}
-          <h4>One device…</h4>
+          <h4>One device</h4>
           <input type="search" class="device-search" aria-label="Find a device" placeholder="Find a device"
             .value=${this._deviceQuery} @input=${(e: Event) => { this._deviceQuery = (e.target as HTMLInputElement).value; }}>
           ${ch.devices.map(box)}

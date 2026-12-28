@@ -227,12 +227,50 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
  */
 export function publishLabel(status: 'unpublished' | 'same' | 'differs', short = false): string {
   if (status === 'unpublished') return short ? '' : 'Private';
-  const head = short ? 'published' : 'Published';
-  return status === 'differs' ? `${head} · unpublished changes` : `${head} · ${STORED_WHEN}`;
+  // The list chip is the short word; the edit bar says when it is kept.
+  if (short) return status === 'differs' ? 'Unpublished changes' : 'Published';
+  return status === 'differs' ? 'Published · unpublished changes' : `Published · ${STORED_WHEN}`;
 }
 
 /** The note under "Use on": its ticks change the card config like a publish. */
-export const USE_ON_NOTE = `Changes here are ${STORED_WHEN}.`;
+export const USE_ON_NOTE = 'Press Save in the card editor to keep these.';
+
+/** The line under each list heading. */
+export const MINE_NOTE = 'Private to you. A dashboard does not use these until you publish.';
+export const DASH_NOTE = "Saved in this card's settings. These can be used on tiles.";
+
+/** What a save that reached only this browser says. */
+export const BROWSER_ONLY = "Saved in this browser only. Other phones and computers won't see it.";
+
+/**
+ * Where focus goes after Undo or Redo was pressed: nowhere new while the
+ * pressed button can still act; else the other one, or the name field when both
+ * are disabled — a disabled button would drop focus to the page.
+ */
+export function historyFocusAfter(pressed: 'undo' | 'redo', canUndo: boolean, canRedo: boolean): 'undo' | 'redo' | 'name' | undefined {
+  if (pressed === 'undo' ? canUndo : canRedo) return undefined;
+  const other = pressed === 'undo' ? 'redo' : 'undo';
+  return (other === 'undo' ? canUndo : canRedo) ? other : 'name';
+}
+
+/** The line beside a disabled Use on. */
+export const USE_ON_FIRST = 'Publish first to choose where it is used.';
+
+/**
+ * What the designer says after Publish (or Update published copy): that it is
+ * published, where the save went when that is worth saying (only this browser,
+ * or under a new id — `note`), a different design the dashboard keeps beside it,
+ * then what is left to do.
+ */
+export function publishedText(o: { where: 'account' | 'browser'; note?: string; beside?: string; update?: boolean }): string {
+  const saved = o.note ?? (o.where === 'browser' ? BROWSER_ONLY : undefined);
+  return [
+    o.update ? 'Published copy updated.' : 'Published.',
+    saved,
+    o.beside ? `This dashboard's own “${o.beside}” is a different design and is kept as it is.` : undefined,
+    o.update ? 'Press Save in the card editor to keep it.' : 'Choose where it is used with Use on, then press Save in the card editor.',
+  ].filter(Boolean).join(' ');
+}
 
 /** What the designer says after an unpublish. */
 export const UNPUBLISH_NOTE = `Unpublished. Your private copy is kept. The change is ${STORED_WHEN}.`;
@@ -561,7 +599,8 @@ export function savedAsNewText(where: 'account' | 'browser', why: 'unread' | 'pr
     : why === 'private'
       ? 'Your private copy, which is different, is kept as it was.'
       : 'Another design was already saved in its place, and is kept as it was.';
-  return `Saved ${at} as a new design. ${reason}`;
+  const only = where === 'browser' ? " Other phones and computers won't see it." : '';
+  return `Saved ${at} as a new design.${only} ${reason}`;
 }
 
 /**
