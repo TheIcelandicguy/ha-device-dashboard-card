@@ -313,7 +313,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   PC (Borðtölva: eleven sensors and a binary_sensor, one unavailable, two
   diagnostic) and a server with 45 readings, and checks Parts' "This device's
   sensors" (primary before diagnostic, by name; two with one name told apart by
-  their object id; a long name with no friendly name wrapping at 1280 and 412 px;
+  what differs in their object ids, "Hiti (a)"; a long name with no friendly name wrapping at 1280 and 412 px;
   none on a device whose readings all have parts; a 2-channel relay's per-channel
   power and energy not listed), a tap and a drag adding `{ type: 'value', entity }` with the
   announcement and outline row named by the reading ("CPU load value added to
@@ -328,9 +328,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   without non-numeric readings and a role-bound own reading by name, a sensor in
   a Per channel block on a 2-channel relay (Settings' line, the reading drawn
   twice), a touch add, 40 px sensor parts and the list within 412 px on a phone,
-  and zero service calls. `--sensors-shot <name{v}.png>` saves it at
+  and zero service calls. With `pc` 2 the fleet also has a laptop (Fartölva)
+  with seven network adapters of one name whose ids end in a 32-character hash:
+  Parts names them by the hash's last six, each button at most two lines at
+  1280 px with the entity id in its title, the outline rows of two twins show
+  different text (a row cut before its bracketed part), the breadcrumb stays in
+  the workbench's width, the Settings heading in its panel, and Reads' options
+  carry the ids as titles. `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
-  (`-phone-settings`); `--sensors-only` runs that section alone, and
+  (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
+  added and the first selected; `--sensors-only` runs that section alone, and
   `--designer <file>` serves that file in place of the built designer bundle.
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
@@ -1283,10 +1290,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   else by id); inside a Per channel block it adds that every channel shows the
   same reading. A toggle or Label with an `entity` keeps its YAML note. One
   function names a device's own sensors everywhere — Parts, Reads, the outline,
-  the breadcrumb and the announcements: `sensorLabels` in `palette.ts`
-  (`entityLabel`, and twins with their object id, "Hiti (bordtolva_hiti_a)",
-  counted over every own sensor so a name holds while its twin is unavailable);
-  `deviceSensors` and `entityNames` both read it. The
+  the breadcrumb, the Settings heading and the announcements: `sensorLabels` in
+  `palette.ts` (`entityLabel`, and twins with what tells them apart,
+  `twinSuffixes`: the object ids less the longest prefix and suffix they all
+  share, cut by character, end underscores dropped, a part over `TWIN_TAIL` (6)
+  shown as its last six behind "…", longer for the whole group when two would
+  read the same, an empty part the id's own tail — "Hiti (a)", "vEthernet
+  (Default Switch) (…d2f4a8)"; a sensor and a binary_sensor sharing an object id
+  by their domains; counted over every own sensor so a name holds while its twin
+  is unavailable); `deviceSensors` and `entityNames` both read it. The whole
+  entity id is the `title` of the Parts button (above the drag hint), the
+  outline row, the crumb and each Reads option. An outline row cuts with an
+  ellipsis on one line, and one with a bracketed part (`rowSplit` in
+  `bench-model.ts`) cuts the text before it first, so twins differ in what shows;
+  a crumb cuts within the workbench, the Settings heading wraps. The
   workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
   (`_sensorMemo`), the names and owners (kept while equal) as the same objects
   between edits, so a drag's pointer moves and a state push rebuild none of them.

@@ -214,14 +214,14 @@ export class HddDzSettings extends LitElement {
 
   /** A `<select>` whose first option ("Default") clears the key. */
   private _select(id: string, label: string, value: string | undefined,
-    options: ReadonlyArray<{ value: string; label: string }>, onPick: (v: string | undefined) => void,
+    options: ReadonlyArray<{ value: string; label: string; title?: string }>, onPick: (v: string | undefined) => void,
     withDefault = true): TemplateResult {
     return html`
       <div class="field">
         <label for=${id}>${label}</label>
         <select id=${id} data-value=${value ?? ''} @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; onPick(v === '' ? undefined : v); }}>
           ${withDefault ? html`<option value="" ?selected=${value === undefined}>Default</option>` : nothing}
-          ${options.map(o => html`<option value=${o.value} ?selected=${o.value === value}>${o.label}</option>`)}
+          ${options.map(o => html`<option value=${o.value} ?selected=${o.value === value} title=${o.title ?? nothing}>${o.label}</option>`)}
         </select>
       </div>`;
   }
@@ -251,7 +251,8 @@ export class HddDzSettings extends LitElement {
   private _readsSelect(n: DesignNode): TemplateResult {
     const note = readsNote(n, this.inEach);
     return html`
-      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names }),
+      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names })
+        .map(o => ({ ...o, title: o.value })),
         v => { if (v && v !== n.entity) this._patch({ entity: v }); }, false)}
       ${note ? html`<p class="note reads-each">${note}</p>` : nothing}`;
   }

@@ -143,6 +143,7 @@ const CANVAS_SHOT = opt('--canvas-shot');
 const RESIZE_SHOT = opt('--resize-shot');
 const SAFE_SHOT = opt('--safe-shot');
 const SENSORS_SHOT = opt('--sensors-shot');
+const TWINS_SHOT = opt('--twins-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
@@ -191,6 +192,10 @@ const W = (v) => st(String(v), { device_class: 'power', unit_of_measurement: 'W'
 /** `fan` adds a plug with a fan on it: the only device that makes the card's
  *  delegate notice (native controls are off) draw. Kept out of the main fleet so
  *  the other sections' device picks stay as they are. */
+/** The laptop's seven network adapters' hash tails (invented). */
+const LAP_HASHES = ['3f1a9c07d2b84e6f9a05c1e7b3d2f4a8', '8b02e4c6a9f14d3e8c7b6a5f40e1d2c9', 'c5d7e9f1a3b54c6d8e0f2a4b6c8d0e1f',
+  '0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b', '71a2b3c4d5e6f7089a1b2c3d4e5f6a7b', 'd4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9', 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4'];
+
 function fakeFleet(fan = false, pc = false) {
   const devices = {
     pm1: dev('pm1', 'Eldhús relay', 'Shelly Plus 1PM', 'eldhus', 21),
@@ -212,6 +217,9 @@ function fakeFleet(fan = false, pc = false) {
     // A 2-channel relay with one reading no role reads (its voltage).
     devices.pm4 = dev('pm4', 'Skrifstofa 2PM', 'Shelly Plus 2PM', 'skrifstofa', 30);
   }
+  // A laptop with seven network adapters of one name, each object id ending in
+  // a 32-character hash (`pc` 2 only, so no other section's fleet changes).
+  if (pc === 2) devices.lap = { id: 'lap', name: 'Fartölva', manufacturer: 'Heimasmíð', model: 'Fartölva', area_id: 'skrifstofa', identifiers: [['glances', 'lap']] };
   const rows = [
     ['switch.eldhus_relay_switch_0', 'pm1', st('on', { friendly_name: 'Eldhús relay' })],
     ['sensor.eldhus_relay_switch_0_power', 'pm1', W(42.5)],
@@ -272,12 +280,15 @@ function fakeFleet(fan = false, pc = false) {
       const n = String(i + 1).padStart(2, '0');
       return [`sensor.netthjonn_maeling_${n}`, 'srv', st(String(10 + i), { friendly_name: `Netþjónn Mæling ${n}`, unit_of_measurement: '%' })];
     }));
+  if (pc === 2) rows.push(
+    ['sensor.fartolva_cpu_temperature', 'lap', st('52', { friendly_name: 'Fartölva CPU temperature', device_class: 'temperature', unit_of_measurement: '°C' })],
+    ...LAP_HASHES.map((h, i) => [`sensor.fartolva_network_${h}`, 'lap', st(String(i + 1), { friendly_name: 'Fartölva vEthernet (Default Switch)', unit_of_measurement: 'MB/s' })]));
   const states = {};
   const entities = {};
   for (const [id, device, s, cat] of rows) {
     s.entity_id = id;
     states[id] = s;
-    entities[id] = { entity_id: id, device_id: device, platform: device === 'hue' ? 'hue' : device === 'pc' || device === 'srv' ? 'glances' : 'shelly',
+    entities[id] = { entity_id: id, device_id: device, platform: device === 'hue' ? 'hue' : device === 'pc' || device === 'srv' || device === 'lap' ? 'glances' : 'shelly',
       ...(cat ? { entity_category: cat } : {}) };
   }
   const areas = Object.fromEntries([['eldhus', 'Eldhús'], ['stofa', 'Stofa'], ['herbergi', 'Herbergi'],
@@ -434,7 +445,7 @@ const srv = createServer((req, res) => {
     if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
     return js(mode === 'stale' ? STALE : DESIGNER);
   }
-  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '1'))); }
+  if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '2' ? 2 : u.searchParams.get('pc') === '1'))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   // How the page loads the card: `module` a module script (the default),
   // `classic` a plain <script src> (a resource registered as JavaScript), with
@@ -474,7 +485,7 @@ const LAYOUT_KEY = 'ha_device_dashboard_layout_view';
  *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'. */
 const MOUNT = (config, fan = false, layout = 'off', pc = false) => `(async () => {
   ${layout === 'off' ? `try { localStorage.setItem('${LAYOUT_KEY}', '0'); } catch {}` : layout === 'unset' ? `try { localStorage.removeItem('${LAYOUT_KEY}'); } catch {}` : ''}
-  const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc ? 1 : 0}')).json();
+  const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
   // __hold: writes wait in __held until released, so a test can act while a save runs.
@@ -4844,13 +4855,44 @@ try {
     await sleep(300); await pg.evaluate(settle);
   };
   const sensorParts = (pg) => pg.evaluate(`[...${WR}.querySelectorAll('.palette .sensors .part')].map(b => [b.dataset.part, b.textContent.trim()])`);
+  /** A new sensor design on the laptop with two of its seven same-named
+   *  adapters added, the first of them selected. */
+  const lapTwins = async (pg) => {
+    await openDesigner(pg);
+    await click(pg, R, '.new-design');
+    await setInput(pg, R, '#dz-new-name', 'Fartölva net');
+    await click(pg, R, '.pill[data-kind="sensor"]');
+    await click(pg, R, '.create');
+    await sleep(300); await pg.evaluate(settle);
+    await pickDevice(pg, 'lap');
+    for (const h of LAP_HASHES.slice(0, 2)) {
+      await pg.evaluate(`${WR}.querySelector('[data-part="sensor:sensor.fartolva_network_${h}"]')?.scrollIntoView({ block: 'nearest' })`);
+      await pg.clickAt(await centre(pg, `${WR}.querySelector('[data-part="sensor:sensor.fartolva_network_${h}"]')`));
+      await pg.evaluate(settle);
+    }
+    const said = await text(pg, WR, '.refusal');
+    const first = await pg.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].find(b => b.textContent.trim().startsWith('vEthernet'))?.dataset.path ?? null`);
+    if (first) await click(pg, WR, `.outline [data-path="${first}"]`);
+    await sleep(300); await pg.evaluate(settle);
+    await pg.evaluate(`[...${WR}.querySelectorAll('.palette .sensors .part')][0]?.scrollIntoView({ block: 'start' })`);
+    return { first, said };
+  };
+  if (TWINS_SHOT) {
+    const sa = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', 2);
+    await lapTwins(sa);
+    await sa.mouse.move(2, 790, false);
+    await sa.evaluate(`${D}._toast = undefined`); await sleep(200);
+    await sa.shot(TWINS_SHOT);
+    await sa.close();
+    console.log(`(twin sensors screenshot saved to ${TWINS_SHOT})`);
+  }
   /** Every node reading an entity: its path and entity. */
   const entityNodes = (d) => { const out = []; const walk = (n, path) => { if (n.entity) out.push([path, n.entity, n.type]);
     (n.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`)); }; walk(d.root, 'root'); return out; };
   const steps = (pg) => pg.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } for (let i = 0; i < n; i++) h.redo(); return n; })()`);
   const LONG_ID = 'bordtolva_heildarlestur_af_disknum_fra_raesingu_i_baetum_samtals';
-  const PC_LIST = [[LONG_ID, LONG_ID], ['cpu_load', 'CPU load'], ['disk_free', 'Disk free'], ['disk_use', 'Disk use'], ['hiti_a', 'Hiti (bordtolva_hiti_a)'],
-    ['hiti_b', 'Hiti (bordtolva_hiti_b)'], ['memory_use', 'Memory use'], ['network_in', 'Network in'],
+  const PC_LIST = [[LONG_ID, LONG_ID], ['cpu_load', 'CPU load'], ['disk_free', 'Disk free'], ['disk_use', 'Disk use'], ['hiti_a', 'Hiti (a)'],
+    ['hiti_b', 'Hiti (b)'], ['memory_use', 'Memory use'], ['network_in', 'Network in'],
     ['network_out', 'Network out'], ['processes', 'Processes']].map(([id, l]) => [`sensor:sensor.${id.startsWith('bordtolva_') ? id : `bordtolva_${id}`}`, l])
     .concat([['sensor:binary_sensor.bordtolva_running', 'Running'], ['sensor:sensor.bordtolva_styrikerfi', 'Stýrikerfi'],
       ['sensor:sensor.bordtolva_swap_use', 'Swap use'], ['sensor:sensor.bordtolva_uptime', 'Uptime']]);
@@ -4865,7 +4907,7 @@ try {
   const head = await sn.evaluate(`(() => { const hs = [...${WR}.querySelectorAll('.palette h4')]; return { last: hs.at(-1)?.textContent.trim() ?? null, ids: hs.map(h => h.id) }; })()`);
   check('Parts: a last section "This device\'s sensors" with the PC\'s readings no role reads — primary by name, then the two diagnostic ones',
     head.last === 'This device\'s sensors' && JSON.stringify(sp0) === JSON.stringify(PC_LIST), JSON.stringify({ head, sp0 }));
-  check('…two with one name told apart by their object id ("Hiti (bordtolva_hiti_a)")', sp0.filter(s => s[1].startsWith('Hiti (')).length === 2);
+  check('…two with one name told apart by what differs in their object ids ("Hiti (a)")', sp0.filter(s => s[1].startsWith('Hiti (')).length === 2);
   const longW = await sn.evaluate(`(() => { const pal = ${WR}.querySelector('.palette'); const b = ${WR}.querySelector('[data-part="sensor:sensor.${LONG_ID}"]');
     const pr = pal.getBoundingClientRect(), br = b.getBoundingClientRect(); return { wide: pal.scrollWidth - pal.clientWidth, right: br.right, palRight: pr.right, h: br.height }; })()`);
   check('a sensor with no friendly name goes by its object id, one long word: it wraps inside Parts, nothing scrolls sideways (1280 px)',
@@ -4913,8 +4955,8 @@ try {
   const twins = { said: await text(sn, WR, '.refusal'),
     rows: await sn.evaluate(`[...${WR}.querySelectorAll('.outline [data-path]')].map(b => b.textContent.trim()).filter(t => t.startsWith('Hiti'))`) };
   check('the two Hiti sensors added: the outline rows differ, named as Parts names them, and the add is said with the suffix',
-    JSON.stringify(twins.rows) === JSON.stringify(['Hiti (bordtolva_hiti_a) value', 'Hiti (bordtolva_hiti_b) value'])
-    && /^Hiti \(bordtolva_hiti_b\) value added to /.test(twins.said ?? ''), JSON.stringify(twins));
+    JSON.stringify(twins.rows) === JSON.stringify(['Hiti (a) value', 'Hiti (b) value'])
+    && /^Hiti \(b\) value added to /.test(twins.said ?? ''), JSON.stringify(twins));
   await click(sn, R, '.undo'); await click(sn, R, '.undo');
   await sn.evaluate(settle);
 
@@ -5011,6 +5053,53 @@ try {
   check('nothing on this page made a service call', (await actuations(sn)).length === 0, JSON.stringify(await actuations(sn)));
   check('no uncaught exception on the page', sn.errors.length === 0, JSON.stringify(sn.errors));
   await sn.close();
+
+  section('sensors: seven adapters of one name, ids ending in a 32-character hash (1280 × 800)');
+  const tw = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', 2);
+  const twinAdd = await lapTwins(tw);
+  const lapIds = LAP_HASHES.map(h => `sensor.fartolva_network_${h}`);
+  const twParts = await sensorParts(tw);
+  check('Parts: the seven named "vEthernet (Default Switch) (…" and the last six of the hash, all different',
+    twParts.length === 7 && twParts.every(([id, l]) => l === `vEthernet (Default Switch) (…${id.slice(-6)})`) && new Set(twParts.map(p => p[1])).size === 7, JSON.stringify(twParts));
+  const twBox = await tw.evaluate(`(() => { const b = ${WR}.querySelector('[data-part="sensor:${lapIds[0]}"]'); const rg = document.createRange();
+    rg.selectNodeContents(b); const tops = new Set([...rg.getClientRects()].filter(c => c.width > 0).map(c => Math.round(c.top)));
+    return { lines: tops.size, h: b.getBoundingClientRect().height, title: b.title }; })()`);
+  check('…a twin\'s Parts button is no taller than two lines at 1280 px; its title holds the whole entity id',
+    twBox.lines >= 1 && twBox.lines <= 2 && twBox.title.split('\n')[0] === lapIds[0], JSON.stringify(twBox));
+  /** The text an element shows: the characters drawn inside its content box
+   *  and inside the box of the span holding them (each span cuts its own). */
+  const visibleText = (sel) => tw.evaluate(`(() => { const b = ${sel}; if (!b) return null; const cs = getComputedStyle(b);
+    const r = b.getBoundingClientRect(); const right = r.right - (parseFloat(cs.paddingRight) || 0) - (parseFloat(cs.borderRightWidth) || 0) + 0.5;
+    const walker = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); const rg = document.createRange(); let out = '';
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      const box = t.parentElement === b ? r : t.parentElement.getBoundingClientRect();
+      for (let i = 0; i < t.length; i++) { rg.setStart(t, i); rg.setEnd(t, i + 1); const cr = rg.getBoundingClientRect();
+        if (cr.right <= Math.min(right, box.right + 0.5) && cr.left >= box.left - 0.5) out += t.textContent[i]; } }
+    return { shown: out.trim(), full: b.textContent.trim(), title: b.title }; })()`);
+  const rowSel = (e) => `[...${WR}.querySelectorAll('.outline [data-path]')].find(b => b.title === ${JSON.stringify(e)})`;
+  const twRows = [await visibleText(rowSel(lapIds[0])), await visibleText(rowSel(lapIds[1]))];
+  check('the outline rows of two twins differ in the text they show, not only past the cut; each row\'s title is its entity id',
+    !!twRows[0] && !!twRows[1] && twRows[0].shown !== twRows[1].shown && twRows[0].full.startsWith('vEthernet') && twRows[1].full.startsWith('vEthernet')
+    && twRows[0].title === lapIds[0] && twRows[1].title === lapIds[1], JSON.stringify(twRows));
+  const twFit = await tw.evaluate(`(() => { const st = ${WR}.querySelector('.stage'), nav = ${WR}.querySelector('.crumbs'), side = ${WR}.querySelector('.side');
+    const crumbs = [...nav.querySelectorAll('.crumb')]; const sr = st.getBoundingClientRect();
+    const h4 = ${SET}.querySelector('h4'); const hr = h4.getBoundingClientRect(), sd = side.getBoundingClientRect();
+    return { right: Math.max(...crumbs.map(c => c.getBoundingClientRect().right)), stageRight: sr.right, stageWide: st.scrollWidth - st.clientWidth,
+      last: crumbs.at(-1)?.textContent.trim(), lastTitle: crumbs.at(-1)?.title ?? null, sideWide: side.scrollWidth - side.clientWidth,
+      head: h4.textContent.trim(), headRight: hr.right, sideRight: sd.right }; })()`);
+  check('the breadcrumb stays within the workbench\'s width, nothing scrolls sideways; the last crumb is the twin, its title the entity id',
+    twFit.right <= twFit.stageRight + 0.5 && twFit.stageWide <= 0 && twFit.last === `vEthernet (Default Switch) (…${lapIds[0].slice(-6)}) value`
+    && twFit.lastTitle === lapIds[0], JSON.stringify(twFit));
+  check('…the Settings heading names the same twin inside its panel, and the outline and settings panel do not scroll sideways',
+    twFit.head === twFit.last && twFit.headRight <= twFit.sideRight + 0.5 && twFit.sideWide <= 0, JSON.stringify(twFit));
+  const twReads = await tw.evaluate(`[...(${SET}.querySelector('#dz-set-entity')?.options ?? [])].map(o => [o.value, o.textContent.trim(), o.title])`);
+  check('Reads lists the seven by the same names, each option\'s title its entity id',
+    twReads.length === 7 && twReads.every(([v, l, t]) => t === v && l === `vEthernet (Default Switch) (…${v.slice(-6)})`)
+    && (await tw.evaluate(`${SET}.querySelector('#dz-set-entity').value`)) === lapIds[0], JSON.stringify(twReads));
+  check('…an add is said by the same name', twinAdd.said === `vEthernet (Default Switch) (…${lapIds[1].slice(-6)}) value added to the tile` && !!twinAdd.first, JSON.stringify(twinAdd));
+  check('nothing on this page made a service call', (await actuations(tw)).length === 0);
+  check('no uncaught exception on the page', tw.errors.length === 0, JSON.stringify(tw.errors));
+  await tw.close();
 
   section('sensors: a design from the dashboard opens on its device; Use on says it fits that device and lists it first');
   const su = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);

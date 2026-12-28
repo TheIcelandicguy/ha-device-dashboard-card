@@ -478,6 +478,17 @@ export function roleLabel(role: DesignRole): string {
 
 const SOURCE_LABELS = { name: 'Name', area: 'Room', model: 'Model' } as const;
 
+/** An outline row's label in two pieces when it has a bracketed part (a twin
+ *  sensor's "(…d2f4a8)", or a name's own): the text before the last " (", which
+ *  the row cuts first, and the rest, which it keeps in view as long as it can,
+ *  so two twins never read the same in a narrow outline. Undefined when there is
+ *  no such part, and the row is drawn as one piece as before. */
+export function rowSplit(label: string): [string, string] | undefined {
+  const i = String(label ?? '').lastIndexOf(' (');
+  if (i <= 0 || label.indexOf(')', i) < 0) return undefined;
+  return [label.slice(0, i), label.slice(i)];
+}
+
 /** The most characters of a label's own text the outline and breadcrumb show. */
 const BADGE_LABEL_MAX = 20;
 

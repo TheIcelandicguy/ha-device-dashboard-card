@@ -15,8 +15,12 @@ energy are not listed twice), named as they are under the device, the
 diagnostic ones last. Each adds the reading alone, a `value` with that
 `entity`, by a tap, a drag, a slot or onto a canvas (4 × 1), like any value; a
 caption is a Label beside it. Two sensors with one name are told apart by
-their object id — in Parts, in Reads, in the outline and the breadcrumb, and in
-what an edit says — and a long name with no space wraps rather than widen Parts.
+what differs in their object ids, short — "Hiti (a)" and "Hiti (b)", or a
+hash-tailed id's last six characters, "vEthernet (Default Switch) (…d2f4a8)" —
+in Parts, in Reads, in the outline and the breadcrumb, in the Settings heading
+and in what an edit says; the whole entity id shows on hover. A long outline
+row is cut on one line, keeping the part that tells twins apart in view, and a
+long name with no space wraps rather than widen Parts.
 **Reads** in its settings swaps it for another of the device's sensors (a
 fixed-entity bar has it too, offering only readings that are numbers), and
 keeps showing the entity it reads — by its name when it is the device's own,

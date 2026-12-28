@@ -258,13 +258,56 @@ export function boundEntityIds(device: HADevice | undefined, hass: { states?: St
   return out;
 }
 
+/** How many characters of a twin's distinguishing part a name shows before
+ *  it is cut to its tail behind an ellipsis. */
+export const TWIN_TAIL = 6;
+
+/** `part`, or its last `n` characters behind an ellipsis when it is longer. */
+const tailOf = (part: string, n: number): string => (part.length > n ? `…${part.slice(-n)}` : part);
+
+/**
+ * What tells same-label sensors apart, short, in the order of `objectIds`: the
+ * object ids with the longest prefix and the longest suffix they all share
+ * taken off (by character, mid-word or not), underscores at either end of what
+ * is left dropped, and a part longer than `TWIN_TAIL` shown as its last six
+ * behind "…". When that makes two read the same, the whole group shows a longer
+ * tail, up to the whole part. A part that comes out empty (one id the start of
+ * another) is the object id's own tail by the same rule. Twins `bordtolva_hiti_a`
+ * and `bordtolva_hiti_b` give `a` and `b`; hash-tailed ids give `…43aee1`.
+ */
+export function twinSuffixes(objectIds: readonly string[]): string[] {
+  const ids = [...(objectIds ?? [])];
+  if (ids.length < 2) return ids.map(() => '');
+  const shortest = Math.min(...ids.map(i => i.length));
+  let pre = 0;
+  while (pre < shortest && ids.every(i => i[pre] === ids[0][pre])) pre++;
+  let suf = 0;
+  while (suf < shortest - pre && ids.every(i => i[i.length - 1 - suf] === ids[0][ids[0].length - 1 - suf])) suf++;
+  const parts = ids.map(i => {
+    const core = i.slice(pre, i.length - suf);
+    const trimmed = core.replace(/^_+|_+$/g, '');
+    return trimmed || core || i;
+  });
+  const longest = Math.max(...parts.map(p => p.length));
+  for (let n = TWIN_TAIL; ; n++) {
+    const shown = parts.map(p => tailOf(p, n));
+    if (new Set(shown).size === shown.length || n >= longest) {
+      // Still two alike only when the parts themselves are: those show the whole object id.
+      const count = new Map<string, number>();
+      for (const s of shown) count.set(s, (count.get(s) ?? 0) + 1);
+      return shown.map((s, k) => ((count.get(s) ?? 0) > 1 ? ids[k] : s));
+    }
+  }
+}
+
 /**
  * The name of each of the device's own `sensor` / `binary_sensor` entities, as
- * Parts, Reads, the outline, the breadcrumb and the announcements all give it:
- * `entityLabel` (the device's name taken off the front, the object id when it
- * has no name), and when two share that label, each with its object id after it
- * ("Hiti (bordtolva_hiti_a)"). The twins are counted over every own sensor,
- * with a reading or not, so a name does not change when its twin goes
+ * Parts, Reads, the outline, the breadcrumb, the Settings heading and the
+ * announcements all give it: `entityLabel` (the device's name taken off the
+ * front, the object id when it has no name), and when two or more share that
+ * label, each with what tells them apart after it (`twinSuffixes`: "Hiti (a)",
+ * "vEthernet (Default Switch) (…43aee1)"). The twins are counted over every own
+ * sensor, with a reading or not, so a name does not change when its twin goes
  * unavailable. A borrowed entity is not the device's own. Empty for no device.
  */
 export function sensorLabels(device: HADevice | undefined, states: States | undefined): Map<string, string> {
@@ -275,9 +318,15 @@ export function sensorLabels(device: HADevice | undefined, states: States | unde
     if ((e.domain !== 'sensor' && e.domain !== 'binary_sensor') || !isOwn(e) || out.has(id)) continue;
     out.set(id, entityLabel(states?.[id]?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id));
   }
-  const count = new Map<string, number>();
-  for (const label of out.values()) count.set(label, (count.get(label) ?? 0) + 1);
-  for (const [id, label] of out) if ((count.get(label) ?? 0) > 1) out.set(id, `${label} (${id.split('.')[1] ?? id})`);
+  const groups = new Map<string, string[]>();
+  for (const [id, label] of out) groups.set(label, [...(groups.get(label) ?? []), id]);
+  for (const [label, ids] of groups) {
+    if (ids.length < 2) continue;
+    // A sensor and a binary_sensor can share an object id: then their domains.
+    const objects = ids.map(id => id.split('.')[1] ?? id);
+    const tails = new Set(objects).size === objects.length ? twinSuffixes(objects) : ids.map(id => id.split('.')[0]);
+    ids.forEach((id, k) => out.set(id, `${label} (${tails[k]})`));
+  }
   return out;
 }
 

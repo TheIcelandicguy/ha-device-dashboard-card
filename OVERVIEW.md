@@ -1137,8 +1137,13 @@ PC's CPU load, memory, disk. The format could always read an entity by id
 "This device's sensors": `deviceSensors` in `palette.ts` lists the workbench
 device's own `sensor` / `binary_sensor` entities with a reading, minus
 `boundEntityIds` (everything `resolveRoles` binds on that device, every channel
-included), named by `sensorLabels` (`entityLabel`, and two with one label
-told apart by their object id), diagnostic ones last. The workbench reads it
+included), named by `sensorLabels` (`entityLabel`, and two or more with one label told
+apart by `twinSuffixes`: what is left of their object ids once the prefix and
+suffix they all share are taken off, shown as its last six characters behind
+"…" when longer — a PC's seven network adapters, each id ending in a hash, read
+"vEthernet (Default Switch) (…d2f4a8)", not seven lines of hex), diagnostic ones
+last. The whole entity id is a hover away, in the `title` of the Parts button,
+the outline row, the crumb and the Reads option. The workbench reads it
 through the fleet cache's `sensors`, worked out per new `states` and handed back
 unchanged while the list is equal. Each adds `sensorPart(id)`, the value alone,
 by every path a role value takes. Settings gives such a value (or bar) a Reads
