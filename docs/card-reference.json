@@ -363,6 +363,7 @@
           { "control": "Name (tab label)", "fn": "Tab label text", "key": "views[i].name", "scope": "view", "default": "View N", "advanced": false },
           { "control": "Icon (mdi:*)", "fn": "View tab icon", "key": "views[i].icon", "scope": "view", "default": "none", "advanced": false },
           { "control": "Show Favourites section", "fn": "Enable the Favourites section on this view", "key": "views[i].show_favourites", "scope": "view", "default": "off", "advanced": false },
+          { "control": "Show Special tiles section", "fn": "Show the Special tiles section (special_tiles) on this view. Offered when the card has special tiles, or the view already sets it", "key": "views[i].show_special", "scope": "view", "default": "off", "advanced": false },
           { "control": "Group by room", "fn": "Group devices by room (off → false)", "key": "views[i].show_rooms", "scope": "view", "default": "on", "advanced": false },
           { "control": "Layout", "fn": "Tiles (grid) or Glance — one large Needs attention count over a chip per room with its lights on, for a wall panel", "key": "views[i].layout", "scope": "view", "default": "grid", "advanced": false },
           { "control": "Group by room", "fn": "Group devices by room, card-wide (off → false); a view overrides it", "key": "show_rooms", "scope": "global", "default": "on", "advanced": false },

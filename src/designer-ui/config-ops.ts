@@ -285,7 +285,7 @@ export function setSpecial(config: Config, id: string, on: boolean): Config {
 }
 
 /** Said beside Show in Special tiles on a card with views, none of which shows the section. */
-export const SPECIAL_VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+export const SPECIAL_VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (Views tab, Show Special tiles section).';
 
 /**
  * `SPECIAL_VIEWS_NOTE` when the card has views and none has `show_special:

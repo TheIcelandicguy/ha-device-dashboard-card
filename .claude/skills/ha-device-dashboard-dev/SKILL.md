@@ -364,7 +364,9 @@ rooms (`t('header.special')`: "Special tiles" / "Sérflísar", or
 (`tile--designed tile--free`, no tabindex or handlers, `data-d` `special:<index>`),
 drawn by `expandFree` with no device. A missing or non-free id draws nothing
 (Conflicts says so), an invalid free design its error tile there, an id may
-repeat. With views the section shows only where `show_special: true`, never in a
+repeat. With views the section shows only where `show_special: true` (the Views tab's
+"Show Special tiles section" switch, offered when the card has special tiles or
+the view sets the key), never in a
 glance view; a card with no devices or a view filtering all of them out still
 draws it. Its entities join the re-render scan (`freeEntities` in
 `computeUpdateReason`: sensors throttled, the rest at once). `takeDesignKeys`

@@ -23,7 +23,10 @@ card's usual action, so an inert designer preview calls nothing. Its readings
 redraw on a state push even when no discovered device has changed — a sensor
 within the usual 2 s window, anything else at once. With views, the section
 shows only in a view with `show_special: true`, as `show_favourites` does, and
-never in a glance view; a view that filters every device out, or a card with no
+never in a glance view. The editor's Views tab has the switch, **Show Special
+tiles section**, under Show Favourites section on each view card; it is offered
+when the card has special tiles, or the view already sets the key, so it can
+always be turned off; a view that filters every device out, or a card with no
 devices, still draws it. A missing id, or one naming a design that is not free,
 draws nothing; an invalid free design draws its error tile there, naming no
 device; the same id may be listed twice. A free design named at a device, type,
@@ -84,7 +87,8 @@ Special tiles**: ticked, the design's id is added once at the end of
 `special_tiles`; unticked, every entry naming it is removed (an id written twice
 by hand included), and an emptied list is removed rather than left empty. On a
 card with views, none of which has `show_special: true`, it says that Special
-tiles then shows only in a view that turns it on. Unpublishing a free design, from
+tiles then shows only in a view that turns it on, and names the Views tab's
+switch. Unpublishing a free design, from
 the bar or from "On this dashboard", takes it out of `special_tiles` in the same
 change, and its prompt says whether it is in Special tiles. The lists say where a
 free tile is used: "In Special tiles" or "Not shown". A free design never gets a

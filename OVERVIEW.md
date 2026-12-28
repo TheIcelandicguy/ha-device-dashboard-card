@@ -1303,7 +1303,8 @@ did, with no new Lit part (`check:designs -- off`). Those entities join the
 re-render scan (`freeEntities` in `computeUpdateReason`): a `sensor.*` waits out
 the 2 s window like any sensor, anything else renders at once. With something to
 draw, the "No devices found" and empty-view returns give way to the section where
-it shows (no views, or a grid view with `show_special: true`).
+it shows (no views, or a grid view with `show_special: true`, which the Views
+tab's "Show Special tiles section" switch writes).
 
 The designer starts and edits one (`src/designer-ui/`): New design's *A tile
 for* question offers **Free tile** (Rows or Canvas, `starterFree`); the workbench

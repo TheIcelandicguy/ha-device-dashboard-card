@@ -7627,7 +7627,7 @@ try {
     eq('…a device design leaves special_tiles as it is (only a free design is placed there)', [upDev.config.special_tiles, upDev.special], [[{ design: 'kort' }], false]);
     eq('…a free design not placed: no special', co.unpublishDesign(deepFreeze({ designs: { yfirlit: yf } }), 'yfirlit').special, false);
     // The views note.
-    const NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+    const NOTE = 'This card has views. Special tiles shows only in a view that turns it on (Views tab, Show Special tiles section).';
     eq('specialViewsNote: views and none turns it on; one does; no views; an empty list',
       [co.specialViewsNote({ views: [{ id: 'a' }, { id: 'b', show_special: false }] }), co.specialViewsNote({ views: [{ id: 'a' }, { id: 'b', show_special: true }] }),
         co.specialViewsNote({}), co.specialViewsNote({ views: [] })],

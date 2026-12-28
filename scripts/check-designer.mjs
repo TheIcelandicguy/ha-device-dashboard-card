@@ -162,6 +162,9 @@ const FREE_SHOT = opt('--free-shot');
 const SENSORS_ONLY = args.includes('--sensors-only');
 /** Only the free tiles' section (`--free-only`), as `--sensors-only` is for the sensors'. */
 const FREE_ONLY = args.includes('--free-only');
+/** Only the Views tab's Special tiles switch (`--views-only`); `--views-shot <png>` saves a view card with it. */
+const VIEWS_ONLY = args.includes('--views-only');
+const VIEWS_SHOT = opt('--views-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -757,10 +760,56 @@ async function startFree(pg, name, layout = 'rows') {
   return true;
 }
 
+/** The editor's Views tab: the switch that shows Special tiles in a view. */
+async function viewsSwitch() {
+  section('Views tab: Show Special tiles section');
+  const LABEL = 'Show Special tiles section';
+  const VIEWS = [{ id: 'allt', name: 'Allt' }, { id: 'ljos', name: 'Ljós', show_special: true }];
+  const open = (pg, id) => pg.evaluate(`(async () => { const ed = window.__ed; ed._tab = 'views'; ed._expandedViewIds = new Set([${JSON.stringify(id)}]);
+    ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 200)); return 1; })()`);
+  const row = `[...window.__ed.shadowRoot.querySelectorAll('.view-card.expanded .tog-row')].find(r => r.querySelector('.tog-lbl')?.textContent.trim() === ${JSON.stringify(LABEL)})`;
+  const state = (pg) => pg.evaluate(`(() => { const r = ${row}; const all = [...window.__ed.shadowRoot.querySelectorAll('.view-card.expanded .tog-lbl')].map(l => l.textContent.trim());
+    return { there: !!r, on: r ? r.querySelector('input').checked : null, after: r ? all[all.indexOf(${JSON.stringify(LABEL)}) - 1] : null }; })()`);
+  const press = (pg) => pg.evaluate(`(async () => { ${row}.querySelector('input').click(); await window.__ed.updateComplete; await new Promise(r => setTimeout(r, 100));
+    return JSON.parse(JSON.stringify(window.__ed._config.views ?? null)); })()`);
+
+  const p = await newPage('dist', { ...CONFIG, views: VIEWS, designs: { yfirlit: FREE_YF }, special_tiles: [{ design: 'yfirlit' }] });
+  await open(p, 'allt');
+  let s = await state(p);
+  check('a card with special tiles: the switch is under Show Favourites section, off', s.there && s.on === false && s.after === 'Show Favourites section', JSON.stringify(s));
+  if (VIEWS_SHOT) {
+    const clip = await p.evaluate(`(() => { const b = window.__ed.shadowRoot.querySelector('.view-card.expanded').getBoundingClientRect();
+      return { x: Math.max(0, b.left - 8), y: Math.max(0, b.top - 8), width: b.width + 16, height: Math.min(b.height + 16, 1400), scale: 1 }; })()`);
+    await p.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: Math.ceil(clip.y + clip.height + 16), deviceScaleFactor: DPR, mobile: false });
+    await sleep(200);
+    await p.shot(VIEWS_SHOT, clip);
+    console.log(`(view card screenshot saved to ${VIEWS_SHOT})`);
+  }
+  if (s.there) {
+    let v = await press(p);
+    check('turned on: the view gets show_special: true, the other view untouched', JSON.stringify(v) === JSON.stringify([{ id: 'allt', name: 'Allt', show_special: true }, VIEWS[1]]), JSON.stringify(v));
+    v = await press(p);
+    check('turned off: the key is removed', JSON.stringify(v) === JSON.stringify(VIEWS), JSON.stringify(v));
+  }
+  await open(p, 'ljos');
+  s = await state(p);
+  check('a view that has it on shows the switch on', s.there && s.on === true, JSON.stringify(s));
+  await p.close();
+
+  const q = await newPage('dist', { ...CONFIG, views: VIEWS });
+  await open(q, 'allt');
+  s = await state(q);
+  check('no special tiles and the view has no show_special: no switch', !s.there, JSON.stringify(s));
+  await open(q, 'ljos');
+  s = await state(q);
+  check('no special tiles but the view has show_special: the switch, so it can be turned off', s.there && s.on === true, JSON.stringify(s));
+  await q.close();
+}
+
 async function freeTiles() {
   section('free tiles: a tile of its own, tied to no device');
   const FIRST = 'Publish this tile to show it on the dashboard.';
-  const VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (show_special: true in the view\'s YAML).';
+  const VIEWS_NOTE = 'This card has views. Special tiles shows only in a view that turns it on (Views tab, Show Special tiles section).';
   /** The bar's two place buttons and the two panels, by what is drawn. */
   const placeBits = (pg) => pg.evaluate(`(() => { const r = ${R}; const b = r.querySelector('.special-btn');
     return { special: !!b, useon: !!r.querySelector('.useon-btn'), specialPanel: !!r.querySelector('#dz-special'), useonPanel: !!r.querySelector('#dz-useon'),
@@ -1780,7 +1829,7 @@ async function freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFre
 
 const browser = await launch();
 try {
-  if (!SENSORS_ONLY && !FREE_ONLY) {
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
   for (const [mode, want] of [['missing', /^The designer could not be loaded \(.+\)\. Reinstall or update the card, then hard-refresh\.$/],
@@ -5922,7 +5971,7 @@ try {
   }
 
   // ── a device's own sensors: a PC whose readings have no role ──
-  if (!FREE_ONLY) {
+  if (!FREE_ONLY && !VIEWS_ONLY) {
   /** The node at a path such as `root.children.0.children.1`. */
   const nodeAtPath = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
   /** A design for the PC holding one of its sensors, as YAML gives it. */
@@ -7333,7 +7382,8 @@ try {
   }
   }
 
-  if (!SENSORS_ONLY) await freeTiles();
+  if (!SENSORS_ONLY && !VIEWS_ONLY) await freeTiles();
+  if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
 } finally {
   browser.close();
   srv.close();

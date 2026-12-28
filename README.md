@@ -1457,7 +1457,8 @@ designs:
   a text's `source`, a `slider`, an `icon`, an `each`, `states`, `applies_to` and
   `own_only`.
 - **Where it shows**: on a card without views, always; in a view only when that
-  view has `show_special: true`, as `show_favourites` does Favourites; never in a
+  view has `show_special: true` (the Views tab's **Show Special tiles section**
+  switch), as `show_favourites` does Favourites; never in a
   glance view. A view that filters every device out, or a card with no devices at
   all, still draws its free tiles.
 - **The tile**: it has no tap, long-press or focus of its own and never dims as
