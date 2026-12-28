@@ -433,17 +433,35 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Label by tap and by drag, a slot, a move button, Direction, Remove part, a Tile
   setting, a colour picker's draft and its change, three undos and redos, each
   leaving the design free, valid and without a key only a device design has; a
-  Text's Shows (Own text alone), Publish and Use on aria-disabled with the reason,
-  said when pressed, sending no config; Save, the list's Free tile chip, reopen
-  and a forced close giving the same JSON; Preview's line; a device design opened
-  after a free canvas and again (its picker, device, parts, tied note and Show
-  layout as the first time, its own tile); a free design's entity shown with
+  Text's Shows (Own text alone); unpublished, Publish a plain button and Show on
+  dashboard aria-disabled with its reason, its panel's Publish, Escape; Save, the
+  list's Free tile chip, reopen, and a forced close with an unsaved edit keeping
+  it; Preview's two free tiles (the 150 px one measured) and captions; a device
+  design opened after a free canvas and after a free rows design whose Show
+  layout was turned on (its picker, device, parts and tied note as the first
+  time, Show layout as remembered, its own tile), and a picked device kept across
+  a free design handed to the same workbench; a free design's entity shown with
   `FREE_ENTITY_NOTE`; an invalid free design (listed Free tile, the part named,
-  its error tile as `special:0`, fixed by Remove part); a free canvas's tap and
-  drag; and on a phone a start, a tap add and the tabs; zero service calls.
+  its error tile as `special:0`, fixed by Remove part) and a hand-written Text
+  showing the device name (Shows says so, `freeTextNote`, Own text fixes it); a
+  free canvas's tap and drag; on a phone a start, a tap add and the tabs; zero
+  service calls. Then placing one: Show on dashboard's panel by keyboard (Enter,
+  its Publish, the first-publish toast, focus on the box, Space to tick and
+  untick, Tab to Done), the editor's `special_tiles` after each tick, no rung
+  ever naming a free design, the views note, Update published copy, Unpublish
+  from the bar and from "On this dashboard" (each entry naming it gone in the
+  same edit, an emptied `special_tiles` removed), the lists' "In Special tiles" /
+  "Not shown", a publish under a new id placed and unplaced under that id, an id
+  listed twice ticked and both removed by one untick, a view with `show_special:
+  true` (no note), device → free → device designs each with only its own panel,
+  Live controls on a free tile's switch (off: no call from real or scripted
+  presses on either tile; on: exactly one, the 150 px tile never live), a free
+  canvas's advice under its 150 px tile, and on a phone the panel under the bar,
+  40 px rows and the Preview tab.
   `--free-only` runs it alone; `--free-shot <name{v}.png>` saves the list
   (`-list`), New design with Free tile chosen (`-new`), a new free tile with a
-  Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`).
+  Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`), and a published
+  free tile with Show on dashboard open (`-place`) and its Preview (`-preview`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -635,14 +653,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   goes when Undo or Redo disables itself), and the notes `MINE_NOTE`, `DASH_NOTE`,
   `USE_ON_NOTE`, `USE_ON_FIRST`, `BROWSER_ONLY`; for free designs the rows'
   `free` (kinds '', the chip `FREE_CHIP`), `devicesForDesign` (none for a free
-  design, which fits no kind, so Use on, `useOnAfter` and Preview offer nothing)
-  and `FREE_PUBLISH_LATER`, the reason Publish and Use on give), `drop.ts`
+  design, which fits no kind, so Use on and `useOnAfter` offer nothing), the rows'
+  `where` ("In Special tiles" / "Not shown"), `SPECIAL_BUTTON`, `SPECIAL_BOX`,
+  `SPECIAL_FIRST`, `unpublishFreeText(placed)`, and `publishedText`'s `free`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig` — both drop the user's `special_tiles` —; for a
   free design `isFree`, `benchConfigFree` (the user's look, `areas: []` so no
   device, `special_tiles: [{ design: '__draft' }]`), `FREE_BENCH_ID`
-  (`special:0`, what hit-testing keys on), `textShowsChoices(free)`,
-  `FREE_ENTITY_NOTE`, `FREE_PREVIEW_NOTE` and `designErrorText` (the line under an
+  (`special:0`, what hit-testing keys on), `previewConfigFree(config, design, {
+  narrow })` (`benchConfigFree`'s, the narrow one without `tile.span`),
+  `textShowsChoices(free, current)` and `freeTextNote`,
+  `FREE_ENTITY_NOTE`, `FREE_PREVIEW_CAPTION` / `FREE_PREVIEW_NARROW` and `designErrorText` (the line under an
   invalid design's tile: a free design's part that reads a device named, else
   `designErrorLine`)), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
@@ -687,7 +708,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   answers with the ids held; `listAll` also says whether the
   account was read, and `openChoice` opens a dashboard design unsaved, storing no
   copy, when it was not), `config-ops.ts`
-  (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
+  (publish, unpublish, Use on, `rungIds`, and for a free tile `specialPlaced`,
+  `setSpecial` — the designer's one writer of `special_tiles` — and
+  `specialViewsNote`) and `phone-tabs.ts`
   (the phone layout's tab rules: `isNarrow` (width below 700, or height below
   500), `sizeAfter` / `narrowAfter` / `isTypingTarget` (the height read as the
   tallest seen at this width, and never a switch on height while typing),
@@ -1429,7 +1452,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   are set in one place, `NOTICES_OFF` in `card-host.ts`, after the card is
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
-  those fields in the card must change `card-host.ts` too.
+  those fields in the card must change `card-host.ts` too. A free design is
+  drawn from `previewConfigFree` instead — the draft as the one special tile,
+  no device, never the user's `special_tiles` — on that card ("As it shows in
+  Special tiles.") and on a second, always inert, whose host is corrected until
+  its tile measures 150 px ("On a 150 px tile."; measured on every update, since
+  the phone layout draws it behind a hidden tab), rows or canvas; no pins, no
+  fit line, and a free canvas gets `tooSmallLines` under its narrow tile.
 - **A design with a fixed entity fits that entity's device only.** Parts ends
   with "This device's sensors" (hidden when empty): the workbench device's
   readings no role binds, each adding `{ type: 'value', entity }` by tap, drag,
@@ -1673,6 +1702,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   rung's list: after the ids already there and before a `none`, never twice; a
   single id is written as a string. It is the *editor's* Design row that writes
   one id and shows a list it finds at a scope read-only.
+- **A free tile is placed by Show on dashboard, never by a rung.** On a free
+  design the edit bar draws **Show on dashboard** (`.special-btn`) where Use on
+  stands, chosen by the design open now, so neither shows on the other kind.
+  Same rules as Use on: `aria-disabled` while unpublished, its panel then
+  "Publish this tile to show it on the dashboard." and a Publish button; once
+  published one box, **Show in Special tiles** (`#dz-special-box`), ticked while
+  any `special_tiles` entry names the id it is published as (`_pubId`, so a
+  publish under a new id places that id). Ticking is `setSpecial(…, true)`
+  (appended once at the end), unticking `setSpecial(…, false)` (every entry
+  naming it; an emptied list removed), each one config sent and taken by the
+  editor through `takeDesignKeys`. A card with views and none with
+  `show_special: true` gets `SPECIAL_VIEWS_NOTE` under the box. The first publish
+  says "Published. Tick Show in Special tiles to put it on the dashboard." and
+  opens the panel. Unpublish (the bar and "On this dashboard") of a free design
+  is `unpublishDesign`, which runs `setSpecial(…, false)` in the same edit, and
+  its prompt says `unpublishFreeText(placed)`. The rows of free designs say
+  where they are used (`where`). A free design never gets a rung.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment

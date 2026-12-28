@@ -131,7 +131,7 @@ export const designerStyles = css`
   .row .what { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .row .acts { flex: 0 0 auto; margin-left: auto; display: flex; gap: 8px; }
   .row .nm { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-  .row .kinds { color: var(--t2); font-size: 12px; }
+  .row .kinds, .row .where { color: var(--t2); font-size: 12px; }
   .list-note { margin: -2px 0 8px; max-width: 760px; }
   .empty { padding: 10px; color: var(--t2); font-size: 12px; }
   .list-actions { margin: 0 0 16px; display: flex; gap: 8px; }
@@ -202,8 +202,7 @@ export const designerStyles = css`
   /* ── use on ── */
   .useon-wrap { position: relative; }
   /* Unpublished: still a button (a press says why in the panel), drawn quieter. */
-  .useon-btn[aria-disabled='true'] { color: var(--t2); }
-  .publish[aria-disabled='true'] { color: var(--t2); }
+  .useon-btn[aria-disabled='true'], .special-btn[aria-disabled='true'] { color: var(--t2); }
   .useon .useon-why { margin: 0 0 8px; font-size: 12px; line-height: 1.4; }
   .useon .useon-publish { width: 100%; }
   .useon {

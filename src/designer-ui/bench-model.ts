@@ -691,17 +691,33 @@ export function textBindingNote(n: DesignNode): string | undefined {
 }
 
 /** What a text part's Shows offers: a device design's four; a free design's
- *  Own text alone, since a free tile belongs to no device. */
-export function textShowsChoices(free: boolean): Array<{ value: string; label: string }> {
+ *  Own text alone, since a free tile belongs to no device — and before it, on
+ *  a hand-written Text that shows the device's name, room or model (`current`),
+ *  that, so the setting says what the part shows (`freeTextNote` says why it
+ *  is wrong there). */
+export function textShowsChoices(free: boolean, current?: string): Array<{ value: string; label: string }> {
   const own = { value: 'own', label: 'Own text' };
-  return free ? [own] : [{ value: 'name', label: 'Device name' }, { value: 'area', label: 'Room' }, { value: 'model', label: 'Model' }, own];
+  const all = [{ value: 'name', label: 'Device name' }, { value: 'area', label: 'Room' }, { value: 'model', label: 'Model' }, own];
+  if (!free) return all;
+  const kept = all.find(c => c.value === current && c !== own);
+  return kept ? [kept, own] : [own];
 }
+
+/** Under Shows, on a free design's Text that shows something of a device: the
+ *  validator's reason in the designer's words, and the fix. */
+export function freeTextNote(free: boolean, source: string | undefined): string | undefined {
+  if (!free || source === undefined) return undefined;
+  const label = textShowsChoices(false).find(c => c.value === source && c.value !== 'own')?.label;
+  return label ? `${label} comes from a device, and a free tile belongs to none. Choose Own text to fix this.` : undefined;
+}
+
+/** Preview's captions for a free design: the tile at the card's width, and
+ *  under the 150 px one. */
+export const FREE_PREVIEW_CAPTION = 'As it shows in Special tiles.';
+export const FREE_PREVIEW_NARROW = 'On a 150 px tile.';
 
 /** Under the entity id of a free design's value, switch or bar: Parts is where
  *  another reading comes from (Reads lists come with parts from a device). */
-/** Preview, for a free design: there is no device to show it on. */
-export const FREE_PREVIEW_NOTE = 'A free tile belongs to no device, so there is nothing to preview it on. The workbench draws it as the card does.';
-
 export const FREE_ENTITY_NOTE = 'Change it by adding another from Parts.';
 
 /** A free design: `free` is the boolean true, valid or not — what the card
@@ -711,7 +727,7 @@ export function isFree(design: unknown): boolean {
 }
 
 /** What a design-level key a free tile cannot have is called, for `designErrorText`. */
-const FREE_KEYS: Readonly<Record<string, string>> = { applies_to: 'device kinds', own_only: '"Only on" a device', states: 'states' };
+const FREE_KEYS: Readonly<Record<string, string>> = { applies_to: 'device kinds', own_only: '"Only on" setting', states: 'states' };
 
 /**
  * The line under the workbench tile for a design that fails the validator.
@@ -1220,6 +1236,10 @@ export function benchConfig(config: Config | undefined, deviceId: string, design
   } as unknown as Config;
 }
 
+/** The device id the workbench's card gives a free tile's parts: its first
+ *  special tile's (`data-d="special:0"`), which hit-testing keys on. */
+export const FREE_BENCH_ID = 'special:0';
+
 /**
  * The config of the workbench's card for a free design: the same narrowing as
  * `benchConfig` (the user's theme and style kept; no header, attention, rooms,
@@ -1229,14 +1249,26 @@ export function benchConfig(config: Config | undefined, deviceId: string, design
  * drawn). The card then draws its Special tiles section with that one tile, and
  * no "No devices found.". Never written back anywhere.
  */
-/** The device id the workbench's card gives a free tile's parts: its first
- *  special tile's (`data-d="special:0"`), which hit-testing keys on. */
-export const FREE_BENCH_ID = 'special:0';
-
 export function benchConfigFree(config: Config | undefined, design: TileDesign): Config {
   const c = narrowed(config, [], design);
   delete c.devices;
   return { ...c, areas: [], special_tiles: [{ design: DRAFT_ID }] } as unknown as Config;
+}
+
+/**
+ * The config of a Preview card for a free design: `benchConfigFree`'s — the
+ * draft as the one free tile, never the user's own `special_tiles`, no device.
+ * `narrow`, for the 150 px tile, draws the draft without its `tile.span`: that
+ * tile is one column (the card would clamp it to the one column anyway; this
+ * says so rather than relying on it). Never written back anywhere.
+ */
+export function previewConfigFree(config: Config | undefined, design: TileDesign, o: { narrow: boolean }): Config {
+  if (!o.narrow || design?.tile?.span === undefined) return benchConfigFree(config, design);
+  const tile: Record<string, unknown> = { ...design.tile };
+  delete tile.span;
+  const one: TileDesign = { ...design };
+  if (Object.keys(tile).length) one.tile = tile as DesignTile; else delete one.tile;
+  return benchConfigFree(config, one);
 }
 
 const objectOr = (v: unknown): Record<string, unknown> =>

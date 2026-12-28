@@ -40,6 +40,14 @@
  * Per channel block judged on that device's channels). A Row / Column design
  * has no such tile.
  *
+ * A free design (`free: true`) belongs to no device: the preview draws it as
+ * Special tiles does, on a card with no device (`previewConfigFree`), captioned
+ * "As it shows in Special tiles.", and on a second card at a 150 px tile ("On a
+ * 150 px tile.", the same width correction), rows or canvas. Live controls
+ * works on the first card only; the narrow one is never live. There are no pins
+ * (no device to pin) and no line about devices the draft does not fit. A free
+ * canvas gets the same advice under its narrow tile.
+ *
  * In the phone layout the preview is a tab. When it is hidden (`shown` goes
  * false: another tab chosen, or the designer narrowed onto another tab) Live
  * controls turns off and the card is inert again — a hidden preview must not
@@ -62,7 +70,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { FREE_PREVIEW_NOTE, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
+import { FREE_PREVIEW_CAPTION, FREE_PREVIEW_NARROW, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewConfigFree, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
@@ -122,9 +130,8 @@ export class HddDzPreview extends LitElement {
     }
     if (changed.has('shown') && !this.shown && this._live) this._setLive(false);
     if (isFree(this.design)) {
-      // A free tile belongs to no device: nothing to show it on, and no card.
-      if (this._live) this._setLive(false);
-      this._kindDevices = []; this._shown = []; this._pinned = []; this._tieLine = '';
+      // A free tile belongs to no device: no device to show, pin or tie it to.
+      this._kindDevices = []; this._shown = []; this._pinned = []; this._tieLine = ''; this._missing = [];
       return;
     }
     const kinds = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
@@ -157,9 +164,17 @@ export class HddDzPreview extends LitElement {
     const host = this.renderRoot.querySelector<HTMLElement>('.prev-narrow-host');
     const design = this.design, id = this._shown[0]?.device_id;
     if (host) host.style.width = `${this._narrowW}px`;
-    const drawn = await syncCard(host && design && id && isCanvas(design) ? host : null, this._ns, () => benchConfig(this.config, id!, design!),
-      { key: [design, this.config, id], hass: this.hass });
-    if (!drawn || !host) return;
+    // A free design: its 150 px tile, rows or canvas, as Special tiles draws it.
+    const free = isFree(design);
+    const drawn = free
+      ? await syncCard(host, this._ns, () => previewConfigFree(this.config, design!, { narrow: true }),
+        { key: [design, this.config, 'free'], hass: this.hass })
+      : await syncCard(host && design && id && isCanvas(design) ? host : null, this._ns, () => benchConfig(this.config, id!, design!),
+        { key: [design, this.config, id], hass: this.hass });
+    // A free design's tile is measured on every update, not only after a draw:
+    // the phone layout draws it while its tab is hidden (nothing to measure),
+    // and showing the tab draws nothing new.
+    if ((!drawn && !free) || !host || !this._ns.card) return;
     for (let i = 0; i < 3; i++) {
       const tile = this._ns.card?.shadowRoot?.querySelector('.tile')?.getBoundingClientRect().width;
       if (!tile || Math.abs(tile - NARROW_TILE) <= 0.5) return;
@@ -179,12 +194,16 @@ export class HddDzPreview extends LitElement {
     const host = this.renderRoot.querySelector<HTMLElement>('.prev-host');
     const design = this.design;
     const ids = this._shown.map(d => d.device_id);
-    const drawing = syncCard(design && ids.length ? host : null, this._cs, () => previewConfig(this.config, ids, design!),
-      { key: [design, this.config, ids.join('\n')], hass: this.hass });
+    const free = isFree(design);
+    const drawing = free
+      ? syncCard(host, this._cs, () => previewConfigFree(this.config, design!, { narrow: false }),
+        { key: [design, this.config, 'free'], hass: this.hass })
+      : syncCard(design && ids.length ? host : null, this._cs, () => previewConfig(this.config, ids, design!),
+        { key: [design, this.config, ids.join('\n')], hass: this.hass });
     // The card exists by now (syncCard creates it before it first waits).
     if (this._cs.card) this._cs.card.inert = !this._live;
     const drawn = await drawing;
-    if (!drawn) return;
+    if (!drawn || free) return;
     this._readMissing();
     if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; look again after it.
@@ -263,7 +282,7 @@ export class HddDzPreview extends LitElement {
   }
 
   private _status(): string {
-    if (!this.design || !this._shown.length || !cardDefined()) return '';
+    if (!this.design || (!this._shown.length && !isFree(this.design)) || !cardDefined()) return '';
     if ('errors' in validateDesign(this.design)) return 'The design has an error, so the card draws its error tile.';
     return this._missing.length
       ? `Where the design does not fit a device, that device shows its normal tile: ${this._missing.join(', ')}.`
@@ -274,11 +293,13 @@ export class HddDzPreview extends LitElement {
    *  the device, its states or the config change. */
   private _smallLines(): string[] {
     const design = this.design, device = this._shown[0];
-    if (!design || !device || !isCanvas(design)) return [];
+    // A free canvas is judged as drawn: it has no Per channel block, so one channel.
+    const free = isFree(design);
+    if (!design || (!device && !free) || !isCanvas(design)) return [];
     const key = [design, device, this.hass?.states, this.config];
     const m = this._small;
     if (m && m.key.every((v, i) => v === key[i])) return m.lines;
-    const channels = resolveRoles(device, (this.hass?.states ?? {}) as States, this.config ?? ({} as Config)).channels.length;
+    const channels = device ? resolveRoles(device, (this.hass?.states ?? {}) as States, this.config ?? ({} as Config)).channels.length : 1;
     const lines = tooSmallLines(design, { tileWidth: NARROW_TILE, channels });
     this._small = { key, lines };
     return lines;
@@ -286,13 +307,7 @@ export class HddDzPreview extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
-    if (isFree(this.design)) {
-      return html`
-        <section class="preview" aria-labelledby="dz-prev-h">
-          <div class="prev-head"><h3 id="dz-prev-h">Preview</h3></div>
-          <p class="note prev-free">${FREE_PREVIEW_NOTE}</p>
-        </section>`;
-    }
+    if (isFree(this.design)) return this._renderFree();
     const names = this._shown.map(d => d.name).join(', ');
     const status = this._status();
     // Two columns, one tile wide and the others one column: say which. The card
@@ -323,6 +338,38 @@ export class HddDzPreview extends LitElement {
               <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${this._shown[0].name} on a narrow tile (${NARROW_TILE} px), as a wall panel shows it.</p>
               <div class="prev-narrow-host" role="group" aria-labelledby="dz-prev-narrow-h"></div>
               ${this._smallLines().length ? html`<p class="note prev-small">${this._smallLines().join(' ')}</p>` : nothing}` : nothing}`}
+        ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
+      </section>`;
+  }
+
+  /** Live controls, as a device design's preview draws it. */
+  private _renderLive(): TemplateResult {
+    return html`
+      <label class="live">
+        <input type="checkbox" id="dz-live" .checked=${this._live}
+          @change=${(e: Event) => this._setLive((e.target as HTMLInputElement).checked)}>
+        Live controls
+      </label>`;
+  }
+
+  /** A free design: the draft as Special tiles draws it, then at 150 px. */
+  private _renderFree(): TemplateResult {
+    const status = this._status();
+    const small = this._smallLines();
+    return html`
+      <section class="preview" aria-labelledby="dz-prev-h" @keydown=${this._onKeydown} @hass-more-info=${this._stopMoreInfo}>
+        <div class="prev-head">
+          <h3 id="dz-prev-h">Preview</h3>
+          ${this._renderLive()}
+        </div>
+        ${this._live ? html`<p class="live-warn" role="status">Controls now switch real devices.</p>` : nothing}
+        ${!cardDefined() ? html`<p class="note warn prev-empty">The card is not loaded on this page, so the preview cannot be shown.</p>`
+          : html`
+            <p class="note prev-free-cap" id="dz-prev-free-h">${FREE_PREVIEW_CAPTION}</p>
+            <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-labelledby="dz-prev-free-h"></div>
+            <p class="note prev-narrow-cap" id="dz-prev-narrow-h">${FREE_PREVIEW_NARROW}</p>
+            <div class="prev-narrow-host" role="group" aria-labelledby="dz-prev-narrow-h"></div>
+            ${small.length ? html`<p class="note prev-small">${small.join(' ')}</p>` : nothing}`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;
   }
