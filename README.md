@@ -926,8 +926,21 @@ something is not saved.
   **Column** and **Row** fields in its settings. A part dropped on a Row, Column,
   Grid or Per channel block on the canvas goes inside it. The outline lists the
   parts in reading order, and there is no Space: an empty cell is the space.
-  Changing a part's size on the canvas is not in the designer yet; edit `at` in
-  YAML.
+  The selected part has a handle on each corner: drag one to make the part
+  bigger or smaller in whole cells while the opposite corner stays put (at least
+  one cell; over another part the outline stops at the last size that fits, and
+  letting go there keeps that size). Without a pointer, with the tile or the
+  part's outline row focused, an arrow key moves it a cell and Shift with an
+  arrow makes it a cell wider, narrower, higher or lower; its settings have
+  **Width** and **Height** too. Each change is one undo step and is said under
+  the tile ("Name is now 6 wide, 2 high"). A handle reaches into the part by at
+  most a quarter of its size, so pressing the middle of even a one-cell part
+  moves it. Preview shows a canvas design on one more tile, 150 px wide, so the
+  narrow case is seen before publishing, and under it names up to three
+  switches or sliders drawn under 24 px high there — "On a tile this narrow,
+  Switch is 16 px high: hard to press." A switch keeps its shape, so a wide, low
+  box gives a low switch; a Per channel block shares its height among the
+  channels. It is advice, nothing is refused.
 - **The workbench.** Drag a part from the list on the left onto the tile; an amber
   line shows where it will land. Drag a part of the tile to move it, select it to
   change it on the right, and remove it with Delete or Backspace (while the
@@ -1227,7 +1240,8 @@ designs:
 - A `canvas` is only ever the root. It takes `padding` and `background`; it has no
   `gap`, `align` or `justify`, since the cells place the parts. A `spacer` is not
   used on a canvas: an empty cell is the space.
-- The designer makes canvas designs too: New design's *Canvas* start.
+- The designer makes canvas designs too: New design's *Canvas* start, then
+  placing, moving and sizing parts on the cells.
 
 ### Roles
 
