@@ -820,7 +820,7 @@ runtime defaults from `docs/card-reference.json` where applicable.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `views` | ViewConfig[] | — | Named dashboard views (tabs). Each has `id`, `name`, `icon`, `show_favourites` (default false), `show_rooms` (default true), `layout` (`grid` default, or `glance` — one large Needs attention count over room light chips, for a wall panel), a `filter`, and layout / style overrides (`theme`, `tile_style`, `power_monitor_variant`, `columns`, `tile_size`, `tile_gap`, `sort_by`, `tile_layout`, `sensors`, `elements`, `show_graphs`, `energy_period`, `header_cards` / `footer_cards`, `extra_card_style`, `area_card_placement`, a chrome `style` sub-object). |
+| `views` | ViewConfig[] | — | Named dashboard views (tabs). Each has `id`, `name`, `icon`, `show_favourites` (default false), `show_special` (Special tiles, default false), `show_rooms` (default true), `layout` (`grid` default, or `glance` — one large Needs attention count over room light chips, for a wall panel), a `filter`, and layout / style overrides (`theme`, `tile_style`, `power_monitor_variant`, `columns`, `tile_size`, `tile_gap`, `sort_by`, `tile_layout`, `sensors`, `elements`, `show_graphs`, `energy_period`, `header_cards` / `footer_cards`, `extra_card_style`, `area_card_placement`, a chrome `style` sub-object). |
 | `views[].filter` | ViewFilter | — | `profiles` (DeviceProfile[]), `domains` (any entity's domain), `integrations` (platform slugs, case-insensitive), `areas` (room names, case-insensitive; `''` = No Room), `exclude_devices` (device ids), `entity_id_pattern` (RegExp source; any entity hit). `devices` is legacy: still honoured at runtime, no longer editable, stripped by `migrateConfig`. |
 | `default_view` | string | first | `id` of the view selected on first load. |
 
@@ -876,6 +876,7 @@ than a blank card.
 | `show_power_bar` | boolean | `false` | Mini wattage bar at tile bottom. |
 | `power_bar_max` | number | `2000` | Watts at 100% fill. |
 | `show_entity_list` | boolean | `true` | All-Entities section in expanded view. |
+| `special_tiles` / `special_tiles_title` | `{ design }[]` / string | — / "Special tiles" | Free designs (`free: true`) drawn in their own section after Favourites; see *Free tiles* in §7. |
 
 ### Style
 
@@ -1278,6 +1279,31 @@ bench read +6–10% with no design and +20% with a card-wide design on a mixed f
 tile; a design that does not fit hands the tile to the next candidate, and with
 none left — or when drawing throws — the tile is the normal one (a throw is
 logged once).
+
+#### Free tiles (Special tiles)
+
+A design with `free: true` belongs to no device. The validator lets it hold only
+containers, spacers, own text and parts with a fixed `entity` (a Label may have
+its own `text`), and refuses anything that reads a device by name and path.
+`compiledFor` marks it `free`, and keeps that mark on an *invalid* free design,
+read off the raw object — so `skippedBeforeRoles` skips it on every device tile,
+valid or not, and its error tile can only draw in its own section.
+`expandFree` expands it with no device and no roles (`renderDesign` is told
+`special:<index>` for `data-d`, so `designRects()` names it).
+
+The card lists the drawable ones once per config object (`_special()`: the
+entries of `special_tiles` that are an own key of `designs` and free, each with
+its index, plus every entity the valid ones name) and draws them in a section
+after Favourites and before the rooms: the title alone, a plain grid with the
+Container cascade read view → card, and each tile in its own shell — `tile
+tile--designed tile--free`, no `tabindex`, no handlers — never `_tileShell`, whose
+strings stay as they were. The section goes into the body inside the expression
+that held Favourites, so a card without `special_tiles` renders the same value it
+did, with no new Lit part (`check:designs -- off`). Those entities join the
+re-render scan (`freeEntities` in `computeUpdateReason`): a `sensor.*` waits out
+the 2 s window like any sensor, anything else renders at once. With something to
+draw, the "No devices found" and empty-view returns give way to the section where
+it shows (no views, or a grid view with `show_special: true`).
 
 ### Needs attention
 

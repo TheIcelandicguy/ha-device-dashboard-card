@@ -601,6 +601,9 @@ export interface ViewConfig {
 
   /** Show the Favourites section in this view. Default: false. */
   show_favourites?: boolean;
+  /** Show the Special tiles section (`special_tiles`) in this view, as
+   *  `show_favourites` does Favourites. Default: false. */
+  show_special?: boolean;
   /** Group devices by room (area) inside this view. Default: true. */
   show_rooms?: boolean;
   /** What the view draws. `grid` (the default) is the tiles. `glance` is for a
@@ -954,6 +957,18 @@ export interface HADeviceDashboardConfig extends LovelaceCardConfig {
   /** Tile designs, keyed by name: a tree of nodes bound to roles. Checked by
    *  `validateDesign` (src/designer/validate.ts). */
   designs?: Record<string, TileDesign>;
+  /** Free tiles, in draw order: each names a design marked `free: true`. Drawn
+   *  in their own section, after Favourites and before the rooms, titled
+   *  `special_tiles_title` (default "Special tiles", translated). An id that is
+   *  missing, or names a design that is not free, draws nothing (the editor's
+   *  Conflicts lists it); an invalid free design draws its error tile. The same
+   *  id may be listed twice. Shown with no views, and in a view only when its
+   *  `show_special` is true; never in a glance view. A free tile is in no device
+   *  list, count or filter. */
+  special_tiles?: Array<{ design: string }>;
+  /** The Special tiles section's heading. Default: "Special tiles" in the
+   *  dashboard's language. */
+  special_tiles_title?: string;
   /** Per-device-TYPE overrides, keyed by profile (relay/dimmer/climate/…). Applies
    *  to every device of that type — "all relays". Sits one rung below device_styles
    *  in the cascade (device → type → area → style preset → global → profile default). */
@@ -1262,6 +1277,13 @@ export interface TileDesign {
    *  entities all belong to one device; its Tile settings' "Only on <device>"
    *  writes true or false, and false is then left alone. */
   own_only?: boolean;
+  /** A free tile: belongs to no device. Drawn only where `special_tiles` names
+   *  it, never on a device tile (every device rung skips it). It may hold only
+   *  containers, spacers, own text, and values, bars, toggles and Labels with a
+   *  fixed `entity` (a Label may have its own `text` instead); the validator
+   *  refuses roles, channels, a text's `source`, sliders, icons, Per channel
+   *  blocks, `states`, `applies_to` and `own_only` on it. */
+  free?: boolean;
   root: DesignNode;
   states?: DesignState[];
   /** The tile's own look and width. */

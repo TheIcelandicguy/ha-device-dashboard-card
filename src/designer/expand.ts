@@ -52,6 +52,10 @@
  * is unavailable or has no number. A `when` whose role does not resolve never
  * matches.
  *
+ * A free design (`free: true`) has no device: `expandFree` expands it with no
+ * roles, so only its fixed entities, own text and Labels draw. Every device rung
+ * skips a free design (`skippedBeforeRoles`), valid or not.
+ *
  * Pure: no DOM, no Lit. Never mutates the compiled design (`compiledFor` hands
  * the same object to every tile), the roles or the states. A style with nothing
  * merged into it is the design's own object, or a frozen empty one.
@@ -122,7 +126,8 @@ const DEVICE_ROLE_SET = new Set<string>(DEVICE_ROLES);
 
 /** Everything one expansion reads, plus the bound-leaf counter. */
 interface Ctx {
-  device: HADevice;
+  /** Absent for a free tile, which binds no role and shows no device's name. */
+  device?: HADevice;
   roles: ResolvedRoles;
   states: States;
   designStates: DesignState[];
@@ -218,7 +223,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (node.role !== undefined) {
     const channel = eachChannel ?? node.channel ?? 1;
     const binding = bindingFor(ctx.roles, node.role, channel);
-    if (!binding) return;
+    if (!binding || !ctx.device) return;
     entityId = binding.entityId;
     reading = readRole(node.role, binding, ctx.device, ctx.states, ctx.labels);
     let raw: string | undefined;
@@ -242,7 +247,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
 
   let text: string | undefined;
   if (node.type === 'text') {
-    text = node.source !== undefined ? ctx.device[node.source] : node.text;
+    text = node.source !== undefined ? ctx.device?.[node.source] : node.text;
     if (!text) return;
   } else if (node.type === 'badge') {
     text = node.text ?? reading?.text;
@@ -283,7 +288,7 @@ function tileStyleOf(ctx: Ctx): DesignStyle {
   for (const s of ctx.designStates) {
     const w = s.when;
     const binding = bindingFor(ctx.roles, w.role, w.channel ?? 1);
-    if (!binding) continue;
+    if (!binding || !ctx.device) continue;
     const reading = readRole(w.role, binding, ctx.device, ctx.states, ctx.labels);
     if (!matches(w, reading, rawState(w.role, binding, reading, ctx.states))) continue;
     style = style === EMPTY ? { ...s.style } : Object.assign(style, s.style);
@@ -308,6 +313,25 @@ export function expandDesign(
     ? (out.length ? { type: 'column' as const, children: out, style: EMPTY, path: 'root' } : null)
     : out[0] ?? null;
   return { root, bound: ctx.bound, tileStyle: tileStyleOf(ctx) };
+}
+
+/** No roles: what a free tile resolves to. */
+const NO_ROLES: ResolvedRoles = Object.freeze({ device: Object.freeze({}), channels: Object.freeze([]) as unknown as ResolvedRoles['channels'] }) as ResolvedRoles;
+
+/** A free design (`free: true`) expanded with no device: its fixed entities
+ *  read through `readEntity`, its own text and Labels as written. A design that
+ *  is not free, or not valid, expands to a null root — a device design is never
+ *  drawn as a free tile, and an invalid free one is the caller's error tile. */
+export function expandFree(compiled: CompiledDesign, states: States, opts: ExpandOptions = {}): Expanded {
+  const design = compiled.ok && compiled.free === true ? compiled.design : undefined;
+  if (!design) return { root: null, bound: 0, tileStyle: EMPTY };
+  const ctx: Ctx = {
+    roles: NO_ROLES, states, designStates: [],
+    labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, bound: 0,
+  };
+  const out: DrawNode[] = [];
+  expandInto(design.root, ctx, out, undefined, 'root');
+  return { root: out[0] ?? null, bound: 0, tileStyle: EMPTY };
 }
 
 /** True when a valid design's `applies_to` leaves this device type out. Absent or
@@ -377,12 +401,13 @@ export function excludedByOwnOnly(compiled: CompiledDesign, device: OwnOnlyDevic
   return !holds;
 }
 
-/** The two skips the card asks before resolving roles: `applies_to` leaves
- *  the type out, or `own_only` says the design is not this device's. True
- *  means try the next candidate; an invalid design answers from what it could
- *  still read, so it skips the same way. */
+/** The skips the card asks before resolving roles: a free design (valid or
+ *  not: `compiled.free`) is never a device's tile, `applies_to` leaves the type
+ *  out, or `own_only` says the design is not this device's. True means try the
+ *  next candidate; an invalid design answers from what it could still read, so
+ *  it skips the same way. A device design pays one read of `free` for the first. */
 export function skippedBeforeRoles(compiled: CompiledDesign, profile: DeviceProfile, device: OwnOnlyDevice, registry?: OwnerRegistry): boolean {
-  return excludedByAppliesTo(compiled, profile) || excludedByOwnOnly(compiled, device, registry);
+  return compiled.free === true || excludedByAppliesTo(compiled, profile) || excludedByOwnOnly(compiled, device, registry);
 }
 
 /** True when the design should not be used for this device and the normal tile

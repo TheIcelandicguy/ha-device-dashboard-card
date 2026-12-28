@@ -4392,9 +4392,10 @@ export class HADeviceDashboardEditor extends LitElement {
   private _renderDesignRow(): TemplateResult | typeof nothing {
     const designs = this._config.designs;
     if (!isPlainObject(designs)) return nothing;
-    // `none` is the undo value, so a design keyed `none` could never be chosen.
-    const ids = Object.keys(designs).filter(id => id !== NO_DESIGN);
-    if (!ids.length) return nothing;
+    // `none` is the undo value, so a design keyed `none` could never be chosen;
+    // a free design (Special tiles) is never a device's tile, so it is not offered.
+    const isFree = (id: string) => compiledFor(designs[id]).free === true;
+    const ids = Object.keys(designs).filter(id => id !== NO_DESIGN && !isFree(id));
     const sc = this._designScope;
     const isGlobal = sc.kind === 'global';
     const str = (x: unknown) => (typeof x === 'string' && x !== '' ? x : undefined);
@@ -4412,6 +4413,9 @@ export class HADeviceDashboardEditor extends LitElement {
     };
     const describe = (id: string) => (id === NO_DESIGN ? 'None' : has(id) ? named(id) : `${id} — missing`);
     const missingOwn = own !== undefined && own !== NO_DESIGN && !has(own);
+    const freeOwn = own !== undefined && has(own) && isFree(own);
+    // Only free designs: no row, unless one is picked here or above (so it can be undone).
+    if (!ids.length && !freeOwn && !(inherited !== undefined && has(inherited) && isFree(inherited))) return nothing;
     const inheritLabel = isGlobal ? 'No design'
       : inheritedIds.length ? `Inherit — ${inheritedIds.map(describe).join(', ')}` : 'Inherit';
 
@@ -4422,6 +4426,8 @@ export class HADeviceDashboardEditor extends LitElement {
     if (eff !== undefined && eff !== NO_DESIGN) {
       if (!has(eff)) {
         note = html`<div class="dsn-design-err">There is no design called ${eff} in designs — it is skipped.</div>`;
+      } else if (isFree(eff)) {
+        note = html`<div class="dsn-design-err" data-ctl="design-free">${eff} is a free tile: it is drawn only in Special tiles, so device tiles skip it.</div>`;
       } else {
         const compiled = compiledFor(designs[eff]);
         if (!compiled.ok) {
@@ -4451,6 +4457,7 @@ export class HADeviceDashboardEditor extends LitElement {
         <option value="" ?selected=${own === undefined}>${inheritLabel}</option>
         ${isGlobal && own !== NO_DESIGN ? nothing : html`<option value=${NO_DESIGN} ?selected=${own === NO_DESIGN}>None</option>`}
         ${missingOwn ? html`<option value=${own} selected>${own} — missing</option>` : nothing}
+        ${freeOwn ? html`<option value=${own} selected>${named(own)} — a free tile</option>` : nothing}
         ${ids.map(id => html`<option value=${id} ?selected=${own === id}>${named(id)}</option>`)}
       </select>
       ${note}

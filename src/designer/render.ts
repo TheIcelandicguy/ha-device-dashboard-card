@@ -9,7 +9,8 @@
  * their units here. Design text only ever reaches the DOM through Lit's escaping.
  *
  * Every node's element carries `data-p` — the source node's path in the design
- * (`DrawNode.path`) — and the wrapper carries `data-d`, the device id, so the
+ * (`DrawNode.path`) — and the wrapper carries `data-d`, the device id (a free
+ * tile's is `special:<index>`, its place in `special_tiles`), so the
  * designer can hit-test the preview by rectangle (the card's `designRects()`).
  * Only designed tiles draw through here; nothing else on the card has either.
  *

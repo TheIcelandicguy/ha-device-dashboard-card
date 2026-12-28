@@ -977,9 +977,12 @@ export function designOwner<D extends HADevice>(design: TileDesign | undefined, 
  *  is the user's choice (the Tile settings' checkbox) and is never changed, nor
  *  is anything the card cannot judge here — an owner not on this card, or
  *  entities of two or more devices: the key stays as it is, present or absent.
+ *  A free design is handed back as it is: it belongs to no device, and the
+ *  validator refuses `own_only` on one.
  *  The same object when nothing changes, so a caller can tell "no edit" by
  *  identity. */
 export function withOwnOnly<D>(design: TileDesign, tie: DesignTie<D>): TileDesign {
+  if (design.free === true) return design;
   if (!tie.ids.length) {
     if (design.own_only !== true) return design;
     const { own_only: _drop, ...rest } = design;

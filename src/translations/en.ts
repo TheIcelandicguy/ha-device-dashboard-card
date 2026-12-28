@@ -95,6 +95,7 @@ export const EN: Translations = {
 
   // ── Header, rooms, fleet summary ──
   'header.favourites': 'Favourites',
+  'header.special': 'Special tiles',
   'header.no_area': 'No Area',
   'header.needs_attention': 'Needs attention',
   'header.expand_all': 'Expand all',

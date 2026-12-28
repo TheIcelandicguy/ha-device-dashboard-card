@@ -350,6 +350,26 @@ rectangles for the designer. `card.inert = true` is the platform's own property
 `_toggle`, the tile handlers, `_goto` (`hdd-editor-goto`), more-info and the
 detail sheet check it, so a preview never actuates or opens anything.
 
+Free tiles: a design with `free: true` belongs to no device. The validator lets it
+hold containers, spacers, own `text`, and `value` / `bar` / `toggle` / `badge`
+with a fixed `entity` (a badge may have its own `text`), and refuses a `role`, a
+`channel`, a text's `source`, `slider` / `icon` / `each`, `states`, `applies_to`
+and `own_only` by name. `compiledFor` marks it `free` — an invalid one too, read
+off the raw object — and `skippedBeforeRoles` skips it on every device tile, so
+neither it nor its error tile ever draws there; the editor's Design picker leaves
+it out. `special_tiles: [{ design: <id> }, …]` lists free designs in order; the
+card draws them in a **Special tiles** section after Favourites and before the
+rooms (`t('header.special')`: "Special tiles" / "Sérflísar", or
+`special_tiles_title`), a plain grid read view → card, each tile its own shell
+(`tile--designed tile--free`, no tabindex or handlers, `data-d` `special:<index>`),
+drawn by `expandFree` with no device. A missing or non-free id draws nothing
+(Conflicts says so), an invalid free design its error tile there, an id may
+repeat. With views the section shows only where `show_special: true`, never in a
+glance view; a card with no devices or a view filtering all of them out still
+draws it. Its entities join the re-render scan (`freeEntities` in
+`computeUpdateReason`: sensors throttled, the rest at once). `takeDesignKeys`
+carries `special_tiles` back from the designer. Free designs are YAML-only for now.
+
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The
 `tile` block is merged into a *copy* of the tile's style on the path that draws the

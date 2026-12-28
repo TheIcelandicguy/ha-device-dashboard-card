@@ -304,7 +304,8 @@ export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<strin
     if (want === undefined) delete next.design;
     return Object.keys(next).length ? next : undefined;
   };
-  const out: O = { ...base, designs: from.designs, design: from.design };
+  // special_tiles travels with the designs: the designer places a free tile there.
+  const out: O = { ...base, designs: from.designs, design: from.design, special_tiles: from.special_tiles };
   const fv = from.views, bv = base.views;
   if (Array.isArray(bv) && Array.isArray(fv) && fv.length === bv.length) {
     out.views = bv.map((v, i) => {
@@ -360,6 +361,27 @@ export function designConflicts(
   const layer = opts.layerName;
   // `none` undoes a design set above; it names no design, so it cannot dangle.
   const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
+
+  // special_tiles: each id once, missing or naming a design that is not free.
+  const seen = new Set<string>();
+  for (const entry of Array.isArray(c.special_tiles) ? c.special_tiles : []) {
+    const id = isPlainObject(entry) ? (entry as { design?: unknown }).design : undefined;
+    if (typeof id !== 'string' || seen.has(id)) continue;
+    seen.add(id);
+    if (!has(id)) {
+      out.push({
+        title: `Special tile not found: ${id}`,
+        detail: `special_tiles lists ${id}, and there is no ${id} under designs:, so Special tiles draws nothing for it. Add it, or remove it from special_tiles.`,
+      });
+    } else if (compiledFor(designs![id]).free !== true) {
+      out.push({
+        title: `Special tile "${id}" is not a free tile`,
+        detail: `special_tiles lists ${id}, which is a device tile design (no free: true), so Special tiles draws nothing for it. `
+          + 'A free tile is made with free: true and reads only fixed entities.',
+      });
+    }
+  }
+
   if (!designs || !Object.keys(designs).length) {
     if (assigned.length) {
       out.push({
@@ -400,7 +422,19 @@ export function designConflicts(
     out.push({
       title: `Tile design "${id}" has ${n} error${n === 1 ? '' : 's'}`,
       detail: `${first ? `${first.path || '(design)'}: ${first.message}. ` : ''}`
-        + 'Every tile that uses it shows the errors instead of the device until the design is fixed.',
+        + (compiled.free === true
+          ? 'Special tiles shows the errors in its place until the design is fixed.'
+          : 'Every tile that uses it shows the errors instead of the device until the design is fixed.'),
+    });
+  }
+
+  // A free design picked at a device rung: device tiles skip it, every time.
+  for (const a of assigned) {
+    if (!has(a.id) || compiledFor(designs[a.id]).free !== true) continue;
+    out.push({
+      title: `Tile design "${a.id}" is a free tile`,
+      detail: `${layer(a.scope)} picks ${a.id}, a free tile, which is drawn only in Special tiles; device tiles skip it. `
+        + 'List it under special_tiles instead, or pick another design there.',
     });
   }
 

@@ -888,6 +888,32 @@ try {
       ownTitles({ designs: { t: tiedD }, design: 't', area_styles: { Stofa: { design: 't' } } }),
       titles({ designs: { t: tiedD }, device_styles: { d_relay: { design: 't' } } }),
     ], [[], [], []]);
+    // Free tiles: special_tiles names a free design; device rungs never draw one.
+    const freeD = { free: true, root: { type: 'column', children: [{ type: 'text', text: 'Úti' }, { type: 'value', entity: 'sensor.uti_hiti' }] } };
+    eq('special_tiles: a missing id, a design that is not free, each once; a repeated free id is fine', titles({
+      designs: { uti: freeD, a: rows }, special_tiles: [{ design: 'uti' }, { design: 'uti' }, { design: 'vantar' }, { design: 'vantar' }, { design: 'a' }],
+    }), ['Special tile not found: vantar', 'Special tile "a" is not a free tile']);
+    eq('…with no designs map at all, the missing id is still said', titles({ special_tiles: [{ design: 'uti' }] }), ['Special tile not found: uti']);
+    eq('…the details say what the card does', ds.designConflicts({ designs: { a: rows }, special_tiles: [{ design: 'vantar' }, { design: 'a' }] }, opts).map(x => x.detail), [
+      'special_tiles lists vantar, and there is no vantar under designs:, so Special tiles draws nothing for it. Add it, or remove it from special_tiles.',
+      'special_tiles lists a, which is a device tile design (no free: true), so Special tiles draws nothing for it. A free tile is made with free: true and reads only fixed entities.',
+    ]);
+    eq('a free design picked at a device rung, once per rung, valid or not; none of it without a pick', [
+      titles({ designs: { uti: freeD }, design: 'uti', device_styles: { d_relay: { design: ['uti', 'none'] } } }),
+      titles({ designs: { uti: { ...freeD, states: [] } }, area_styles: { Stofa: { design: 'uti' } } }),
+      titles({ designs: { uti: freeD }, special_tiles: [{ design: 'uti' }] }),
+    ], [
+      ['Tile design "uti" is a free tile', 'Tile design "uti" is a free tile'],
+      ['Tile design "uti" has 1 error', 'Tile design "uti" is a free tile'],
+      [],
+    ]);
+    eq('…the detail names the rung; an invalid free design\'s error line says where its errors show', [
+      ds.designConflicts({ designs: { uti: freeD }, design: 'uti' }, opts)[0]?.detail,
+      ds.designConflicts({ designs: { uti: { ...freeD, states: [] } } }, opts)[0]?.detail,
+    ], [
+      'Card picks uti, a free tile, which is drawn only in Special tiles; device tiles skip it. List it under special_tiles instead, or pick another design there.',
+      'states: a free tile has no states: every when reads a device role. Special tiles shows the errors in its place until the design is fixed.',
+    ]);
   }
 
   // confirm_off is device-only: it must count towards the device badge, the
@@ -1298,6 +1324,19 @@ try {
       newStates: { 'sensor.a': 2, 'switch.b': 'on' },
       now: 10_100, lastSensorRender: 10_000,
     }).reason, 'interactive');
+
+    // A free tile reads entities of devices the card may not discover. They
+    // join the scan as any device's entities do: a sensor waits out the window,
+    // anything else renders at once.
+    const free = { freeEntities: ['sensor.uti_hiti', 'switch.uti_ljos'],
+      oldStates: { ...base.oldStates, 'sensor.uti_hiti': '1', 'switch.uti_ljos': 'off' } };
+    const freeRun = (newStates, extra = {}) => run({ ...free, newStates: { ...free.oldStates, ...newStates }, ...extra });
+    eq('a free tile\'s sensor on no discovered device: rendered past the window, deferred inside it, as any sensor', [
+      freeRun({ 'sensor.uti_hiti': '2' }).reason, freeRun({ 'sensor.uti_hiti': '2' }, { now: 10_500, lastSensorRender: 10_000 }).reason,
+      freeRun({ 'sensor.uti_hiti': '2' }, { now: 10_500, lastSensorRender: 10_000 }).scheduleIn,
+    ], ['sensor-due', 'sensor-throttled', 1500]);
+    eq('…its switch renders at once, even inside the window', freeRun({ 'switch.uti_ljos': 'on' }, { now: 10_100, lastSensorRender: 10_000 }).reason, 'interactive');
+    eq('…an entity no free tile names changes nothing', freeRun({ 'sensor.annad': '5' }).reason, 'none');
   }
 
   console.log('\nfont catalogue - one list');
@@ -2438,6 +2477,8 @@ try {
     const y = req(join(process.cwd(), OUT, 'yaml-out.js'));
     eq('a hex colour is quoted, or it is a comment', y.toYaml({ accent_color: '#f4601e' }), 'accent_color: "#f4601e"');
     eq('a title holding ": " is quoted', y.toYaml({ title: 'Home: upstairs' }), 'title: "Home: upstairs"');
+    eq('the Special tiles keys are written like any other', y.toYaml({ special_tiles: [{ design: 'uti' }, { design: 'uti' }], special_tiles_title: 'Sérflísar', views: [{ id: 'v', show_special: true }] }),
+      'special_tiles:\n  - design: uti\n  - design: uti\nspecial_tiles_title: Sérflísar\nviews:\n  - id: v\n    show_special: true');
     eq('" #" mid-string is quoted', y.toYaml({ t: 'a #b' }), 't: "a #b"');
     eq('a "#" with no space before it is not a comment', y.toYaml({ t: 'a#b' }), 't: a#b');
     eq('an empty string is written, not dropped', y.toYaml({ t: '' }), 't: ""');
@@ -3502,6 +3543,96 @@ try {
       const full = { applies_to: ['dimmer'], root: { type: 'text', text: 'x' } };
       for (let n = 0; n < 60; n++) full[`junk${n}`] = 1;
       eq('a full error list reads as unknown', dc.compileDesign(full).appliesTo, undefined);
+    }
+
+    {
+      // free: a design that belongs to no device. Only fixed entities, own text
+      // and containers; anything that reads a device is refused by name and path.
+      const F = (root, extra = {}) => ({ free: true, ...extra, root });
+      const errs = (d) => { const v = dv.validateDesign(d); return v.ok ? [] : v.errors.map(e => `${e.path}: ${e.message}`); };
+      const val = { type: 'value', entity: 'sensor.uti_hiti' };
+      const sw = { type: 'toggle', entity: 'switch.uti_ljos' };
+      eq('free must be true or false', errs({ free: 'já', root: row({ type: 'text', text: 'Úti' }) }), ['free: free must be true or false']);
+      const at = (x, y, w, h) => ({ x, y, w, h });
+      eq('a free design validates with a row, a column, a grid or a canvas root', [
+        F(row({ type: 'text', text: 'Úti' }, val, sw, { type: 'badge', text: 'Hiti' }, { type: 'bar', entity: 'sensor.uti_raki' }, { type: 'spacer' })),
+        F({ type: 'column', children: [{ type: 'text', text: 'Úti' }, val] }),
+        F({ type: 'grid', columns: 2, children: [val, { type: 'badge', entity: 'sensor.uti_raki' }] }),
+        F({ type: 'canvas', children: [{ ...val, at: at(1, 1, 4, 1) }, { ...sw, at: at(5, 1, 3, 2) }] }, { tile: { span: 2 } }),
+      ].map(d => dv.validateDesign(d).ok), [true, true, true, true]);
+      eq('…every part that reads a device is refused, its message naming the part', errs(F(row(
+        { type: 'value', role: 'power' },
+        { type: 'toggle', entity: 'switch.uti_ljos', channel: 2 },
+        { type: 'text', source: 'name' },
+        { type: 'slider', role: 'brightness' },
+        { type: 'icon', role: 'state' },
+        { type: 'each', of: 'channels', children: [val] },
+      ))), [
+        'root.children[0].role: value on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead',
+        'root.children[1].channel: toggle on a free tile has no channel: a free tile belongs to no device',
+        'root.children[2].source: text on a free tile cannot show the device\'s name: a free tile belongs to no device. Give it its own text',
+        'root.children[3]: a free tile cannot hold a slider: a slider reads a device\'s roles',
+        'root.children[3].role: slider on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead',
+        'root.children[4]: a free tile cannot hold an icon: an icon reads a device\'s roles',
+        'root.children[4].role: icon on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead',
+        'root.children[5]: a free tile cannot hold an each: an each reads a device\'s roles',
+      ]);
+      eq('…a design-level key that reads a device is refused by name', errs(F(row(val), {
+        states: [{ when: { role: 'state', is: 'on' }, style: { color: 'accent' } }], applies_to: ['relay'], own_only: true,
+      })), [
+        'applies_to: a free tile is drawn in Special tiles, never on a device tile, so it has no applies_to',
+        'own_only: a free tile is drawn in Special tiles, never on a device tile, so it has no own_only',
+        'states: a free tile has no states: every when reads a device role',
+      ]);
+      eq('…a value, bar or toggle needs an entity and a badge a text or an entity, each once', errs(F(row(
+        { type: 'value' }, { type: 'bar' }, { type: 'toggle' }, { type: 'badge' },
+      ))), [
+        'root.children[0]: value on a free tile needs an entity to read',
+        'root.children[1]: bar on a free tile needs an entity to read',
+        'root.children[2]: toggle on a free tile needs an entity to switch',
+        'root.children[3]: badge on a free tile needs a text or an entity',
+      ]);
+      eq('a device design keeps its own-text part, its name part and a bare badge as before', [
+        dv.validateDesign({ root: row({ type: 'text', text: 'Úti' }, { type: 'text', source: 'name' }, { type: 'badge', role: 'online' }) }).ok,
+        dv.validateDesign({ free: false, root: row({ type: 'value', role: 'power' }) }).ok,
+      ], [true, true]);
+      // compile: `free` is readable off an invalid design too, so its error tile
+      // never reaches a device tile.
+      const good = dc.compileDesign(F(row(val)));
+      const broken = dc.compileDesign(F(row(val, { type: 'slider', role: 'cover' })));
+      const badKey = dc.compileDesign({ free: 'já', root: row(val) });
+      const fullFree = F(row(val)); for (let n = 0; n < 60; n++) fullFree[`rusl${n}`] = 1;
+      eq('compile: free on a valid design and on an invalid one whose free validated, never on a bad free or a device design', [
+        good.ok, good.free, good.usesRoles, broken.ok, broken.free, badKey.free, dc.compileDesign(fullFree).free,
+        dc.compileDesign({ root: row(val) }).free, dc.compileDesign({ free: false, root: row(val) }).free,
+      ], [true, true, false, false, true, undefined, true, undefined, undefined]);
+      // On a device tile a free design, valid or invalid, is skipped before roles
+      // like a type applies_to leaves out: never drawn there, never its error tile.
+      eq('skippedBeforeRoles: a free design is skipped on every device tile, valid or invalid; a bad free is not', [
+        xp.skippedBeforeRoles(good, 'relay', pm), xp.skippedBeforeRoles(good, 'sensor', ht), xp.skippedBeforeRoles(broken, 'relay', pm),
+        xp.skippedBeforeRoles(badKey, 'relay', pm), xp.skippedBeforeRoles(dc.compileDesign({ root: row(val) }), 'relay', pm),
+      ], [true, true, true, false, false]);
+      let freeReads = 0;
+      const plainCounted = new Proxy(dc.compileDesign({ root: row({ type: 'toggle', role: 'state' }) }), { get: (t, k) => { if (k === 'free') freeReads++; return t[k]; } });
+      xp.skippedBeforeRoles(plainCounted, 'relay', pm);
+      eq('…a device design pays one read of free for it', freeReads, 1);
+      // Drawn with no device: fixed entities, own text, Labels and containers.
+      const S = { 'sensor.uti_hiti': { state: '-3.5', attributes: { unit_of_measurement: '°C', friendly_name: 'Úti hiti' } },
+        'switch.uti_ljos': { state: 'on', attributes: { friendly_name: 'Úti ljós' } } };
+      const tile = dc.compileDesign(F({ type: 'column', children: [{ type: 'text', text: 'Úti' },
+        row(val, sw, { type: 'badge', text: 'Hiti' }, { type: 'value', entity: 'sensor.engin' })] }));
+      const fx = xp.expandFree(tile, S, { entityName: (id) => S[id]?.attributes.friendly_name });
+      const kids = fx.root?.children?.[1]?.children ?? [];
+      eq('expandFree: own text, a reading, a switch named by its entity, a Label and a missing reading drawn as —', [
+        fx.root?.type, fx.root?.children?.[0]?.text, kids.map(k => k.type), kids[0]?.reading?.text, kids[1]?.reading?.on, kids[1]?.label,
+        kids[2]?.text, kids[3]?.reading?.available, fx.bound, fx.tileStyle,
+      ], ['column', 'Úti', ['value', 'toggle', 'badge', 'value'], '-3.5 °C', true, 'Úti ljós', 'Hiti', false, 0, {}]);
+      const canvasFree = xp.expandFree(dc.compileDesign(F({ type: 'canvas', children: [{ ...val, at: at(1, 1, 4, 1) }] })), S);
+      eq('…a canvas keeps its rows and the part its cells', [canvasFree.root?.type, canvasFree.root?.rows, canvasFree.root?.children?.[0]?.at],
+        ['canvas', 4, at(1, 1, 4, 1)]);
+      eq('…an invalid free design and a device design draw nothing as a free tile', [
+        xp.expandFree(broken, S).root, xp.expandFree(dc.compileDesign({ root: row(val) }), S).root,
+      ], [null, null]);
     }
 
     {
@@ -5274,6 +5405,17 @@ try {
     ok('a map emptied by the change is removed', !('device_styles' in gone));
     const odd = ds.takeDesignKeys({ type: 'x', area_styles: 'nonsense', device_styles: { d1: 'bad' } }, { area_styles: { S: { design: 'a' } }, device_styles: { d1: { design: 'a' } } });
     eq('a map or block that is not a plain object is left alone', [odd.area_styles, odd.device_styles], ['nonsense', { d1: 'bad' }]);
+    // special_tiles travels with the designs; the title and a view's show_special stay the editor's.
+    const sp = ds.takeDesignKeys({ ...base, special_tiles_title: 'Yfirlit', special_tiles: [{ design: 'a' }] },
+      { ...from, special_tiles: [{ design: 'a' }, { design: 'b' }], special_tiles_title: 'X', views: [{ id: 'v1', name: 'V1', show_special: true }, { id: 'v2', name: 'V2' }] });
+    eq('special_tiles is taken; special_tiles_title and show_special are not', [sp.special_tiles, sp.special_tiles_title, sp.views[0].show_special],
+      [[{ design: 'a' }, { design: 'b' }], 'Yfirlit', undefined]);
+    ok('…special_tiles removed by the designer is removed', !('special_tiles' in ds.takeDesignKeys({ type: 'x', special_tiles: [{ design: 'a' }] }, {})));
+    const kept = { type: 'custom:ha-device-dashboard', special_tiles: [{ design: 'a' }, { design: 'a' }], special_tiles_title: 'Sér', views: [{ id: 'v', name: 'V', show_special: true }] };
+    const mig = h.migrateConfig(JSON.parse(JSON.stringify(kept)));
+    eq('migrateConfig leaves special_tiles, special_tiles_title and show_special alone', [mig.special_tiles, mig.special_tiles_title, mig.views[0].show_special],
+      [kept.special_tiles, 'Sér', true]);
+    ok('…and they are known config keys', ['special_tiles', 'special_tiles_title'].every(k => h.CONFIG_KEYS.includes(k)));
 
     // Views without a usable id: each must keep its own design.
     const take = (views, fromViews) => ds.takeDesignKeys({ type: 'x', views }, { views: fromViews }).views;
@@ -6947,6 +7089,11 @@ try {
     const wo = (d) => bm.withOwnOnly(d, bm.tieOf(d, fleet));
     eq('withOwnOnly: one owner sets own_only: true; the rest of the design is kept',
       [wo(tied).own_only, JSON.stringify({ ...wo(tied), own_only: undefined }) === JSON.stringify(tied)], [true, true]);
+    // A free design belongs to no device, and the validator refuses own_only on
+    // one: it is handed back untouched, the same object.
+    const freeTied = { ...tied, free: true };
+    eq('withOwnOnly: a free design is never given own_only (the same object back)',
+      [wo(freeTied) === freeTied, 'own_only' in wo(freeTied)], [true, false]);
     const marked = wo(tied);
     ok('…a design already marked is returned as it is (no edit)', wo(marked) === marked);
     const plainD = dsn([{ type: 'value', role: 'power' }]);

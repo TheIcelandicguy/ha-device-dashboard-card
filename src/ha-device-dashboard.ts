@@ -50,10 +50,10 @@ import {
 import type { DiscoveryStats } from './helpers';
 import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
-import { compiledFor } from './designer/compile';
+import { compiledFor, namedEntities, type CompiledDesign } from './designer/compile';
 import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
-import { expandDesign, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
+import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
@@ -81,6 +81,13 @@ const SHELL_TIGHT: ShellSpacing = [unsafeStatic(''), unsafeStatic(''), unsafeSta
 /** The template strings `lit/static-html` merged for each spacing triple, kept
  *  after the first tile so later tiles skip its per-call key building. */
 const SHELL_STRINGS = new Map<ShellSpacing, TemplateStringsArray>();
+
+/** The free tiles a config draws (`special_tiles`), see `_special()`. */
+interface SpecialTiles {
+  tiles: Array<{ index: number; id: string; compiled: CompiledDesign }>;
+  entities: string[];
+}
+const NO_SPECIAL: SpecialTiles = Object.freeze({ tiles: [], entities: [] }) as unknown as SpecialTiles;
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -295,6 +302,7 @@ export class HADeviceDashboard extends LitElement {
       newStates: this.hass?.states,
       devices: this._cachedDevices,
       inputTargets: this._inputTargets(),
+      freeEntities: this._special().entities,
       now: Date.now(),
       lastSensorRender: this._lastSensorRender,
     });
@@ -349,6 +357,44 @@ export class HADeviceDashboard extends LitElement {
     this._inputTargetsRef = this._config;
     this._cachedInputTargets = out;
     return out;
+  }
+
+  /** The free tiles `special_tiles` names that draw: an own key of `designs`
+   *  whose design is free (valid, or invalid with its error tile), each with its
+   *  place in the list, which keys it (`special:<index>`); and every entity the
+   *  valid ones name, for the re-render set. Worked out once per config object,
+   *  like `_inputTargets`; no `special_tiles` costs one array check. */
+  private _specialRef: HADeviceDashboardConfig | null = null;
+  private _specialCache: SpecialTiles = NO_SPECIAL;
+  private _special(): SpecialTiles {
+    if (this._specialRef === this._config) return this._specialCache;
+    this._specialRef = this._config;
+    const list = this._config?.special_tiles;
+    const designs = this._config?.designs;
+    if (!Array.isArray(list) || !list.length || !designs || typeof designs !== 'object') {
+      this._specialCache = NO_SPECIAL;
+      return NO_SPECIAL;
+    }
+    const tiles: SpecialTiles['tiles'] = [];
+    const entities = new Set<string>();
+    list.forEach((entry, index) => {
+      const id = (entry as { design?: unknown } | null)?.design;
+      // Own keys only, so an id such as `constructor` never reaches the prototype.
+      if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(designs, id)) return;
+      const compiled = compiledFor(designs[id]);
+      if (compiled.free !== true) return;
+      tiles.push({ index, id, compiled });
+      if (compiled.ok) for (const e of namedEntities(compiled.design)) entities.add(e);
+    });
+    this._specialCache = tiles.length ? { tiles, entities: [...entities] } : NO_SPECIAL;
+    return this._specialCache;
+  }
+
+  /** Whether the Special tiles section draws in this view: something to draw,
+   *  and no views or a grid view with `show_special: true` — read as
+   *  `show_favourites` is. */
+  private _specialShown(view: ViewConfig | null | undefined): boolean {
+    return this._special().tiles.length > 0 && (!view || (view.show_special === true && view.layout !== 'glance'));
   }
 
   getCardSize() { return 6; }
@@ -3888,6 +3934,61 @@ export class HADeviceDashboard extends LitElement {
       </div>`;
   }
 
+  /** Favourites, then Special tiles. One expression in the body, so a card
+   *  without free tiles gets exactly the value it had before: no new part. */
+  private _renderPinnedSections(showFavourites: boolean, showSpecial: boolean, devices: HADevice[]): unknown {
+    const favourites = showFavourites ? this._renderFavoritesSection(devices) : nothing;
+    return showSpecial ? html`${favourites}${this._renderSpecialSection()}` : favourites;
+  }
+
+  // ── Special tiles ────────────────────────────────────────────────────────
+
+  /** The free tiles, in `special_tiles` order. Their own header (the title and
+   *  nothing else) and a plain grid: the Container cascade with no room layer,
+   *  view → card, as Favourites reads it, and no wrappers, so a span works. */
+  private _renderSpecialSection(): TemplateResult {
+    const view = this._getActiveView() ?? undefined;
+    const cols = cascade.columnsFor(this._config, view);
+    const size = cascade.tileSizeFor(this._config, view);
+    const title = this._config.special_tiles_title || t('header.special');
+    return html`
+      <div class="special-section">
+        <div class="special-header">
+          <span class="special-label">${title}</span>
+        </div>
+        <div class="device-grid special-grid" style="--cols:${cols}${this._viewTileGap()}">
+          ${repeat(this._special().tiles, (s) => s.index, (s) => this._renderFreeTile(s, size, cols))}
+        </div>
+      </div>`;
+  }
+
+  /** One free tile: its own shell — not focusable, no tap, long-press or key
+   *  handler, never offline — holding the design drawn with no device. The
+   *  controls inside act through `_designActions`, so `_call` and `inert` guard
+   *  them as on any tile. An invalid free design is its error tile, naming no
+   *  device. A throw draws the empty shell, logged once. */
+  private _renderFreeTile(s: SpecialTiles['tiles'][number], size: string, cols: number): TemplateResult {
+    const cls = `tile tile-${size} tile--designed tile--free`;
+    try {
+      if (!s.compiled.ok) return html`<div class=${cls}>${renderDesignError(s.id, s.compiled.errors)}</div>`;
+      const states = this.hass.states as unknown as States;
+      const expanded = expandFree(s.compiled, states, {
+        labels: this._designLabels(),
+        entityName: (id) => (states[id]?.attributes?.friendly_name as string | undefined) || id,
+      });
+      const tile = s.compiled.design?.tile;
+      const look = tile ? tileLook(tile, tile.span === undefined ? 1 : cols) : undefined;
+      return html`<div class=${look && look.span > 1 ? `${cls} tile-span-${look.span}` : cls} style=${styleMap(look?.style ?? {})}>${
+        renderDesign(expanded, this._designActions, `special:${s.index}`)}</div>`;
+    } catch (err) {
+      if (!this._designFailureLogged) {
+        this._designFailureLogged = true;
+        console.warn('[ha-device-dashboard] a free tile failed to draw', err);
+      }
+      return html`<div class=${cls}></div>`;
+    }
+  }
+
   // ── Area section ──────────────────────────────────────────────────────────
 
   /** A room header's energy window: room → view → card. One resolver for the
@@ -4354,7 +4455,8 @@ export class HADeviceDashboard extends LitElement {
 
     const devices = this._getDevices();
 
-    if (!devices.length) {
+    // A card whose only tiles are free ones still draws them.
+    if (!devices.length && !this._specialShown(this._getActiveView())) {
       return html`
         <ha-card>
           <div class="empty">
@@ -4369,7 +4471,8 @@ export class HADeviceDashboard extends LitElement {
     const viewDevices = activeView ? this._applyViewFilter(devices, activeView, viewTrace) : devices;
     // A view that filters everything out used to render a blank page: no tiles,
     // no rooms, nothing saying why. Say which gate did it.
-    if (activeView && !viewDevices.length) return this._renderEmptyView(viewTrace, devices, activeView);
+    const showSpecial = this._specialShown(activeView);
+    if (activeView && !viewDevices.length && !showSpecial) return this._renderEmptyView(viewTrace, devices, activeView);
     const glance = activeView?.layout === 'glance';
     const grouped = glance ? new Map<string, HADevice[]>() : this._groupByArea(viewDevices);
     const showFavourites = !activeView || activeView.show_favourites === true;
@@ -4452,7 +4555,7 @@ export class HADeviceDashboard extends LitElement {
         ${glance ? this._renderGlance(viewDevices) : html`
         <div class="dash-body">
           ${this._renderAttention(viewDevices)}
-          ${showFavourites ? this._renderFavoritesSection(devices) : nothing}
+          ${this._renderPinnedSections(showFavourites, showSpecial, devices)}
           ${showRooms && grouped.size > 0 && this._config.show_collapse_all !== false
             ? html`<div class="rooms-toolbar">${this._renderCollapseAll([...grouped.keys()])}</div>`
             : nothing}
