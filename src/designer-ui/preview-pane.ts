@@ -16,7 +16,8 @@
  * saying so (`previewTieNote`; or that the design does not apply to that
  * device's kind) and Pin a device aria-disabled with the reason: on any other
  * device it would show that device's readings. Two or more owners, or one not
- * on this card, narrow nothing and are said in the caption. It is handed the new
+ * on this card, narrow nothing and are said in the caption; so does a design
+ * marked `own_only: false`, which is meant to show those readings everywhere. It is handed the new
  * design on every history move (an edit, an undo, a redo), so it redraws with
  * the workbench.
  *
@@ -61,7 +62,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { benchConfig, designTie, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, type DesignTie } from './bench-model';
+import { benchConfig, designTie, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
@@ -134,7 +135,8 @@ export class HddDzPreview extends LitElement {
     // lookup as the workbench's and Use on's, over every discovered device.
     this._tie = designTie(this.design, entityOwnersOf(this.design, this._fc.devices(this.hass, this.config)));
     const owner = this._tie.owner;
-    if (owner) this._shown = [owner];
+    const alone = tiedTo(this._tie);
+    if (alone) this._shown = [alone];
     this._tieLine = previewTieNote(this._tie, !!owner && this._kindDevices.some(d => d.device_id === owner.device_id));
   }
 
@@ -232,7 +234,7 @@ export class HddDzPreview extends LitElement {
     const full = this._pinned.length >= PREVIEW_MAX;
     // Shown on its owner alone: pins would do nothing, so they say so and stay
     // focusable (aria-disabled, never disabled) rather than quietly doing nothing.
-    const tied = this._tie.owner;
+    const tied = tiedTo(this._tie);
     const why = tied ? pinsTiedText(tied.name) : undefined;
     return html`
       <div class="pin">

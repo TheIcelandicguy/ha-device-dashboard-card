@@ -11,6 +11,46 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: a tied design draws on its device only
+
+From `npm run check:designer` (`--useon-shot <name{v}.png>`): the dashboard
+design *Tölvan*, which reads a sensor of the invented PC *Borðtölva*, opened
+from the list with **Use on** open, at 1280 × 800. The before is the bundle
+before the change; the after is the same design after Save and Update published
+copy (`-own`), which write `own_only: true`.
+
+**What to look at:**
+
+- **Use on**, under the tied sentence ("This design reads Borðtölva's own
+  sensors, so it fits that device only."): a new line, "Other devices skip this
+  design." Every rung is still listed and nothing is disabled; the list moves
+  down by that one line.
+
+| Before | After |
+|---|---|
+| ![Before at 1280 × 800: Use on with the tied sentence above Card](images/editor/unreleased-designer-own-only-useon-before.png) | ![After: the same, with "Other devices skip this design." under it](images/editor/unreleased-designer-own-only-useon-after.png) |
+
+The Tile settings, from `--own-shot <name{v}.png>`: the same design opened
+untouched, nothing selected, at 1280 × 800 (`{v}` empty). The before is the
+bundle before the change. A third picture (`-off`) is the box unticked by Space.
+
+**What to look at:**
+
+- **Settings › Tile**, first: a checkbox "Only on Borðtölva" (for a design with
+  no one owner on this card, "Only on the device whose sensors it reads"),
+  ticked, with "Other devices skip this design." under it. Shown only for a
+  design that reads a fixed entity. Background and the fields below move down
+  by those two lines.
+- Unticked (`-off`): the line reads "Every tile this design is on shows these
+  readings.", the line under the workbench tile and Preview's caption read
+  "This design shows Borðtölva's readings on every tile it is on.", and Preview
+  no longer shows Borðtölva alone: its pins work and it picks devices as for any
+  design.
+
+| Before | After | Unticked |
+|---|---|---|
+| ![Before at 1280 × 800: Tile settings starting with Background](images/editor/unreleased-designer-own-only-tile-before.png) | ![After: "Only on Borðtölva" ticked above Background, "Other devices skip this design." under it](images/editor/unreleased-designer-own-only-tile-after.png) | ![The box unticked: "Every tile this design is on shows these readings.", Preview on another device](images/editor/unreleased-designer-own-only-tile-off.png) |
+
 ## Unreleased — the tile designer: several sensors at once, as rows
 
 From `npm run check:designer` (`--sensor-rows-shot <name{v}.png>`): a new

@@ -13,6 +13,10 @@ export interface History<T> {
   /** Make `d` current, dropping anything that could have been redone. Pushing
    *  the current design again is not a step. */
   push(d: T): void;
+  /** Put `d` in place of the current design without a step: undo goes where it
+   *  went before. The current design is then unsaved unless `d` is the one last
+   *  marked saved. */
+  replace(d: T): void;
   /** Step back and return the design now current (the same one when there is
    *  nothing to undo). */
   undo(): T;
@@ -39,6 +43,7 @@ export function createHistory<T>(initial: T, limit = 100): History<T> {
       if (steps.length > max + 1) steps = steps.slice(steps.length - (max + 1));
       at = steps.length - 1;
     },
+    replace(d: T): void { steps[at] = d; },
     undo(): T {
       if (at > 0) at--;
       return steps[at];

@@ -137,9 +137,9 @@ import { cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  addedText, axisOf, benchConfig, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
+  addedText, axisOf, benchConfig, sameApartFromOwnOnly, containerName, designTie, fixedEntities, foreignSensorNote, tiedNote, type DesignTie, type EntityNames, boxesFor, breadcrumb, crumbsOf, deletePart, draftHasStandIns, hasEach, insertPart, insideEach, isContainer, isSlotStandIn, LAYOUT_GAP_NARROW, LAYOUT_PAD_NARROW, layoutDraft,
   layoutMarks, missingLine, moveButtons, movePart, movedText, nodeLabel, outlineOf, parentOf, rowSplit, indexOf, partMove, readLayoutView, removeButton, removedText,
-  sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
+  ownOnlyChoice, ownOnlyEdit, sameDesign, setDirection, slotAfterAdd, slotRefusal, slotStillThere, spanBenchNote, spanColumns, targetRect, writeLayoutView,
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
@@ -409,6 +409,7 @@ export class HddDzWorkbench extends LitElement {
   /** Who the design's fixed entities belong to (`designTie`, over every
    *  discovered device, as Preview and Use on ask). */
   private _tie: DesignTie<HADevice> = designTie(undefined, new Map());
+  private _ownChoice?: { tie: DesignTie<HADevice>; v: ReturnType<typeof ownOnlyChoice> };
   private _namesKey?: unknown[];
   /** The tied and foreign lines, for what they were made from (not per pointer move). */
   private _tiedMemo?: { key: unknown[]; v: { tied?: string; foreign?: string } };
@@ -473,7 +474,12 @@ export class HddDzWorkbench extends LitElement {
     // another selection mid-drag ends it, and its release then commits nothing.
     if (this._resizing && (changed.has('design') || changed.has('_selected'))) this._endResize();
     // A chosen slot holds only on the design it was chosen on, or its own add's.
-    if (this._slot && changed.has('design') && this._slot.on !== this.design) this._slot = undefined;
+    // The shell may hand an edit back with `own_only` set or removed (`withOwnOnly`):
+    // that is the same edit, so the slot moves onto it.
+    if (this._slot && changed.has('design') && this._slot.on !== this.design) {
+      if (this.design && sameApartFromOwnOnly(this._slot.on, this.design)) this._slot = { ...this._slot, on: this.design };
+      else this._slot = undefined;
+    }
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -540,7 +546,7 @@ export class HddDzWorkbench extends LitElement {
     const picker = this.renderRoot.querySelector<HTMLSelectElement>('#dz-device');
     if (picker && picker.dataset.value && picker.value !== picker.dataset.value) picker.value = picker.dataset.value;
     // Once the shell has handed the edited design back.
-    if (this._focusSelection && this._focusSelection === this.design) {
+    if (this._focusSelection && (this._focusSelection === this.design || sameApartFromOwnOnly(this._focusSelection, this.design))) {
       this._focusSelection = undefined;
       const sel = this._sel ?? 'root';
       const dir = this._focusDir;
@@ -1086,6 +1092,20 @@ export class HddDzWorkbench extends LitElement {
     this._draft = undefined;
     this._commit(updateTile(this.design, d.patch));
   };
+
+  /** The Tile settings' "Only on <device>": `own_only` as the box says, one edit. */
+  private _onOwn = (e: Event): void => {
+    const on = (e as CustomEvent<{ on?: unknown }>).detail?.on;
+    if (!this.design || typeof on !== 'boolean') return;
+    e.stopPropagation();
+    this._commit(ownOnlyEdit(this.design, on));
+  };
+
+  /** `ownOnlyChoice` for the open design, the same object while its tie is. */
+  private _ownOnlyChoice(): ReturnType<typeof ownOnlyChoice> {
+    if (this._ownChoice?.tie !== this._tie) this._ownChoice = { tie: this._tie, v: ownOnlyChoice(this._tie) };
+    return this._ownChoice.v;
+  }
 
   private _onPatch = (e: Event): void => {
     const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
@@ -1825,8 +1845,8 @@ export class HddDzWorkbench extends LitElement {
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
-          .sensors=${this._sensors} .names=${this._names} .own=${this._ownIds()}
-          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
+          .sensors=${this._sensors} .names=${this._names} .own=${this._ownIds()} .ownOnly=${sel ? undefined : this._ownOnlyChoice()}
+          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;

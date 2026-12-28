@@ -18,6 +18,7 @@ import {
   scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts, takeDesignKeys,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
+import type { OwnerRegistry } from './designer/expand';
 import {
   normalizeCloudServer as sciNormalizeServer, fetchCloudLists as sciFetchLists,
   matchCloudRooms as sciMatchRooms, matchCloudDevices as sciMatchDevices,
@@ -6661,6 +6662,8 @@ export class HADeviceDashboardEditor extends LitElement {
           const d = devs.find(x => x.device_id === id);
           return d ? this._deviceProfile(d) : undefined;
         },
+        entitiesOf: (id) => devs.find(x => x.device_id === id)?.entities,
+        registry: (this.hass as unknown as { entities?: OwnerRegistry } | undefined)?.entities,
       }));
     }
 

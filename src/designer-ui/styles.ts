@@ -512,6 +512,10 @@ export const settingsStyles = css`
   /* In the phone layout, below the workbench's sticky tile (unset elsewhere: 0). */
   select, input { scroll-margin-top: var(--dz-stage-h, 0px); }
   .field.check input { justify-self: start; width: 16px; height: 16px; margin: 0; }
+  /* The Tile settings' "Only on <device>": the box, then its label, which wraps. */
+  .own-only { display: flex; align-items: flex-start; gap: 8px; color: var(--text); overflow-wrap: anywhere; }
+  .own-only input { flex: none; width: 16px; height: 16px; margin: 0; }
+  .own-note { margin: -4px 0 4px 24px; }
   /* Colour / Background: the name and the current choice, then swatches that wrap. */
   .colour { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .colour-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--t2); }

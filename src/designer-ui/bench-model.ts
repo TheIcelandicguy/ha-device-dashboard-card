@@ -919,13 +919,15 @@ const isSensorId = (id: string): boolean => id.startsWith('sensor.') || id.start
  *  them, once each, in design order; `unknown` the entities no device on this
  *  card holds; `sensorsOnly` whether every one is a sensor or binary sensor (the
  *  notes then say "sensors", else "entities"); `owner` the one device the design
- *  fits — only when there is exactly one owner and nothing unknown. */
+ *  fits — only when there is exactly one owner and nothing unknown; `ownOnly`
+ *  the design's `own_only` as it is (true, false, or absent). */
 export interface DesignTie<D> {
   ids: string[];
   owners: D[];
   unknown: string[];
   sensorsOnly: boolean;
   owner?: D;
+  ownOnly?: boolean;
 }
 
 /** `DesignTie` from the owners already looked up (`entityOwners` over every
@@ -939,8 +941,17 @@ export function designTie<D>(design: TileDesign | undefined, owners: ReadonlyMap
     if (d === undefined) unknown.push(id);
     else if (!list.includes(d)) list.push(d);
   }
+  const own = design?.own_only;
   return { ids, owners: list, unknown, sensorsOnly: ids.every(isSensorId),
-    owner: list.length === 1 && !unknown.length ? list[0] : undefined };
+    owner: list.length === 1 && !unknown.length ? list[0] : undefined,
+    ...(typeof own === 'boolean' ? { ownOnly: own } : {}) };
+}
+
+/** The device Preview shows the design on alone, and opens Use on's list
+ *  with: the one owner, unless the design says `own_only: false` (then it is
+ *  meant for every tile it is on, and Preview picks as for any design). */
+export function tiedTo<D>(tie: DesignTie<D>): D | undefined {
+  return tie.ownOnly === false ? undefined : tie.owner;
 }
 
 /** The owners of the design's fixed entities among `devices` (`entityOwners`). */
@@ -957,6 +968,57 @@ export function tieOf<D extends HADevice>(design: TileDesign | undefined, device
  *  undefined with none, with two or more, or with one no device holds. */
 export function designOwner<D extends HADevice>(design: TileDesign | undefined, devices: readonly D[]): D | undefined {
   return tieOf(design, devices).owner;
+}
+
+/** The design with `own_only` kept in step with its fixed entities, changing
+ *  only what the designer may: an absent key becomes `true` when every fixed
+ *  entity belongs to one device found on this card (`DesignTie.owner`); `true`
+ *  is removed only when the design holds no fixed entity. An explicit `false`
+ *  is the user's choice (the Tile settings' checkbox) and is never changed, nor
+ *  is anything the card cannot judge here — an owner not on this card, or
+ *  entities of two or more devices: the key stays as it is, present or absent.
+ *  The same object when nothing changes, so a caller can tell "no edit" by
+ *  identity. */
+export function withOwnOnly<D>(design: TileDesign, tie: DesignTie<D>): TileDesign {
+  if (!tie.ids.length) {
+    if (design.own_only !== true) return design;
+    const { own_only: _drop, ...rest } = design;
+    return rest as TileDesign;
+  }
+  if ('own_only' in design) return design;
+  return tie.owner !== undefined ? { ...design, own_only: true } : design;
+}
+
+/** The Tile settings' checkbox for a design that reads fixed entities:
+ *  "Only on <owner>" ("Only on the device whose sensors it reads" when there is
+ *  no one owner on this card), ticked for `own_only: true` — and for an absent
+ *  key with one owner, which the designer writes as `true` on the next edit or
+ *  Save —, with the line under it. Undefined for a design with none. */
+export function ownOnlyChoice(tie: DesignTie<{ name: string }>): { label: string; on: boolean; note: string } | undefined {
+  if (!tie.ids.length) return undefined;
+  const on = tie.ownOnly === true || (tie.ownOnly === undefined && tie.owner !== undefined);
+  return {
+    label: tie.owner ? `Only on ${tie.owner.name}` : 'Only on the device whose sensors it reads',
+    on,
+    note: on ? OWN_ONLY_ON_NOTE : OWN_ONLY_OFF_NOTE,
+  };
+}
+export const OWN_ONLY_ON_NOTE = 'Other devices skip this design.';
+export const OWN_ONLY_OFF_NOTE = 'Every tile this design is on shows these readings.';
+
+/** The checkbox's edit: `own_only` set to what it now says, one undo step. */
+export function ownOnlyEdit(design: TileDesign, on: boolean): EditResult {
+  return { ok: true, design: { ...design, own_only: on } };
+}
+
+/** True when `b` is `a` with only `own_only` set, changed or removed — the
+ *  shallow copy `withOwnOnly` makes, every other field the same object. What
+ *  the workbench reads as its own edit handed back. */
+export function sameApartFromOwnOnly(a: TileDesign | undefined, b: TileDesign | undefined): boolean {
+  if (!a || !b || a === b) return a === b && !!a;
+  const keys = (d: TileDesign) => Object.keys(d).filter(k => k !== 'own_only');
+  const ka = keys(a), kb = keys(b);
+  return ka.length === kb.length && ka.every(k => (a as unknown as Record<string, unknown>)[k] === (b as unknown as Record<string, unknown>)[k]);
 }
 
 /** "X", "X and Y", "X, Y and others". */
@@ -977,7 +1039,19 @@ function ownerList(names: string[]): string {
 export function tiedNote(tie: DesignTie<{ name: string }>): string | undefined {
   if (!tie.ids.length) return undefined;
   const what = tie.sensorsOnly ? 'sensors' : 'entities';
-  if (tie.owner) return `This design reads ${tie.owner.name}'s own ${what}, so it fits that device only.`;
+  if (tie.owner) {
+    return tie.ownOnly === false ? `This design shows ${tie.owner.name}'s readings on every tile it is on.`
+      : `This design reads ${tie.owner.name}'s own ${what}, so it fits that device only.`;
+  }
+  // Marked to draw on its owner only, with no one owner here to draw on.
+  if (tie.ownOnly === true) {
+    if (tie.owners.length >= 2) {
+      return `This design reads ${what} of ${ownerList(tie.owners.map(o => o.name))} and is set to draw only on the device they belong to, `
+        + 'so every tile skips it. Untick "Only on the device whose sensors it reads" in the Tile settings to show it.';
+    }
+    if (!tie.owners.length) return `This design draws only on the device whose ${what} it reads, which is not on this card, so every tile here skips it.`;
+    return `This design draws only on the device whose ${what} it reads. Some of them are on no device on this card, so ${tie.owners[0].name} may skip it too.`;
+  }
   if (!tie.owners.length && tie.unknown.length > 1) return `This design reads ${what} that no device on this card has, so every tile it is on shows those readings.`;
   if (!tie.owners.length) return `This design reads ${what} by name, so it fits one device only.`;
   const names = tie.owners.map(o => o.name).concat(tie.unknown.length ? ['a device not on this card'] : []);
@@ -988,10 +1062,13 @@ export function tiedNote(tie: DesignTie<{ name: string }>): string | undefined {
  *  ("Shown on X only…"), or — the owner outside the design's kinds — that the
  *  design does not apply there; for an owner not on this card, that every tile
  *  shows the same reading (two or more entities: that no device here has them);
- *  for two or more owners, `tiedNote`. Undefined with none. */
+ *  for two or more owners, and for a design whose `own_only` says otherwise
+ *  (false with one owner, true with none), `tiedNote`. Undefined with none. */
 export function previewTieNote(tie: DesignTie<{ name: string }>, ownerInKinds: boolean): string | undefined {
   if (!tie.ids.length) return undefined;
   const what = tie.sensorsOnly ? 'sensors' : 'entities';
+  if (tie.owner && tie.ownOnly === false) return tiedNote(tie);
+  if (!tie.owner && tie.ownOnly === true) return tiedNote(tie);
   if (tie.owner) {
     return ownerInKinds ? `Shown on ${tie.owner.name} only: this design reads its own ${what}.`
       : `Shown on ${tie.owner.name} only, whose ${what} it reads. This design does not apply to ${tie.owner.name}'s kind, so the card draws its normal tile.`;
@@ -1080,7 +1157,12 @@ const DROPPED: ReadonlyArray<string> = [
  * device's only design. Never written back anywhere.
  */
 export function benchConfig(config: Config | undefined, deviceId: string, design: TileDesign): Config {
-  const c = narrowed(config, [deviceId], design);
+  // The workbench draws the draft on whichever device is chosen, its owner or
+  // not (the tile's notes say whose sensors it reads), so `own_only` is not
+  // sent to its card: there it would draw the normal tile instead.
+  let drawn = design;
+  if ('own_only' in design) { const { own_only: _o, ...rest } = design; drawn = rest as TileDesign; }
+  const c = narrowed(config, [deviceId], drawn);
   const styles = objectOr(c.device_styles);
   return {
     ...c,

@@ -13,6 +13,7 @@ import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } fr
 import { FACTORY_DEFAULTS, PROFILE_LABELS } from './helpers';
 import { NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
+import { excludedByOwnOnly, type OwnerRegistry } from './designer/expand';
 import { isPlainObject, dropUndefined } from './import-guards';
 
 /** Where the user is editing. */
@@ -334,11 +335,14 @@ export interface ConfigConflict { title: string; detail: string }
  * Everything wrong with how the config uses tile designs, as Conflicts-panel
  * lines: a `design` set with no `designs`, an id that is not there, a design
  * with errors, a design that a type or device picks but whose `applies_to`
- * leaves that type out, a design keyed `none` (which `design: none` can never
- * reach), and a card-wide design every view overrides.
+ * leaves that type out, a device that picks a design marked `own_only` whose
+ * entities it does not own, a design keyed `none` (which `design: none` can
+ * never reach), and a card-wide design every view overrides.
  *
  * Pure. The caller names a scope (`layerName`) and says what type a device is
- * (`profileOf`, honouring `device_styles[id].profile`), since both need the
+ * (`profileOf`, honouring `device_styles[id].profile`), and may give a device's
+ * entities (`entitiesOf`; without it the `own_only` check is left out) and the
+ * entity registry (`registry`, `hass.entities`), since these need the
  * discovered fleet.
  */
 export function designConflicts(
@@ -346,6 +350,8 @@ export function designConflicts(
   opts: {
     layerName: (scope: DesignScope) => string;
     profileOf: (deviceId: string) => DeviceProfile | undefined;
+    entitiesOf?: (deviceId: string) => ReadonlyArray<{ entity_id: string; borrowed_from?: string; device_id?: string }> | undefined;
+    registry?: OwnerRegistry;
   },
 ): ConfigConflict[] {
   const out: ConfigConflict[] = [];
@@ -414,6 +420,26 @@ export function designConflicts(
         + `so ${a.scope.kind === 'type' ? 'those tiles skip' : 'the tile skips'} it. `
         + `Add ${profile} to applies_to, or pick another design there.`,
     });
+  }
+
+  // A device that picks a design tied to another device's entities (`own_only`):
+  // the card skips it on that tile every time. A room, a view or the card may
+  // hold such a design on purpose (it draws on its owner there), so only the
+  // device rung is a pick that can never draw.
+  if (opts.entitiesOf) {
+    for (const a of assigned) {
+      if (a.scope.kind !== 'device' || !has(a.id)) continue;
+      const entities = opts.entitiesOf(a.scope.id);
+      if (!entities) continue;
+      const compiled = compiledFor(designs[a.id]);
+      if (!excludedByOwnOnly(compiled, { device_id: a.scope.id, entities }, opts.registry)) continue;
+      out.push({
+        title: `Tile design "${a.id}" is drawn only on the device it reads`,
+        detail: `${layer(a.scope)} picks ${a.id}, which reads another device's entities and is set to draw only on that device. `
+          + `Other devices skip this design. Pick another design there, or open ${a.id} in the designer and untick `
+          + `"Only on …" in its Tile settings.`,
+      });
+    }
   }
 
   // A view's design that does not fit a tile hands it on to the card's, so the

@@ -18,7 +18,7 @@
  * Pure: no DOM, no Lit. Never throws, whatever it is given.
  */
 import type { DesignNode, DeviceProfile, TileDesign } from '../types';
-import { validateDesign, MAX_DESIGN_ERRORS, type DesignError } from './validate';
+import { validateDesign, MAX_DESIGN_ERRORS, MAX_DESIGN_NODES, type DesignError } from './validate';
 
 export interface CompiledDesign {
   ok: boolean;
@@ -34,6 +34,14 @@ export interface CompiledDesign {
    * `design.applies_to`), and when unset or not readable.
    */
   appliesTo?: DeviceProfile[];
+  /**
+   * The entity ids a design with `own_only: true` names (every part's `entity`,
+   * once each), built here so the card's skip test reads a list rather than the
+   * tree. Absent when `own_only` is absent or false. An INVALID design has it
+   * when `own_only` itself was valid and the error list was not cut short, as
+   * `appliesTo`; its ids are read off the raw tree, bounded by the node cap.
+   */
+  ownEntities?: string[];
   /** Stable hash of the design's JSON; the cache key. */
   hash: string;
 }
@@ -90,9 +98,39 @@ function build(raw: unknown, json: string | undefined): CompiledDesign {
   }
   const hash = fnv1a(json);
   const v = validateDesign(raw);
-  if (v.ok === true) return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash };
+  if (v.ok === true) {
+    const own = v.design.own_only === true ? { ownEntities: namedEntities(v.design) } : {};
+    return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own };
+  }
   const errors = (v as { errors: DesignError[] }).errors;
-  return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors) };
+  return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors), ...readableOwnOnly(raw, errors) };
+}
+
+/** Every string `entity` in the tree, once each, in tree order. Walks at most
+ *  `MAX_DESIGN_NODES` nodes, so it is bounded on a raw (unvalidated) tree too. */
+function namedEntities(raw: unknown): string[] {
+  const out: string[] = [];
+  const root = typeof raw === 'object' && raw !== null ? (raw as { root?: unknown }).root : undefined;
+  const stack: unknown[] = [root];
+  let seen = 0;
+  while (stack.length && seen < MAX_DESIGN_NODES) {
+    const n = stack.pop();
+    if (typeof n !== 'object' || n === null || Array.isArray(n)) continue;
+    seen++;
+    const e = (n as { entity?: unknown }).entity;
+    if (typeof e === 'string' && !out.includes(e)) out.push(e);
+    const kids = (n as { children?: unknown }).children;
+    if (Array.isArray(kids)) for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+  }
+  return out;
+}
+
+/** `own_only` off a design that failed validation, as `readableAppliesTo`. */
+function readableOwnOnly(raw: unknown, errors: DesignError[]): { ownEntities?: string[] } {
+  if (errors.length >= MAX_DESIGN_ERRORS || typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  if ((raw as { own_only?: unknown }).own_only !== true) return {};
+  if (errors.some(e => e.path === 'own_only')) return {};
+  return { ownEntities: namedEntities(raw) };
 }
 
 /** `applies_to` off a design that failed validation, if no error touches it. A

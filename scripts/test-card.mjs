@@ -866,6 +866,28 @@ try {
       ['The card-wide tile design never shows']);
     eq('a view that sets a design without none still lets the card-wide one through',
       titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, { id: 'w', design: 'none' }] }), []);
+    // own_only: a device that picks a design tied to another device's entities
+    // draws its normal tile there, every time.
+    const ownOpts = { ...opts, entitiesOf: id => ({ d_pc: [{ entity_id: 'sensor.pc_disk' }], d_relay: [{ entity_id: 'switch.r' }],
+      d_lend: [{ entity_id: 'sensor.pc_disk', borrowed_from: 'PC' }] })[id] };
+    const ownTitles = cfg => ds.designConflicts(cfg, ownOpts).map(x => x.title);
+    const tiedD = { own_only: true, root: { type: 'column', children: [{ type: 'value', entity: 'sensor.pc_disk' }] } };
+    eq('a device that picks an own_only design whose entities it does not own (not on its owner; a borrowed copy is not owned; an unknown device is left out)',
+      ownTitles({ designs: { t: tiedD }, device_styles: { d_pc: { design: 't' }, d_relay: { design: 't' }, d_lend: { design: 't' }, d_gone: { design: 't' } } }),
+      ['Tile design "t" is drawn only on the device it reads', 'Tile design "t" is drawn only on the device it reads']);
+    eq('…the detail names the device and what the tile does',
+      ds.designConflicts({ designs: { t: tiedD }, device_styles: { d_relay: { design: 't' } } }, ownOpts)[0]?.detail,
+      'device:d_relay picks t, which reads another device\'s entities and is set to draw only on that device. Other devices skip this design. '
+      + 'Pick another design there, or open t in the designer and untick "Only on …" in its Tile settings.');
+    eq('…with the registry: the owner with the sensor hidden (not in its list) is no conflict; the relay still is', ds.designConflicts(
+      { designs: { t: tiedD }, device_styles: { d_pc: { design: 't' }, d_relay: { design: 't' } } },
+      { ...ownOpts, entitiesOf: id => ({ d_pc: [{ entity_id: 'sensor.pc_cpu', device_id: 'd_pc' }], d_relay: [{ entity_id: 'switch.r', device_id: 'd_relay' }] })[id],
+        registry: { 'sensor.pc_disk': { device_id: 'd_pc', hidden: true } } }).map(x => x.detail.split(' ')[0]), ['device:d_relay']);
+    eq('…not without own_only, not at a room or the card, and not without entitiesOf', [
+      ownTitles({ designs: { t: { ...tiedD, own_only: false } }, device_styles: { d_relay: { design: 't' } } }),
+      ownTitles({ designs: { t: tiedD }, design: 't', area_styles: { Stofa: { design: 't' } } }),
+      titles({ designs: { t: tiedD }, device_styles: { d_relay: { design: 't' } } }),
+    ], [[], [], []]);
   }
 
   // confirm_off is device-only: it must count towards the device badge, the
@@ -2813,6 +2835,11 @@ try {
     accepts('accepts a badge', design(row({ type: 'badge', text: 'New' })));
     accepts('accepts a toggle on state', design(row({ type: 'toggle', role: 'state' })));
     accepts('accepts a toggle on input (a press)', design(row({ type: 'toggle', role: 'input' })));
+    accepts('accepts own_only true', { own_only: true, root: row({ type: 'value', entity: 'sensor.x' }) });
+    accepts('accepts own_only false', { own_only: false, root: row({ type: 'value', entity: 'sensor.x' }) });
+    accepts('accepts own_only on a design that names no entity', { own_only: true, root: row({ type: 'text', text: 'x' }) });
+    rejects('rejects own_only that is not a boolean', { own_only: 'yes', root: row({ type: 'spacer' }) }, 'own_only');
+    rejects('rejects own_only written as 1', { own_only: 1, root: row({ type: 'spacer' }) }, 'own_only');
     accepts('accepts a toggle on input inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] })));
     accepts('accepts a slider on brightness', design(row({ type: 'slider', role: 'brightness' })));
     accepts('accepts a full design',
@@ -3475,6 +3502,101 @@ try {
       const full = { applies_to: ['dimmer'], root: { type: 'text', text: 'x' } };
       for (let n = 0; n < 60; n++) full[`junk${n}`] = 1;
       eq('a full error list reads as unknown', dc.compileDesign(full).appliesTo, undefined);
+    }
+
+    {
+      // own_only: a design tied to one device's entities skips every other device,
+      // before roles, exactly as an applies_to that leaves the type out does.
+      const pc = dev('pc', [E('sensor.pc_disk_c'), E('sensor.pc_disk_d'), E('switch.pc_wake')]);
+      const lender = dev('lend', [E('sensor.pc_disk_c', { borrowed_from: 'pc' }), E('sensor.pc_disk_d', { borrowed_from: 'pc' })]);
+      const disks = (extra = {}) => ({ ...extra, root: row({ type: 'value', entity: 'sensor.pc_disk_c' }, { type: 'value', entity: 'sensor.pc_disk_d' }, { type: 'value', entity: 'sensor.pc_disk_c' }) });
+      const tied = dc.compileDesign(disks({ own_only: true }));
+      const loose = dc.compileDesign(disks());
+      const off = dc.compileDesign(disks({ own_only: false }));
+      eq('compile lists an own_only design\'s entities once each, in tree order; none without the key or with false',
+        [tied.ok, tied.ownEntities, loose.ownEntities, off.ownEntities], [true, ['sensor.pc_disk_c', 'sensor.pc_disk_d'], undefined, undefined]);
+      eq('excludedByOwnOnly: not on the owner; on a device lacking one, on one that only borrows them, on one with no entities', [
+        xp.excludedByOwnOnly(tied, pc), xp.excludedByOwnOnly(tied, pm), xp.excludedByOwnOnly(tied, lender), xp.excludedByOwnOnly(tied, { entities: [] }),
+        xp.excludedByOwnOnly(tied, {}),
+      ], [false, true, true, true, true]);
+      eq('…without a registry a device holding one of two keeps it; without the key or with false nothing is excluded', [
+        xp.excludedByOwnOnly(tied, dev('half', [E('sensor.pc_disk_c')])), xp.excludedByOwnOnly(loose, pm), xp.excludedByOwnOnly(off, pm),
+      ], [false, false, false]);
+      // With the registry (hass.entities): a named entity on another device skips
+      // the design; one the device holds — listed, or by the registry on it or a
+      // device merged into it, hidden or not — keeps it; a deleted one counts
+      // neither way.
+      const RE = (id, device_id, extra = {}) => E(id, { device_id, ...extra });
+      const owner = { ...dev('pc', [RE('sensor.pc_disk_c', 'pc'), RE('switch.pc_wake', 'pc')]), device_id: 'pc' };
+      const reg = { 'sensor.pc_disk_c': { device_id: 'pc' }, 'sensor.pc_disk_d': { device_id: 'pc', hidden: true }, 'switch.pc_wake': { device_id: 'pc' },
+        'sensor.ink': { device_id: 'printer' } };
+      const printer = { ...dev('printer', [RE('sensor.ink', 'printer')]), device_id: 'printer' };
+      const { 'sensor.pc_disk_d': _gone, ...regDeleted } = reg;
+      const bare = { ...dev('pc', [RE('switch.pc_wake', 'pc')]), device_id: 'pc' };
+      eq('registry: the owner with one named sensor hidden keeps it; with one deleted keeps it; a printer in the room is skipped', [
+        xp.excludedByOwnOnly(tied, owner, reg), xp.excludedByOwnOnly(tied, owner, regDeleted), xp.excludedByOwnOnly(tied, printer, reg),
+      ], [false, false, true]);
+      eq('…every named entity gone: skipped on the owner and everywhere else; every one hidden: the owner keeps it by the registry alone', [
+        xp.excludedByOwnOnly(tied, bare, { 'switch.pc_wake': { device_id: 'pc' } }), xp.excludedByOwnOnly(tied, printer, { 'sensor.ink': { device_id: 'printer' } }),
+        xp.excludedByOwnOnly(tied, bare, reg),
+      ], [true, true, false]);
+      const merged = { ...dev('pc', [RE('sensor.pc_disk_c', 'pc_ch1'), RE('switch.pc_wake', 'pc')]), device_id: 'pc' };
+      eq('…an entity on a device merged into it counts as its own (listed, or hidden by the registry on that sub-device)', [
+        xp.excludedByOwnOnly(tied, merged, { ...reg, 'sensor.pc_disk_c': { device_id: 'pc_ch1' }, 'sensor.pc_disk_d': { device_id: 'pc_ch1', hidden: true } }),
+      ], [false]);
+      const lenderReg = { ...dev('lend', [RE('sensor.pc_disk_c', 'pc', { borrowed_from: 'pc' }), RE('sensor.pc_disk_d', 'pc', { borrowed_from: 'pc' })]), device_id: 'lend' };
+      eq('…a borrowed copy does not count; a registry entry with no device and an id missing from it count neither way', [
+        xp.excludedByOwnOnly(tied, lenderReg, reg),
+        xp.excludedByOwnOnly(tied, owner, { ...reg, 'sensor.pc_disk_d': { device_id: null } }),
+        xp.excludedByOwnOnly(tied, printer, { 'sensor.pc_disk_c': {}, 'sensor.pc_disk_d': {} }),
+      ], [true, false, true]);
+      let regReads = 0;
+      const counting = new Proxy(reg, { get: (t, k) => { regReads++; return t[k]; } });
+      xp.excludedByOwnOnly(tied, owner, counting);
+      eq('…only the design\'s own ids are looked up in the registry', regReads, 2);
+      let keyReads = 0;
+      const looseCounted = new Proxy(loose, { get: (t, k) => { keyReads++; return t[k]; } });
+      xp.excludedByOwnOnly(looseCounted, owner, counting);
+      eq('…and a design without the key costs one property read, the registry untouched', [keyReads, regReads], [1, 2]);
+      eq('an own_only design naming no entity is drawn anywhere',
+        xp.excludedByOwnOnly(dc.compileDesign({ own_only: true, root: row({ type: 'text', text: 'x' }) }), pm), false);
+      const grow = [E('switch.pc_wake')];
+      const growing = { entities: grow };
+      const before = xp.excludedByOwnOnly(tied, growing);
+      grow.push(E('sensor.pc_disk_d'));
+      eq('a list that grows after it was asked about is read again', [before, xp.excludedByOwnOnly(tied, growing)], [true, false]);
+      // An invalid design with a readable own_only skips the same way.
+      const broken = dc.compileDesign({ own_only: true, root: row({ type: 'value', entity: 'sensor.pc_disk_c' }, { type: 'bogus' }) });
+      const badKey = dc.compileDesign({ own_only: 'yes', root: row({ type: 'value', entity: 'sensor.pc_disk_c' }, { type: 'bogus' }) });
+      const fullOwn = disks({ own_only: true }); fullOwn.root.children.push({ type: 'bogus' });
+      for (let n = 0; n < 60; n++) fullOwn[`junk${n}`] = 1;
+      eq('an invalid design keeps a readable own_only and its ids; a bad own_only or a full error list reads as unknown', [
+        broken.ok, broken.ownEntities, badKey.ownEntities, dc.compileDesign(fullOwn).ownEntities,
+      ], [false, ['sensor.pc_disk_c'], undefined, undefined]);
+      eq('…so the broken design is skipped on another device and reaches the owner (its error tile)', [
+        xp.excludedByOwnOnly(broken, pm), xp.excludedByOwnOnly(broken, pc), xp.excludedByOwnOnly(badKey, pm),
+      ], [true, false, false]);
+      eq('skippedBeforeRoles is applies_to or own_only', [
+        xp.skippedBeforeRoles(tied, 'relay', pc), xp.skippedBeforeRoles(tied, 'relay', pm),
+        xp.skippedBeforeRoles(dc.compileDesign(disks({ own_only: true, applies_to: ['sensor'] })), 'relay', pc),
+        xp.skippedBeforeRoles(loose, 'relay', pm),
+      ], [false, true, true, false]);
+      // The card walks its candidates and draws the first not skipped (and that
+      // does not fall back): a tied design first, a loose one after it.
+      const designs = { tolva: disks({ own_only: true }), almennt: { root: row({ type: 'toggle', role: 'state' }) } };
+      const pick = (device, profile) => {
+        for (const id of ['tolva', 'almennt']) {
+          const c = dc.compileDesign(designs[id]);
+          if (xp.skippedBeforeRoles(c, profile, device)) continue;
+          const states = { ...pmS(), 'sensor.pc_disk_c': W(1), 'sensor.pc_disk_d': W(2), 'switch.pc_wake': OFF };
+          const x = xp.expandDesign(c, device, rl.resolveRoles(device, states, {}), states);
+          if (xp.shouldFallBack(c, x, profile)) continue;
+          return id;
+        }
+        return 'normal tile';
+      };
+      eq('candidates fall through: the owner draws the tied design, a relay the next one, an H&T the normal tile',
+        [pick(pc, 'relay'), pick(pm, 'relay'), pick(ht, 'sensor')], ['tolva', 'almennt', 'normal tile']);
     }
 
     {
@@ -5068,6 +5190,14 @@ try {
     eq('…and publishing there leaves the dashboard\'s own design byte for byte, beside the new one',
       [JSON.stringify(pub.designs.lampi), Object.keys(pub.designs)], [JSON.stringify(dash.designs.lampi), ['lampi', 'lampi_2', 'lampi_4']]);
     eq('a row without publishedAs is unpublished, whatever its id matches', ush.myDesignRows(privates, dash)[0].published, 'no');
+    eq('…adopting ignores own_only on both sides: a settled copy of an older dashboard design, or a dashboard copy marked when this one is not, goes to the id',
+      [PT({ id: 'lampi', design: { ...D('Lampi', 'mælaborðsins'), own_only: true } }),
+        ush.publishTarget({ config: { designs: { lampi: { ...D('Lampi', 'mælaborðsins'), own_only: true } } }, privates, id: 'lampi', design: D('Lampi', 'mælaborðsins') })],
+      [{ id: 'lampi' }, { id: 'lampi' }]);
+    eq('…a design that differs in more than own_only still goes beside it, the dashboard\'s copy untouched',
+      PT({ id: 'lampi', design: { ...D('Lampi', 'minn'), own_only: true } }), { id: 'lampi_4', beside: 'Lampi' });
+    ok('…and the check does not change the config it reads', !('own_only' in dash.designs.lampi));
+    eq('USE_ON_OWN_ONLY says other devices skip the design', ush.USE_ON_OWN_ONLY, 'Other devices skip this design.');
 
     eq('withNameDraft: a typed name counts', ush.withNameDraft(D('Gamalt'), ' Nýtt ')?.name, 'Nýtt');
     eq('…no draft, a blank one, or the name it has: nothing',
@@ -6800,6 +6930,41 @@ try {
     const half = bm.tieOf(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.horfin' }]), fleet);
     eq('one owner and one entity nobody has: no one owner; the other named as not on this card', [half.owner, half.unknown, bm.tiedNote(half)],
       [undefined, ['sensor.horfin'], 'This design reads sensors of Borðtölva and a device not on this card, so every tile it is on shows those readings.']);
+    // own_only follows the tie as far as the designer may: an absent key set for
+    // one owner on this card, true dropped when no fixed entity is left, and
+    // anything else (false, an owner not here, two owners) left as it is.
+    const wo = (d) => bm.withOwnOnly(d, bm.tieOf(d, fleet));
+    eq('withOwnOnly: one owner sets own_only: true; the rest of the design is kept',
+      [wo(tied).own_only, JSON.stringify({ ...wo(tied), own_only: undefined }) === JSON.stringify(tied)], [true, true]);
+    const marked = wo(tied);
+    ok('…a design already marked is returned as it is (no edit)', wo(marked) === marked);
+    const plainD = dsn([{ type: 'value', role: 'power' }]);
+    ok('…a design with no fixed entity and no key is returned as it is', wo(plainD) === plainD);
+    eq('…true removed only when no fixed entity is left', [
+      'own_only' in wo({ ...dsn([{ type: 'value', role: 'power' }]), own_only: true }),
+    ], [false]);
+    const falseD = { ...tied, own_only: false };
+    const goneD = dsn([{ type: 'value', entity: 'sensor.horfin' }]);
+    const halfD = dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.horfin' }]);
+    eq('…an explicit false is never changed: one owner, two owners, no fixed entity left', [
+      wo(falseD) === falseD, wo({ ...two, own_only: false }).own_only, wo({ ...plainD, own_only: false }).own_only,
+    ], [true, false, false]);
+    eq('…an owner not on this card, or entities of two devices, leave the key as it is: absent stays absent, true stays true', [
+      'own_only' in wo(goneD), wo({ ...goneD, own_only: true }).own_only, 'own_only' in wo(halfD), wo({ ...halfD, own_only: true }).own_only,
+      'own_only' in wo(two), wo({ ...two, own_only: true }).own_only,
+    ], [false, true, false, true, false, true]);
+    ok('…an owner-only fixed switch counts as well', wo(sw).own_only === true);
+    eq('sameApartFromOwnOnly: the copy withOwnOnly makes is the same edit; another root, or nothing, is not', [
+      bm.sameApartFromOwnOnly(tied, marked), bm.sameApartFromOwnOnly(marked, tied), bm.sameApartFromOwnOnly(tied, tied),
+      bm.sameApartFromOwnOnly(tied, { ...tied, root: { ...tied.root } }), bm.sameApartFromOwnOnly(tied, { ...tied, name: 'x' }),
+      bm.sameApartFromOwnOnly(undefined, tied), bm.sameApartFromOwnOnly(undefined, undefined),
+    ], [true, true, true, false, false, false, false]);
+    const bc = bm.benchConfig({ type: 'custom:ha-device-dashboard' }, 'stofa', marked);
+    eq('benchConfig: the workbench card gets the draft without own_only (it draws on any device chosen), the rest the same',
+      ['own_only' in bc.designs.__draft, JSON.stringify(bc.designs.__draft) === JSON.stringify({ ...marked, own_only: undefined })], [false, true]);
+    ok('…a design without the key is passed as it is', bm.benchConfig({}, 'stofa', tied).designs.__draft === tied);
+    const pcf = bm.previewConfig({}, ['pc'], marked);
+    ok('previewConfig keeps own_only: the preview shows what the card does', pcf.designs.__draft === marked);
     eq('previewTieNote: on the owner, of the design\'s kinds', bm.previewTieNote(tie, true), 'Shown on Borðtölva only: this design reads its own sensors.');
     eq('…the owner outside the design\'s kinds: the design does not apply there, said plainly', bm.previewTieNote(tie, false),
       "Shown on Borðtölva only, whose sensors it reads. This design does not apply to Borðtölva's kind, so the card draws its normal tile.");
@@ -6808,6 +6973,34 @@ try {
     eq('…a fixed switch: entities', bm.previewTieNote(bm.tieOf(sw, fleet), true), 'Shown on Skrifstofa relay only: this design reads its own entities.');
     eq('…none', bm.previewTieNote(bm.tieOf(dsn([{ type: 'value', role: 'power' }]), fleet), true), undefined);
     eq('pinsTiedText', bm.pinsTiedText('Borðtölva'), 'Pins do not apply: this design is shown on Borðtölva only.');
+    // The key decides: off, Preview picks as for any design and the lines say
+    // the readings show on every tile; on with no one owner here, every tile skips.
+    const tieOff = bm.tieOf(falseD, fleet);
+    eq('tiedTo: the owner while the key is true or absent; nobody with false, two owners or none', [
+      bm.tiedTo(tie)?.name, bm.tiedTo(bm.tieOf(marked, fleet))?.name, bm.tiedTo(tieOff), bm.tiedTo(tie2), bm.tiedTo(bm.tieOf(goneD, fleet)),
+    ], ['Borðtölva', 'Borðtölva', undefined, undefined, undefined]);
+    eq('own_only: false: the tied line and Preview\'s caption say the readings show on every tile', [bm.tiedNote(tieOff), bm.previewTieNote(tieOff, true)],
+      ["This design shows Borðtölva's readings on every tile it is on.", "This design shows Borðtölva's readings on every tile it is on."]);
+    eq('own_only: true over two owners: every tile skips it, and the checkbox is named', bm.tiedNote(bm.tieOf({ ...two, own_only: true }, fleet)),
+      'This design reads sensors of Borðtölva and Netþjónn and is set to draw only on the device they belong to, so every tile skips it. '
+      + 'Untick "Only on the device whose sensors it reads" in the Tile settings to show it.');
+    eq('…over an owner not on this card: every tile here skips it (Preview says the same); one owner and one unknown: that owner may skip it too', [
+      bm.tiedNote(bm.tieOf({ ...goneD, own_only: true }, fleet)), bm.previewTieNote(bm.tieOf({ ...goneD, own_only: true }, fleet), false),
+      bm.tiedNote(bm.tieOf({ ...halfD, own_only: true }, fleet)),
+    ], ['This design draws only on the device whose sensors it reads, which is not on this card, so every tile here skips it.',
+      'This design draws only on the device whose sensors it reads, which is not on this card, so every tile here skips it.',
+      'This design draws only on the device whose sensors it reads. Some of them are on no device on this card, so Borðtölva may skip it too.']);
+    eq('ownOnlyChoice: the owner named, ticked for true and for an absent key with one owner; unticked for false; the line under it', [
+      bm.ownOnlyChoice(bm.tieOf(marked, fleet)), bm.ownOnlyChoice(tie), bm.ownOnlyChoice(tieOff),
+    ], [{ label: 'Only on Borðtölva', on: true, note: 'Other devices skip this design.' },
+      { label: 'Only on Borðtölva', on: true, note: 'Other devices skip this design.' },
+      { label: 'Only on Borðtölva', on: false, note: 'Every tile this design is on shows these readings.' }]);
+    eq('…no one owner: the device whose sensors it reads; absent unticked; none for a design with no fixed entity', [
+      bm.ownOnlyChoice(tie2), bm.ownOnlyChoice(bm.tieOf({ ...goneD, own_only: true }, fleet))?.on, bm.ownOnlyChoice(bm.tieOf(plainD, fleet)),
+    ], [{ label: 'Only on the device whose sensors it reads', on: false, note: 'Every tile this design is on shows these readings.' }, true, undefined]);
+    const oe = bm.ownOnlyEdit(tied, false);
+    eq('ownOnlyEdit: own_only as the box says, the rest the same objects', [oe.ok, oe.design.own_only, oe.design.root === tied.root, bm.ownOnlyEdit(falseD, true).design.own_only],
+      [true, false, true, true]);
     const ownerMap = upl.entityOwners(bm.fixedEntities(tied), [pc, stofa]);
     eq('foreignSensorNote: nothing on the device that owns them', bm.foreignSensorNote(tied, pc, ownerMap, names), undefined);
     const nm2 = new Map([...names, ['sensor.bordtolva_memory_use', 'Memory use']]);
