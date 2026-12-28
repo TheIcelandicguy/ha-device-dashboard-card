@@ -113,9 +113,8 @@ HACS registers the resource for you. If you need it by hand, it is:
 - URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
 - Type **JavaScript Module**
 
-The card loads only as a JavaScript Module: a resource added as a plain
-JavaScript file (`type: js`) does not load it and must be changed to JavaScript
-Module.
+JavaScript Module is the type to use. A resource added as a plain JavaScript
+file (`type: js`) loads the card too, the tile designer included.
 
 ### Manual
 

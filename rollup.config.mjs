@@ -65,12 +65,16 @@ const plugins = (deploy) => [
 ].filter(Boolean);
 
 export default [
-  // The card. Everything a dashboard needs to draw.
+  // The card. Everything a dashboard needs to draw. An IIFE, so a resource
+  // registered as plain JavaScript (a classic script) declares no globals and
+  // runs in strict mode; a module resource runs it the same way. The designer's
+  // `import(url)` stays a real dynamic import, which a classic script allows.
   {
     input:  'src/index.ts',
     output: {
       file:      'dist/ha-device-dashboard.js',
-      format:    'es',
+      format:    'iife',
+      strict:    true,
       sourcemap: dev,
     },
     plugins: plugins(autoDeploy()),

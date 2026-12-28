@@ -227,9 +227,14 @@ src/
                         prints a BUILD_TAG marker to the console.
   build-tag.ts          BUILD_TAG, the release tag — its one home, shared by
                         the card bundle and the designer bundle.
-  designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
-                        the designer bundle from beside the card on first use,
-                        refuse one whose build tag differs; never throws.
+  designer-loader.ts    designerUrl() and cardScriptUrl() (pure, tested) and
+                        loadDesigner(): fetch the designer bundle from beside
+                        the card on first use, refuse one whose build tag
+                        differs; never throws. The card's own URL comes from
+                        document.currentScript or a stack trace, noted at the
+                        top level of index.ts (noteCardScript), then resource
+                        timing: no import.meta, so the bundle also loads as a
+                        plain JavaScript resource.
   designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>,
                         <hdd-dz-workbench>, <hdd-dz-settings> and
                         <hdd-dz-preview>. Imports pure modules only.
@@ -1137,8 +1142,11 @@ ones.
 - **Toolchain:** Rollup (`rollup.config.mjs`) + `@rollup/plugin-typescript` +
   node-resolve + terser. Two outputs: `src/index.ts` → `dist/ha-device-dashboard.js`
   (the card) and `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`
-  (the tile designer, fetched by the editor on first use)
-  (`format: es`, sourcemap only in watch/dev). `tsconfig.json` targets ES2020,
+  (the tile designer, fetched by the editor on first use). The card is
+  `format: iife` with `strict: true`, so loaded as a plain JavaScript resource
+  it declares no globals and runs in strict mode; its `import(url)` of the
+  designer stays a dynamic import. The designer is `format: es`. Sourcemaps
+  only in watch/dev. `tsconfig.json` targets ES2020,
   uses experimental decorators (Lit), strict mode.
 - **Scripts** (`package.json`):
   - `npm run build` — production bundle.

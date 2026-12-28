@@ -2,6 +2,12 @@ import './ha-device-dashboard';
 import './editor';
 import './tiles/delegated-control';
 import { BUILD_TAG } from './build-tag';
+import { noteCardScript } from './designer-loader';
+
+// Where this bundle was loaded from, for the designer beside it. Read here, at
+// the top level, because `currentScript` is only set while a classic script
+// first runs; the stack names the URL when the bundle is a module.
+noteCardScript((document.currentScript as HTMLScriptElement | null)?.src, new Error().stack);
 
 // Build marker — lets you confirm in the browser console which bundle HA loaded.
 // The tag lives in src/build-tag.ts, which the designer bundle shares.

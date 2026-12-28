@@ -26,7 +26,7 @@ import {
 } from './shelly-cloud-import';
 import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
-import { loadDesigner } from './designer-loader';
+import { cardUrl, loadDesigner } from './designer-loader';
 
 /** What the editor knows of the designer bundle's `hdd-designer`. */
 type DesignerEl = HTMLElement & { hass?: unknown; close(): void };
@@ -4208,7 +4208,7 @@ export class HADeviceDashboardEditor extends LitElement {
    *  A load failure, or an `open()` that throws, is said under the button and
    *  changes nothing else. */
   private async _openDesigner(): Promise<void> {
-    const r = await loadDesigner(import.meta.url);
+    const r = await loadDesigner(cardUrl());
     if (r !== 'ok') {
       this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
       this.requestUpdate();
