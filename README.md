@@ -113,6 +113,10 @@ HACS registers the resource for you. If you need it by hand, it is:
 - URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
 - Type **JavaScript Module**
 
+The card loads only as a JavaScript Module: a resource added as a plain
+JavaScript file (`type: js`) does not load it and must be changed to JavaScript
+Module.
+
 ### Manual
 
 1. Download `dist/ha-device-dashboard.js` and `dist/ha-device-dashboard-designer.js`
@@ -889,6 +893,61 @@ the right preset automatically.)
 
 ---
 
+## Designer
+
+The designer builds a [design](#designs) by dragging parts onto a real tile,
+instead of writing YAML. Open the card's editor, go to the **Design** tab and press
+**◇ Design tiles** (it is at the top of the tab, whatever the scope). The designer
+opens over the whole screen; Close or Escape leaves it, and it asks first when
+something is not saved.
+
+![The tile designer: the parts on the left, the tile being built in the middle with its outline and settings, and the same design previewed on three devices on the right](docs/images/screenshots/11-designer.png)
+
+- **New design** asks for a name and the kinds of device it is for (only kinds you
+  have can be picked), and starts from *Simple* (the name and, where there is one,
+  a switch, with a brightness slider under them for lights that dim) or *Blank*. The tile stacks its parts top to bottom: a part added to
+  it goes under what is there, and a **Row** is one more line of parts side by
+  side.
+- **The workbench.** Drag a part from the list on the left onto the tile; an amber
+  line shows where it will land. Drag a part of the tile to move it, select it to
+  change it on the right, Delete to remove it, Ctrl+Z / Ctrl+Shift+Z to undo and
+  redo. A row or column, and the tile itself, has a **Direction**: *Side by side*
+  or *Stacked* — a design made as one long line is fixed by setting its tile to
+  Stacked. The outline on the right reaches every part from the keyboard: Enter on a
+  part in the list adds it, Alt with an arrow key moves the selected one.
+- **The preview** shows the design on a few of your own devices of those kinds —
+  one of each channel count, and an unavailable one when there is one — and
+  redraws with every change. **Pin a device** to add the one you care about. A
+  device the design does not fit shows its normal tile, and the preview names it.
+  Nothing in the designer switches a device: the preview's controls work only
+  while **Live controls** is on, and it says "Controls now switch real devices."
+  for as long as it is. It is off again whenever the designer or another design
+  is opened.
+
+**What it can do so far.** The parts are a row, a column, the name or the room as
+text, a reading as a value (with its unit and size), a switch, and a slider for
+brightness, a cover's position or a thermostat's temperature — offered when the
+devices have one — with its own Min and Max (empty: 0–100, or the thermostat's
+own range). A slider takes the room its line has spare. The other parts
+(icon, bar, badge, grid, a repeat per channel), colours, `states` rules,
+and starting from one of the built-in tiles are not in the designer yet: add them
+in YAML. A design that has them still opens, and the designer keeps them.
+
+**Private and published.** **Save** keeps a design private to you — in your Home
+Assistant user data, or in this browser when that cannot be written — and no
+dashboard sees it. **Publish** copies it into this card's `designs:`; like every
+other edit in the dialog, a published design is **stored when the dashboard is
+saved**. After that, **Update published copy** sends your later changes, and
+**Unpublish** takes it off the card and out of every place it is used (your private
+copy stays).
+
+**Use on** says where a published design draws: the whole card, a view, a room
+(including the devices with no room) or one device. Each tick adds the design to
+that layer's [`design`](#designs-and-design), after any design already there — a
+layer can hold a list, and each tile draws the first design in its list that fits
+it. A device the design does not fit keeps its normal tile, or the next design in
+line.
+
 ## Designs
 
 A **design** is a tile layout you write once, in YAML, and give to every device of
@@ -899,9 +958,11 @@ so one design covers a 1PM, a 2PM and a 4PM alike, and a light from any
 integration. Use one when the built-in tile styles are close but not the tile you
 want.
 
-Designs are written in YAML for now. The editor has a **Design** picker (Design tab
-→ Tile, at any scope) once the card has at least one design: it lists them, shows
-what the chosen one applies to and lists its errors.
+Build one in the [designer](#designer), or write it in YAML as below — the format
+is the same, and YAML reaches the parts the designer does not have yet. The editor
+also has a **Design** picker (Design tab → Tile, at any scope) once the card has at
+least one design: it lists them, shows what the chosen one applies to and lists its
+errors.
 
 Two examples to copy, each a complete snippet with the `design:` line to go with it:
 
@@ -1082,7 +1143,8 @@ A design may be 12 levels deep and 200 nodes in all.
 - **It is called `none`** — `design: none` means "no design", so a design with that
   id can never be picked; the Conflicts panel says so.
 - **`design` names an id that is not under `designs`** — it is skipped, like a
-  design that does not fit. The Conflicts panel and the picker say so.
+  design that does not fit. The Conflicts panel says so; the picker flags it too
+  when the layer names that one id, but not when the id sits inside a list.
 
 A design fills the **inside** of the tile. The tile itself — its size, theme and
 accent, tapping it to open the device, long-press, and the dimmed look of an offline

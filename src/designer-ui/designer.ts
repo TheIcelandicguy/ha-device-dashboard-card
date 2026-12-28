@@ -1,0 +1,820 @@
+/**
+ * `hdd-designer` — the tile designer's shell: the full-screen overlay, the two
+ * design lists, the new-design form, and the bar above a design being edited
+ * (name, undo / redo, Use on, private or published, Save, Close). The editing
+ * surface itself is `<hdd-dz-workbench>` and the preview `<hdd-dz-preview>`;
+ * this element renders them when they are registered and keeps the state they
+ * work on.
+ *
+ * The overlay is a native modal `<dialog>`: that puts it in the browser's top
+ * layer, above Home Assistant's edit dialog whether that dialog is stacked by
+ * z-index or is itself a top-layer `<dialog>`, and it makes the page beneath
+ * inert while it is open. Escape is handled here, never by `document` (Home
+ * Assistant's dialog would close on it): with unsaved work it asks first.
+ *
+ * Config: the editor sets `config` once, when it opens the designer, and does
+ * not hand it back. The designer therefore keeps its own working copy and sends
+ * every change as a whole config (`hdd-designer-config`), computed from that
+ * copy, so change N+1 is never built on a config without change N. Only the
+ * design keys change (`config-ops.ts`); the editor takes only those.
+ *
+ * Decisions live in pure modules — `shell-model.ts`, `config-ops.ts`,
+ * `store.ts`, `history.ts`, `palette.ts` — and this file only wires them up.
+ * May import pure modules only; never the card, the editor, tiles or the
+ * detail sheet (that would pull the card into this bundle).
+ *
+ * Properties: `hass`, `config`. Events (bubbling, composed):
+ *   `hdd-designer-config` — `detail: { config }`, a config whose design keys
+ *                           the editor should take.
+ *   `hdd-designer-close`  — the overlay closed and removed itself.
+ * Listens for, from the workbench: `hdd-dz-edit` — `detail: { design }`, the
+ *   design after one edit; it becomes an undo step.
+ */
+import { LitElement, html, nothing } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
+import { property, state } from 'lit/decorators.js';
+import type { HomeAssistant } from 'custom-card-helpers';
+import { BUILD_TAG } from '../build-tag';
+import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import { ALL_PROFILES } from '../helpers';
+import { validateDesign } from '../designer/validate';
+import type { States } from '../channels';
+import { createHistory, type History } from './history';
+import { createUserStore, type DesignStore, type PrivateDesign } from './store';
+import {
+  PUBLISH_NOTE, publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
+} from './config-ops';
+import { newDesignId, rolesAvailable, simpleDesign } from './palette';
+import {
+  UNPUBLISH_NOTE, USE_ON_NOTE, blankDesign, dashboardRows, designName, discoverDevices, fleetOf, forcedCloseCopy, kindsLabel, myDesignRows, privateFor, publishLabel,
+  privateFromPublished, profileLabel, profilesPresent, scopeLabel, useOnChoices,
+  type FleetDevice, type UseOnChoice,
+} from './shell-model';
+import { controlStyles, designerStyles } from './styles';
+
+type Config = HADeviceDashboardConfig;
+type Mode = 'list' | 'new' | 'edit';
+type Prompt =
+  | { kind: 'leave'; then: 'close' | 'list' }
+  | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config }
+  | { kind: 'delete'; id: string; name: string; published: boolean };
+interface Toast { text: string; error?: boolean }
+
+/** The element that has focus, looking through open shadow roots. */
+function deepActiveElement(): HTMLElement | null {
+  let el: Element | null = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el instanceof HTMLElement ? el : null;
+}
+
+const errText = (e: unknown): string => String((e as Error | undefined)?.message ?? e);
+
+export class HddDesigner extends LitElement {
+  /** Compared by the loader with the card's own tag; a mismatch is refused. */
+  static buildTag = BUILD_TAG;
+
+  @property({ attribute: false }) hass?: HomeAssistant;
+  @property({ attribute: false }) config?: HADeviceDashboardConfig;
+
+  @state() private _mode: Mode = 'list';
+  @state() private _privates: PrivateDesign[] = [];
+  @state() private _loaded = false;
+  /** The working copy of the card config: `config` plus every change sent. */
+  @state() private _cfg?: Config;
+  @state() private _newName = '';
+  @state() private _newKinds: DeviceProfile[] = [];
+  @state() private _newStart: 'simple' | 'blank' = 'simple';
+  @state() private _id?: string;
+  /** Bumped on every history move, so Lit re-renders. */
+  @state() private _rev = 0;
+  @state() private _useOnOpen = false;
+  @state() private _deviceQuery = '';
+  @state() private _toast?: Toast;
+  @state() private _prompt?: Prompt;
+  @state() private _busy = false;
+
+  private _history?: History<TileDesign>;
+  /** The id the design is (or will be) published under. */
+  private _publishedAs?: string;
+  /** A new design, or a copy made from the dashboard, not yet in the store. */
+  private _neverSaved = false;
+  private _configSeen?: Config;
+  private _store?: DesignStore;
+  private _fleetKey?: { hass: unknown; cfg: unknown };
+  private _devices: HADevice[] = [];
+  private _fleet: FleetDevice[] = [];
+  private _toastTimer?: ReturnType<typeof setTimeout>;
+  private _promptReturn: HTMLElement | null = null;
+  private _focusAfterRender?: string;
+
+  private _returnFocus: HTMLElement | null = null;
+  private _closed = false;
+  private _inertGuard?: MutationObserver;
+
+  /**
+   * Create the overlay, put it on document.body and wire its events. The
+   * editor calls this once `loadDesigner` says 'ok', so the opening code lives
+   * here, in the bundle that is only fetched on demand, and not in the card's.
+   *
+   * `onConfig` gets each config the designer sends — a plain object, never
+   * anything else; the caller decides which keys it takes. `onClose` runs once,
+   * after the overlay has removed itself. `returnFocus` is where focus goes on
+   * close; by default, whatever had it when the overlay opened.
+   */
+  static open(o: {
+    hass?: HomeAssistant;
+    config?: HADeviceDashboardConfig;
+    onConfig?: (config: Record<string, unknown>) => void;
+    onClose?: () => void;
+    returnFocus?: HTMLElement | null;
+  }): HddDesigner {
+    const el = document.createElement('hdd-designer') as HddDesigner;
+    el.hass = o.hass;
+    el.config = o.config;
+    el.addEventListener('hdd-designer-config', (e) => {
+      const c = (e as CustomEvent<{ config?: unknown } | undefined>).detail?.config;
+      if (c && typeof c === 'object' && !Array.isArray(c)) o.onConfig?.(c as Record<string, unknown>);
+    });
+    if (o.onClose) el.addEventListener('hdd-designer-close', o.onClose, { once: true });
+    document.body.appendChild(el);
+    if (o.returnFocus) el._returnFocus = o.returnFocus;
+    return el;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this._returnFocus = deepActiveElement();
+    // Older Home Assistant dialogs (mwc-dialog) trap focus with blocking-elements,
+    // which sets `inert` on every new sibling of their ancestors — this element
+    // included, since it sits on document.body. An inert ancestor would make the
+    // modal unusable, so the attribute is not allowed to stay.
+    this.removeAttribute('inert');
+    this._inertGuard = new MutationObserver(() => { if (this.hasAttribute('inert')) this.removeAttribute('inert'); });
+    this._inertGuard.observe(this, { attributes: true, attributeFilter: ['inert'] });
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._inertGuard?.disconnect();
+    clearTimeout(this._toastTimer);
+  }
+
+  protected willUpdate(changed: PropertyValues): void {
+    // Take `config` only when it is set from outside; what this element sends
+    // is already in `_cfg`.
+    if (changed.has('config') && this.config !== this._configSeen) {
+      this._configSeen = this.config;
+      this._cfg = this.config;
+    }
+  }
+
+  protected firstUpdated(_changed: PropertyValues): void {
+    const dlg = this._dialog;
+    if (dlg) {
+      try { dlg.showModal(); } catch { dlg.setAttribute('open', ''); }
+    }
+    this.renderRoot.querySelector<HTMLElement>('.new-design')?.focus();
+    void this._reload();
+  }
+
+  protected updated(): void {
+    const sel = this._focusAfterRender;
+    if (!sel) return;
+    this._focusAfterRender = undefined;
+    this.renderRoot.querySelector<HTMLElement>(sel)?.focus();
+  }
+
+  private get _dialog(): HTMLDialogElement | null {
+    return this.renderRoot.querySelector('dialog');
+  }
+
+  /** Close now, without asking — what the editor calls when it goes away. Unsaved
+   *  changes to the open design are first saved, best effort, to its private
+   *  copy only (`forcedCloseCopy`): nothing is published or sent, nothing throws
+   *  and the close does not wait. The user's Close and Escape go through
+   *  `_requestClose`, which asks first, and its Discard saves nothing. */
+  close(): void {
+    try {
+      const copy = forcedCloseCopy({
+        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
+      }, new Date().toISOString());
+      if (copy) this._getStore().save(copy).catch(() => undefined);
+    } catch { /* closing matters more than this save */ }
+    this._closeNow();
+  }
+
+  private _closeNow(): void {
+    const dlg = this._dialog;
+    if (dlg?.open) dlg.close();
+    else this._onClosed();
+  }
+
+  private _onClosed(): void {
+    if (this._closed) return;
+    this._closed = true;
+    this.dispatchEvent(new CustomEvent('hdd-designer-close', { bubbles: true, composed: true }));
+    this.remove();
+    const back = this._returnFocus;
+    this._returnFocus = null;
+    if (back?.isConnected) back.focus();
+  }
+
+  // ── data ────────────────────────────────────────────────────────────────
+
+  private _getStore(): DesignStore {
+    if (!this._store) {
+      let storage: Pick<Storage, 'getItem' | 'setItem'>;
+      try {
+        storage = window.localStorage;
+      } catch {
+        storage = { getItem: () => null, setItem: () => { throw new Error('no browser storage'); } };
+      }
+      this._store = createUserStore({
+        callWS: (msg: object) => (this.hass
+          ? this.hass.callWS(msg as Parameters<HomeAssistant['callWS']>[0])
+          : Promise.reject(new Error('not connected to Home Assistant'))),
+      }, storage);
+    }
+    return this._store;
+  }
+
+  private async _reload(): Promise<void> {
+    this._privates = await this._getStore().list();
+    this._loaded = true;
+  }
+
+  /** Discovered devices and their kinds, recomputed when hass or the config moves. */
+  private _fleetNow(): FleetDevice[] {
+    const cfg = this._cfg ?? ({} as Config);
+    if (!this.hass) return [];
+    if (this._fleetKey?.hass !== this.hass || this._fleetKey?.cfg !== cfg) {
+      this._devices = discoverDevices(this.hass, cfg);
+      this._fleet = fleetOf(this._devices, cfg);
+      this._fleetKey = { hass: this.hass, cfg };
+    }
+    return this._fleet;
+  }
+
+  private get _design(): TileDesign | undefined {
+    void this._rev;
+    return this._history?.current();
+  }
+
+  private get _pubId(): string | undefined {
+    return this._publishedAs ?? this._id;
+  }
+
+  private _dirty(): boolean {
+    return this._mode === 'edit' && !!this._history && (this._neverSaved || this._history.dirty());
+  }
+
+  private _emit(next: Config): void {
+    this._cfg = next;
+    this.dispatchEvent(new CustomEvent('hdd-designer-config', { detail: { config: next }, bubbles: true, composed: true }));
+  }
+
+  private _say(text: string, error = false): void {
+    clearTimeout(this._toastTimer);
+    this._toast = { text, error };
+    if (!error) this._toastTimer = setTimeout(() => { this._toast = undefined; }, 6000);
+  }
+
+  // ── list and opening ────────────────────────────────────────────────────
+
+  private _openDesign(p: PrivateDesign, neverSaved = false): void {
+    this._history = createHistory<TileDesign>(p.design);
+    this._id = p.id;
+    this._publishedAs = p.publishedAs;
+    this._neverSaved = neverSaved;
+    this._useOnOpen = false;
+    this._deviceQuery = '';
+    this._mode = 'edit';
+    this._rev++;
+    this._focusAfterRender = '.name-input';
+  }
+
+  /** Open a design from "On this dashboard": its private copy, or a new one
+   *  made from the published design and stored straight away. */
+  private async _openPublished(id: string): Promise<void> {
+    const mine = privateFor(this._privates, id);
+    if (mine) { this._openDesign(mine); return; }
+    const copy = privateFromPublished(this._cfg ?? ({} as Config), id, new Date().toISOString());
+    if (!copy) return;
+    this._busy = true;
+    try {
+      const r = await this._getStore().save(copy);
+      this._say(r.where === 'account'
+        ? 'A private copy was made and saved to your account'
+        : 'A private copy was made and saved in this browser only');
+      await this._reload();
+      this._openDesign(copy);
+    } catch (e) {
+      this._say(`The private copy was not saved: ${errText(e)}`, true);
+      this._openDesign(copy, true);
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  private _startNew(): void {
+    this._newName = '';
+    this._newKinds = [];
+    this._newStart = 'simple';
+    this._mode = 'new';
+    this._focusAfterRender = '#dz-new-name';
+  }
+
+  private _create(e?: Event): void {
+    e?.preventDefault();
+    const name = this._newName.trim();
+    if (!name || !this._newKinds.length) return;
+    const cfg = this._cfg ?? ({} as Config);
+    const taken = [
+      ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
+      ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
+    ];
+    const id = newDesignId(name, taken);
+    const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
+    let design: TileDesign;
+    if (this._newStart === 'simple') {
+      const fleet = this._fleetNow();
+      const ofKinds = new Set(fleet.filter(d => kinds.includes(d.profile)).map(d => d.id));
+      const devices = this._devices.filter(d => ofKinds.has(d.device_id));
+      design = simpleDesign(name, kinds, rolesAvailable(devices, (this.hass?.states ?? {}) as States, cfg));
+    } else {
+      design = blankDesign(name, kinds);
+    }
+    this._openDesign({ id, design, updated: new Date().toISOString() }, true);
+  }
+
+  private _askDelete(p: PrivateDesign): void {
+    const cfg = this._cfg ?? ({} as Config);
+    const published = !!p.publishedAs && publishedStatus(cfg, p.publishedAs, p.design) !== 'unpublished';
+    this._openPrompt({ kind: 'delete', id: p.id, name: designName(p.design, p.id), published });
+  }
+
+  private _askUnpublish(id: string): void {
+    const cfg = this._cfg ?? ({} as Config);
+    const r = unpublishDesign(cfg, id);
+    const fleet = this._fleetNow();
+    const d = (cfg.designs ?? {})[id];
+    this._openPrompt({
+      kind: 'unpublish', id, name: designName(d, id), next: r.config,
+      places: r.removedFrom.map(s => scopeLabel(s, cfg, fleet)),
+    });
+  }
+
+  // ── editing ─────────────────────────────────────────────────────────────
+
+  /** One edit from the workbench (or the name field). An edit that changes
+   *  nothing is not an undo step; one that breaks a valid design is refused. */
+  private _applyEdit(next: TileDesign): void {
+    const h = this._history;
+    if (!h) return;
+    const cur = h.current();
+    if (next === cur || JSON.stringify(next) === JSON.stringify(cur)) return;
+    if ('errors' in validateDesign(next) && !('errors' in validateDesign(cur))) {
+      this._say('That change would make the design invalid, so it was not made.', true);
+      return;
+    }
+    h.push(next);
+    this._rev++;
+  }
+
+  private _onWorkbenchEdit = (e: Event): void => {
+    const d = (e as CustomEvent<{ design?: TileDesign } | undefined>).detail?.design;
+    if (d && typeof d === 'object') this._applyEdit(d);
+  };
+
+  private _rename(value: string): void {
+    const d = this._design;
+    if (!d) return;
+    const name = value.trim();
+    if (!name) { this._rev++; return; }   // re-render puts the old name back
+    this._applyEdit({ ...d, name });
+  }
+
+  private _undo(): void {
+    if (!this._history?.canUndo()) return;
+    this._history.undo();
+    this._rev++;
+  }
+
+  private _redo(): void {
+    if (!this._history?.canRedo()) return;
+    this._history.redo();
+    this._rev++;
+  }
+
+  /** Write the private copy. Says where it went, or why it did not; true when
+   *  it was saved. */
+  private async _save(opts: { quiet?: boolean } = {}): Promise<'account' | 'browser' | undefined> {
+    const h = this._history, id = this._id;
+    if (!h || !id) return undefined;
+    const design = h.current();
+    this._busy = true;
+    try {
+      const r = await this._getStore().save({
+        id, design, updated: new Date().toISOString(),
+        ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
+      });
+      // Only what was written counts as saved: an edit made meanwhile stays dirty.
+      if (this._history === h && h.current() === design) { h.markSaved(); this._neverSaved = false; }
+      if (!opts.quiet) this._say(r.where === 'account' ? 'Saved to your account' : 'Saved in this browser only');
+      void this._reload();
+      this._rev++;
+      return r.where;
+    } catch (e) {
+      this._say(`Not saved: ${errText(e)}`, true);
+      return undefined;
+    } finally {
+      this._busy = false;
+    }
+  }
+
+  /** Save, then put the design in the card's config. Also "Update published copy". */
+  private async _publish(): Promise<void> {
+    const design = this._design, id = this._pubId;
+    if (!design || !id) return;
+    const why = whyNotPublishable(id, design);
+    if (why) { this._say(`Not published: ${why}`, true); return; }
+    const before = this._publishedAs;
+    this._publishedAs = id;
+    const where = await this._save({ quiet: true });
+    if (!where) { this._publishedAs = before; return; }
+    const cfg = this._cfg ?? ({} as Config);
+    const next = publishDesign(cfg, id, design);
+    if (next !== cfg) this._emit(next);
+    this._say(`Published, and saved ${where === 'account' ? 'to your account' : 'in this browser only'}. ${PUBLISH_NOTE}`);
+  }
+
+  private _toggleUse(c: UseOnChoice, used: boolean): void {
+    const id = this._pubId, cfg = this._cfg;
+    if (!id || !cfg) return;
+    const next = setUseOn(cfg, id, c.on as UseOn, used);
+    if (next !== cfg) this._emit(next);
+  }
+
+  // ── closing and prompts ─────────────────────────────────────────────────
+
+  private _requestClose(): void {
+    if (this._prompt) return;
+    if (this._dirty()) this._openPrompt({ kind: 'leave', then: 'close' });
+    else this._closeNow();
+  }
+
+  private _backToList(): void {
+    if (this._dirty()) { this._openPrompt({ kind: 'leave', then: 'list' }); return; }
+    this._leaveEdit();
+  }
+
+  private _leaveEdit(): void {
+    this._history = undefined;
+    this._id = undefined;
+    this._publishedAs = undefined;
+    this._neverSaved = false;
+    this._useOnOpen = false;
+    this._mode = 'list';
+    this._focusAfterRender = '.new-design';
+  }
+
+  private _openPrompt(p: Prompt): void {
+    this._promptReturn = deepActiveElement();
+    this._useOnOpen = false;
+    this._prompt = p;
+    this._focusAfterRender = '.prompt .cancel';
+  }
+
+  private _closePrompt(): void {
+    this._prompt = undefined;
+    const back = this._promptReturn;
+    this._promptReturn = null;
+    if (back?.isConnected) void this.updateComplete.then(() => back.focus());
+  }
+
+  private async _leaveThen(then: 'close' | 'list', save: boolean): Promise<void> {
+    if (save && !(await this._save())) { this._prompt = undefined; return; }
+    this._prompt = undefined;
+    if (then === 'close') this._closeNow();
+    else this._leaveEdit();
+  }
+
+  private async _confirmDelete(id: string): Promise<void> {
+    this._prompt = undefined;
+    await this._getStore().remove(id);
+    await this._reload();
+    this._say('Deleted from your designs.');
+    this._focusAfterRender = '.new-design';
+  }
+
+  private _confirmUnpublish(next: Config): void {
+    this._prompt = undefined;
+    this._emit(next);
+    this._say(UNPUBLISH_NOTE);
+    this._focusAfterRender = this._mode === 'edit' ? '.publish' : '.new-design';
+  }
+
+  private _onKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      // Home Assistant's own dialog closes on an Escape that reaches document,
+      // and the browser's own would close this one without asking.
+      e.stopPropagation();
+      e.preventDefault();
+      if (this._prompt) this._closePrompt();
+      else if (this._useOnOpen) { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }
+      else this._requestClose();
+      return;
+    }
+    if (this._mode !== 'edit' || this._prompt || !(e.ctrlKey || e.metaKey)) return;
+    const t = e.composedPath()[0] as HTMLElement | undefined;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); this._undo(); }
+    else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); this._redo(); }
+  }
+
+  /** A close request that did not come from the keyboard (a phone's back). */
+  private _onCancel(e: Event): void {
+    e.preventDefault();
+    if (this._prompt) this._closePrompt();
+    else this._requestClose();
+  }
+
+  // ── render ──────────────────────────────────────────────────────────────
+
+  protected render(): TemplateResult {
+    return html`
+      <dialog aria-labelledby="dz-title" @keydown=${this._onKeydown} @cancel=${this._onCancel} @close=${this._onClosed}>
+        <div class="frame">
+          <div class="frame" ?inert=${!!this._prompt}>
+            ${this._mode === 'edit' ? this._renderEdit() : this._mode === 'new' ? this._renderNew() : this._renderList()}
+          </div>
+          <div aria-live="polite">${this._renderToast()}</div>
+          ${this._renderPrompt()}
+        </div>
+      </dialog>`;
+  }
+
+  private _closeButton(): TemplateResult {
+    return html`<button class="close" type="button" @click=${() => this._requestClose()}>Close</button>`;
+  }
+
+  private _renderList(): TemplateResult {
+    const cfg = this._cfg ?? ({} as Config);
+    const mine = myDesignRows(this._privates, cfg);
+    const dash = dashboardRows(this._privates, cfg);
+    const byId = new Map(this._privates.map(p => [p.id, p]));
+    return html`
+      <header>
+        <h2 id="dz-title">Tile designer</h2>
+        <span class="grow"></span>
+        ${this._closeButton()}
+      </header>
+      <main>
+        <div class="list-actions">
+          <button class="primary new-design" type="button" @click=${() => this._startNew()}>New design</button>
+        </div>
+        <section aria-labelledby="dz-h-mine">
+          <h3 id="dz-h-mine">My designs</h3>
+          ${!this._loaded ? html`<p class="note">Loading…</p>`
+            : mine.length ? html`<ul class="list mine">${mine.map(r => html`
+              <li class="row" data-id=${r.id}>
+                <span class="nm">${r.name}</span>
+                ${r.published === 'no' ? nothing
+                  : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
+                <span class="kinds">${r.kinds}</span>
+                <span class="grow"></span>
+                <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
+                  @click=${() => { const p = byId.get(r.id); if (p) this._openDesign(p); }}>Open</button>
+                <button type="button" class="danger delete" aria-label="Delete ${r.name}" ?disabled=${this._busy}
+                  @click=${() => { const p = byId.get(r.id); if (p) this._askDelete(p); }}>Delete</button>
+              </li>`)}</ul>`
+            : html`<div class="list"><p class="empty">No designs yet. Press New design to make one.</p></div>`}
+        </section>
+        <section aria-labelledby="dz-h-dash">
+          <h3 id="dz-h-dash">On this dashboard</h3>
+          ${dash.length ? html`<ul class="list dash">${dash.map(r => html`
+            <li class="row" data-id=${r.id}>
+              <span class="nm">${r.name}</span>
+              <span class="id">${r.id}</span>
+              ${r.hasPrivate ? nothing : html`<span class="chip">no private copy</span>`}
+              <span class="kinds">${r.kinds}</span>
+              <span class="grow"></span>
+              <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
+                @click=${() => this._openPublished(r.id)}>Open</button>
+              <button type="button" class="danger delete" aria-label="Unpublish ${r.name}" ?disabled=${this._busy}
+                @click=${() => this._askUnpublish(r.id)}>Unpublish</button>
+            </li>`)}</ul>`
+          : html`<div class="list"><p class="empty">No design is published on this dashboard.</p></div>`}
+        </section>
+      </main>`;
+  }
+
+  private _renderNew(): TemplateResult {
+    const present = profilesPresent(this._fleetNow());
+    const canCreate = !!this._newName.trim() && this._newKinds.length > 0;
+    const toggle = (p: DeviceProfile) => {
+      this._newKinds = this._newKinds.includes(p) ? this._newKinds.filter(x => x !== p) : [...this._newKinds, p];
+    };
+    return html`
+      <header>
+        <button class="quiet back" type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>← Designs</button>
+        <h2 id="dz-title">New design</h2>
+        <span class="grow"></span>
+        ${this._closeButton()}
+      </header>
+      <main>
+        <form class="new" @submit=${(e: Event) => this._create(e)}>
+          <div>
+            <label class="lbl" for="dz-new-name">Name</label>
+            <input id="dz-new-name" type="text" autocomplete="off" .value=${this._newName}
+              @input=${(e: Event) => { this._newName = (e.target as HTMLInputElement).value; }}>
+          </div>
+          <fieldset>
+            <legend>What is it for?</legend>
+            <div class="pills">
+              ${ALL_PROFILES.map(p => html`
+                <button type="button" class="pill" data-kind=${p} aria-pressed=${this._newKinds.includes(p) ? 'true' : 'false'}
+                  ?disabled=${!present.has(p)}
+                  title=${present.has(p) ? '' : `No ${profileLabel(p)} device on this dashboard`}
+                  @click=${() => toggle(p)}>${profileLabel(p)}</button>`)}
+            </div>
+            <p class="note ${this._newKinds.length ? '' : 'warn'}">
+              ${this._newKinds.length ? `For: ${kindsLabel(this._newKinds)}`
+                : 'Pick at least one. Only kinds you have devices of can be picked.'}
+            </p>
+          </fieldset>
+          <fieldset>
+            <legend>Start from</legend>
+            <label class="radio"><input type="radio" name="dz-start" value="simple" .checked=${this._newStart === 'simple'}
+              @change=${() => { this._newStart = 'simple'; }}>Simple — the name and, where there is one, a switch</label>
+            <label class="radio"><input type="radio" name="dz-start" value="blank" .checked=${this._newStart === 'blank'}
+              @change=${() => { this._newStart = 'blank'; }}>Blank — a single empty row</label>
+          </fieldset>
+          <div class="form-actions">
+            <button type="submit" class="primary create" ?disabled=${!canCreate}>Create</button>
+            <button type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>Cancel</button>
+          </div>
+        </form>
+      </main>`;
+  }
+
+  private _renderEdit(): TemplateResult {
+    const design = this._design;
+    const id = this._id ?? '';
+    const pubId = this._pubId ?? id;
+    if (!design || !this._history) return html`<main><p class="note">No design is open.</p></main>`;
+    const cfg = this._cfg ?? ({} as Config);
+    const status = publishedStatus(cfg, pubId, design);
+    const v = validateDesign(design);
+    const errors = 'errors' in v ? v.errors.length : 0;
+    const name = designName(design, id);
+    const stateChip = html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
+    return html`
+      <h2 id="dz-title" class="sr">Tile designer: ${name}</h2>
+      <header>
+        <button class="quiet back" type="button" @click=${() => this._backToList()}>← Designs</button>
+        <input class="name-input" type="text" aria-label="Design name" autocomplete="off" .value=${design.name ?? ''}
+          @change=${(e: Event) => this._rename((e.target as HTMLInputElement).value)}>
+        <span class="id" title="Design id">${id}</span>
+        <span class="sep" aria-hidden="true"></span>
+        <button type="button" class="undo" ?disabled=${!this._history.canUndo()} title="Undo (Ctrl+Z)"
+          @click=${() => this._undo()}>↶ Undo</button>
+        <button type="button" class="redo" ?disabled=${!this._history.canRedo()} title="Redo (Ctrl+Shift+Z)"
+          @click=${() => this._redo()}>↷ Redo</button>
+        ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
+        ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}
+        <span class="grow"></span>
+        ${this._renderUseOn(status !== 'unpublished', pubId)}
+        <span class="sep" aria-hidden="true"></span>
+        ${stateChip}
+        ${status === 'unpublished'
+          ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish()}>Publish</button>`
+          : html`
+            ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
+              @click=${() => this._publish()}>Update published copy</button>` : nothing}
+            <button type="button" class="publish unpublish" ?disabled=${this._busy}
+              @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`}
+        <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>
+        ${this._closeButton()}
+      </header>
+      <main class="edit">${this._renderWorkbench(design)}</main>`;
+  }
+
+  /**
+   * The editing surface. `hdd-dz-workbench` (the parts, the tile, the settings)
+   * and `hdd-dz-preview` (the design on real devices) are separate elements,
+   * each drawn once it is registered; until the workbench is, this says so.
+   * The workbench's keys reach this element's keydown: Ctrl+Z / Ctrl+Shift+Z
+   * stay with the history here. Both get the design, `hass`, the
+   * working config and the kinds the design is for, so the preview redraws on
+   * every edit, undo and redo; the preview also gets the design's id, and starts
+   * with Live controls off for each design. The workbench reports each edit with
+   * `hdd-dz-edit`.
+   */
+  private _renderWorkbench(design: TileDesign): TemplateResult {
+    const profiles = Array.isArray(design.applies_to) ? design.applies_to : [];
+    const ready = !!customElements.get('hdd-dz-workbench');
+    const preview = !!customElements.get('hdd-dz-preview');
+    return html`
+      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit}>
+        ${ready ? html`
+          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}></hdd-dz-workbench>
+          ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+            .designId=${this._id}></hdd-dz-preview>` : nothing}`
+        : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
+            The design can still be named, saved, published and put to use.</p></div>`}
+      </div>`;
+  }
+
+  private _renderUseOn(enabled: boolean, id: string): TemplateResult {
+    const open = enabled && this._useOnOpen;
+    const box = (c: UseOnChoice) => html`
+      <label class="check" data-key=${c.key}>
+        <input type="checkbox" .checked=${c.ticked}
+          @change=${(e: Event) => this._toggleUse(c, (e.target as HTMLInputElement).checked)}>
+        <span>${c.label}</span>
+      </label>`;
+    let panel: TemplateResult | typeof nothing = nothing;
+    if (open) {
+      const ch = useOnChoices(this._cfg ?? ({} as Config), id, this._fleetNow(), this._deviceQuery);
+      panel = html`
+        <div class="useon" role="group" aria-label="Use on">
+          <h4>Card</h4>
+          ${box(ch.everywhere)}
+          <p class="note">Every device of the kinds this design is for.</p>
+          ${ch.views.length ? html`<h4>Views</h4>${ch.views.map(box)}` : nothing}
+          ${ch.rooms.length ? html`<h4>Rooms</h4>${ch.rooms.map(box)}` : nothing}
+          <h4>One device…</h4>
+          <input type="search" class="device-search" aria-label="Find a device" placeholder="Find a device"
+            .value=${this._deviceQuery} @input=${(e: Event) => { this._deviceQuery = (e.target as HTMLInputElement).value; }}>
+          ${ch.devices.map(box)}
+          ${this._deviceQuery.trim() && !ch.devices.some(d => !d.ticked)
+            ? html`<p class="note">No other device matches.</p>` : nothing}
+          <p class="note use-on-note">${USE_ON_NOTE}</p>
+          <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.useon-btn'; }}>Done</button>
+        </div>`;
+    }
+    return html`
+      <div class="useon-wrap">
+        <button type="button" class="useon-btn" aria-haspopup="true" aria-expanded=${open ? 'true' : 'false'}
+          ?disabled=${!enabled} title=${enabled ? 'Where this design is used' : 'Publish the design first'}
+          @click=${() => { this._useOnOpen = !this._useOnOpen; if (this._useOnOpen) this._focusAfterRender = '.useon input'; }}>Use on ▾</button>
+        ${panel}
+      </div>`;
+  }
+
+  private _renderToast(): TemplateResult | typeof nothing {
+    const t = this._toast;
+    if (!t) return nothing;
+    return html`
+      <div class="toast ${t.error ? 'error' : ''}" role=${t.error ? 'alert' : 'status'}>
+        <span class="toast-text">${t.text}</span>
+        <button type="button" class="quiet" aria-label="Dismiss" @click=${() => { this._toast = undefined; }}>×</button>
+      </div>`;
+  }
+
+  private _renderPrompt(): TemplateResult | typeof nothing {
+    const p = this._prompt;
+    if (!p) return nothing;
+    let title: string, body: TemplateResult, acts: TemplateResult;
+    if (p.kind === 'leave') {
+      title = 'Save your changes?';
+      body = html`<p id="dz-prompt-desc">“${designName(this._design, this._id ?? '')}” has changes that are not saved.</p>`;
+      acts = html`
+        <button type="button" class="primary save" @click=${() => this._leaveThen(p.then, true)}>Save</button>
+        <button type="button" class="danger discard" @click=${() => this._leaveThen(p.then, false)}>Discard</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'unpublish') {
+      title = `Unpublish “${p.name}”?`;
+      body = html`
+        <p id="dz-prompt-desc">It is taken off this dashboard${p.places.length ? ', and out of:' : '. Nothing uses it.'}</p>
+        ${p.places.length ? html`<ul>${p.places.map(s => html`<li>${s}</li>`)}</ul>` : nothing}
+        <p>Those tiles go back to the normal tile. Your private copy is kept.</p>`;
+      acts = html`
+        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else {
+      title = `Delete “${p.name}”?`;
+      body = html`<p id="dz-prompt-desc">It is removed from your designs.${p.published
+        ? ' The copy published on this dashboard stays until you unpublish it.' : ''}</p>`;
+      acts = html`
+        <button type="button" class="danger confirm" @click=${() => this._confirmDelete(p.id)}>Delete</button>
+        <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
+    }
+    return html`
+      <div class="scrim">
+        <div class="prompt" role="alertdialog" aria-modal="true" aria-labelledby="dz-prompt-title" aria-describedby="dz-prompt-desc">
+          <h3 id="dz-prompt-title">${title}</h3>
+          ${body}
+          <div class="acts">${acts}</div>
+        </div>
+      </div>`;
+  }
+
+  static styles = [controlStyles, designerStyles];
+}
+
+declare global {
+  interface HTMLElementTagNameMap { 'hdd-designer': HddDesigner }
+}

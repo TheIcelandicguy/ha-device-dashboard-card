@@ -176,7 +176,8 @@ try {
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
-    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts',
+    'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -207,6 +208,9 @@ try {
   const upp = req(join(process.cwd(), OUT, 'designer-ui', 'preview-pick.js'));
   const co  = req(join(process.cwd(), OUT, 'designer-ui', 'config-ops.js'));
   const ust = req(join(process.cwd(), OUT, 'designer-ui', 'store.js'));
+  const ush = req(join(process.cwd(), OUT, 'designer-ui', 'shell-model.js'));
+  const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
+  const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3522,11 +3526,78 @@ try {
       }
     }
     ok('simpleDesign passes validateDesign for every profile', bad.length === 0, bad.join('; '));
-    eq('simpleDesign: a row with the name and, with state, a toggle',
+    eq('simpleDesign: a column (the tile stacks) whose first line is a row with the name and, with state, a toggle',
       upl.simpleDesign('Ljós', ['relay', 'plug'], roles),
-      { name: 'Ljós', applies_to: ['relay', 'plug'], root: { type: 'row', style: { align: 'center', gap: 8 }, children: [
-        { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] } });
-    eq('without state, just the name', upl.simpleDesign('Hiti', ['sensor'], empty).root.children, [{ type: 'text', source: 'name', style: { grow: 1 } }]);
+      { name: 'Ljós', applies_to: ['relay', 'plug'], root: { type: 'column', style: { gap: 8 }, children: [
+        { type: 'row', style: { align: 'center', gap: 8 }, children: [
+          { type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] }] } });
+    eq('without state, just the name', upl.simpleDesign('Hiti', ['sensor'], empty).root.children[0].children, [{ type: 'text', source: 'name', style: { grow: 1 } }]);
+    eq('the palette Row carries the Simple row\'s look, the Column a gap', [rowItem.node, pal.find(p => p.id === 'column').node], [
+      { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'spacer' }] },
+      { type: 'column', style: { gap: 8 }, children: [{ type: 'spacer' }] }]);
+    ok('…and both still count as holding only the placeholder (the rule reads the child, not the style)',
+      bm.holdsOnlyPlaceholder(rowItem.node) && bm.holdsOnlyPlaceholder(pal.find(p => p.id === 'column').node));
+    {
+      // The user's flow: a Simple relay design, then Row, Power value, Energy value,
+      // each added where the workbench adds a part (nothing selected: the end of
+      // the tile; then into the selected Row).
+      const sd = upl.simpleDesign('Rofi', ['relay'], roles);
+      const sdJson = JSON.stringify(sd);
+      const a1 = bm.insertPart(sd, 'root', sd.root.children.length, rowItem.node);
+      eq('a Row added to the tile goes under the first line, not beside it', [a1.ok && a1.design.root.type, a1.path,
+        a1.ok && a1.design.root.children.map(c => c.type)], ['column', 'root.children.1', ['row', 'row']]);
+      const a2 = bm.insertPart(a1.design, a1.path, 1, pal.find(p => p.id === 'value-power').node);
+      const a3 = bm.insertPart(a2.design, 'root.children.1', 1, pal.find(p => p.id === 'value-energy').node);
+      eq('…the first value replaces its placeholder and the second follows it, with the Row\'s gap',
+        a3.ok && a3.design.root.children[1], { type: 'row', style: { align: 'center', gap: 8 },
+          children: [{ type: 'value', role: 'power' }, { type: 'value', role: 'energy' }] });
+      eq('…the starter is never written', JSON.stringify(sd), sdJson);
+      const dl = bm.deletePart(sd, 'root.children.0');
+      eq('deleting the Simple start\'s only line leaves the tile a spacer', dl.ok && dl.design.root, { type: 'column', style: { gap: 8 }, children: [{ type: 'spacer' }] });
+      eq('the outline still calls the column root "Tile"', bm.outlineOf(sd).map(o => o.label), ['Tile', 'Row', 'Name', 'Switch']);
+    }
+
+    {
+      // Sliders: one per slider role the devices have, each usable where it lands.
+      const all = { device: ['online'], channel: ['state', 'brightness', 'cover', 'climate'], maxChannels: 1 };
+      const sl = upl.paletteFor(all, 1).filter(p => p.node.type === 'slider');
+      eq('a slider part for each slider role the devices have, under Control',
+        sl.map(p => [p.id, p.label, p.group, p.node.role]),
+        [['slider-brightness', 'Brightness slider', 'control', 'brightness'], ['slider-cover', 'Position slider', 'control', 'cover'],
+          ['slider-climate', 'Temperature slider', 'control', 'climate']]);
+      ok('…each carries grow 1, so it takes the room a row has spare', sl.every(p => p.node.style?.grow === 1));
+      const kindsFor = { brightness: ['dimmer', 'rgb'], cover: ['cover'], climate: ['climate'] };
+      const badSl = [];
+      let tried = 0;
+      for (const p of sl) {
+        for (const kind of kindsFor[p.node.role]) {
+          if (!h.ALL_PROFILES.includes(kind)) badSl.push(`${kind} is not a profile`);
+          tried++;
+          for (const root of [{ type: 'row', children: [{ type: 'text', source: 'name' }, p.node] },
+            { type: 'column', children: [{ type: 'row', children: [p.node] }, p.node] }, p.node]) {
+            const v = dv.validateDesign({ name: 'x', applies_to: [kind], root });
+            if (!v.ok) badSl.push(`${p.id}/${kind}: ${v.errors[0].message}`);
+          }
+        }
+      }
+      ok('every slider part passes validateDesign inside a design for a kind that has the role', tried === 4 && badSl.length === 0, badSl.join('; '));
+      ok('…and the roles are exactly the ones the validator lets a slider drive', ['power', 'state', 'temperature'].every(r =>
+        !dv.validateDesign({ root: { type: 'slider', role: r } }).ok) && upl.SLIDERS.every(x => dv.validateDesign({ root: { type: 'slider', role: x.role } }).ok));
+      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles, 1).some(p => p.node.type === 'slider'), false);
+      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }, 1).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
+      ok('a cover-only fleet gets no "nothing to bind" note', upl.paletteNote({ device: ['online'], channel: ['cover'], maxChannels: 1 }) === undefined);
+
+      const dimR = { device: ['online'], channel: ['state', 'brightness'], maxChannels: 1 };
+      eq('simpleDesign with brightness: a second line holding the brightness slider',
+        upl.simpleDesign('Loftljós', ['dimmer'], dimR).root.children,
+        [{ type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] },
+          { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'slider', role: 'brightness', style: { grow: 1 } }] }]);
+      const badD = h.ALL_PROFILES.filter(p => !dv.validateDesign(upl.simpleDesign('Ljós', [p], dimR)).ok);
+      ok('…valid for every profile', badD.length === 0, badD.join(', '));
+      eq('…and a fleet without brightness keeps the one line', upl.simpleDesign('Rofi', ['relay'], roles).root.children.length, 1);
+      eq('the outline calls the starter\'s parts by name', bm.outlineOf(upl.simpleDesign('Loftljós', ['dimmer'], dimR)).map(o => o.label),
+        ['Tile', 'Row', 'Name', 'Switch', 'Row', 'Brightness slider']);
+    }
 
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
     eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
@@ -3688,6 +3759,14 @@ try {
     const v1 = co.setUseOn(bare, 'hiti', { kind: 'view', id: 'allt' }, true);
     eq('a view rung', v1.views, [{ id: 'allt', name: 'Allt', design: 'hiti' }]);
     ok('a view that does not exist is not created', co.setUseOn(bare, 'hiti', { kind: 'view', id: 'engin' }, true) === bare);
+    {
+      const dupViews = deepFreeze({ views: [{ id: 'v', name: 'A' }, { id: 'v', name: 'B', design: 'ljos' }, { name: 'C' }] });
+      ok('a view id shared by two views is written to neither',
+        co.setUseOn(dupViews, 'hiti', { kind: 'view', id: 'v' }, true) === dupViews
+        && co.setUseOn(dupViews, 'ljos', { kind: 'view', id: 'v' }, false) === dupViews);
+      ok('a view UseOn without an id writes no id-less view',
+        co.setUseOn(dupViews, 'hiti', { kind: 'view', id: undefined }, true) === dupViews);
+    }
     ok('setUseOn(…, false) where the id is not set is a no-op', co.setUseOn(bare, 'ljos', { kind: 'room', area: 'Stofa' }, false) === bare);
     ok('setUseOn refuses none and __proto__',
       co.setUseOn(bare, 'none', { kind: 'everywhere' }, true) === bare
@@ -3905,6 +3984,497 @@ try {
       let threw = false;
       try { await ust.createUserStore(fakeHass(null), fakeStorage(null)).save({ id: 'none', design: D('x'), updated: 'x' }); } catch { threw = true; }
       ok('save refuses an entry that could never be listed (id none)', threw);
+    }
+  }
+
+  console.log('\ndesigner shell — lists, use on, fleet');
+  {
+    const D = (name, applies_to) => ({ name, applies_to, root: { type: 'text', text: 'x' } });
+    const cfg = {
+      type: 'custom:ha-device-dashboard',
+      designs: { stofa_ljos: D('Stofa ljós', ['dimmer']), hiti: D('Hiti', ['climate']), nafnlaus: { root: { type: 'spacer' } } },
+      design: 'hiti',
+      views: [{ id: 'allt', name: 'Allt' }, { id: 'eldhus', name: '', design: 'stofa_ljos' }],
+      area_styles: { Stofa: { design: 'stofa_ljos' }, 'No Area': { design: 'stofa_ljos' }, Gamalt: { design: 'stofa_ljos' } },
+      device_styles: { dev_x: { design: 'stofa_ljos' } },
+    };
+    const priv = [
+      { id: 'stofa_ljos', design: D('Stofa ljós', ['dimmer']), updated: '2026-12-20T10:00:00Z', publishedAs: 'stofa_ljos' },
+      { id: 'hiti', design: D('Hiti breytt', ['climate']), updated: '2026-12-20T10:00:00Z', publishedAs: 'hiti' },
+      { id: 'drog', design: D('Drög', []), updated: '2026-12-20T10:00:00Z' },
+      { id: 'farinn', design: D('Farinn', ['relay']), updated: '2026-12-20T10:00:00Z', publishedAs: 'farinn' },
+    ];
+    eq('myDesignRows: name, kinds and whether the card holds it',
+      ush.myDesignRows(priv, cfg).map(r => [r.id, r.name, r.kinds, r.published]),
+      [['stofa_ljos', 'Stofa ljós', 'Dimmer', 'same'], ['hiti', 'Hiti breytt', 'TRV', 'differs'],
+       ['drog', 'Drög', 'Any kind', 'no'], ['farinn', 'Farinn', 'Relay', 'no']]);
+    eq('dashboardRows: config order, name or id, and whether a private copy exists',
+      ush.dashboardRows(priv, cfg).map(r => [r.id, r.name, r.hasPrivate]),
+      [['stofa_ljos', 'Stofa ljós', true], ['hiti', 'Hiti', true], ['nafnlaus', 'nafnlaus', false]]);
+    eq('dashboardRows with no designs map is empty', ush.dashboardRows(priv, { type: 'x' }), []);
+    const copy = ush.privateFromPublished(cfg, 'nafnlaus', '2026-12-20T11:00:00Z');
+    eq('privateFromPublished: a copy published under its own id', [copy.id, copy.publishedAs, copy.updated], ['nafnlaus', 'nafnlaus', '2026-12-20T11:00:00Z']);
+    ok('…which does not share objects with the config', copy.design !== cfg.designs.nafnlaus && copy.design.root !== cfg.designs.nafnlaus.root);
+    eq('privateFromPublished: no such design', ush.privateFromPublished(cfg, 'ekki', 'x'), undefined);
+    eq('privateFor finds by id, then by publish id',
+      [ush.privateFor([{ id: 'a', publishedAs: 'b' }], 'b')?.id, ush.privateFor(priv, 'drog')?.id, ush.privateFor(priv, 'ekki')], ['a', 'drog', undefined]);
+    eq('kindsLabel: generic reads Other, unknown kinds are dropped', [ush.kindsLabel(['generic', 'rgb']), ush.kindsLabel(['bogus']), ush.kindsLabel(undefined)],
+      ['Other, RGB', 'Any kind', 'Any kind']);
+    eq('designName: name, else id', [ush.designName({ name: '  Ljós ' }, 'a'), ush.designName({ name: ' ' }, 'a'), ush.designName(null, 'b')], ['Ljós', 'a', 'b']);
+    const blank = ush.blankDesign('Autt', ['relay']);
+    eq('blankDesign: one column holding only a spacer', blank, { name: 'Autt', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'spacer' }] } });
+    ok('…which passes validateDesign', 'design' in dv.validateDesign(blank));
+    ok('…for every profile', h.ALL_PROFILES.every(p => 'design' in dv.validateDesign(ush.blankDesign('Autt', [p]))));
+    const b1 = bm.insertPart(blank, 'root', 1, { type: 'text', source: 'name' });
+    eq('…and the first part replaces its spacer', b1.ok && b1.design.root.children, [{ type: 'text', source: 'name' }]);
+
+    // The fleet, with the editor's per-device kind override.
+    const devs = h.getAllDevices(hass, { universal: true, scope: 'all' });
+    const fl = ush.fleetOf(devs, { device_styles: { [byName(devs, 'Oven relay').device_id]: { profile: 'plug' }, x: { profile: 'bogus' } } });
+    const fOven = fl.find(d => d.name === 'Oven relay');
+    eq('fleetOf honours device_styles[id].profile', fOven.profile, 'plug');
+    eq('fleetOf otherwise detects', fl.find(d => d.name === 'Bedroom dimmer').profile, h.getDeviceProfile(byName(devs, 'Bedroom dimmer')).type);
+    eq('fleetOf keeps the room name', fl.find(d => d.name === 'Hue lamp').area, 'Hall');
+    ok('fleetOf: a device with no room gets ""', fl.some(d => d.area === ''));
+    ok('profilesPresent holds the overridden kind', ush.profilesPresent(fl).has('plug'));
+    const ovenCfg = { device_styles: { [byName(devs, 'Oven relay').device_id]: { profile: 'plug' } } };
+    const plugs = ush.devicesOfKinds(devs, ovenCfg, ['plug']);
+    ok('devicesOfKinds goes by the editor\'s kind override', plugs.some(d => d.name === 'Oven relay'));
+    eq('devicesOfKinds: in name order', plugs.map(d => d.name), [...plugs.map(d => d.name)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    eq('devicesOfKinds: no kinds is every device', ush.devicesOfKinds(devs, {}, []).length, devs.length);
+    eq('discoverDevices: the card\'s own discovery with the config\'s settings',
+      ush.discoverDevices(hass, { mode: 'universal', universal_scope: 'all' }).map(d => d.device_id).sort(), devs.map(d => d.device_id).sort());
+    eq('discoverDevices with no hass is empty', ush.discoverDevices(undefined, {}), []);
+
+    // matchDevices: words as prefixes, accents folded.
+    const F = [
+      { id: 'a', name: 'Stofa lampi', area: 'Stofa', profile: 'dimmer' },
+      { id: 'b', name: 'Eldhús relay', area: 'Eldhús', profile: 'relay' },
+      { id: 'c', name: 'Baðherbergi vifta', area: '', profile: 'relay' },
+    ];
+    eq('matchDevices: a word prefix', ush.matchDevices(F, 'lam').map(d => d.id), ['a']);
+    eq('matchDevices: accents folded, every word must match', [ush.matchDevices(F, 'eldhus rel').map(d => d.id), ush.matchDevices(F, 'badh').map(d => d.id), ush.matchDevices(F, 'stofa relay').map(d => d.id)],
+      [['b'], ['c'], []]);
+    eq('matchDevices: an empty query matches nothing', ush.matchDevices(F, '  '), []);
+
+    // useOnChoices
+    const ch = ush.useOnChoices(cfg, 'stofa_ljos', F, 'eld');
+    eq('useOnChoices: everywhere unticked for a design the card rung does not name', [ch.everywhere.key, ch.everywhere.ticked], ['everywhere', false]);
+    eq('useOnChoices: views, labelled by name or id, ticked from the config',
+      ch.views.map(c => [c.key, c.label, c.ticked]), [['view:allt', 'Allt', false], ['view:eldhus', 'eldhus', true]]);
+    eq('useOnChoices: rooms from the fleet, No room last, plus a room only the config names',
+      ch.rooms.map(c => [c.key, c.label, c.ticked]),
+      [['room:Eldhús', 'Eldhús', false], ['room:Stofa', 'Stofa', true], ['room:', 'No room', true], ['room:Gamalt', 'Gamalt', true]]);
+    eq('useOnChoices: devices already using it first (even unknown), then search matches',
+      ch.devices.map(c => [c.key, c.label, c.ticked]), [['device:dev_x', 'dev_x (not found)', true], ['device:b', 'Eldhús relay · Eldhús', false]]);
+    eq('useOnChoices for the card-wide design ticks Everywhere', ush.useOnChoices(cfg, 'hiti', F).everywhere.ticked, true);
+    eq('useOnChoices offers no id-less view and no view whose id another shares',
+      ush.useOnChoices({ type: 'x', views: [{ name: 'Úti' }, { id: 'v', name: 'A' }, null, { id: 'v', name: 'B' }, { id: 'w', name: 'W' }] }, 'hiti', F)
+        .views.map(c => c.key), ['view:w']);
+
+    // forcedCloseCopy: what the editor's teardown saves.
+    {
+      const d = { name: 'Ljós', applies_to: ['light'], root: { type: 'spacer' } };
+      const T = '2026-12-20T12:00:00.000Z';
+      eq('forcedCloseCopy: unsaved changes give the private copy, with publishedAs',
+        ush.forcedCloseCopy({ dirty: true, id: 'ljos', design: d, publishedAs: 'ljos_2' }, T),
+        { id: 'ljos', design: d, updated: T, publishedAs: 'ljos_2' });
+      eq('…and without publishedAs when it was never published',
+        ush.forcedCloseCopy({ dirty: true, id: 'ljos', design: d }, T), { id: 'ljos', design: d, updated: T });
+      ok('forcedCloseCopy: nothing when nothing is unsaved, or no design is open',
+        ush.forcedCloseCopy({ dirty: false, id: 'ljos', design: d }, T) === undefined
+        && ush.forcedCloseCopy({ dirty: true, design: d }, T) === undefined
+        && ush.forcedCloseCopy({ dirty: true, id: 'ljos' }, T) === undefined);
+    }
+    // Each choice round-trips through setUseOn.
+    const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
+    eq('a choice\'s UseOn goes straight into setUseOn', on.views[0].design, 'stofa_ljos');
+    eq('…and the No room choice writes the cascade\'s key', co.setUseOn({ type: 'x' }, 'stofa_ljos', ch.rooms[2].on, true).area_styles, { 'No Area': { design: 'stofa_ljos' } });
+
+    // scopeLabel, for the unpublish prompt.
+    const r = co.unpublishDesign(cfg, 'stofa_ljos');
+    eq('scopeLabel names each place unpublish took the design out of',
+      r.removedFrom.map(s => ush.scopeLabel(s, cfg, F)),
+      ['view “eldhus”', 'room “Stofa”', 'devices with no room', 'room “Gamalt”', 'device “dev_x”']);
+    // The designer sees only the dashboard's working config, never the saved one.
+    eq('publishLabel: the bar', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x)),
+      ['Private', 'Published · stored when the dashboard is saved', 'Published · unpublished changes']);
+    eq('publishLabel: the list chip', ['unpublished', 'same', 'differs'].map(x => ush.publishLabel(x, true)),
+      ['', 'published · stored when the dashboard is saved', 'published · unpublished changes']);
+    ok('a published label never claims more than when it is stored',
+      ['same', 'differs'].every(x => [false, true].every(sh => /stored when the dashboard is saved|unpublished changes/.test(ush.publishLabel(x, sh)))));
+    ok('one source for the wording: PUBLISH_NOTE, the Use on note and the unpublish note all carry STORED_WHEN',
+      [co.PUBLISH_NOTE, ush.USE_ON_NOTE, ush.UNPUBLISH_NOTE].every(t => t.includes(co.STORED_WHEN))
+      && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
+    eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
+      ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\ntakeDesignKeys — what the editor takes from the designer');
+  {
+    const base = {
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight',
+      designs: { a: { root: { type: 'spacer' } } }, design: 'a',
+      views: [{ id: 'v1', name: 'V1', columns: 2 }, { id: 'v2', name: 'V2', design: 'a' }],
+      area_styles: { Stofa: { columns: 4 }, Eldhús: { design: 'a' }, Tómt: {} },
+      device_styles: { d1: { confirm_off: true, design: 'a' } },
+    };
+    const snapshot = JSON.stringify(base);
+    // The designer's copy: every other key changed too, which must be ignored.
+    const from = {
+      ...base, title: 'HACKED', theme: 'x', columns: 9,
+      designs: { a: { root: { type: 'spacer' } }, b: { root: { type: 'spacer' } } }, design: undefined,
+      views: [{ id: 'v1', name: 'X', design: 'b' }, { id: 'v2', name: 'V2' }],
+      area_styles: { Stofa: { columns: 1, design: 'b' }, 'No Area': { design: 'b' }, Tómt: {} },
+      device_styles: { d1: { confirm_off: false } },
+      profile_styles: { relay: { design: 'b' } },
+    };
+    const out = ds.takeDesignKeys(base, from);
+    eq('takes designs', Object.keys(out.designs), ['a', 'b']);
+    ok('a design key the designer removed is removed', !('design' in out));
+    eq('other top-level keys stay the editor\'s', [out.title, out.theme, out.columns], ['Heimili', 'midnight', undefined]);
+    eq('views: only design changes, matched by position and id',
+      out.views, [{ id: 'v1', name: 'V1', columns: 2, design: 'b' }, { id: 'v2', name: 'V2' }]);
+    eq('rooms: design only, a new block for a new room, an emptied block removed',
+      out.area_styles, { Stofa: { columns: 4, design: 'b' }, Tómt: {}, 'No Area': { design: 'b' } });
+    eq('devices: design removed, the rest kept', out.device_styles, { d1: { confirm_off: true } });
+    eq('types: taken too', out.profile_styles, { relay: { design: 'b' } });
+    eq('the input is not written', JSON.stringify(base), snapshot);
+    const same = ds.takeDesignKeys(base, base);
+    ok('nothing changed: untouched views and blocks keep their identity',
+      same.views.every((v, i) => v === base.views[i]) && same.area_styles.Stofa === base.area_styles.Stofa
+      && same.device_styles.d1 === base.device_styles.d1);
+    eq('…and the config reads the same', JSON.stringify(same), snapshot);
+    const gone = ds.takeDesignKeys({ type: 'x', device_styles: { d1: { design: 'a' } } }, { device_styles: {} });
+    ok('a map emptied by the change is removed', !('device_styles' in gone));
+    const odd = ds.takeDesignKeys({ type: 'x', area_styles: 'nonsense', device_styles: { d1: 'bad' } }, { area_styles: { S: { design: 'a' } }, device_styles: { d1: { design: 'a' } } });
+    eq('a map or block that is not a plain object is left alone', [odd.area_styles, odd.device_styles], ['nonsense', { d1: 'bad' }]);
+
+    // Views without a usable id: each must keep its own design.
+    const take = (views, fromViews) => ds.takeDesignKeys({ type: 'x', views }, { views: fromViews }).views;
+    const idless = [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari', design: 'c' }];
+    eq('id-less views: an unchanged emit moves no design',
+      take(idless, structuredClone(idless)), idless);
+    eq('id-less views: a change to the second applies there only',
+      take(idless, [{ name: 'Úti', design: 'a' }, { name: 'Inni', design: 'b' }, { name: 'Kjallari', design: 'c' }]),
+      [{ name: 'Úti', design: 'a' }, { name: 'Inni', design: 'b' }, { name: 'Kjallari', design: 'c' }]);
+    eq('id-less views: a removal on the third applies there only',
+      take(idless, [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari' }]),
+      [{ name: 'Úti', design: 'a' }, { name: 'Inni' }, { name: 'Kjallari' }]);
+    const dup = [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B' }];
+    eq('duplicate ids: an unchanged emit moves no design', take(dup, structuredClone(dup)), dup);
+    eq('duplicate ids: a change to the second applies there only',
+      take(dup, [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B', design: 'b' }]),
+      [{ id: 'v', name: 'A', design: 'a' }, { id: 'v', name: 'B', design: 'b' }]);
+    eq('duplicate ids: a removal on the first applies there only',
+      take(dup, [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]), [{ id: 'v', name: 'A' }, { id: 'v', name: 'B' }]);
+    const withNull = [null, { id: 'v1', design: 'a' }, { name: 'Bílskúr', design: 'c' }];
+    eq('a null entry: kept, and no design moves', take(withNull, structuredClone(withNull)), withNull);
+    eq('a null entry: a change after it still applies to its own view',
+      take(withNull, [null, { id: 'v1' }, { name: 'Bílskúr', design: 'b' }]), [null, { id: 'v1' }, { name: 'Bílskúr', design: 'b' }]);
+    eq('a null in the emit is not read as a view without a design',
+      take([{ name: 'Úti', design: 'a' }], [null]), [{ name: 'Úti', design: 'a' }]);
+    eq('a different id at the same index: that view is left alone',
+      take([{ id: 'v1', design: 'a' }, { id: 'v2' }], [{ id: 'v2' }, { id: 'v1', design: 'b' }]), [{ id: 'v1', design: 'a' }, { id: 'v2' }]);
+    const two = [{ id: 'v1', design: 'a' }, { id: 'v2' }];
+    const longer = take(two, [{ id: 'v1' }, { id: 'v2', design: 'b' }, { id: 'v3', design: 'b' }]);
+    const shorter = take(two, [{ id: 'v2', design: 'b' }]);
+    ok('differing lengths: no view is taken and none created', longer === two && shorter === two, JSON.stringify([longer, shorter]));
+  }
+
+  console.log('\ndesigner workbench — drop targets');
+  {
+    const R = (x, y, width, height) => ({ x, y, width, height });
+    const leaf = (path, rect) => ({ path, rect, container: null, childPaths: [] });
+    // A row (0,0)–(300,40) holding three leaves 100 wide.
+    const row = [
+      { path: 'root', rect: R(0, 0, 300, 40), container: 'row', childPaths: ['root.children.0', 'root.children.1', 'root.children.2'] },
+      leaf('root.children.0', R(0, 0, 100, 40)), leaf('root.children.1', R(100, 0, 100, 40)), leaf('root.children.2', R(200, 0, 100, 40)),
+    ];
+    const a = dr.dropTarget({ x: 20, y: 20 }, row);
+    eq('over the left half of the first child of a row → index 0', a && [a.parentPath, a.index], ['root', 0]);
+    ok('…the marker is a thin vertical line at the row\'s start', a && a.marker.x <= 1 && a.marker.width <= 4 && a.marker.height === 40, JSON.stringify(a));
+    const b = dr.dropTarget({ x: 280, y: 20 }, row);
+    eq('right half of the last → index n', b && [b.parentPath, b.index], ['root', 3]);
+    const mid = dr.dropTarget({ x: 160, y: 20 }, row);
+    eq('right half of the middle child → after it', mid && mid.index, 2);
+    ok('…the marker sits in the gap between the second and the third', mid && Math.abs(mid.marker.x + mid.marker.width / 2 - 200) <= 1, JSON.stringify(mid));
+    eq('outside every box → null', dr.dropTarget({ x: 400, y: 20 }, row), null);
+    // The middle child is an empty column.
+    const withCol = [row[0], row[1], { path: 'root.children.1', rect: R(100, 0, 100, 40), container: 'column', childPaths: [] }, row[3]];
+    const c = dr.dropTarget({ x: 150, y: 20 }, withCol);
+    eq('over an empty column → index 0 inside it', c && [c.parentPath, c.index], ['root.children.1', 0]);
+    ok('…the marker is a horizontal line inside the column', c && c.marker.width >= 90 && c.marker.height <= 4
+      && c.marker.x >= 100 && c.marker.x + c.marker.width <= 200, JSON.stringify(c));
+    // A column (0,0)–(100,90) holding three leaves 30 tall.
+    const col = [
+      { path: 'root', rect: R(0, 0, 100, 90), container: 'column', childPaths: ['root.children.0', 'root.children.1', 'root.children.2'] },
+      leaf('root.children.0', R(0, 0, 100, 30)), leaf('root.children.1', R(0, 30, 100, 30)), leaf('root.children.2', R(0, 60, 100, 30)),
+    ];
+    const d = dr.dropTarget({ x: 50, y: 50 }, col);
+    eq('over a leaf in a column, below its middle → after it', d && [d.parentPath, d.index], ['root', 2]);
+    eq('…above its middle → before it', dr.dropTarget({ x: 50, y: 35 }, col)?.index, 1);
+    // Dragging a row over its own child.
+    const nested = [
+      { path: 'root', rect: R(0, 0, 300, 100), container: 'column', childPaths: ['root.children.0', 'root.children.1'] },
+      { path: 'root.children.0', rect: R(0, 0, 300, 50), container: 'row', childPaths: ['root.children.0.children.0'] },
+      leaf('root.children.0.children.0', R(0, 0, 100, 50)), leaf('root.children.1', R(0, 50, 300, 50)),
+    ];
+    const f = dr.dropTarget({ x: 50, y: 20 }, nested, 'root.children.0');
+    ok('dragging a row over its own child → the row\'s parent or null, never the row or inside it',
+      f === null || (f.parentPath !== 'root.children.0' && !f.parentPath.startsWith('root.children.0.')), JSON.stringify(f));
+    eq('…here, its parent', f && f.parentPath, 'root');
+    eq('without dragging, the same point is inside the row', dr.dropTarget({ x: 50, y: 20 }, nested)?.parentPath, 'root.children.0');
+    eq('dragging the root → nowhere', dr.dropTarget({ x: 50, y: 20 }, nested, 'root'), null);
+    // Every repeat of an each carries the same path; the index comes from the repeat under the pointer.
+    const kids = ['root.children.0.children.0', 'root.children.0.children.1'];
+    const each = [
+      { path: 'root', rect: R(0, 0, 200, 60), container: 'row', childPaths: ['root.children.0'] },
+      { path: 'root.children.0', rect: R(0, 0, 100, 60), container: 'column', childPaths: kids },
+      { path: 'root.children.0', rect: R(100, 0, 100, 60), container: 'column', childPaths: kids },
+      leaf(kids[0], R(0, 0, 100, 30)), leaf(kids[1], R(0, 30, 100, 30)),
+      leaf(kids[0], R(100, 0, 100, 30)), leaf(kids[1], R(100, 30, 100, 30)),
+    ];
+    const h1 = dr.dropTarget({ x: 150, y: 50 }, each);
+    eq('in the second repeat of an each → the source container, index from that repeat', h1 && [h1.parentPath, h1.index], ['root.children.0', 2]);
+    ok('…and the marker is drawn in that repeat', h1 && h1.marker.x >= 100 && h1.marker.y >= 55, JSON.stringify(h1));
+    ok('withinPath: a path is within itself and its ancestors only',
+      dr.withinPath('root.children.1.children.0', 'root.children.1') && dr.withinPath('root.children.1', 'root.children.1')
+      && !dr.withinPath('root.children.10', 'root.children.1'));
+  }
+
+  console.log('\ndesigner workbench — edits from the tile area');
+  {
+    const text = (s) => ({ type: 'text', source: s });
+    const D = (root) => ({ name: 'T', applies_to: ['relay'], root });
+    const base = D({ type: 'row', children: [text('name'), { type: 'toggle', role: 'state' }] });
+    const baseJson = JSON.stringify(base);
+    const kinds = (r) => r.ok ? r.design.root.children.map(c => c.type) : r.reason;
+
+    const r1 = bm.insertPart(base, 'root', 0, { type: 'value', role: 'power' });
+    eq('a part from the palette goes where it is dropped', kinds(r1), ['value', 'text', 'toggle']);
+    eq('…and says where it landed', r1.path, 'root.children.0');
+    const fresh = D({ type: 'row', children: [text('name'), { type: 'row', children: [{ type: 'spacer' }] }] });
+    const r2 = bm.insertPart(fresh, 'root.children.1', 0, { type: 'value', role: 'power' });
+    eq('the first real part in a fresh Row replaces its spacer, in one edit', r2.ok && r2.design.root.children[1].children, [{ type: 'value', role: 'power' }]);
+    eq('…landing first', r2.path, 'root.children.1.children.0');
+    eq('a spacer dropped beside the placeholder is a second spacer', bm.insertPart(fresh, 'root.children.1', 1, { type: 'spacer' }).design.root.children[1].children.length, 2);
+    const intoLeaf = bm.insertPart(base, 'root.children.0', 0, text('area'));
+    ok('a part dropped into a leaf is refused with a reason', !intoLeaf.ok && intoLeaf.reason.length > 0);
+
+    const m1 = bm.movePart(base, 'root.children.1', 'root', 0);
+    eq('moving the switch before the name reorders', kinds(m1), ['toggle', 'text']);
+    eq('…and says where it landed', m1.path, 'root.children.0');
+    const same = bm.movePart(base, 'root.children.0', 'root', 1);
+    ok('moving a part to its own place gives the same design (no edit)', same.ok && bm.sameDesign(same.design, base));
+    ok('…as does the gap before it', bm.sameDesign(bm.movePart(base, 'root.children.0', 'root', 0).design, base));
+    const nest = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }, text('area')] });
+    const m2 = bm.movePart(nest, 'root.children.0.children.0', 'root', 2);
+    eq('moving out a container\'s last child takes the emptied container away, in one edit', m2.ok && m2.design.root.children, [text('area'), text('name')]);
+    eq('…and says where the part landed', m2.path, 'root.children.1');
+    const m2b = bm.movePart(nest, 'root.children.0.children.0', 'root', 0);
+    eq('…also when it lands before the emptied container', m2b.ok && m2b.design.root.children, [text('name'), text('area')]);
+    eq('…path', m2b.path, 'root.children.0');
+    const two = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'column', children: [text('name')] }] }, { type: 'row', children: [text('area'), text('model')] }] });
+    const m2c = bm.movePart(two, 'root.children.0.children.0.children.0', 'root.children.1', 1);
+    eq('…every container the move empties goes, up to one that still holds something',
+      m2c.ok && m2c.design.root.children, [{ type: 'row', children: [text('area'), text('name'), text('model')] }]);
+    eq('…path', m2c.path, 'root.children.0.children.1');
+    const m3 = bm.movePart(nest, 'root.children.0', 'root.children.0.children.0', 0);
+    ok('a container dropped into its own child is refused with a reason', !m3.ok && m3.reason === 'A part cannot be moved into itself.', m3.reason);
+    const m4 = bm.movePart(nest, 'root.children.0', 'root.children.0', 0);
+    ok('…and into itself', !m4.ok && m4.reason === 'A part cannot be moved into itself.', m4.reason);
+    const intoFresh = D({ type: 'column', children: [text('name'), text('area'), { type: 'row', children: [{ type: 'spacer' }] }] });
+    const m5 = bm.movePart(intoFresh, 'root.children.0', 'root.children.2', 0);
+    eq('moving a part into a fresh Row replaces its spacer', m5.ok && m5.design.root.children, [text('area'), { type: 'row', children: [text('name')] }]);
+    eq('…path', m5.path, 'root.children.1.children.0');
+
+    let deep = text('name');
+    for (let i = 0; i < 10; i++) deep = { type: 'column', children: [deep] };
+    const deepD = D({ type: 'row', children: [deep, text('area')] });
+    ok('(the deep fixture is valid)', !('errors' in dv.validateDesign(deepD)));
+    const innermost = 'root.children.0' + '.children.0'.repeat(9);
+    const tooDeep = bm.insertPart(deepD, innermost, 0, { type: 'column', children: [{ type: 'spacer' }] });
+    ok('a drop past the depth limit is refused with a reason', !tooDeep.ok && /deeper than 12/.test(tooDeep.reason), tooDeep.reason);
+    const deepTwo = D({ type: 'row', children: [deep, { type: 'row', children: [text('area'), text('model')] }] });
+    const tooDeepMove = bm.movePart(deepTwo, 'root.children.1', innermost, 0);
+    ok('…and a move past it', !tooDeepMove.ok && /deeper than 12/.test(tooDeepMove.reason), tooDeepMove.reason);
+    const many = D({ type: 'row', children: Array.from({ length: 199 }, () => text('name')) });
+    const tooMany = bm.insertPart(many, 'root', 0, text('area'));
+    ok('a drop past the node limit is refused with a reason', !tooMany.ok && /more than 200/.test(tooMany.reason), tooMany.reason);
+
+    eq('Delete removes the part', bm.deletePart(base, 'root.children.1').design.root.children, [text('name')]);
+    eq('…and selects its parent', bm.deletePart(base, 'root.children.1').path, 'root');
+    eq('deleting a container\'s last child removes the container too, in one edit', bm.deletePart(nest, 'root.children.0.children.0').design.root.children, [text('area')]);
+    const lone = D({ type: 'row', children: [text('name')] });
+    const d3 = bm.deletePart(lone, 'root.children.0');
+    eq('deleting the root\'s last part leaves a spacer, not a refusal', d3.ok && d3.design.root.children, [{ type: 'spacer' }]);
+    const lone2 = D({ type: 'row', children: [{ type: 'column', children: [{ type: 'row', children: [text('name')] }] }] });
+    eq('…also when the emptied containers go all the way up', bm.deletePart(lone2, 'root.children.0.children.0.children.0').design.root.children, [{ type: 'spacer' }]);
+    const d5 = bm.deletePart(D({ type: 'row', children: [{ type: 'spacer' }] }), 'root.children.0');
+    ok('the root\'s last spacer stays, and says why', !d5.ok && d5.reason.length > 0);
+    ok('the root itself cannot be deleted', !bm.deletePart(base, 'root').ok);
+
+    const s1 = bm.shiftPart(base, 'root.children.0', 1);
+    eq('Alt+Arrow moves a part one place later', [kinds(s1), s1.path], [['toggle', 'text'], 'root.children.1']);
+    eq('…and back', kinds(bm.shiftPart(s1.design, 'root.children.1', -1)), ['text', 'toggle']);
+    ok('…not past either end', !bm.shiftPart(base, 'root.children.0', -1).ok && !bm.shiftPart(base, 'root.children.1', 1).ok);
+    eq('the input design is never written', JSON.stringify(base), baseJson);
+
+    const boxes = bm.boxesFor(nest, [
+      { path: 'root', rect: { x: 0, y: 0, width: 10, height: 10 } },
+      { path: 'root.children.0', rect: { x: 0, y: 0, width: 10, height: 5 } },
+      { path: 'root.children.0.children.0', rect: { x: 0, y: 0, width: 5, height: 5 } },
+      { path: 'root.children.9', rect: { x: 0, y: 0, width: 1, height: 1 } },
+    ]);
+    eq('boxes: axis and child paths come from the design, not the DOM', boxes.map(x => [x.path, x.container, x.childPaths]), [
+      ['root', 'column', ['root.children.0', 'root.children.1']],
+      ['root.children.0', 'row', ['root.children.0.children.0']],
+      ['root.children.0.children.0', null, []],
+    ]);
+    const freshRow = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }, { type: 'row', style: { gap: 8 }, children: [{ type: 'spacer' }] }] });
+    const fb = bm.boxesFor(freshRow, [
+      { path: 'root', rect: { x: 0, y: 0, width: 300, height: 48 } },
+      { path: 'root.children.0', rect: { x: 0, y: 0, width: 300, height: 40 } },
+      { path: 'root.children.1', rect: { x: 0, y: 48, width: 300, height: 0 } },
+      { path: 'root.children.1.children.0', rect: { x: 0, y: 48, width: 0, height: 0 } },
+    ]);
+    eq('a container holding only the placeholder (drawn 0 tall) gets a 24 px drop box around its centre; others keep their rects',
+      fb.map(b => [b.path, b.rect]), [
+        ['root', { x: 0, y: 0, width: 300, height: 48 }], ['root.children.0', { x: 0, y: 0, width: 300, height: 40 }],
+        ['root.children.1', { x: 0, y: 36, width: 300, height: 24 }], ['root.children.1.children.0', { x: 0, y: 48, width: 0, height: 0 }]]);
+    const fdrop = dr.dropTarget({ x: 150, y: 55 }, fb);
+    eq('…so a drop just under the first line lands in the fresh Row', fdrop && fdrop.parentPath, 'root.children.1');
+    const fins = bm.insertPart(freshRow, fdrop.parentPath, fdrop.index, { type: 'value', role: 'power' });
+    eq('…and replaces its placeholder', fins.ok && fins.design.root.children[1].children, [{ type: 'value', role: 'power' }]);
+    const oneLine = D({ type: 'column', children: [{ type: 'row', children: [text('name')] }] });
+    const ob = bm.boxesFor(oneLine, [
+      { path: 'root', rect: { x: 10, y: 10, width: 300, height: 40 } },
+      { path: 'root.children.0', rect: { x: 10, y: 10, width: 300, height: 40 } },
+      { path: 'root.children.0.children.0', rect: { x: 10, y: 20, width: 100, height: 20 } },
+    ], { x: 0, y: 0, width: 320, height: 90 });
+    eq('with the tile\'s area, the root\'s box takes in all of it; nothing else changes', ob.map(b => b.rect), [
+      { x: 0, y: 0, width: 320, height: 90 }, { x: 10, y: 10, width: 300, height: 40 }, { x: 10, y: 20, width: 100, height: 20 }]);
+    const under = dr.dropTarget({ x: 150, y: 70 }, ob);
+    eq('…so a drop under a column root\'s only line lands in the tile, after the line', under && [under.parentPath, under.index], ['root', 1]);
+    const over = dr.dropTarget({ x: 150, y: 30 }, ob);
+    eq('…and a drop on the line still lands in the line', over && over.parentPath, 'root.children.0');
+    eq('targetRect: a 0 × 0 empty Row is 24 × 24 around its point; a leaf or a filled container keeps its rect', [
+      bm.targetRect({ type: 'row', children: [{ type: 'spacer' }] }, { x: 100, y: 20, width: 0, height: 0 }),
+      bm.targetRect({ type: 'spacer' }, { x: 1, y: 2, width: 0, height: 0 }),
+      bm.targetRect({ type: 'row', children: [text('name')] }, { x: 1, y: 2, width: 3, height: 4 }),
+      bm.targetRect({ type: 'row', children: [{ type: 'spacer' }] }, { x: 0, y: 0, width: 50, height: 30 })],
+      [{ x: 88, y: 8, width: 24, height: 24 }, { x: 1, y: 2, width: 0, height: 0 }, { x: 1, y: 2, width: 3, height: 4 }, { x: 0, y: 0, width: 50, height: 30 }]);
+
+    // Direction: a row turned into a column and back.
+    const lineD = D({ type: 'row', style: { align: 'center', gap: 8 }, children: [text('name'), { type: 'toggle', role: 'state' }, { type: 'row', children: [{ type: 'value', role: 'power' }] }] });
+    const lineJson = JSON.stringify(lineD);
+    const sd1 = bm.setDirection(lineD, 'root', 'column');
+    eq('setDirection: the row root becomes a column, children and style kept', sd1.ok && [sd1.design.root.type, sd1.design.root.style, sd1.path],
+      ['column', { align: 'center', gap: 8 }, 'root']);
+    ok('…the children are the same objects (only the turned node is copied)', sd1.ok && sd1.design.root.children === lineD.root.children);
+    eq('…and back', bm.setDirection(sd1.design, 'root', 'row').design.root, lineD.root);
+    eq('…an inner row too', bm.setDirection(lineD, 'root.children.2', 'column').design.root.children[2].type, 'column');
+    ok('…the same direction gives the same design', bm.sameDesign(bm.setDirection(lineD, 'root', 'row').design, lineD));
+    ok('a grid, an each or a leaf cannot change direction', [
+      bm.setDirection(D({ type: 'grid', columns: 2, children: [text('name')] }), 'root', 'column'),
+      bm.setDirection(D({ type: 'column', children: [{ type: 'each', of: 'channels', children: [text('name')] }] }), 'root.children.0', 'row'),
+      bm.setDirection(lineD, 'root.children.0', 'column')].every(r => !r.ok && r.reason.length > 0));
+    ok('…nor a part that is gone', !bm.setDirection(lineD, 'root.children.9', 'column').ok);
+    eq('directionOf', [bm.directionOf({ type: 'row' }), bm.directionOf({ type: 'column' }), bm.directionOf({ type: 'grid' }), bm.directionOf(undefined)],
+      ['row', 'column', undefined, undefined]);
+    eq('setDirection never writes its input', JSON.stringify(lineD), lineJson);
+
+    eq('an each lays out as a column, a grid flows as a row, a leaf holds nothing',
+      [bm.axisOf({ type: 'each' }), bm.axisOf({ type: 'grid' }), bm.axisOf({ type: 'text' })], ['column', 'row', null]);
+
+    const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
+    eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);
+    eq('crumbs of a path that is gone: none', bm.crumbsOf(vD, 'root.children.5'), []);
+    eq('outline: every node with its depth and label', bm.outlineOf(base).map(o => [o.path, o.depth, o.label]),
+      [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
+    eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
+      bm.nodeLabel({ type: 'toggle', role: 'input' }), bm.nodeLabel({ type: 'each', of: 'channels', children: [] }), bm.nodeLabel({ type: 'spacer' })],
+      ['Text “Halló”', 'Room', 'Input button', 'Each channel', 'Space']);
+
+    const user = {
+      type: 'custom:ha-device-dashboard', title: 'Heimili', theme: 'midnight', views: [{ id: 'v' }], header_cards: [{ type: 'x' }],
+      footer_cards: [{ type: 'x' }], area_cards: { Stofa: [{ type: 'x' }] }, areas: ['Stofa'], hidden_devices: ['d1'], favorites: ['d1'],
+      show_offline: false, design: 'other', designs: { other: base }, device_styles: { d1: { confirm_off: true, design: 'other' } },
+    };
+    const userJson = JSON.stringify(user);
+    const bc = bm.benchConfig(user, 'd1', base);
+    eq('bench config: the one device', bc.devices, ['d1']);
+    eq('…designs holds only the draft, and the device uses it',
+      [Object.keys(bc.designs), bc.designs[bm.DRAFT_ID] === base, bc.device_styles.d1], [['__draft'], true, { confirm_off: true, design: '__draft' }]);
+    ok('…no header, attention, rooms, views, embedded cards, pins or other filters',
+      bc.show_header === false && bc.show_attention === false && bc.show_rooms === false && bc.show_collapse_all === false
+      && ['views', 'header_cards', 'footer_cards', 'area_cards', 'areas', 'hidden_devices', 'favorites', 'design'].every(k => !(k in bc))
+      && bc.show_offline !== false && bc.columns === 1);
+    eq('…the look is the user\'s', [bc.theme, bc.type, bc.title], ['midnight', 'custom:ha-device-dashboard', 'Heimili']);
+    eq('…and the user\'s config is not written', JSON.stringify(user), userJson);
+
+    // The preview's card: the same narrowing over several devices, the draft at the card rung.
+    const puser = { ...user, design: ['other', 'none'], views: [{ id: 'v', design: 'other' }],
+      device_styles: { d1: { confirm_off: true, design: 'other' }, d2: { design: 'none' }, d3: 'bogus' },
+      profile_styles: { relay: { color: '#f00', design: ['other'] } }, area_styles: { Stofa: { design: 'other', tile_gap: 4 }, 'No Area': { design: 'none' } } };
+    const puserJson = JSON.stringify(puser);
+    const pc = bm.previewConfig(puser, ['d1', 'd2'], base);
+    eq('preview config: the devices shown', pc.devices, ['d1', 'd2']);
+    eq('…the draft is the only design, at the card rung', [Object.keys(pc.designs), pc.designs[bm.DRAFT_ID] === base, pc.design], [['__draft'], true, '__draft']);
+    eq('…no device, type or room block keeps a design that could outrank the draft; the rest of each block stays',
+      [pc.device_styles, pc.profile_styles, pc.area_styles],
+      [{ d1: { confirm_off: true }, d2: {}, d3: 'bogus' }, { relay: { color: '#f00' } }, { Stofa: { tile_gap: 4 }, 'No Area': {} }]);
+    ok('…the same chrome off as the workbench, and no views',
+      ['show_header', 'show_attention', 'show_firmware_summary', 'show_rooms', 'show_collapse_all'].every(k => pc[k] === false)
+      && !('views' in pc) && !('header_cards' in pc) && !('favorites' in pc) && pc.show_offline === true && pc.columns === 1);
+    eq('…the look is the user\'s', [pc.theme, pc.title], ['midnight', 'Heimili']);
+    eq('…and the user\'s config is not written', JSON.stringify(puser), puserJson);
+    eq('preview config with no config at all', [bm.previewConfig(undefined, [], base).design, bm.previewConfig(undefined, [], base).devices], ['__draft', []]);
+    ok('preview config: a draft that does not fit a device still reaches it — the card decides, and draws the normal tile',
+      bm.previewConfig(puser, ['d3'], { ...base, applies_to: ['lock'] }).design === '__draft');
+
+    const roles = { device: ['battery', 'online'], channel: ['state', 'power', 'input'], maxChannels: 2 };
+    eq('value roles: what the devices have, readings first, no input', bm.valueRoles(roles), ['power', 'battery', 'state', 'online']);
+    eq('…plus the node\'s own role when the devices lack it', bm.valueRoles(roles, 'energy'), ['power', 'battery', 'state', 'online', 'energy']);
+    eq('toggle roles', [bm.toggleRoles(roles), bm.toggleRoles({ device: [], channel: [], maxChannels: 0 }, 'state')], [['state', 'input'], ['state']]);
+    eq('slider roles: the slider roles the devices have, the node\'s own kept',
+      [bm.sliderRoles({ device: [], channel: ['state', 'brightness', 'climate'], maxChannels: 1 }), bm.sliderRoles(roles), bm.sliderRoles(roles, 'cover')],
+      [['brightness', 'climate'], [], ['cover']]);
+    eq('slider labels, as the palette names them',
+      [bm.nodeLabel({ type: 'slider', role: 'brightness' }), bm.nodeLabel({ type: 'slider', role: 'cover' }),
+        bm.nodeLabel({ type: 'slider', role: 'climate', channel: 2 }), bm.nodeLabel({ type: 'slider' })],
+      ['Brightness slider', 'Position slider', 'Temperature slider 2', 'Slider']);
+    eq('slider Min / Max defaults: 0–100, a thermostat its own',
+      [bm.sliderBoundDefault('brightness', 'min'), bm.sliderBoundDefault('cover', 'max'), bm.sliderBoundDefault('climate', 'min')],
+      ['0', '100', "The thermostat's own"]);
+    eq('slider Min / Max patch: a number sets it, empty or junk clears it',
+      [bm.sliderBoundPatch('min', ' 10 '), bm.sliderBoundPatch('max', '22.5'), bm.sliderBoundPatch('min', ''), bm.sliderBoundPatch('max', 'abc')],
+      [{ min: 10 }, { max: 22.5 }, { min: undefined }, { max: undefined }]);
+    {
+      const yaml = D({ type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'slider', role: 'brightness', orientation: 'vertical', channel: 1, min: 5 }] });
+      const r1 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('max', '80'));
+      eq('a Max edit keeps what YAML wrote that the panel does not show', r1.ok && r1.design.root.children[1],
+        { type: 'slider', role: 'brightness', orientation: 'vertical', channel: 1, min: 5, max: 80 });
+      const r2 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('max', '3'));
+      ok('a Max under Min is refused by the validator, not written', !r2.ok);
+      const r3 = um.updateNode(yaml, 'root.children.1', bm.sliderBoundPatch('min', ''));
+      eq('clearing Min removes the key', r3.ok && 'min' in r3.design.root.children[1], false);
+    }
+    eq('a style change merges into the node\'s style', bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'align', 'center'), { style: { gap: 8, align: 'center' } });
+    ok('…and clearing its last key removes the style', (() => { const p = bm.stylePatch({ type: 'row', style: { gap: 8 } }, 'gap', undefined); return 'style' in p && p.style === undefined; })());
+    {
+      const bound = { type: 'text', role: 'power', text: 'Afl' };
+      eq('textBindingNote: a text bound to a role is shown read-only, never as Own text',
+        bm.textBindingNote(bound), `Reads ${bm.roleLabel('power')}. Edit in YAML.`);
+      eq('…a text bound to a fixed entity likewise',
+        bm.textBindingNote({ type: 'text', entity: 'sensor.eldhus_afl', text: 'x' }), 'Reads a fixed entity, sensor.eldhus_afl. Edit it in YAML.');
+      eq('…and an ordinary text node, own or sourced, is not',
+        [bm.textBindingNote({ type: 'text', text: 'Halló' }), bm.textBindingNote({ type: 'text', source: 'name' }), bm.textBindingNote({ type: 'value', role: 'power' })],
+        [undefined, undefined, undefined]);
+      const sized = um.updateNode({ name: 'x', applies_to: ['relay'], root: { type: 'row', children: [bound] } }, 'root.children.0',
+        bm.stylePatch(bound, 'size', 'l'));
+      eq('the field still offered on it (Size) keeps the role', sized.ok && sized.design.root.children[0], { ...bound, style: { size: 'l' } });
     }
   }
 

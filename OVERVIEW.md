@@ -230,10 +230,95 @@ src/
   designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
                         the designer bundle from beside the card on first use,
                         refuse one whose build tag differs; never throws.
-  designer-ui/index.ts  Entry of the second bundle: <hdd-designer>, the tile
-                        designer's full-screen overlay (a native modal dialog on
-                        document.body), and its static open(), which builds and
-                        wires it for the editor. Imports pure modules only.
+  designer-ui/index.ts  Entry of the second bundle: registers <hdd-designer>,
+                        <hdd-dz-workbench>, <hdd-dz-settings> and
+                        <hdd-dz-preview>. Imports pure modules only.
+  designer-ui/designer.ts  <hdd-designer>, the tile designer's shell: the
+                        full-screen overlay (a native modal dialog on
+                        document.body), its static open(), which builds and
+                        wires it for the editor, the lists (My designs, On this
+                        dashboard), the New design form, and the bar over a
+                        design being edited — name, undo / redo, Use on,
+                        Private / Published, Save, Close (asks first when there
+                        are unsaved changes; closed by the editor going away,
+                        it saves them to the private copy instead). Keeps its own working copy of the
+                        config and sends whole configs (hdd-designer-config).
+                        Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
+                        are registered, and owns the undo history their edits
+                        (hdd-dz-edit) go into; Ctrl+Z is handled here.
+  designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
+                        parts palette, a real inert <ha-device-dashboard> (the
+                        element the card bundle defined; never imported)
+                        narrowed to one device of the design's kinds with the
+                        draft as its only design, a transparent overlay that
+                        hit-tests designRects() and draws the selection outline
+                        and the amber drop marker, a device picker, the outline
+                        and breadcrumb, and the settings panel. Pointer drags
+                        (4 px to start) insert from the palette or move a part;
+                        Enter on a part adds it from the keyboard; Delete,
+                        Alt+Arrow. A refused edit shows its reason for 4 s.
+                        Sends only hdd-dz-edit { design }.
+  designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
+                        devices: one inert card showing pickPreviewDevices
+                        (pinned devices always included; up to 4, drawn in
+                        the card's own order) with previewConfig, a Pin a
+                        device picker, "No devices of this kind" when there
+                        are none, one line naming the devices the draft does
+                        not fit (they draw their normal tile), and Live
+                        controls — inert off on this card only, with "Controls
+                        now switch real devices." shown while on; off again for
+                        every design opened. Escape closes the card's detail
+                        sheet here; a more-info request is stopped at the pane.
+  designer-ui/card-host.ts  mountCard: the one place a designer card is made —
+                        createElement('ha-device-dashboard') (never imported),
+                        inert, config and hass, appended, and its discovery /
+                        delegate notices turned off through the card's own
+                        _discoveryNoticeDismissed / _delegateNoticeDismissed
+                        fields (check:designer asserts no notice shows). Also
+                        closeDetailSheet. DOM code.
+  designer-ui/settings-panel.ts  <hdd-dz-settings>, the selected part's
+                        settings: text source / own text / size, value role /
+                        unit / size, toggle role, a row's or column's
+                        direction (side by side / stacked, setDirection), a
+                        container's gap / align / justify, and grow. Each
+                        change is one hdd-dz-patch, which the workbench makes
+                        one updateNode (setDirection for a direction).
+  designer-ui/drop.ts   dropTarget: the innermost container under a point and
+                        the gap nearest the pointer along its axis, judged by
+                        the children drawn in that box (every repeat of an each
+                        shares a path), with a marker rect; the dragged part
+                        and its insides are never a target. Pure.
+  designer-ui/bench-model.ts  The workbench's decisions, pure: insertPart,
+                        movePart, deletePart, shiftPart over model.ts (moving
+                        or deleting a container's last child also removes the
+                        containers that leaves empty, in one edit — the root
+                        keeps a spacer; the first real part in a fresh Row or
+                        Column replaces its spacer), boxesFor (drop boxes from
+                        rects plus the design tree; a container holding only
+                        the placeholder is drawn 0 x 0, so targetRect makes it
+                        24 px each way, and the root's box covers the whole
+                        tile), setDirection (a row turned into a column and
+                        back, children and style kept), outline and breadcrumb
+                        labels, the settings' role choices, benchConfig (the
+                        workbench card's config) and previewConfig (the
+                        preview's: several devices, the draft at the card rung,
+                        every other rung's design taken out); one narrowing for
+                        both, never written back.
+  designer-ui/styles.ts  The designer's CSS: the editor's dark tokens, teal for
+                        live, amber for attention, overridable --hdd-dz-* vars;
+                        controlStyles (shared buttons, fields, chips) and the
+                        workbench's, settings panel's and preview's blocks; the
+                        workbench and preview sit side by side from 1240 px and
+                        stack below it.
+  designer-ui/shell-model.ts  What the shell shows, pure: discoverDevices (the
+                        card's discovery with the config's settings), fleetOf
+                        (each device's kind, the editor's override first),
+                        devicesOfKinds, the two list rows,
+                        blankDesign, useOnChoices (views, rooms with No room,
+                        device search, ticked from usesOf), scopeLabel, and
+                        publishLabel ("published" always says it is stored
+                        when the dashboard is saved: the designer never sees
+                        the saved config).
   designer-ui/model.ts  The designer's tree edits, pure and immutable: nodeAt,
                         insertNode, moveNode, removeNode, updateNode, addressed
                         by the expander's paths (root.children.1…). Each ends
@@ -243,8 +328,12 @@ src/
                         dirty() against the design last marked saved.
   designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
                         chosen devices), paletteFor / paletteNote (the parts
-                        that can be dropped, or why only layout and text),
-                        simpleDesign (the starter) and newDesignId. Pure.
+                        that can be dropped — row, column, name, room, values,
+                        switch, input button, and a brightness / position /
+                        temperature slider where the devices have that role —
+                        or why only layout and text), simpleDesign (the
+                        starter; a brightness slider line for dimmable
+                        devices) and newDesignId. Pure.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one. Pure.
   designer-ui/store.ts  createUserStore, the DesignStore for designs not yet
@@ -581,7 +670,7 @@ than a blank card.
 | `profile_styles` | Record<profile, DeviceStyle> | — | Per device-type overrides ("all relays"). |
 | `style_presets` | Record<tile_style, StylePreset> | — | Default chips/blocks/variant/element-visibility per tile style. |
 | `custom_styles` | Record<key, CustomStyleDef> | — | User-defined saved styles (assigned via `tile_style: custom:<key>`). |
-| `designs` | Record<id, TileDesign> | — | Tile designs, written in YAML: a tree of nodes bound to roles (see "Designed tiles" in §7). Checked by `validateDesign`; limits are 12 levels and 200 nodes. |
+| `designs` | Record<id, TileDesign> | — | Tile designs, written in YAML or published from the tile designer: a tree of nodes bound to roles (see "Designed tiles" in §7). Checked by `validateDesign`; limits are 12 levels and 200 nodes. |
 | `design` | string or list | — | The design to draw, by id into `designs`, or a list tried in order. Tile family — also on `views[i]`, `area_styles[room]`, `profile_styles[type]` and `device_styles[id]`. A tile draws the first candidate that fits, nearest layer first; one that does not fit, or an id not in `designs` (flagged in the editor), is skipped. `none` stops the lookup. |
 
 ### Graphs & sensor chips
@@ -773,6 +862,10 @@ act either: `_call` sends nothing, input actions and replayed presses, toggles
 and their confirm dialog, tile taps and Enter, `hdd-editor-goto`, more-info and
 the detail sheet all stand down. `npm run check:designs -- on` proves it with
 real and scripted clicks, slider drags and keys against the service-call spy.
+The preview's **Live controls** sets `inert = false` on the preview's card only,
+never on the workbench tile; `npm run check:designer` drives the whole designer
+through the editor's button on a fake `hass` and asserts that a session makes no
+service call while it is off, and that a click does reach the spy while it is on.
 
 Everything in `src/designer/` imports nothing from the card, the cascade, views
 or rooms, so it can be tested without a DOM (`npm run test:card`).

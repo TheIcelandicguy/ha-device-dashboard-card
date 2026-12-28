@@ -118,6 +118,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   translations, `designRects()` / `data-p`, and that an `inert` card makes no call
   and opens nothing on real and scripted taps, drags and keys. Not in `npm test` / CI. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws.
+- `npm run check:designer` — the tile designer end to end in headless Chrome,
+  same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
+  names, nothing reaches HA or `Z:`). Mounts the editor, opens the designer by
+  its button, and walks the flows: missing / stale designer, lists, New design,
+  drag and drop, undo / redo, keyboard, settings, pins, Save / Publish / Use on
+  (No room included), the preview and Live controls (zero service calls while
+  off), both notices hushed, a phone (412×915, touch input: Row and two values
+  on a Simple design, a touch drag into a fresh Row), a dimmer design's
+  Brightness slider (starter line, tap and drag, widths in a row and a column,
+  settings, zero calls from drags on the inert tiles, a brightness call with Live
+  controls on), Direction, and the
+  1280×800 and narrow layouts. Prints PASS / FAIL per check and exits non-zero on
+  a failure. `--shot <png> [--dpr 2]` saves a screenshot, `--phone-shot <png>`
+  the phone's, `--slider-shot <png>` the phone with the dimmer design. Not in `npm test` / CI; run it after touching `src/designer-ui/`.
 - `npm run bench` — time the hot paths against a synthetic fleet. Measure before
   claiming something needs optimising: the fleet summaries were suspected of
   needing memoisation and came in at 0.18ms for 56 devices.
@@ -212,13 +226,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
     Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
-- `src/designer-ui/` — the second bundle. `index.ts` is the overlay; the rest is
-  its pure model, tested by `npm run test:card`: `model.ts` (immutable tree edits
+- `src/designer-ui/` — the second bundle. `index.ts` registers the overlay,
+  `designer.ts` is it (lists, New design, the edit bar, the undo history;
+  `styles.ts` its CSS), `workbench.ts` is `hdd-dz-workbench` (palette, an inert
+  real card with an overlay for drag and drop, outline, breadcrumb) and
+  `settings-panel.ts` is `hdd-dz-settings`, `preview-pane.ts` is `hdd-dz-preview`
+  (the draft on up to four devices of its kind, Pin a device, Live controls) and
+  `card-host.ts` mounts the inert card both use (`mountCard`, `NOTICES_OFF`); the
+  rest is pure, tested by `npm run test:card`: `shell-model.ts` (list rows, Use on
+  choices, the fleet's kinds, `discoverDevices`, `devicesOfKinds`), `drop.ts`
+  (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
+  `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
-  `palette.ts` (what can be dropped for the chosen devices' roles, the starter
+  `palette.ts` (what can be dropped for the chosen devices' roles — row, column,
+  name, room, values, switch, input button and a slider per slider role
+  (`SLIDERS`: brightness, cover, climate, each with `grow: 1`) — the starter
   design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
-  preview on).
+  preview on), `store.ts` (private designs: the user's HA storage, then
+  localStorage) and `config-ops.ts` (publish, unpublish, Use on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -524,7 +550,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   as perpetually modified. Don't hand-edit it — it's generated.
 - **The tile designer is a second bundle, loaded on demand.** Rollup builds an
   array of two configs: the card (`src/index.ts`) and then the designer
-  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~19 KB,
+  (`src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~122 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(import.meta.url)` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -540,10 +566,80 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   reaching `document`, where HA's dialog would close on it. The opening code is
   the designer's own static `HddDesigner.open({ hass, config, onConfig, onClose,
   returnFocus })`, so it costs the card bundle nothing; the editor's `onConfig`
-  takes only `designs` and `design`, and its `disconnectedCallback` closes an
-  open overlay. The card-bundle cost of all this is about 1 KB. `src/designer-ui/*`
+  takes only the design keys — `designs` and the `design` of every rung — through
+  `takeDesignKeys()` in `design-scope.ts` — views matched by position (and id),
+  never by id alone, since ids can be missing or repeated; the designer never
+  adds or reorders views — and its `disconnectedCallback` closes an open overlay.
+  That `close()` never asks: unsaved changes to the open design are saved, best
+  effort, to its private copy only (`forcedCloseCopy` in `shell-model.ts`; never
+  published, no config sent). The user's Close and Escape ask Save / Discard /
+  Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
+  bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
+  so the designer keeps its own working copy and every config it sends builds on
+  the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
   may import pure modules only, never the card, the editor, tiles or the detail
   sheet — that would pull the card into the second bundle.
+- **The workbench draws on a real card, made inert, and never stores the draft.**
+  `hdd-dz-workbench` creates `document.createElement('ha-device-dashboard')`
+  (defined by the card bundle), sets `inert = true` and `setConfig(benchConfig(…))`:
+  the user's config narrowed to one device (`devices: [id]`, no header, attention,
+  rooms, views, pins or embedded cards) with `designs: { __draft: design }` and
+  `device_styles[id].design = '__draft'`. It also sets the card's two notice
+  "dismissed" fields on that instance, since the notices are per browser and
+  config cannot turn them off. Native `inert` lets pointer events through, so an
+  overlay above the card takes them and hit-tests `designRects()` (viewport
+  rects, read fresh per event; paths and child lists come from the design, not
+  the DOM). The only thing leaving the workbench is `hdd-dz-edit { design }`;
+  the shell owns the history, so Ctrl+Z is the shell's. Edits are
+  `bench-model.ts` over `model.ts`: moving or deleting a container's last child
+  takes the emptied containers with it in one edit (the root keeps a spacer),
+  and the first real part dropped into a fresh Row / Column replaces its spacer.
+  **Both starters have a `column` root** — the tile stacks; Simple's first child
+  is the row of name and switch (and, when the devices have `brightness`, a
+  second row holding the brightness slider), Blank is a column holding one spacer — so a part
+  added with nothing selected goes *under* the first line and a Row is one more
+  line. They used to have a row root, which made everything, a new Row included,
+  continue along one line. The palette's Row / Column carry `gap: 8` (the Row also
+  `align: center`). The card draws a container holding only the placeholder 0 × 0,
+  so `targetRect` grows its drop box, hit area and selection outline to 24 px each
+  way, and `boxesFor(…, tile)` stretches the root's drop box over the whole
+  tile area (a column root with one line is only as tall as that line, so nothing
+  could otherwise be dropped under it). A row or column — the root included — has a
+  **Direction** setting (Side by side / Stacked): a `type` patch the workbench sends
+  through `setDirection`, one undo step, children and style kept; a grid or an
+  `each` has none. That is how a design made with a row root is fixed.
+  A slider's settings are Drives (`sliderRoles`), Min and Max (`sliderBoundPatch`;
+  empty clears) — the format has no `step` (1, or the thermostat's own) — and a
+  YAML-only `orientation` or `channel` survives an edit, since a patch names only
+  what it changes. A control is drawn inside a `.dz-ctl` wrapper, so `render.ts`
+  puts its `grow` on the wrapper too; on the control alone it never reached the
+  row, and a slider kept the browser's ~130 px.
+  A drop on a part's own place is not an edit; a refused one shows its reason
+  under the tile for 4 s. A press inside the selected part drags that part
+  (a container its children cover can still be moved); a press without a drag
+  selects the innermost part.
+- **The preview is a second inert card, and Live controls is the only way to
+  un-inert one.** `hdd-dz-preview` mounts `ha-device-dashboard` through
+  `card-host.ts` with `previewConfig(…)`: several `devices`, `designs.__draft`,
+  the card-rung `design: '__draft'` and every other rung's `design` removed so
+  the draft wins everywhere. Live controls sets `inert = false` on the
+  *preview* card only (never the workbench's), shows "Controls now switch real
+  devices." while on, and resets on reopen and on another design. A tap then
+  reaches the card's own handlers: toggles call `hass`, a tile body opens the
+  card's detail sheet inside the preview (Escape closes the sheet, not the
+  designer), `hass-more-info` is stopped at the pane, and `hdd-editor-goto` is
+  never sent because the card is not an edit preview. The two notice
+  "dismissed" fields (`_discoveryNoticeDismissed`, `_delegateNoticeDismissed`)
+  are set in one place, `NOTICES_OFF` in `card-host.ts`, after the card is
+  appended (`connectedCallback` reloads them from localStorage);
+  `check:designer` fails if either notice draws on a designer card. A rename of
+  those fields in the card must change `card-host.ts` too.
+- **The designer writes the No room rung to `area_styles['No Area']`** — the key
+  the cascade reads for unassigned devices — never to `''` (`NO_AREA`, the view
+  filter's key). Use on (`setUseOn` in `config-ops.ts`) adds the id to a
+  rung's list: after the ids already there and before a `none`, never twice; a
+  single id is written as a string. It is the *editor's* Design row that writes
+  one id and shows a list it finds at a scope read-only.
 - **The font catalogue has one home: `src/font-options.ts`.** The editor's picker
   and the card's Google-Fonts `<link>` both read it, and `CDN_FONT_FAMILIES` is
   derived rather than declared. It used to be two hand-kept lists with a comment

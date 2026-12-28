@@ -21,8 +21,11 @@ this is the way in.
 - The new **◇ Design tiles** button above *Scope — what am I editing?*. It is
   at the top of the tab at every scope, not inside a section, so it is never
   folded away.
-- Pressing it opens the designer full screen over the edit dialog (for now an
-  empty stage titled *Tile designer* with a Close button; Escape also closes).
+- Pressing it opens the tile designer full screen over the edit dialog: the
+  *My designs* and *On this dashboard* lists, and from there the workbench and
+  preview of a design. Close or Escape asks first when a design has unsaved
+  changes. (The *after* shot predates the designer's contents and shows only
+  the button.)
 - Not in the shots: if the designer file is missing or from another release,
   a red line under the button says *The designer could not be loaded (…).
   Reinstall or update the card, then hard-refresh.* and nothing else changes.

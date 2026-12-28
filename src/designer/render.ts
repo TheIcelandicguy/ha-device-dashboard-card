@@ -80,9 +80,12 @@ function classes(n: DrawNode, extra: string): string {
   return out.filter(Boolean).join(' ');
 }
 
-/** Only controls stop events, so a tap on the design's text still opens the detail sheet. */
+/** Only controls stop events, so a tap on the design's text still opens the detail sheet.
+ *  The wrapper is what its row lays out, so a control's `grow` goes on it too: on the
+ *  control alone it never reached the row, and a slider kept its browser width. */
 const stop = (e: Event) => e.stopPropagation();
-const control = (inner: TemplateResult) => html`<span class="dz-ctl"
+const control = (n: DrawNode, inner: TemplateResult) => html`<span class="dz-ctl"
+  style=${n.style.grow === undefined ? nothing : `flex-grow:${clamp(n.style.grow, 0, 4, 0)}`}
   @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}</span>`;
 
 function valueText(n: DrawNode): string {
@@ -111,7 +114,7 @@ function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
   const id = n.entityId ?? '';
   const label = n.label ?? n.role ?? 'toggle';
   const click = n.role === 'input' ? () => a.press(id) : () => a.toggle(id);
-  return control(off
+  return control(n, off
     ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
         role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} disabled></button>`
     : html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
@@ -131,7 +134,7 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
     const v = Number((e.target as HTMLInputElement).value);
     if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
   };
-  return control(off
+  return control(n, off
     ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
