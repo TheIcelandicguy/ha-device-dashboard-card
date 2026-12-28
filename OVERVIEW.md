@@ -264,8 +264,19 @@ src/
                         remove is not gone; a forced close (close()) saves
                         through forcedCloseCopy, which never writes over a
                         private copy the dashboard's version is open over
-                        (untouched: nothing; edited: a new "(unsaved copy)");
-                        Use on
+                        (untouched: nothing; edited: a new "(unsaved copy)"),
+                        and does nothing once the designer closed itself, so
+                        Discard stays discarded; a dialog close the designer
+                        did not start saves the same way. A design new to the
+                        store is saved create-only (DesignStore.create), and
+                        under a fresh id when its id turns out taken; the bar
+                        reads published state from publishedAs alone, and
+                        Publish never writes over a different dashboard design
+                        (publishTarget); the dashboard's version opened unread
+                        reads the list again at Save (unreadSaveTarget). A
+                        private design is a dashboard design's copy only by
+                        publishedAs, or by the same id and design with none
+                        (privateFor). Save runs one at a time. Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from
                         a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the

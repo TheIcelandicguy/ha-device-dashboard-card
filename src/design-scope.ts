@@ -287,7 +287,8 @@ export function designAssignments(config: HADeviceDashboardConfig): Array<{ scop
  * designer being modal and never adding, removing or reordering views — so the
  * two lists have the same length. A view is taken only when it is a plain object
  * at the same index in both lists with the same `id` (or none in both); when the
- * lengths differ, no view is taken at all.
+ * lengths differ, no view is taken at all. A view whose only key was its
+ * `design` becomes `{}` when that design goes; it keeps its place in the list.
  */
 export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<string, unknown>): HADeviceDashboardConfig {
   type O = Record<string, unknown>;
@@ -305,7 +306,13 @@ export function takeDesignKeys(base: HADeviceDashboardConfig, from: Record<strin
   const out: O = { ...base, designs: from.designs, design: from.design };
   const fv = from.views, bv = base.views;
   if (Array.isArray(bv) && Array.isArray(fv) && fv.length === bv.length) {
-    out.views = bv.map((v, i) => (isPlainObject(fv[i]) && own(fv[i], 'id') === own(v, 'id') && pick(v, fv[i])) || v);
+    out.views = bv.map((v, i) => {
+      if (!isPlainObject(fv[i]) || own(fv[i], 'id') !== own(v, 'id')) return v;
+      // A view left with no key is an empty view, not the old one back: views
+      // are matched by position, so it cannot be dropped from the list.
+      const next = pick(v, fv[i]);
+      return next === undefined && isPlainObject(v) ? {} : next ?? v;
+    });
   }
   for (const key of ['area_styles', 'profile_styles', 'device_styles'] as const) {
     const b: unknown = base[key], f = from[key];

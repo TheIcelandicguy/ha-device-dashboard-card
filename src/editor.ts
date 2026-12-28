@@ -952,7 +952,7 @@ export class HADeviceDashboardEditor extends LitElement {
     this._flushConfig();   // don't lose a pending debounced change when the editor closes
     // An open designer goes with the editor: it would otherwise stay on
     // document.body as a top-layer modal talking to a detached editor.
-    this._designerEl?.close();
+    if (this._designerEl?.isConnected) this._designerEl.close();
   }
 
   /** Single shared popover rendered at the editor root; opened on demand. */
@@ -4205,7 +4205,8 @@ export class HADeviceDashboardEditor extends LitElement {
    *  designer's own `open()` builds the overlay; the editor only says which
    *  keys it takes back — `designs` and each rung's `design` (card, view, room,
    *  type, device), the ones the designer owns (`takeDesignKeys`).
-   *  A load failure is said under the button and changes nothing else. */
+   *  A load failure, or an `open()` that throws, is said under the button and
+   *  changes nothing else. */
   private async _openDesigner(): Promise<void> {
     const r = await loadDesigner(import.meta.url);
     if (r !== 'ok') {
@@ -4213,12 +4214,20 @@ export class HADeviceDashboardEditor extends LitElement {
       this.requestUpdate();
     } else if (!this._designerEl?.isConnected) {
       // No message to clear: loadDesigner's result is cached, so a page that
-      // failed once keeps failing until it is reloaded.
-      this._designerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
-        hass: this.hass, config: this._config,
-        onConfig: (c: Record<string, unknown>) =>
-          this._emitNow(takeDesignKeys(this._config, c)),
-      });
+      // failed once keeps failing until it is reloaded. The reference goes when
+      // the designer closes, so a closed one is never closed again.
+      try {
+        const el: DesignerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
+          hass: this.hass, config: this._config,
+          onConfig: (c: Record<string, unknown>) =>
+            this._emitNow(takeDesignKeys(this._config, c)),
+          onClose: () => { if (this._designerEl === el) this._designerEl = undefined; },
+        });
+        this._designerEl = el;
+      } catch (e) {
+        this._designerMsg = `The designer could not be opened (${(e as Error)?.message ?? e}).`;
+        this.requestUpdate();
+      }
     }
   }
 

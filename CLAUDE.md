@@ -156,6 +156,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Direction, at 412×915 Open asking which copy (both answers fit, the dashboard's
   version unsaved until Save, and a forced close over it: untouched saves
   nothing, edited adds "<name> (unsaved copy)", after a Save the private copy),
+  Discard and then the editor going away saving nothing (a private copy, the
+  dashboard's version over one, a never-saved design), the dialog closed by
+  the browser rather than the designer saving the unsaved work (a typed,
+  uncommitted name typed just before the close included; it presses Escape twice
+  first, which the designer cancels at keydown, then closes the dialog from the
+  page), a private design sharing its id with a different dashboard design
+  showing Private, publishing beside it, and the dashboard's design then opened
+  and saved as a copy of its own, the private one byte for byte; the prompt's
+  Save pressed twice and a forced close during a first save, each storing the
+  design once (`window.__hold` holds writes open); `close()` on a closed
+  designer storing nothing; a
+  new design whose name another tab saved meanwhile saved beside it, a Save of
+  the dashboard's version opened unread (readable again over a differing copy,
+  and still unread) saved as a new design,
   "after <name>" beside a Use on tick, a delete the account refuses
   (`window.__refuseSet`: the alert, the row kept) and one this browser cannot
   finish ("Could not delete it. Try again."), a long design name's "after" note
@@ -319,7 +333,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `NOTICES_OFF`, `syncCard` over a `CardSync`); the
   rest is pure, tested by `npm run test:card`: `shell-model.ts` (list rows, Use on
   choices with `useOnAfter`, the fleet's kinds, `discoverDevices`, `devicesOfKinds`,
-  `createFleetCache`, `openChoice`), `drop.ts`
+  `createFleetCache`, `openChoice`, and where Save and Publish write: `saveKind`,
+  `idAfterRefusal`, `unreadSaveTarget`, `publishTarget`, `savedAsNewText`,
+  `withNameDraft`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
@@ -344,7 +360,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the device left, or the design gained its first block while the device is still
   the workbench's own choice; a device the user picked stays), `store.ts` (private
   designs: the user's HA storage, then localStorage; `remove` resolves
-  `{ gone: false, where }` when a place refused; `listAll` also says whether the
+  `{ gone: false, where }` when a place refused; `create` is a save that refuses
+  an id either place holds, read afresh in the store's one-at-a-time chain, and
+  answers with the ids held; `listAll` also says whether the
   account was read, and `openChoice` opens a dashboard design unsaved, storing no
   copy, when it was not), `config-ops.ts`
   (publish, unpublish, Use on, `rungIds`) and `phone-tabs.ts`
@@ -695,17 +713,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   takes only the design keys — `designs` and the `design` of every rung — through
   `takeDesignKeys()` in `design-scope.ts` — views matched by position (and id),
   never by id alone, since ids can be missing or repeated; the designer never
-  adds or reorders views — and its `disconnectedCallback` closes an open overlay.
-  That `close()` never asks: unsaved changes to the open design are saved, best
+  adds or reorders views; a view whose only key was its `design` becomes `{}`
+  when that design goes — and its `disconnectedCallback` closes an open overlay,
+  only a connected one: `onClose` drops the editor's reference, and an `open()`
+  that throws is said under the button like a load failure.
+  That `close()` never asks, and does nothing once the designer has closed
+  itself (`_closeNow` marks its own close — Discard included — so the editor
+  going away later cannot bring discarded edits back). A dialog `close` event
+  the designer did not start (a browser may close a modal dialog without a
+  `cancel` it can refuse: a phone's back pressed twice with no user action
+  between; Escape never gets there, the designer cancels it at keydown) runs the
+  same save before closing. `_save` is one at a time: a second caller gets the
+  running save, the leave prompt's buttons are disabled while it runs, and the
+  forced-close save waits for it and decides again from the state after it, so
+  what it wrote is not written twice. Unsaved changes to the open design are saved, best
   effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
   published, no config sent) — to its private copy, except while the dashboard's
   version is open over a differing private copy and not yet saved
   (`_overPrivate`): then that copy is never written, an untouched design saves
   nothing, and real edits become a new private design under a fresh id
   (`newDesignId` over every id in use, with its random suffix while the account
-  is unread), named "<name> (unsaved copy)". After the
-  first Save the ordinary rule applies. The user's Close and Escape ask Save /
-  Discard / Cancel instead, and Discard saves nothing. `import.meta.url` makes the card
+  is unread), named "<name> (unsaved copy)", stored create-only. After the
+  first Save the ordinary rule applies. A design new to the store is stored
+  create-only too. A name typed but not committed (`_nameDraft`) counts as an edit
+  for Save, the leave prompt, the forced close and the *unsaved* chip
+  (`withNameDraft`). The user's Close and Escape ask Save /
+  Discard / Cancel instead, and Discard saves nothing; a Save that fails there
+  keeps the design open and puts focus back where the prompt came from. `import.meta.url` makes the card
   bundle an ES module only: the resource must be a JavaScript Module. The editor sets `config` once,
   so the designer keeps its own working copy and every config it sends builds on
   the last one. The card-bundle cost of all this is about 1.7 KB. `src/designer-ui/*`
@@ -855,7 +889,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   when the private copy differs: "Open your private copy" / "Open the dashboard's
   version" — the second opens with unsaved changes over the private copy's id, so
   nothing is written until Save, Discard keeps the private copy, and a forced
-  close keeps it too (see the second-bundle bullet). Use on's
+  close keeps it too (see the second-bundle bullet).
+  **A design never takes an id in use.** New design (and every Open) waits for
+  the list to load. The first Save of a design new to the store (`saveKind`
+  `create`: New design, or a copy made from the dashboard) goes through
+  `DesignStore.create`; on a refusal it saves under `idAfterRefusal`'s id
+  (`newDesignId` over the ids the store just read) and says so
+  (`savedAsNewText`) — a list gone stale, another tab saving the same name, loses
+  nothing. **A dashboard design is yours only when your copy says so**: the edit
+  bar's status, Publish and Use on read `publishedAs` alone, as the list rows do;
+  a private design that merely shares its id with a dashboard design is
+  Private. A private design is a dashboard design's copy (`privateFor`) only when
+  its `publishedAs` is that id, or it has no `publishedAs`, the same id and the
+  same design (then opening links it); `openChoice`, `dashboardRows`' "no private
+  copy" and `unreadSaveTarget` all use that rule, so one that merely shares the id
+  — unlinked and different, or published beside it — is never asked about or
+  replaced: opening the dashboard's design makes a new copy, create-only, under
+  an id of its own. A Publish whose save went under a new id says both in one
+  message. Publish goes where `publishTarget` says —
+  `publishedAs`; else the id, when the dashboard has nothing there or the same
+  design (adopted); else a fresh id beside a different one, which stays byte for
+  byte. **The dashboard's version opened while the account was unread**
+  (`saveKind` `unread`) reads the list again at Save (`unreadSaveTarget`): still
+  unread, or a differing private copy under the id, it saves under a fresh id
+  (with the random suffix while unread), `publishedAs` kept, and says so; chosen
+  through "Open the dashboard's version", Save replaces the private copy, the
+  user's choice. Use on's
   "after <name>" (`useOnAfter`) names the first earlier id at that rung — before a
   `none`, existing in `designs` — whose `applies_to` (read as the card reads it,
   `compiledFor`) shares a kind with this design; a tick there may change nothing.
