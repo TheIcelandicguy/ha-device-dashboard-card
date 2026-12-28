@@ -259,32 +259,50 @@ export function boundEntityIds(device: HADevice | undefined, hass: { states?: St
 }
 
 /**
+ * The name of each of the device's own `sensor` / `binary_sensor` entities, as
+ * Parts, Reads, the outline, the breadcrumb and the announcements all give it:
+ * `entityLabel` (the device's name taken off the front, the object id when it
+ * has no name), and when two share that label, each with its object id after it
+ * ("Hiti (bordtolva_hiti_a)"). The twins are counted over every own sensor,
+ * with a reading or not, so a name does not change when its twin goes
+ * unavailable. A borrowed entity is not the device's own. Empty for no device.
+ */
+export function sensorLabels(device: HADevice | undefined, states: States | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!device) return out;
+  for (const e of device.entities ?? []) {
+    const id = e.entity_id;
+    if ((e.domain !== 'sensor' && e.domain !== 'binary_sensor') || !isOwn(e) || out.has(id)) continue;
+    out.set(id, entityLabel(states?.[id]?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id));
+  }
+  const count = new Map<string, number>();
+  for (const label of out.values()) count.set(label, (count.get(label) ?? 0) + 1);
+  for (const [id, label] of out) if ((count.get(label) ?? 0) > 1) out.set(id, `${label} (${id.split('.')[1] ?? id})`);
+  return out;
+}
+
+/**
  * The device's own `sensor` / `binary_sensor` entities that have a reading and
- * that no role reads (`bound`), named by `entityLabel` (the device's name taken
- * off the front), primary ones before diagnostic ones, each by label. Two with
- * the same label get their object id after it ("Hiti (bordtolva_hiti_a)") so
- * they can be told apart. A borrowed entity is not the device's own. Empty for
- * no device.
+ * that no role reads (`bound`), named by `sensorLabels`, primary ones before
+ * diagnostic ones, each by label. Empty for no device.
  */
 export function deviceSensors(device: HADevice | undefined, hass: SensorHass | undefined, bound: ReadonlySet<string>): DeviceSensor[] {
   if (!device) return [];
   const states = (hass?.states ?? {}) as States;
+  const labels = sensorLabels(device, states);
   const seen = new Set<string>();
   const out: DeviceSensor[] = [];
   for (const e of device.entities ?? []) {
     const id = e.entity_id;
-    if ((e.domain !== 'sensor' && e.domain !== 'binary_sensor') || !isOwn(e) || seen.has(id) || bound?.has(id)) continue;
+    const label = labels.get(id);
+    if (label === undefined || seen.has(id) || bound?.has(id)) continue;
     const s = states[id];
     if (!hasReading(s)) continue;
     seen.add(id);
-    const label = entityLabel(s?.attributes?.friendly_name ?? e.attributes?.friendly_name, device.name, id.split('.')[1] ?? id);
     const state = String(s?.state ?? '').trim();
     out.push({ entityId: id, label, diagnostic: !!(e.entity_category ?? hass?.entities?.[id]?.entity_category),
       numeric: state !== '' && Number.isFinite(Number(state)) });
   }
-  const count = new Map<string, number>();
-  for (const s of out) count.set(s.label, (count.get(s.label) ?? 0) + 1);
-  for (const s of out) if ((count.get(s.label) ?? 0) > 1) s.label = `${s.label} (${s.entityId.split('.')[1] ?? s.entityId})`;
   return out.sort((a, b) => Number(a.diagnostic) - Number(b.diagnostic) || a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1));
 }
 
@@ -310,14 +328,22 @@ export function entityOwners(ids: readonly string[], devices: readonly HADevice[
   return out;
 }
 
-/** What the outline and the announcements call each entity: its name under the
- *  device that owns it (`entityLabel`), or its id when no device has it and no
- *  state names it. In the order given. */
+/** What the outline, the breadcrumb and the announcements call each entity: a
+ *  sensor of the device that owns it by `sensorLabels` (the name Parts and Reads
+ *  give it, twins told apart), any other by its name under its owner
+ *  (`entityLabel`), or its id when no device has it and no state names it. In
+ *  the order given. */
 export function entityNames(ids: readonly string[], hass: { states?: States } | undefined, devices: readonly HADevice[]): Map<string, string> {
   const owners = entityOwners(ids, devices);
   const states = (hass?.states ?? {}) as States;
+  const byOwner = new Map<HADevice, Map<string, string>>();
   const out = new Map<string, string>();
-  for (const id of ids ?? []) out.set(id, entityLabel(states[id]?.attributes?.friendly_name, owners.get(id)?.name, id));
+  for (const id of ids ?? []) {
+    const owner = owners.get(id);
+    let labels = owner ? byOwner.get(owner) : undefined;
+    if (owner && !labels) { labels = sensorLabels(owner, states); byOwner.set(owner, labels); }
+    out.set(id, labels?.get(id) ?? entityLabel(states[id]?.attributes?.friendly_name, owner?.name, id));
+  }
   return out;
 }
 

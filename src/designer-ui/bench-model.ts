@@ -957,14 +957,17 @@ function ownerList(names: string[]): string {
 
 /** The line under the workbench tile (and above Use on's choices, and in
  *  Preview for two owners) for a design that reads entities by id. One owner:
- *  it fits that device only; none found: it fits one device, by name; two or
- *  more (an entity no device holds counts as "a device not on this card"):
+ *  it fits that device only; one entity and no device found: it fits one
+ *  device, by name; two or more found on no device: that no device here has
+ *  them (they may be of two), and every tile shows their readings; two or more
+ *  owners (an entity no device holds counts as "a device not on this card"):
  *  every tile shows their readings. "sensors" when every one is a sensor, else
  *  "entities". Undefined for a design with none. */
 export function tiedNote(tie: DesignTie<{ name: string }>): string | undefined {
   if (!tie.ids.length) return undefined;
   const what = tie.sensorsOnly ? 'sensors' : 'entities';
   if (tie.owner) return `This design reads ${tie.owner.name}'s own ${what}, so it fits that device only.`;
+  if (!tie.owners.length && tie.unknown.length > 1) return `This design reads ${what} that no device on this card has, so every tile it is on shows those readings.`;
   if (!tie.owners.length) return `This design reads ${what} by name, so it fits one device only.`;
   const names = tie.owners.map(o => o.name).concat(tie.unknown.length ? ['a device not on this card'] : []);
   return `This design reads ${what} of ${ownerList(names)}, so every tile it is on shows those readings.`;
@@ -973,7 +976,8 @@ export function tiedNote(tie: DesignTie<{ name: string }>): string | undefined {
 /** Preview's caption for a design that reads entities by id: on its one owner
  *  ("Shown on X only…"), or — the owner outside the design's kinds — that the
  *  design does not apply there; for an owner not on this card, that every tile
- *  shows the same reading; for two or more, `tiedNote`. Undefined with none. */
+ *  shows the same reading (two or more entities: that no device here has them);
+ *  for two or more owners, `tiedNote`. Undefined with none. */
 export function previewTieNote(tie: DesignTie<{ name: string }>, ownerInKinds: boolean): string | undefined {
   if (!tie.ids.length) return undefined;
   const what = tie.sensorsOnly ? 'sensors' : 'entities';
@@ -982,6 +986,7 @@ export function previewTieNote(tie: DesignTie<{ name: string }>, ownerInKinds: b
       : `Shown on ${tie.owner.name} only, whose ${what} it reads. This design does not apply to ${tie.owner.name}'s kind, so the card draws its normal tile.`;
   }
   if (!tie.owners.length) {
+    if (tie.unknown.length > 1) return `No device on this card has the ${what} this design reads, so every tile here shows those same readings.`;
     return `The device whose ${what} this design reads is not on this card, so every tile here shows that same reading.`;
   }
   return tiedNote(tie);

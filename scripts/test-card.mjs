@@ -6780,6 +6780,11 @@ try {
     eq('tiedNote: names the owner', bm.tiedNote(tie), "This design reads Borðtölva's own sensors, so it fits that device only.");
     const gone = dsn([{ type: 'value', entity: 'sensor.horfin' }]);
     eq('…owner not found', [bm.tiedNote(bm.tieOf(gone, fleet)), bm.designOwner(gone, fleet)], ['This design reads sensors by name, so it fits one device only.', undefined]);
+    const goneTwo = bm.tieOf(dsn([{ type: 'value', entity: 'sensor.horfin' }, { type: 'value', entity: 'sensor.farin' }]), fleet);
+    eq('…two or more whose owner is not found: not said to be one device\'s, since they may be of two',
+      [bm.tiedNote(goneTwo), goneTwo.owner, bm.previewTieNote(goneTwo, false)],
+      ['This design reads sensors that no device on this card has, so every tile it is on shows those readings.', undefined,
+        'No device on this card has the sensors this design reads, so every tile here shows those same readings.']);
     eq('…nothing for a design with no fixed entity', bm.tiedNote(bm.tieOf(dsn([{ type: 'value', role: 'power' }]), fleet)), undefined);
     const sw = dsn([{ type: 'toggle', entity: 'switch.skrifstofa_relay_switch_0' }]);
     eq('a fixed switch ties a design too, and the line says entities, not sensors',
@@ -6837,6 +6842,25 @@ try {
       'sensor.bordtolva_cpu_load': { state: '17', attributes: fn('CPU load') }, 'sensor.bordtolva_ekkert_nafn': { state: 'x', attributes: {} } } };
     eq('two sensors with one label: each gets its object id after it; the others as they are; no name: the object id',
       upl.deviceSensors(dup, dupSt, new Set()).map(s => s.label), ['bordtolva_ekkert_nafn', 'CPU load', 'Hiti (bordtolva_hiti_a)', 'Hiti (bordtolva_hiti_b)']);
+    eq('sensorLabels: every own sensor\'s name under its device, the twins with their object id',
+      [...upl.sensorLabels(dup, dupSt.states)].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+      [['sensor.bordtolva_cpu_load', 'CPU load'], ['sensor.bordtolva_ekkert_nafn', 'bordtolva_ekkert_nafn'],
+        ['sensor.bordtolva_hiti_a', 'Hiti (bordtolva_hiti_a)'], ['sensor.bordtolva_hiti_b', 'Hiti (bordtolva_hiti_b)']]);
+    eq('…and no device gives an empty map', upl.sensorLabels(undefined, dupSt.states).size, 0);
+    const twinNames = upl.entityNames(['sensor.bordtolva_hiti_a', 'sensor.bordtolva_hiti_b'], dupSt, [dup]);
+    eq('entityNames: two sensors with one label are named as Parts names them',
+      [...twinNames.values()], upl.deviceSensors(dup, dupSt, new Set()).filter(s => s.label.startsWith('Hiti')).map(s => s.label));
+    eq('…also with only one of them in the design', [...upl.entityNames(['sensor.bordtolva_hiti_b'], dupSt, [dup]).values()], ['Hiti (bordtolva_hiti_b)']);
+    const halfGone = { states: { ...dupSt.states, 'sensor.bordtolva_hiti_b': { state: 'unavailable', attributes: fn('Hiti') } } };
+    eq('…and while its twin is unavailable: Parts, Reads and the outline keep the name they had',
+      [upl.deviceSensors(dup, halfGone, new Set()).find(s => s.entityId === 'sensor.bordtolva_hiti_a')?.label,
+        upl.entityNames(['sensor.bordtolva_hiti_a', 'sensor.bordtolva_hiti_b'], halfGone, [dup]).get('sensor.bordtolva_hiti_b')],
+      ['Hiti (bordtolva_hiti_a)', 'Hiti (bordtolva_hiti_b)']);
+    const twins = dsn([{ type: 'row', children: [{ type: 'value', entity: 'sensor.bordtolva_hiti_a' }, { type: 'value', entity: 'sensor.bordtolva_hiti_b' }] }]);
+    eq('…so the outline, the breadcrumb and what an add says tell them apart',
+      [bm.outlineOf(twins, twinNames).map(r => r.label).slice(-2), bm.breadcrumb(twins, 'root.children.0.children.1', twinNames).at(-1).label,
+        bm.addedText(twins, 'root.children.0.children.1', twinNames)],
+      [['Hiti (bordtolva_hiti_a) value', 'Hiti (bordtolva_hiti_b) value'], 'Hiti (bordtolva_hiti_b) value', 'Hiti (bordtolva_hiti_b) value added to Row']);
     eq('nodeLabel: a slider still by its kind', [bm.nodeLabel({ type: 'slider', role: 'brightness' }), bm.nodeLabel({ type: 'slider' })], ['Brightness slider', 'Slider']);
     eq('readsNote: a fixed-entity part inside a Per channel block reads the same on every channel; nothing elsewhere',
       [bm.readsNote({ type: 'value', entity: 'sensor.x' }, true), bm.readsNote({ type: 'value', entity: 'sensor.x' }, false), bm.readsNote({ type: 'value', role: 'power' }, true)],

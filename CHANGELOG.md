@@ -15,11 +15,13 @@ energy are not listed twice), named as they are under the device, the
 diagnostic ones last. Each adds the reading alone, a `value` with that
 `entity`, by a tap, a drag, a slot or onto a canvas (4 × 1), like any value; a
 caption is a Label beside it. Two sensors with one name are told apart by
-their object id, and a long name with no space wraps rather than widen Parts.
+their object id — in Parts, in Reads, in the outline and the breadcrumb, and in
+what an edit says — and a long name with no space wraps rather than widen Parts.
 **Reads** in its settings swaps it for another of the device's sensors (a
 fixed-entity bar has it too, offering only readings that are numbers), and
-keeps showing the entity it reads — by its name when it is the device's own, by
-its id when it went away or is another device's — so it can be swapped. The
+keeps showing the entity it reads — by its name when it is the device's own,
+even while it is unavailable; by its id only when it was removed or is another
+device's — so it can be swapped. The
 outline and what an edit says name it by its reading: "CPU load value added to
 Row".
 
@@ -33,9 +35,11 @@ alone, with Pin a device shown as unavailable and why; when that device is not
 of the design's kinds, the preview says the design does not apply to it. A
 design reading two or more devices names them ("…reads sensors of Borðtölva and
 Netþjónn…") and is previewed as any other; one whose entity no device on this
-card holds is said so in the preview too. On any other device the line under
+card holds is said so in the preview too, and two or more such entities are not
+said to be one device's, since they may be of two. On any other device the line under
 the tile names the parts that read another device's entities — the card draws
-them there too, with that device's reading. The card itself is unchanged.
+them there too, with that device's reading. The card itself is unchanged; its
+? Help describes the sensor parts.
 
 ### A design can be a canvas
 
