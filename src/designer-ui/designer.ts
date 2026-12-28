@@ -54,7 +54,7 @@ import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResul
 import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
-import { newDesignId, simpleDesign } from './palette';
+import { newDesignId, simpleDesign, starterCanvas } from './palette';
 import {
   BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
@@ -99,7 +99,7 @@ export class HddDesigner extends LitElement {
   @state() private _cfg?: Config;
   @state() private _newName = '';
   @state() private _newKinds: DeviceProfile[] = [];
-  @state() private _newStart: 'simple' | 'blank' = 'simple';
+  @state() private _newStart: 'simple' | 'blank' | 'canvas' = 'simple';
   @state() private _id?: string;
   /** Bumped on every history move, so Lit re-renders. */
   @state() private _rev = 0;
@@ -524,6 +524,8 @@ export class HddDesigner extends LitElement {
     let design: TileDesign;
     if (this._newStart === 'simple') {
       design = simpleDesign(name, kinds, this._fc.roles(this.hass, cfg, kinds));
+    } else if (this._newStart === 'canvas') {
+      design = { name, applies_to: [...kinds], root: starterCanvas(this._fc.roles(this.hass, cfg, kinds)) };
     } else {
       design = blankDesign(name, kinds);
     }
@@ -940,6 +942,8 @@ export class HddDesigner extends LitElement {
               @change=${() => { this._newStart = 'simple'; }}>Simple — the name, plus a switch or slider where the device has one</label>
             <label class="radio"><input type="radio" name="dz-start" value="blank" .checked=${this._newStart === 'blank'}
               @change=${() => { this._newStart = 'blank'; }}>Blank — nothing yet; parts stack top to bottom</label>
+            <label class="radio"><input type="radio" name="dz-start" value="canvas" .checked=${this._newStart === 'canvas'}
+              @change=${() => { this._newStart = 'canvas'; }}>Canvas — a grid of cells; drag parts to any place on it</label>
           </fieldset>
           <div class="form-actions">
             <button type="submit" class="primary create" ?disabled=${!canCreate}>Create</button>

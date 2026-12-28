@@ -17,9 +17,25 @@ switch), a bar and a slider as long as theirs. A part a
 device cannot draw leaves its cells empty and the tile keeps its height. A row,
 column, grid or Per channel block placed on a canvas is one box, laid out inside
 as before. Two parts sharing a cell, a part past the edge, `at` off a canvas or a
-canvas below the root is an error that names the path. The card draws canvas
-designs from YAML for now; the designer does not make them yet. Designs without
-a canvas draw exactly as before.
+canvas below the root is an error that names the path. Designs without a canvas
+draw exactly as before.
+
+The designer makes them: New design has a third start, **Canvas** — the name, a
+switch beside it, a brightness slider under them for lights that dim and a power
+reading under that for devices that measure it. The workbench draws the cells as
+dots over the tile, with room under the last row to drop onto a new one. A part
+dragged from the list lands at its usual size, centred on the column under the
+pointer and kept inside the 12 columns. A tap puts it at the first free place —
+or, with a Row, Column, Grid or Per channel block (or a part in one) selected,
+into that block — and a full canvas says "No free place that size. Make room or
+resize a part." An amber box shows the cells a dragged part will take and turns
+red where it cannot go ("Another part is there.", or "That is past the edge of
+the tile." below the last row). Drag a part to move it (against an edge it stops
+there), or use the outline's four buttons (one cell left, right, up or down)
+or **Column** and **Row** in its settings; a part dropped on a Row, Column, Grid
+or Per channel block on the canvas goes inside it. The outline lists the parts in
+reading order. On a canvas there is no Space part and no Show layout. A part's
+size is set in YAML for now.
 
 ### The tile designer
 

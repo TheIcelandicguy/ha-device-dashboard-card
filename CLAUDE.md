@@ -270,7 +270,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Row of two values) whose slots cover no value by more than 2 px. `--layout-shot <name{v}.png>` saves a new
   relay design with the view on at 1280×800 (`{v}` '') and on a phone
   (`-phone`). A phone page drops the
-  test page's 460 px body width, or the mobile viewport would be 492 px wide. Not in `npm test`; run it after touching `src/designer-ui/`.
+  test page's 460 px body width, or the mobile viewport would be 492 px wide.
+  The canvas section, last, makes a design from New design's Canvas start and
+  checks the cell dots, no Show layout and no Space, a tap placing at the first
+  free place, a drag onto a cell, a drop on a part refused (red marker, the
+  reason, no edit), a move by drag as one undo step, a drag ending where it began
+  making none, a move past the right edge ending flush with it, the outline in
+  reading order, the four move buttons (a blocked one saying why), Column and Row
+  (a refused value set back, undo and redo), a part dropped into a Row and into a
+  Per channel block on the canvas, a slider let go over column 9 landing at
+  column 1 and a Name over column 11 at column 5, a part dragged out of a Row
+  onto free cells, Alt+Left out of a Row, Delete, Save and reopen giving the same
+  JSON, the missing-reading line (the same as a column design's), a column design
+  opened after canvas ones keeping Show layout and its remembered choice, a
+  channel-bound value dragged into a Per channel block losing `channel` and `at`,
+  and on a phone (touch) a held drag from Parts onto the tile, a finger moving the
+  selected part, and a finger on a part that is not selected dragging that part
+  (as on any design), not the selected one. `--canvas-shot <name{v}.png>` saves New design with Canvas
+  chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
+  (`-phone`). Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
   runs). CI runs it with `--no-pixels`; a local run without it is the full check.
@@ -496,6 +514,36 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `addedText`, `movedText` and `removedText`; and the layout view's
   `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
   `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
+- `src/designer-ui/canvas-model.ts` — the designer's canvas edits, pure, tested by
+  `npm run test:card`, used only when `isCanvas(design)` (a Row / Column design
+  takes the paths it always did): `DEFAULT_SIZE` (a kind's size when placed —
+  text 8×1, value and Label 4×1, switch 3×2, slider and bar 12×2, icon 2×2, a
+  container 6×4), `cellAt(rect, point)`, `boxOf`, `fits(design, at, except?)`
+  (`TAKEN` "Another part is there.", `PAST_EDGE` "That is past the edge of the
+  tile."), `firstFree` (row by row; `FULL` "No free place that size. Make room or
+  resize a part."), `placePart`, `movePartTo` (the same place returns the same
+  design: no undo step), `nudge` / `canvasPartMove` / `canvasMoveButtons` (one
+  cell left, right, up or down; Out of a container on the canvas lands at
+  `firstFree`), `canvasMove` (a part dropped on a container on the canvas goes in,
+  losing `at`), `canvasDelete`, `readingOrder` / `canvasOutline`, `movedToText`
+  ("Name moved to column 3, row 1") and `atNumberPatch` (Settings' Column / Row,
+  clamped so the part stays inside; sent as a cancelable `hdd-dz-place`, the
+  field set back on a refusal). New design's third start is `starterCanvas(roles)`
+  in `palette.ts`, and `paletteFor(roles, { canvas: true })` drops Space. The
+  workbench on a canvas: cell dots drawn over the tile (in the overlay) and 48 px
+  of room under it, a box per placed part computed from `at` (the drawn element
+  can be smaller), an amber `.marker.cells` of the part's size (`.refused`, red,
+  with the reason under the tile and no drop), the place from `dropPlace(cell,
+  size, grab?)` — a palette part (or one leaving a container) centred on the
+  pointer's column, a moved part keeping the cell it was picked up by
+  (`grabOffset`, taken in cells at the press, so a scroll mid-drag cannot shift
+  it), either clamped into the 12 columns and below row 1, so only another part
+  or the last row refuses —, no Show layout and no layout draft, and Alt+Arrow on
+  a part one cell. A tap adds into a selected Row, Column, Grid or Per channel
+  block (or after a selected part in one), else at `firstFree`. Out on a fresh
+  container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
+  `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
+  drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
