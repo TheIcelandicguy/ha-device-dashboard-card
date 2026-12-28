@@ -214,7 +214,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/house-info.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
@@ -1338,6 +1338,19 @@ try {
     ], ['sensor-due', 'sensor-throttled', 1500]);
     eq('…its switch renders at once, even inside the window', freeRun({ 'switch.uti_ljos': 'on' }, { now: 10_100, lastSensorRender: 10_000 }).reason, 'interactive');
     eq('…an entity no free tile names changes nothing', freeRun({ 'sensor.annad': '5' }).reason, 'none');
+
+    // House info reads the whole house: with freeInfo any new states object is a
+    // sensor change — throttled, never at once — and without it nothing changes.
+    const person = { oldStates: { ...base.oldStates, 'person.anna': 'not_home' } };
+    const infoRun = (extra = {}) => run({ ...person, newStates: { ...person.oldStates, 'person.anna': 'home' }, ...extra });
+    eq('freeInfo: a change on no device and no free entity renders past the window, deferred inside it; without freeInfo nothing', [
+      infoRun({ freeInfo: true }).reason, infoRun({ freeInfo: true, now: 10_500, lastSensorRender: 10_000 }).reason,
+      infoRun({ freeInfo: true, now: 10_500, lastSensorRender: 10_000 }).scheduleIn, infoRun().reason, infoRun({ freeInfo: false }).reason,
+    ], ['sensor-due', 'sensor-throttled', 1500, 'none', 'none']);
+    eq('…the same states object is no change, and a switch of a device still renders at once', [
+      run({ freeInfo: true, newStates: base.oldStates }).reason,
+      run({ freeInfo: true, newStates: { ...base.oldStates, 'switch.b': 'on' }, now: 10_100, lastSensorRender: 10_000 }).reason,
+    ], ['none', 'interactive']);
   }
 
   console.log('\nfont catalogue - one list');
@@ -2157,6 +2170,140 @@ try {
     eq('nothing wrong is zero, not absent', [calm.count, calm.rooms.length], [0, 1]);
     eq('no devices is an empty summary', gl.glanceSummary([], {}), {
       count: 0, kinds: { offline: 0, alert: 0, battery: 0, update: 0 }, rooms: [], lightsOn: 0, lightsTotal: 0 });
+  }
+
+  // ── house info ─────────────────────────────────────────────────────────────
+  // A free tile's `info` parts: facts about the house the card already works
+  // out, composed from the same functions, so they agree with the rest.
+  {
+    const hi = req(join(process.cwd(), OUT, 'house-info.js'));
+    const gl = req(join(process.cwd(), OUT, 'glance.js'));
+    console.log('\nhouse info — counts, lists and rooms from the card\'s own functions');
+    const dev = (id, name, area, integration, entities, extra = {}) => ({
+      device_id: id, name, area, integration, isShelly: integration === 'shelly', entities, ...extra });
+    const e = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: '', attributes: {}, ...extra });
+    const devs = [
+      dev('l1', 'Stofa loftljós', 'Stofa', 'shelly', [e('light.stofa_loft'), e('sensor.stofa_loft_power')]),
+      dev('l2', 'Stofa lampi', 'Stofa', 'shelly', [e('light.stofa_lampi')]),
+      dev('rel', 'Eldhús ljós', 'Eldhús', 'shelly', [e('switch.eldhus_ljos')], { labels: ['ljos'] }),
+      dev('plug', 'Eldhús ketill', 'Eldhús', 'shelly', [e('switch.eldhus_ketill'), e('sensor.eldhus_ketill_power')]),
+      dev('gard', 'Stofa gardínur', 'Stofa', 'shelly', [e('cover.stofa_vestur'), e('cover.stofa_austur'), e('cover.stofa_daud')]),
+      dev('dyr', 'Forstofa hurð', 'Forstofa', 'bthome', [e('binary_sensor.forstofa_hurd'), e('binary_sensor.forstofa_hreyfing'),
+        e('sensor.forstofa_hurd_battery')]),
+      dev('las', 'Forstofa lás', 'Forstofa', 'zwave', [e('lock.forstofa_las')]),
+      dev('vatn', 'Baðherbergi lekaskynjari', 'Baðherbergi', 'shelly', [e('binary_sensor.bad_leki'), e('sensor.bad_leki_battery')]),
+      dev('dead', 'Bílskúr relay', 'Bílskúr', 'hue', [e('switch.bilskur_relay'), e('light.bilskur')]),
+      dev('upd', 'Úti relay', undefined, 'shelly', [e('switch.uti_relay'), e('update.uti_relay_firmware'), e('update.uti_relay_beta_firmware')]),
+      // A borrowed light is the lender's: never counted twice.
+      dev('lend', 'Herbergi hitamælir', 'Herbergi', 'shelly', [e('sensor.herbergi_hiti'), e('light.stofa_lampi', { borrowed_from: 'Stofa lampi' }),
+        e('switch.eldhus_ketill', { borrowed_from: 'Eldhús ketill' })]),
+    ];
+    const states = {
+      'light.stofa_loft': { state: 'on', attributes: { friendly_name: 'Loftljós' } },
+      'sensor.stofa_loft_power': { state: '12.5', attributes: { device_class: 'power' } },
+      'light.stofa_lampi': { state: 'on', attributes: { friendly_name: 'Lampi' } },
+      'switch.eldhus_ljos': { state: 'on', attributes: { friendly_name: 'Eldhúsljós' } },
+      'switch.eldhus_ketill': { state: 'on', attributes: { friendly_name: 'Ketill' } },
+      'sensor.eldhus_ketill_power': { state: '1800', attributes: { device_class: 'power' } },
+      'cover.stofa_vestur': { state: 'open', attributes: { friendly_name: 'Vestur' } },
+      'cover.stofa_austur': { state: 'closed', attributes: { friendly_name: 'Austur' } },
+      'cover.stofa_daud': { state: 'unavailable', attributes: {} },
+      'binary_sensor.forstofa_hurd': { state: 'on', attributes: { device_class: 'door', friendly_name: 'Útidyr' } },
+      'binary_sensor.forstofa_hreyfing': { state: 'on', attributes: { device_class: 'motion' } },
+      'sensor.forstofa_hurd_battery': { state: '12', attributes: { device_class: 'battery' } },
+      'lock.forstofa_las': { state: 'unlocked', attributes: { friendly_name: 'Útidyralás' } },
+      'binary_sensor.bad_leki': { state: 'on', attributes: { device_class: 'moisture' } },
+      'sensor.bad_leki_battery': { state: '64', attributes: { device_class: 'battery' } },
+      'switch.bilskur_relay': { state: 'unavailable' }, 'light.bilskur': { state: 'unknown' },
+      'switch.uti_relay': { state: 'off' },
+      'update.uti_relay_firmware': { state: 'on', attributes: { installed_version: '1.4.4', latest_version: '1.5.0' } },
+      'update.uti_relay_beta_firmware': { state: 'on', attributes: { installed_version: '1.4.4', latest_version: '1.6.0-beta1' } },
+      'sensor.herbergi_hiti': { state: '21' },
+      'person.anna': { state: 'home', attributes: { friendly_name: 'Anna' } },
+      'person.bjarni': { state: 'not_home', attributes: { friendly_name: 'Bjarni' } },
+      'person.gunna': { state: 'home', attributes: { friendly_name: 'Gunna' } },
+    };
+    const lights = { labels: ['ljos'] };
+    const input = { devices: devs, states, lights, attention: { batteryBelow: 20 }, noneWord: 'Ekkert', haVersion: '2026.12.3' };
+    const n = (key, opts) => hi.houseInfo(key, input, opts);
+    const counts = (keys, opts) => keys.map(k => n(k, opts).text);
+    eq('each count: lights, switches (a labelled relay is a light, not a switch), covers, openings, locks, alerts, offline, attention, low battery, updates, devices, people', counts([
+      'lights_on', 'switches_on', 'covers_open', 'openings_open', 'locks_unlocked', 'alerts', 'offline', 'attention', 'low_battery', 'updates', 'devices', 'people_home',
+    ]), ['3', '1', '1', '1', '1', '1', '1', '4', '1', '1', '11', '2']);
+    eq('a count is its number as text and value, available', n('lights_on'), { text: '3', value: 3, available: true });
+    eq('power_now adds each device\'s own power (a borrowed reading not again), written as formatPower', n('power_now'),
+      { text: '1.81 kW', value: 1812.5, unit: 'W', available: true });
+    eq('lowest_battery names the device and its percentage', n('lowest_battery'), { text: 'Forstofa hurð 12 %', value: 12, unit: '%', available: true });
+    eq('ha_version is text only; without one it reads —', [n('ha_version'), hi.houseInfo('ha_version', { ...input, haVersion: undefined })],
+      [{ text: '2026.12.3', available: true }, { text: '—', available: false }]);
+    eq('lights_on is lightCounts on the same devices and options', n('lights_on').value, att.lightCounts(devs, states, lights).on);
+    const g = gl.glanceSummary(devs, states, { attention: { batteryBelow: 20 }, lights });
+    eq('attention is the glance summary\'s count (the Needs attention header count) on the same fixture', n('attention').value, g.count);
+    eq('…and muting leaves it the same way', hi.houseInfo('attention', { ...input, muted: ['HUE'] }).value,
+      gl.glanceSummary(devs, states, { attention: { batteryBelow: 20 }, muted: ['HUE'] }).count);
+    eq('updates counts a beta only with include_beta_updates; on a beta-only device none without it', [
+      hi.houseInfo('updates', { ...input, attention: { includeBeta: true } }).value,
+      hi.houseInfo('updates', { ...input, states: { ...states, 'update.uti_relay_firmware': { state: 'off' } } }).value,
+    ], [1, 0]);
+
+    // A card that hides offline devices (show_offline: false): `devices` is what it
+    // shows, `all` the fleet with the hidden ones. Only `offline` reads `all`.
+    const hid = { ...input, devices: devs.filter(d => d.device_id !== 'dead'), all: devs };
+    eq('hidden offline devices: offline still counts and names them, in their room too; attention and devices are of what the card shows',
+      [hi.houseInfo('offline', hid).value, hi.houseInfo('offline', hid, { show: 'list' }).text, hi.houseInfo('offline', hid, { area: 'bílskúr' }).value,
+        hi.houseInfo('offline', hid, { area: 'Stofa' }).value, hi.houseInfo('attention', hid).value, hi.houseInfo('devices', hid).value],
+      [1, 'Bílskúr relay', 1, 0, 3, 10]);
+    eq('…and attention is then the glance summary\'s count over the shown devices',
+      hi.houseInfo('attention', hid).value, gl.glanceSummary(hid.devices, states, { attention: hid.attention }).count);
+    console.log('\nhouse info — lists, rooms and none');
+    eq('a list is the names joined, the count still the value', n('lights_on', { show: 'list' }),
+      { text: 'Loftljós, Lampi, Eldhúsljós', value: 3, available: true });
+    eq('…cut at max with +N for the rest; max 3 when absent', [
+      n('lights_on', { show: 'list', max: 1 }).text, n('lights_on', { show: 'list', max: 2 }).text, n('devices', { show: 'count' }).text,
+      n('attention', { show: 'list' }).text,
+    ], ['Loftljós +2', 'Loftljós, Lampi +1', '11', 'Bílskúr relay, Baðherbergi lekaskynjari, Úti relay +1']);
+    eq('…an empty list is the none word, its value 0', n('locks_unlocked', { show: 'list', area: 'Stofa' }), { text: 'Ekkert', value: 0, available: true });
+    eq('…and "None" when no word is given', hi.houseInfo('alerts', { devices: [], states: {} }, { show: 'list' }).text, 'None');
+    eq('people_home lists friendly names', n('people_home', { show: 'list' }).text, 'Anna, Gunna');
+    eq('area narrows to one room, any case: lights, covers, devices, power in Stofa; locks in forstofa', [
+      n('lights_on', { area: 'Stofa' }).text, n('lights_on', { area: 'stofa', show: 'list' }).text, n('covers_open', { area: 'Stofa' }).text,
+      n('devices', { area: 'STOFA' }).text, n('power_now', { area: 'Stofa' }).text, n('locks_unlocked', { area: 'forstofa' }).text,
+      n('lights_on', { area: 'Eldhús' }).text, n('lights_on', { area: 'Hvergi' }).text,
+    ], ['2', 'Loftljós, Lampi', '1', '3', '12.5 W', '1', '1', '0']);
+    eq('…the unassigned bucket is area \'\': the device with no room', [n('devices', { area: '' }).text, n('updates', { area: '' }).text, n('offline', { area: '' }).text],
+      ['1', '1', '0']);
+    const named = { ...input, lights: { entities: ['switch.eldhus_ketill', 'switch.lampi_hvergi'] } };
+    const loose = { ...states, 'switch.lampi_hvergi': { state: 'on', attributes: { friendly_name: 'Laus lampi' } } };
+    eq('a named light on no device counts for the whole house and in No room only, as the glance view counts it', [
+      hi.houseInfo('lights_on', { ...named, states: loose }).value, hi.houseInfo('lights_on', { ...named, states: loose }, { area: '' }).value,
+      hi.houseInfo('lights_on', { ...named, states: loose }, { area: 'Eldhús' }).value, hi.houseInfo('switches_on', { ...named, states: loose }).value,
+    ], [4, 1, 1, 1]);
+    eq('dead states never count: a dead light, switch, cover; a power reading of an unknown state is no power', [
+      hi.houseInfo('lights_on', input, { area: 'Bílskúr' }).value, hi.houseInfo('switches_on', input, { area: 'Bílskúr' }).value,
+      hi.houseInfo('covers_open', { ...input, states: { ...states, 'cover.stofa_vestur': { state: 'unknown' } } }).value,
+      hi.houseInfo('power_now', { ...input, states: { ...states, 'sensor.stofa_loft_power': { state: 'unknown', attributes: { device_class: 'power' } } } }, { area: 'Stofa' }).text,
+    ], [0, 0, 0, '—']);
+    eq('no battery and no power read —', [hi.houseInfo('lowest_battery', { devices: [devs[0]], states }).text,
+      hi.houseInfo('power_now', { devices: [devs[1]], states }).available], ['—', false]);
+
+    console.log('\nhouse info — the clock, the date, and one pass per states');
+    const at = Date.UTC(2026, 11, 27, 14, 5);
+    const clock = hi.houseInfo('clock', { devices: [], states: {}, now: at, locale: 'en-GB', hour12: false });
+    const want = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+    eq('clock: hours and minutes in the language, no number', clock, { text: want, available: true });
+    eq('…12-hour when the user asks', hi.houseInfo('clock', { devices: [], states: {}, now: at, locale: 'en', hour12: true }).text,
+      new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(at)));
+    eq('date: weekday, day and month in the language', hi.houseInfo('date', { devices: [], states: {}, now: at, locale: 'is' }).text,
+      new Intl.DateTimeFormat('is', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(at)));
+    eq('…a language Intl refuses falls back rather than throwing', hi.houseInfo('date', { devices: [], states: {}, now: at, locale: 'x-not a tag' }).available, true);
+    let reads = 0;
+    const counted = new Proxy(states, { get: (t, k) => { reads++; return t[k]; } });
+    const once = { ...input, states: counted };
+    hi.houseInfo('offline', once); const first = reads;
+    for (let i = 0; i < 9; i++) hi.houseInfo('offline', once, i % 2 ? { show: 'list' } : {});
+    eq('ten parts on one states object work the fleet out once', [first > 0, reads], [true, first]);
+    hi.houseInfo('offline', { ...once, states: new Proxy({ ...states }, { get: (t, k) => { reads++; return t[k]; } }) });
+    ok('…a new states object works it out again', reads > first);
   }
 
   // ── entity labels under their device ───────────────────────────────────────
@@ -3593,6 +3740,64 @@ try {
         'root.children[2]: toggle on a free tile needs an entity to switch',
         'root.children[3]: badge on a free tile needs a text or an entity',
       ]);
+      // info: a house info item, on a free design's value or Label only.
+      eq('info: every item validates on a value and a Label; area on device items, show: list with max on items with names, alert', [
+        dv.INFO_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k }, { type: 'badge', info: k, alert: true }))).ok),
+        dv.INFO_AREA_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k, area: 'Stofa' }, { type: 'value', info: k, area: '' }))).ok),
+        dv.INFO_LIST_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k, show: 'list', max: 10 }, { type: 'badge', info: k, show: 'count' }))).ok),
+        dv.INFO_KEYS.length, dv.INFO_KEYS.includes('energy_today'),
+      ], [true, true, true, 17, false]);
+      eq('…the vocabulary: device items take area, items with names take a list', [dv.INFO_AREA_KEYS, dv.INFO_LIST_KEYS], [
+        ['lights_on', 'switches_on', 'covers_open', 'openings_open', 'locks_unlocked', 'alerts', 'power_now', 'offline', 'attention',
+          'low_battery', 'lowest_battery', 'updates', 'devices'],
+        ['lights_on', 'switches_on', 'covers_open', 'openings_open', 'locks_unlocked', 'alerts', 'offline', 'attention', 'low_battery',
+          'updates', 'people_home'],
+      ]);
+      eq('…on a device design info is refused by name', errs({ root: row({ type: 'value', info: 'lights_on' }, { type: 'badge', info: 'clock' }) }), [
+        'root.children[0].info: info is for free tiles: a device tile shows its own device',
+        'root.children[0]: value needs a role or an entity to read',
+        'root.children[1].info: info is for free tiles: a device tile shows its own device',
+      ]);
+      const longKey = 'x'.repeat(60);
+      eq('…on a free design: another part, an unknown item (cut to 40), with an entity, with min', errs(F(row(
+        { type: 'text', text: 'Hús', info: 'lights_on' }, { type: 'bar', entity: 'sensor.uti_raki', info: 'devices' },
+        { type: 'value', info: 'ljos_kveikt' }, { type: 'badge', info: longKey }, { type: 'value', info: 7 },
+        { type: 'value', info: 'lights_on', entity: 'light.stofa' }, { type: 'value', info: 'devices', min: 1 },
+      ))), [
+        'root.children[0].info: info applies only to a value or a badge, not a text',
+        'root.children[1].info: info applies only to a value or a badge, not a bar',
+        `root.children[2].info: unknown info "ljos_kveikt"; expected one of ${dv.INFO_KEYS.join(', ')}`,
+        `root.children[3].info: unknown info "${'x'.repeat(40)}"; expected one of ${dv.INFO_KEYS.join(', ')}`,
+        `root.children[4].info: unknown info (not text); expected one of ${dv.INFO_KEYS.join(', ')}`,
+        'root.children[5].entity: use either info or entity, not both',
+        'root.children[6].min: min does not apply to house info',
+      ]);
+      eq('…area, show and alert without info, by name and path', errs(F(row(
+        { type: 'value', entity: 'sensor.uti_hiti', area: 'Stofa', show: 'list', alert: true },
+      ))), [
+        'root.children[0].area: area applies only to a part with info',
+        'root.children[0].show: show applies only to a part with info',
+        'root.children[0].alert: alert applies only to a part with info',
+      ]);
+      eq('…area on an item not about devices, show: list on one without names, bad values, max out of range or without a list', errs(F(row(
+        { type: 'value', info: 'clock', area: 'Stofa' }, { type: 'value', info: 'power_now', show: 'list' },
+        { type: 'value', info: 'offline', area: 3, show: 'nafn', alert: 'já' },
+        { type: 'value', info: 'offline', show: 'list', max: 11 }, { type: 'value', info: 'offline', show: 'list', max: 2.5 },
+        { type: 'value', info: 'offline', max: 3 },
+      ))), [
+        'root.children[0].area: clock is not about the card\'s devices, so it has no area',
+        'root.children[1].show: power_now has no names to list',
+        'root.children[2].area: area must be the name of a room (\'\' for devices with no room)',
+        'root.children[2].show: show must be count or list',
+        'root.children[2].alert: alert must be true or false',
+        'root.children[3].max: max must be a whole number from 1 to 10: how many names are listed',
+        'root.children[4].max: max must be a whole number from 1 to 10: how many names are listed',
+        'root.children[5].max: max applies to house info only with show: list',
+      ]);
+      eq('…a bar and a slider keep their own max, and a device design its value, unchanged', [
+        dv.validateDesign(F(row({ type: 'bar', entity: 'sensor.uti_raki', min: 0, max: 250 }))).ok,
+        dv.validateDesign({ root: row({ type: 'slider', role: 'brightness', max: 80 }, { type: 'value', role: 'power', max: 3000 }) }).ok,
+      ], [true, true]);
       eq('a device design keeps its own-text part, its name part and a bare badge as before', [
         dv.validateDesign({ root: row({ type: 'text', text: 'Úti' }, { type: 'text', source: 'name' }, { type: 'badge', role: 'online' }) }).ok,
         dv.validateDesign({ free: false, root: row({ type: 'value', role: 'power' }) }).ok,
@@ -3631,6 +3836,33 @@ try {
       const canvasFree = xp.expandFree(dc.compileDesign(F({ type: 'canvas', children: [{ ...val, at: at(1, 1, 4, 1) }] })), S);
       eq('…a canvas keeps its rows and the part its cells', [canvasFree.root?.type, canvasFree.root?.rows, canvasFree.root?.children?.[0]?.at],
         ['canvas', 4, at(1, 1, 4, 1)]);
+      // A house info part reads through opts.info; without it, it is —.
+      const infoTile = dc.compileDesign(F(row(
+        { type: 'value', info: 'lights_on', alert: true }, { type: 'badge', info: 'offline', show: 'list', max: 2, alert: true },
+        { type: 'value', info: 'clock', alert: true }, { type: 'value', info: 'devices', unit: 'tæki' }, val,
+      )));
+      const asked = [];
+      const info = (node) => { asked.push([node.info, node.area, node.show, node.max]);
+        return node.info === 'lights_on' ? { text: '3', value: 3, available: true } : node.info === 'offline' ? { text: 'Ekkert', value: 0, available: true }
+          : node.info === 'devices' ? { text: '11', value: 11, available: true } : { text: '14:05', available: true }; };
+      const withInfo = xp.expandFree(infoTile, S, { info }).root?.children ?? [];
+      eq('expandFree with opts.info: each part asked once with its node, read as an entity reading, alert as a tone, max not drawn', [
+        asked, withInfo.map(k => [k.type, k.reading?.text, k.text, k.tone, k.max, k.entityId]), withInfo[3].unit,
+      ], [
+        [['lights_on', undefined, undefined, undefined], ['offline', undefined, 'list', 2], ['clock', undefined, undefined, undefined], ['devices', undefined, undefined, undefined]],
+        [['value', '3', undefined, 'warn', undefined, undefined], ['badge', 'Ekkert', 'Ekkert', 'clear', undefined, undefined],
+          ['value', '14:05', undefined, undefined, undefined, undefined], ['value', '11', undefined, undefined, undefined, undefined],
+          ['value', '-3.5 °C', undefined, undefined, undefined, 'sensor.uti_hiti']],
+        'tæki',
+      ]);
+      const noInfo = xp.expandFree(infoTile, S).root?.children ?? [];
+      eq('…without opts.info every info part is unavailable (—) and has no tone; the entity part reads as before', [
+        noInfo.map(k => [k.reading?.text, k.reading?.available, k.tone, k.text]), noInfo[4].reading?.text,
+      ], [[['—', false, undefined, undefined], ['—', false, undefined, '—'], ['—', false, undefined, undefined], ['—', false, undefined, undefined], ['-3.5 °C', true, undefined, undefined]], '-3.5 °C']);
+      const drawnTone = drn.renderDesign(xp.expandFree(infoTile, S, { info }), { toggle() {}, setValue() {}, press() {} }, 'special:0');
+      const toneHtml = JSON.stringify(drawnTone.values) + drawnTone.strings.join('');
+      ok('render: a tone is a dz-info-warn / dz-info-clear class, nothing else', JSON.stringify(drawnTone).includes('dz-info-warn') && JSON.stringify(drawnTone).includes('dz-info-clear'), toneHtml.slice(0, 200));
+      eq('…a design without info keys expands exactly as before with or without opts.info', JSON.stringify(xp.expandFree(tile, S, { info })), JSON.stringify(xp.expandFree(tile, S)));
       eq('…an invalid free design and a device design draw nothing as a free tile', [
         xp.expandFree(broken, S).root, xp.expandFree(dc.compileDesign({ root: row(val) }), S).root,
       ], [null, null]);

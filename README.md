@@ -1470,6 +1470,76 @@ designs:
   type, room, view or the card's `design` is skipped on every device tile, valid or
   not, and the Design picker does not offer one. The same id may be listed twice.
 
+#### House info on a free tile
+
+A value or a Label on a free tile can show a fact about the house instead of an
+entity: `info:` and one of these items. The card works it out with the same
+counting the rest of the dashboard uses (the Lights chip, Needs attention, the
+glance view), over the devices on the card — after the card-wide room and device
+filters, never a view's.
+
+| `info` | Shows | `area` | `show: list` |
+|---|---|---|---|
+| `lights_on` | lights on, as the Lights chip counts them (`light_labels`, `light_entities`) | ✓ | ✓ |
+| `switches_on` | switches on, the ones counted as lights left out | ✓ | ✓ |
+| `covers_open` | covers not closed | ✓ | ✓ |
+| `openings_open` | doors, windows, garage doors and openings that are open | ✓ | ✓ |
+| `locks_unlocked` | locks not locked | ✓ | ✓ |
+| `alerts` | devices with a smoke, water or gas alarm on | ✓ | ✓ |
+| `power_now` | the power the devices draw, in W or kW | ✓ | |
+| `offline` | devices that are offline | ✓ | ✓ |
+| `attention` | the Needs attention count (same muting) | ✓ | ✓ |
+| `low_battery` | devices at or under `attention_battery` | ✓ | ✓ |
+| `lowest_battery` | the lowest battery: "Forstofa hurð 12 %" | ✓ | |
+| `updates` | devices with an update (`include_beta_updates`) | ✓ | ✓ |
+| `devices` | devices on the card | ✓ | |
+| `people_home` | people at home (every `person` in Home Assistant) | | ✓ |
+| `ha_version` | Home Assistant's version | | |
+| `clock` | the time, in the dashboard's language | | |
+| `date` | weekday, day and month | | |
+
+- `area: Stofa` counts only that room's devices (any case); `area: ''` the
+  devices with no room.
+- `show: list` prints the names ("Loftljós, Lampi +1") instead of the number;
+  `max` (1–10, 3 when left out) is how many before "+N", and an empty list says
+  *None* (*Ekkert*).
+- `alert: true` draws the number amber while it is not zero and teal at zero,
+  the glance view's colours.
+- A value's `unit` is written after the number: `unit: tæki`.
+- Unavailable and unknown states never count. The tile redraws within the usual
+  2 s of a change, and a clock or a date every minute.
+
+```yaml
+designs:
+  hus:
+    name: Húsið
+    free: true
+    root:
+      type: column
+      style: { gap: 4 }
+      children:
+        - { type: value, info: clock, style: { size: xl } }
+        - { type: badge, info: date }
+        - type: row
+          style: { gap: 8 }
+          children:
+            - { type: badge, text: Ljós }
+            - { type: value, info: lights_on }
+            - { type: value, info: lights_on, area: Stofa, unit: í stofu }
+        - type: row
+          style: { gap: 8 }
+          children:
+            - { type: badge, text: Opið }
+            - { type: value, info: openings_open, show: list, max: 2, alert: true }
+        - type: row
+          style: { gap: 8 }
+          children:
+            - { type: badge, text: Heima }
+            - { type: value, info: people_home, show: list }
+special_tiles:
+  - design: hus
+```
+
 ---
 
 ## Views

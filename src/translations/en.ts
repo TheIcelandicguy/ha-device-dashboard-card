@@ -288,6 +288,7 @@ export const EN: Translations = {
   'design.offline': 'Offline',
   'design.up_to_date': 'Up to date',
   'design.update': 'Update',
+  'design.none': 'None',
 
   // ── Errors ──
   'error.replay_needs_admin':

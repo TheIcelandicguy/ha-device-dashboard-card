@@ -167,7 +167,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   undiscovered reading redrawing it and a second within 2 s waiting, an inert
   card calling nothing, Sérflísar in Icelandic and `special_tiles_title`, views
   (`show_special`, a glance view, a view that filters every device out) and a
-  card with no devices.
+  card with no devices; then house info on a free tile (`/fake-info.json`: the
+  free fleet with two people and a version): lights on, a list of switches cut
+  with "+1", a room's devices with a unit, offline, power, people at home, the
+  version and an empty list's None, the alert tones and their amber and teal, an
+  unknown item's error tile, no minute timer without a clock, a light turned off
+  redrawn with its tone, a person coming home redrawn and a second change
+  waiting out the 2 s window, Ekkert in Icelandic, and a clock and a date redrawn
+  by the minute tick with the page's clock moved (`__clockShift`) to just before
+  the minute turns, the timer gone with the card.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -555,6 +563,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `layout: glance`: the Needs attention count and lights on per room. Pure; it
   composes `attentionItems` / `groupAttention` / `splitMuted` / `lightCounts`
   rather than recounting, so a glance view cannot disagree with the full one.
+- `src/house-info.ts` — `houseInfo(key, input, { area, show, max })`, a free
+  tile's house info part as a `RoleReading`: a count (text and `value`), or with
+  `show: list` up to `max` names (3 when absent) joined ", " and " +N", or
+  `noneWord` for none. Composes `lightCounts` (a room's named lights as the
+  glance view hands them out), the Needs attention pipeline, `isOnline`,
+  `batteryLevel`, `environmentAlarms`, `hasUpdate` (online devices, as Needs
+  attention) and `devicePower` (helpers.ts, over `ownDevice`); `area` matches a
+  device's room any case, `''` the devices with no room; dead states never count,
+  an entity once. Memoised per `states` object, devices array and options, so
+  many parts compute the fleet once; `clock` / `date` (Intl, `hour12` from
+  `hass.locale.time_format`, a refused language falling back) are read each
+  time. Pure; tested by `npm run test:card`.
 - `src/detection-report.ts` — the redacted detection report behind the editor's
   "Copy detection report" button (Discovery section): `buildDetectionReport`
   assembles each device from an allow-list of the fields detection reads, and
@@ -602,7 +622,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     refuses, by name and path, a `role`, a `channel`, a text's `source`, a
     `slider`, `icon` or `each` (`NOT_FREE`), `states`, `applies_to` and
     `own_only`, and asks a value, bar or toggle for an `entity` and a badge for
-    a `text` or an `entity`; a device design validates as before.
+    a `text` or an `entity`; a device design validates as before. House info:
+    `INFO_KEYS` (17; no `energy_today`), `INFO_AREA_KEYS`, `INFO_LIST_KEYS`,
+    `INFO_MAX_NAMES` 10, `INFO_DEFAULT_NAMES` 3, `isInfoKey`. `info` only on a
+    free design's `value` or `badge` (a device design: "info is for free
+    tiles…"), not with `entity` or `min`, unknown named (cut to 40); `area` a
+    string, device items only; `show` count or list, list only on items with
+    names; `alert` a boolean; `max` with `info` a whole 1–10 and only with `show:
+    list`; `area`, `show` and `alert` without `info` refused. A value or badge
+    with `info` needs no `entity`. A bar's or slider's `max` is unchanged.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
@@ -610,7 +638,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`. A free design gets
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
-    `namedEntities` is exported: the card reads it for its free tiles' entities.
+    `namedEntities` is exported: the card reads it for its free tiles' entities,
+    and `namedInfo` (the house info items a tree names, bounded the same way)
+    for whether they have an info part and a clock or date.
   - `expand.ts` — `expandDesign` (unrolls `each`, drops what the device lacks, merges
     `states` styles, counts `bound`) and `shouldFallBack` (does not fit → normal tile).
     `excludedByOwnOnly(compiled, device, registry?)` — a design marked `own_only`
@@ -627,7 +657,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `excludedByAppliesTo` or it: the card's one check before roles (the card
     passes `hass.entities`). `expandFree(compiled, states, opts)` — a valid free
     design with no device and no roles; anything else expands to a null root, so
-    a device design never draws as a free tile.
+    a device design never draws as a free tile. A house info part (`info`) reads
+    through `opts.info(node)` as an entity reading (no `entityId`), or `—`
+    without it; `alert: true` with a number puts `tone` (`warn` above zero,
+    `clear` at zero) on the drawn node, and its `max` (the list's length) is not
+    copied.
     Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
@@ -646,7 +680,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `switch` adds nothing) and a slider's `thickness` (`THICK_CLASS`, plus `dz-th`
     and a `--dz-f` fill it computes) are classes on the same element; only the pill,
     which holds the On / Off word `expand.ts` puts in `text`, has its own template.
-    An `input` toggle shaped `button` or `pill` is never on. `src/styles/designer.ts` ships unminified,
+    An `input` toggle shaped `button` or `pill` is never on. A `tone` adds
+    `dz-info-warn` / `dz-info-clear` (`TONE_CLASS`), coloured
+    `var(--hdd-glance-warn,#f5a623)` / `var(--hdd-glance-clear,#38d9c0)` — the
+    glance view's overrides and fallbacks, named again since `.glance` is where
+    they were set; a node without one keeps its classes. `src/styles/designer.ts` ships unminified,
     so its notes live in the TS comment above the literal, not inside it. Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` (`special:<index>` on a free tile) on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
     A canvas is `dz-canvas` (an inline-size container holding the canvas's padding
@@ -1906,7 +1944,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   would add a Lit marker to every card's `innerHTML`. `_specialShown(view)`:
   something to draw and no views, or a non-glance view with `show_special: true`;
   then "No devices found." and the empty-view return give way to the section.
-  The entities join `shouldUpdate` as `freeEntities`. Nothing else in the card
+  The entities join `shouldUpdate` as `freeEntities`. `_special()` also says
+  whether a valid one has a house info part (`info`) and whether one is `clock`
+  or `date` (`clock`): `_renderSpecialSection` then passes `_renderFreeTile` an
+  `info` reader over one `_houseInfoInput()` per render (`_getDevices()`, the
+  devices the header and Needs attention get, as `devices`, and the same fleet
+  before `show_offline` as `all`, which only the `offline` item reads; the
+  attention and light options;
+  `hass.config.version`, `hass.language`, `t('design.none')`), `shouldUpdate`
+  passes `freeInfo` while the section shows, and `_syncClock` (in `updated()`
+  and on connect) keeps one timer to the next minute and then a minute interval
+  while a shown free tile has a clock or date, stopped on disconnect. Without
+  either nothing changes: no reader, no timer. Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so
@@ -1959,7 +2008,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **`shouldUpdate` decides nothing itself.** `src/update-policy.ts` holds
   `computeUpdateReason()` as a pure function — local-state keys, input targets,
   free tiles' entities (`freeEntities`: a `sensor.*` throttled, anything else at
-  once), interactive-vs-sensor, and the 2s coalescing window — and the element only
+  once), house info (`freeInfo`: any new `states` object is a throttled sensor
+  change), interactive-vs-sensor, and the 2s coalescing window — and the element only
   starts the timer and stamps the clock. Add a new piece of reactive UI state and
   it must go in `LOCAL_RENDER_KEYS`, which a test asserts over.
 - **Editor localStorage is global, not per-card.** Snapshots, palettes and the

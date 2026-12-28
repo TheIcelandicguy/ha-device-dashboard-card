@@ -14,6 +14,10 @@
  * designer can hit-test the preview by rectangle (the card's `designRects()`).
  * Only designed tiles draw through here; nothing else on the card has either.
  *
+ * A house info part with `alert: true` gets `dz-info-warn` (its number above
+ * zero) or `dz-info-clear` (zero) from `DrawNode.tone`; a part without a tone
+ * gets neither, so its markup is as before.
+ *
  * A canvas is two elements: `dz-canvas`, the size container that takes the
  * canvas's padding and background, and inside it `dz-cv-grid`, 12 columns of
  * square cells (each row `100cqw / 12` tall), which carries the canvas's
@@ -129,9 +133,13 @@ function styleClasses(s: DesignStyle, out: string[]): string[] {
   return out;
 }
 
+/** A house info part's tone (`alert: true`): a fixed table, as the others. */
+const TONE_CLASS = { warn: 'dz-info-warn', clear: 'dz-info-clear' } as const;
+
 function classes(n: DrawNode, extra: string): string {
   const out = styleClasses(n.style, ['dz-' + n.type, extra]);
   if (n.reading && !n.reading.available) out.push('dz-unavailable');
+  if (has(TONE_CLASS, n.tone)) out.push(TONE_CLASS[n.tone as keyof typeof TONE_CLASS]);
   return out.filter(Boolean).join(' ');
 }
 

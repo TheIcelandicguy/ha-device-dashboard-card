@@ -31,6 +31,10 @@ import { css } from 'lit';
  * - .dz-ctl: a finger-sized target on a 4-inch wall panel: the wrapper, not the control, is at
  *   least 40px each way. Only designed tiles have .dz-ctl.
  * - .dz-slider.dz-vert: slider-vertical first, for engines that predate writing-mode on a range input.
+ * - .dz-info-warn / .dz-info-clear: a house info part with alert, amber above zero and teal at zero,
+ *   the glance view's fixed colours. --hdd-glance-warn / --hdd-glance-clear are the same overrides
+ *   the glance view reads (on .glance only), so they are named here with the same fallbacks. A
+ *   node's own color is inline and wins over them.
  *
  * The canvas (render.ts, drawCanvas), the last block below:
  * - .dz-canvas is an inline-size container, so .dz-cv-grid's rows can be 100cqw / 12 tall: square
@@ -78,6 +82,7 @@ export const designerStyles = css`
 .dz-grid > .dz-badge { justify-self:start; }
 .dz-spacer { flex:1 1 0; min-width:0; min-height:0; }
 .dz-unavailable { opacity:.45; }
+.dz-info-warn { color:var(--hdd-glance-warn,#f5a623); } .dz-info-clear { color:var(--hdd-glance-clear,#38d9c0); }
 .dz-bar { position:relative; flex:1 1 auto; min-width:2em; height:.5em; border-radius:999px; overflow:hidden;
   background:var(--sc-tog-off-bg); color:var(--sc-accent); }
 .dz-bar-fill { height:100%; border-radius:inherit; background:currentColor; transition:width .2s, height .2s; }

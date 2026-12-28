@@ -1321,6 +1321,31 @@ export function getDiscoverySources(hass: HomeAssistant): { integrations: string
 /** Placeholder shown when a value is missing / non-numeric. */
 export const NA = '—';
 
+/** A device's live power in W as its tile reads it: every entity's
+ *  `current_power_w` attribute, else every `power` sensor's state, added up.
+ *  Null when nothing on it reports power. */
+export function devicePower(
+  device: { entities: ReadonlyArray<{ entity_id: string; domain: string }> },
+  states: Readonly<Record<string, { state?: string; attributes?: Record<string, unknown> } | undefined>>,
+): number | null {
+  let total = 0, found = false;
+  for (const e of device.entities) {
+    const s = states[e.entity_id];
+    if (!s) continue;
+    const attrs = (s.attributes ?? {}) as Record<string, unknown>;
+    if (attrs.current_power_w != null) {
+      const p = Number(attrs.current_power_w);
+      if (!isNaN(p)) { total += p; found = true; }
+      continue;
+    }
+    if (e.domain === 'sensor' && (attrs.device_class as string) === 'power') {
+      const v = parseFloat(s.state ?? '');
+      if (!isNaN(v)) { total += v; found = true; }
+    }
+  }
+  return found ? total : null;
+}
+
 export function formatPower(w: number): string {
   if (!Number.isFinite(w)) return NA;
   if (w >= 1000) return `${(w / 1000).toFixed(2)} kW`;

@@ -392,7 +392,17 @@ free design (`captionType`; a Label elsewhere, unchanged), with the device's nam
 first when **Include device name** is ticked (`captionText`,
 `SENSOR_DEVICE_NAME_KEY`, off by default). `createRegistryCache()` keeps the lists
 as the same objects over a push; Settings' Reads on a free design lists the same
-device's readings or switches.
+device's readings or switches. House info: a free design's `value` / `badge` may
+carry `info:` (`INFO_KEYS` in validate.ts: `lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`) in place of
+`entity`, with `area` (device items, `INFO_AREA_KEYS`; `''` is no room), `show:
+list` + `max` 1–10 (items with names, `INFO_LIST_KEYS`) and `alert` (tone
+`dz-info-warn` / `dz-info-clear`, the glance colours); refused on device designs
+and other parts. `expandFree` reads it through `ExpandOptions.info` (`—` without);
+the card passes `houseInfo` from `src/house-info.ts` (pure, composes
+attention.ts like glance.ts, memo per `states`) over its devices after
+`applyCardFilter`. `_special()` reports `info` / `clock`; `computeUpdateReason`'s
+`freeInfo` makes any states push a throttled sensor change; `_syncClock` runs a
+minute timer only for a shown clock or date. No `energy_today` (no pure source).
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

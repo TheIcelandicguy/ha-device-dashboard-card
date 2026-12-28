@@ -1227,11 +1227,31 @@ export interface DesignNode {
   thickness?: 's' | 'm' | 'l';
   /** slider, bar */
   orientation?: 'horizontal' | 'vertical';
-  /** bar, slider */
+  /** bar, slider. On a part with `info` and `show: list`, `max` is instead how
+   *  many names are listed before "+N": a whole number 1–10 (3 when absent). */
   min?: number;
   max?: number;
+  /** value, badge, on a free design only: a house info item the card works out
+   *  (lights on, devices offline, the clock…) instead of an `entity`. One of
+   *  `INFO_KEYS` (src/designer/validate.ts); read by `houseInfo()` in
+   *  src/house-info.ts. */
+  info?: InfoKey;
+  /** With `info`, on a device-based item (`INFO_AREA_KEYS`): only the devices in
+   *  this room, by name, any case; `''` is the devices with no room. */
+  area?: string;
+  /** With `info`: `count` (absent) prints the number, `list` the names, on an
+   *  item that has names (`INFO_LIST_KEYS`). */
+  show?: 'count' | 'list';
+  /** With `info`: amber while the number is not zero, teal at zero. */
+  alert?: boolean;
   style?: DesignStyle;
 }
+
+/** A house info item a free design's value or Label can show. */
+export type InfoKey =
+  | 'lights_on' | 'switches_on' | 'covers_open' | 'openings_open' | 'locks_unlocked' | 'alerts'
+  | 'power_now' | 'offline' | 'attention' | 'low_battery' | 'lowest_battery' | 'updates' | 'devices'
+  | 'people_home' | 'ha_version' | 'clock' | 'date';
 
 /** A style that applies while a role reads a certain way. */
 export interface DesignState {
@@ -1280,7 +1300,8 @@ export interface TileDesign {
   /** A free tile: belongs to no device. Drawn only where `special_tiles` names
    *  it, never on a device tile (every device rung skips it). It may hold only
    *  containers, spacers, own text, and values, bars, toggles and Labels with a
-   *  fixed `entity` (a Label may have its own `text` instead); the validator
+   *  fixed `entity` (a Label may have its own `text` instead), and values and
+   *  Labels with a house info item (`info`); the validator
    *  refuses roles, channels, a text's `source`, sliders, icons, Per channel
    *  blocks, `states`, `applies_to` and `own_only` on it. */
   free?: boolean;

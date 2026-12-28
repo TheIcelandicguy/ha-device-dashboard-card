@@ -45,12 +45,14 @@ import {
   formatFrequency, formatHumidity, formatIlluminance, formatPpm, formatPercent,
   detectInputChannels, detectShellyGen, shellyClickTypes, shellyInputChannel, shellyHostname,
   deviceSensorValues, attachExtraSensors, stripDevicePrefix, entityLabel, colorAt, formatReading,
-  getIntegrationLabel, genLabel, lightIsDimmable,
+  getIntegrationLabel, genLabel, lightIsDimmable, devicePower,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
 import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
-import { compiledFor, namedEntities, type CompiledDesign } from './designer/compile';
+import type { DesignNode, RoleReading } from './types';
+import { compiledFor, namedEntities, namedInfo, type CompiledDesign } from './designer/compile';
+import { houseInfo, type HouseInfoInput } from './house-info';
 import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
 import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
@@ -86,8 +88,12 @@ const SHELL_STRINGS = new Map<ShellSpacing, TemplateStringsArray>();
 interface SpecialTiles {
   tiles: Array<{ index: number; id: string; compiled: CompiledDesign }>;
   entities: string[];
+  /** A valid one has a house info part (`info`). */
+  info: boolean;
+  /** A valid one shows the clock or the date. */
+  clock: boolean;
 }
-const NO_SPECIAL: SpecialTiles = Object.freeze({ tiles: [], entities: [] }) as unknown as SpecialTiles;
+const NO_SPECIAL: SpecialTiles = Object.freeze({ tiles: [], entities: [], info: false, clock: false }) as unknown as SpecialTiles;
 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
@@ -303,6 +309,7 @@ export class HADeviceDashboard extends LitElement {
       devices: this._cachedDevices,
       inputTargets: this._inputTargets(),
       freeEntities: this._special().entities,
+      freeInfo: this._special().info && this._specialShown(this._getActiveView()),
       now: Date.now(),
       lastSensorRender: this._lastSensorRender,
     });
@@ -377,6 +384,7 @@ export class HADeviceDashboard extends LitElement {
     }
     const tiles: SpecialTiles['tiles'] = [];
     const entities = new Set<string>();
+    let info = false, clock = false;
     list.forEach((entry, index) => {
       const id = (entry as { design?: unknown } | null)?.design;
       // Own keys only, so an id such as `constructor` never reaches the prototype.
@@ -384,9 +392,13 @@ export class HADeviceDashboard extends LitElement {
       const compiled = compiledFor(designs[id]);
       if (compiled.free !== true) return;
       tiles.push({ index, id, compiled });
-      if (compiled.ok) for (const e of namedEntities(compiled.design)) entities.add(e);
+      if (!compiled.ok) return;
+      for (const e of namedEntities(compiled.design)) entities.add(e);
+      const keys = namedInfo(compiled.design);
+      if (keys.length) info = true;
+      if (keys.includes('clock') || keys.includes('date')) clock = true;
     });
-    this._specialCache = tiles.length ? { tiles, entities: [...entities] } : NO_SPECIAL;
+    this._specialCache = tiles.length ? { tiles, entities: [...entities], info, clock } : NO_SPECIAL;
     return this._specialCache;
   }
 
@@ -404,6 +416,37 @@ export class HADeviceDashboard extends LitElement {
     this._loadActiveView();
     this._loadCustomizations();
     window.addEventListener('keydown', this._onWindowKeydown);
+    if (this.hasUpdated) this._syncClock();
+  }
+
+  protected updated(): void {
+    this._syncClock();
+  }
+
+  /** The minute tick behind a free tile's clock or date: one timer to the next
+   *  minute, then one every minute, each a render. It runs only while a shown
+   *  free tile has one and the card is connected — so a card without one never
+   *  has it — and stops when none is left. An inert card runs it too; a render
+   *  calls nothing. */
+  private _clockTimeout: number | null = null;
+  private _clockInterval: number | null = null;
+  private _syncClock(): void {
+    const want = this.isConnected && !!this._config && this._special().clock && this._specialShown(this._getActiveView());
+    const running = this._clockTimeout != null || this._clockInterval != null;
+    if (want === running) return;
+    if (!want) { this._stopClock(); return; }
+    const tick = () => this.requestUpdate();
+    // A little past the minute, so the time read then has turned over.
+    this._clockTimeout = window.setTimeout(() => {
+      this._clockTimeout = null;
+      tick();
+      this._clockInterval = window.setInterval(tick, 60_000);
+    }, 60_000 - (Date.now() % 60_000) + 50);
+  }
+
+  private _stopClock(): void {
+    if (this._clockTimeout != null) { clearTimeout(this._clockTimeout); this._clockTimeout = null; }
+    if (this._clockInterval != null) { clearInterval(this._clockInterval); this._clockInterval = null; }
   }
 
   /** Escape closes the detail sheet. On the window because the sheet is a
@@ -477,6 +520,7 @@ export class HADeviceDashboard extends LitElement {
     }
     for (const timer of this._trvBtnTimers.values()) clearTimeout(timer);
     this._trvBtnTimers.clear();
+    this._stopClock();
   }
 
   // ── Device data ───────────────────────────────────────────────────────────
@@ -907,22 +951,7 @@ export class HADeviceDashboard extends LitElement {
   }
 
   private _getPower(device: HADevice): number | null {
-    let total = 0, found = false;
-    for (const e of device.entities) {
-      const s = this.hass.states[e.entity_id];
-      if (!s) continue;
-      const attrs = s.attributes as Record<string, unknown>;
-      if (attrs.current_power_w != null) {
-        const p = Number(attrs.current_power_w);
-        if (!isNaN(p)) { total += p; found = true; }
-        continue;
-      }
-      if (e.domain === 'sensor' && (attrs.device_class as string) === 'power') {
-        const v = parseFloat(s.state);
-        if (!isNaN(v)) { total += v; found = true; }
-      }
-    }
-    return found ? total : null;
+    return devicePower(device, this.hass.states as never);
   }
 
   private _getPrimarySwitch(device: HADevice): {
@@ -3951,15 +3980,47 @@ export class HADeviceDashboard extends LitElement {
     const cols = cascade.columnsFor(this._config, view);
     const size = cascade.tileSizeFor(this._config, view);
     const title = this._config.special_tiles_title || t('header.special');
+    let input: HouseInfoInput | undefined;
+    const info = this._special().info
+      ? (n: DesignNode): RoleReading => {
+        input ??= this._houseInfoInput();
+        return houseInfo(n.info!, input, { area: n.area, show: n.show, max: n.max });
+      }
+      : undefined;
     return html`
       <div class="special-section">
         <div class="special-header">
           <span class="special-label">${title}</span>
         </div>
         <div class="device-grid special-grid" style="--cols:${cols}${this._viewTileGap()}">
-          ${repeat(this._special().tiles, (s) => s.index, (s) => this._renderFreeTile(s, size, cols))}
+          ${repeat(this._special().tiles, (s) => s.index, (s) => this._renderFreeTile(s, size, cols, info))}
         </div>
       </div>`;
+  }
+
+  /** What a house info part reads (`houseInfo`), built once per render of the
+   *  section: the card's devices as the header and Needs attention get them
+   *  (after `show_offline`), the same fleet with the hidden offline devices for
+   *  the `offline` item, Needs attention's and the Lights chip's options, and
+   *  the time now. */
+  private _houseInfoInput(): HouseInfoInput {
+    const devices = this._getDevices();
+    const hass = this.hass as unknown as { states: HouseInfoInput['states']; language?: string;
+      config?: { version?: string }; locale?: { time_format?: string } };
+    const tf = hass.locale?.time_format;
+    return {
+      devices,
+      all: this._cachedDevices ?? devices,
+      states: hass.states,
+      attention: { batteryBelow: this._config.attention_battery, includeBeta: this._config.include_beta_updates },
+      muted: this._config.attention_muted_integrations,
+      lights: this._lightOpts(),
+      haVersion: hass.config?.version,
+      now: Date.now(),
+      locale: hass.language,
+      hour12: tf === '12' ? true : tf === '24' ? false : undefined,
+      noneWord: t('design.none'),
+    };
   }
 
   /** One free tile: its own shell — not focusable, no tap, long-press or key
@@ -3967,7 +4028,8 @@ export class HADeviceDashboard extends LitElement {
    *  controls inside act through `_designActions`, so `_call` and `inert` guard
    *  them as on any tile. An invalid free design is its error tile, naming no
    *  device. A throw draws the empty shell, logged once. */
-  private _renderFreeTile(s: SpecialTiles['tiles'][number], size: string, cols: number): TemplateResult {
+  private _renderFreeTile(s: SpecialTiles['tiles'][number], size: string, cols: number,
+    info?: (n: DesignNode) => RoleReading): TemplateResult {
     const cls = `tile tile-${size} tile--designed tile--free`;
     try {
       // The error tile says which tile it is (`data-d`), as a drawn one does, so
@@ -3977,6 +4039,7 @@ export class HADeviceDashboard extends LitElement {
       const expanded = expandFree(s.compiled, states, {
         labels: this._designLabels(),
         entityName: (id) => (states[id]?.attributes?.friendly_name as string | undefined) || id,
+        ...(info ? { info } : {}),
       });
       const tile = s.compiled.design?.tile;
       const look = tile ? tileLook(tile, tile.span === undefined ? 1 : cols) : undefined;

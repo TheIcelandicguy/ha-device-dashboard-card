@@ -601,6 +601,14 @@ src/
                         `layout: glance`: the Needs attention count (same
                         items and muting as the full view) and lights on per
                         room. Pure; the card only draws it.
+  house-info.ts         houseInfo() — a free tile's house info parts (`info:`):
+                        lights and switches on, covers and openings open,
+                        locks unlocked, alarms, power, offline, the Needs
+                        attention count, batteries, updates, devices, people
+                        at home, Home Assistant's version, the clock and the
+                        date. Composes attention.ts as glance.ts does, and
+                        works the fleet out once per states object. Pure;
+                        tested by test:card.
   states-ready.ts       statesReadyCount() — how many registry entities of
                         discovered domains have a state, and how many of those
                         a device_class, as one number: the key the card's device
@@ -1337,6 +1345,33 @@ the pair is `placeSensorParts`', a switch at its 3 × 2 (`pairSize`). The answer
 are kept per registry by `createRegistryCache()`, so a state push rebuilds no
 list and no part; Settings' Reads on a free design lists the same device's
 readings or switches (`readsListFor`).
+
+A free design's `value` or `badge` may show a **house info item** instead of an
+entity: `info:` one of `INFO_KEYS` (validate.ts) — `lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`. The
+validator refuses `info` on a device design ("info is for free tiles"), on any
+other part, with an `entity`, or unknown (naming it); `area` (a room by name,
+`''` for no room) only on the device items, `INFO_AREA_KEYS`; `show: list` only
+on items with names, `INFO_LIST_KEYS`, with `max` (1–10) the names before "+N";
+`alert` a boolean; and `area`, `show` and `alert` without `info`. A bar's or
+slider's `max` is untouched. `expandFree` reads such a part through
+`ExpandOptions.info`, as an entity reading, and without it the part is `—`; with
+`alert: true` the drawn node carries `tone`, which `render.ts` turns into
+`dz-info-warn` (above zero) or `dz-info-clear` (zero), coloured with the glance
+view's amber and teal (`--hdd-glance-warn` / `--hdd-glance-clear`, same
+fallbacks). The card passes `houseInfo` (`src/house-info.ts`) over its devices
+as the header and Needs attention get them (after the card-wide filters,
+`show_offline` included; the `offline` item alone also counts the offline
+devices that setting hides) and Needs attention's and the Lights chip's options; every number is
+`lightCounts`, the Needs attention pipeline, `isOnline`, `batteryLevel`,
+`environmentAlarms`, `hasUpdate` or `devicePower` (helpers.ts, which `_getPower`
+now calls), worked out once per `states` object. There is no `energy_today`:
+today's energy needs a statistics fetch, and the item is not offered.
+`_special()` also says whether a valid free design has an info part and whether
+one is `clock` / `date`. While a shown free tile has one, `computeUpdateReason`
+gets `freeInfo`: any new `states` object is a sensor change, so the tile is at
+most 2 s behind and never forces an immediate render. A clock or a date adds one
+timer to the next minute and then one a minute (`_syncClock`, after each render
+and on connect), stopped on disconnect and when no shown free tile has one.
 
 ### Needs attention
 

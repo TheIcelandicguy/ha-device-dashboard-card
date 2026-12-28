@@ -12,7 +12,7 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignAt, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, TileDesign,
+  ChannelRole, DesignAt, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, InfoKey, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -77,7 +77,46 @@ const STYLE_KEYS = new Set(['color', 'background', ...Object.keys(ENUMS), ...Obj
 const NODE_KEY_SET: Record<keyof DesignNode, true> = {
   type: true, children: true, at: true, of: true, columns: true, role: true, channel: true, entity: true,
   source: true, text: true, unit: true, icon: true, shape: true, thickness: true, orientation: true, min: true, max: true, style: true,
+  info: true, area: true, show: true, alert: true,
 };
+
+/**
+ * House info items, the vocabulary of a free design's `info` (src/house-info.ts
+ * works them out). `area`: the item is about the card's devices, so `area` can
+ * narrow it to one room. `list`: the item has names, so `show: list` can print
+ * them. Keyed by `InfoKey`, so an item added there must be added here.
+ */
+const INFO_KEY_SET: Record<InfoKey, { area: boolean; list: boolean }> = {
+  lights_on: { area: true, list: true },
+  switches_on: { area: true, list: true },
+  covers_open: { area: true, list: true },
+  openings_open: { area: true, list: true },
+  locks_unlocked: { area: true, list: true },
+  alerts: { area: true, list: true },
+  power_now: { area: true, list: false },
+  offline: { area: true, list: true },
+  attention: { area: true, list: true },
+  low_battery: { area: true, list: true },
+  lowest_battery: { area: true, list: false },
+  updates: { area: true, list: true },
+  devices: { area: true, list: false },
+  people_home: { area: false, list: true },
+  ha_version: { area: false, list: false },
+  clock: { area: false, list: false },
+  date: { area: false, list: false },
+};
+/** Every house info item, in the order above. */
+export const INFO_KEYS = Object.keys(INFO_KEY_SET) as InfoKey[];
+/** Items about the card's devices: these take `area`. */
+export const INFO_AREA_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].area);
+/** Items with names: these take `show: list`. */
+export const INFO_LIST_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].list);
+/** `max` on a list: how many names, 1–10. */
+export const INFO_MAX_NAMES = 10;
+/** A list's names when `max` is absent. */
+export const INFO_DEFAULT_NAMES = 3;
+/** True when `v` is a house info item. */
+export const isInfoKey = (v: unknown): v is InfoKey => typeof v === 'string' && Object.prototype.hasOwnProperty.call(INFO_KEY_SET, v);
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
 const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
 const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, own_only: true, free: true, root: true, states: true, tile: true };
@@ -206,6 +245,38 @@ export function validateDesign(raw: unknown):
     }
   };
 
+  /** A house info item (`info`) and the keys that only go with one: `area`,
+   *  `show`, `alert`, and `max` as a list's length. Only a free design's value or
+   *  Label takes it, and never with an `entity`. */
+  const checkInfo = (n: Record<string, unknown>, path: string, type: string): void => {
+    const has = n.info !== undefined;
+    for (const k of ['area', 'show', 'alert'] as const) {
+      if (n[k] !== undefined && !has) err(`${path}.${k}`, `${k} applies only to a part with info`);
+    }
+    if (!has) return;
+    if (!free) { err(`${path}.info`, 'info is for free tiles: a device tile shows its own device'); return; }
+    if (type !== 'value' && type !== 'badge') { err(`${path}.info`, `info applies only to a value or a badge, not a ${type}`); return; }
+    const key = isInfoKey(n.info) ? INFO_KEY_SET[n.info] : undefined;
+    if (!key) {
+      err(`${path}.info`, `unknown info ${typeof n.info === 'string' ? JSON.stringify(n.info.slice(0, 40)) : '(not text)'}; expected one of ${INFO_KEYS.join(', ')}`);
+    }
+    if (n.entity !== undefined) err(`${path}.entity`, 'use either info or entity, not both');
+    if (n.min !== undefined) err(`${path}.min`, 'min does not apply to house info');
+    if (n.area !== undefined) {
+      if (typeof n.area !== 'string') err(`${path}.area`, 'area must be the name of a room (\'\' for devices with no room)');
+      else if (key && !key.area) err(`${path}.area`, `${String(n.info)} is not about the card's devices, so it has no area`);
+    }
+    if (n.show !== undefined) {
+      if (n.show !== 'count' && n.show !== 'list') err(`${path}.show`, 'show must be count or list');
+      else if (n.show === 'list' && key && !key.list) err(`${path}.show`, `${String(n.info)} has no names to list`);
+    }
+    if (n.alert !== undefined && typeof n.alert !== 'boolean') err(`${path}.alert`, 'alert must be true or false');
+    if (n.max !== undefined) {
+      if (!isWhole(n.max, 1, INFO_MAX_NAMES)) err(`${path}.max`, `max must be a whole number from 1 to ${INFO_MAX_NAMES}: how many names are listed`);
+      else if (n.show !== 'list') err(`${path}.max`, 'max applies to house info only with show: list');
+    }
+  };
+
   /** `parent` is the type of the node holding this one; the root has none. */
   const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean, parent: string | undefined): void => {
     checkKeys(n, NODE_KEY_SET, path, 'a node');
@@ -258,13 +329,14 @@ export function validateDesign(raw: unknown):
       if (type === 'text' && n.source !== undefined) {
         err(`${path}.source`, `text on a free tile cannot show the device's ${String(n.source).slice(0, 40)}: a free tile belongs to no device. Give it its own text`);
       }
-      if ((type === 'value' || type === 'bar' || type === 'toggle') && n.role === undefined && n.entity === undefined) {
+      if ((type === 'value' || type === 'bar' || type === 'toggle') && n.role === undefined && n.entity === undefined && n.info === undefined) {
         err(path, `${type} on a free tile needs an entity to ${type === 'toggle' ? 'switch' : 'read'}`);
       }
-      if (type === 'badge' && n.role === undefined && n.entity === undefined && n.text === undefined) {
+      if (type === 'badge' && n.role === undefined && n.entity === undefined && n.text === undefined && n.info === undefined) {
         err(path, 'badge on a free tile needs a text or an entity');
       }
     }
+    checkInfo(n, path, type);
     // On a free design a channel has had its one message above.
     checkRoleChannel(free ? { ...n, channel: undefined } : n, path, inEach);
     if (n.role !== undefined && n.entity !== undefined) err(`${path}.entity`, 'use either role or entity, not both');
@@ -318,7 +390,8 @@ export function validateDesign(raw: unknown):
     if (n.orientation !== undefined && n.orientation !== 'horizontal' && n.orientation !== 'vertical') {
       err(`${path}.orientation`, 'orientation must be horizontal or vertical');
     }
-    for (const k of ['min', 'max'] as const) {
+    // A part with info reads `max` as its list's length (checkInfo).
+    for (const k of n.info === undefined ? ['min', 'max'] as const : [] as const) {
       if (n[k] !== undefined && !isFiniteNum(n[k])) err(`${path}.${k}`, `${k} must be a number`);
     }
     if (isFiniteNum(n.min) && isFiniteNum(n.max) && n.min >= n.max) {

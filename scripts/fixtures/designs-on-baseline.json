@@ -1736,5 +1736,126 @@
    "html": "<!--?lit$358889980$--><div class=\"dz-error\" role=\"alert\"><div class=\"dz-error-name\"><!--?lit$358889980$--></div><strong><!--?lit$358889980$-->brotin</strong>\n    <!--?lit$358889980$--><!----><div><!--?lit$358889980$-->root.children[0].role: <!--?lit$358889980$-->value on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead</div><!---->\n    <!--?lit$358889980$--></div>",
    "rects": []
   }
+ },
+ "house-info": {
+  "special:0": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"special:0\"><!--?lit$358889980$--><div class=\"dz-column dz-box\" style=\"gap:4px;\" data-p=\"root\"><!--?lit$358889980$--><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.0\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.0.children.0\"><!--?lit$358889980$-->Ljós</span><!----><!----><span class=\"dz-value dz-value dz-info-warn\" style=\"\" data-p=\"root.children.0.children.1\"><!--?lit$358889980$-->1</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.1\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.1.children.0\"><!--?lit$358889980$-->Rofar</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.1.children.1\"><!--?lit$358889980$-->Eldhús relay, Herbergi 2PM Lampi +1</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.2\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.2.children.0\"><!--?lit$358889980$-->Stofa</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.2.children.1\"><!--?lit$358889980$-->4 tæki</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.3\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.3.children.0\"><!--?lit$358889980$-->Ótengd</span><!----><!----><span class=\"dz-value dz-value dz-info-clear\" style=\"\" data-p=\"root.children.3.children.1\"><!--?lit$358889980$-->0</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.4\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.4.children.0\"><!--?lit$358889980$-->Afl</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.4.children.1\"><!--?lit$358889980$-->125.6 W</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.5\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.5.children.0\"><!--?lit$358889980$-->Anna</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.5.children.1\"><!--?lit$358889980$-->2026.12.3</span><!----></div><!----><!----><div class=\"dz-row dz-box\" style=\"gap:8px;\" data-p=\"root.children.6\"><!--?lit$358889980$--><!----><span class=\"dz-badge dz-badge\" style=\"\" data-p=\"root.children.6.children.0\"><!--?lit$358889980$-->Lásar</span><!----><!----><span class=\"dz-value dz-value\" style=\"\" data-p=\"root.children.6.children.1\"><!--?lit$358889980$-->None</span><!----></div><!----></div></div>",
+   "rects": [
+    [
+     "root",
+     343.3,
+     174.7
+    ],
+    [
+     "root.children.0",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.0.children.0",
+     39.4,
+     21.5
+    ],
+    [
+     "root.children.0.children.1",
+     8.6,
+     21
+    ],
+    [
+     "root.children.1",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.1.children.0",
+     47.1,
+     21.5
+    ],
+    [
+     "root.children.1.children.1",
+     261.5,
+     21
+    ],
+    [
+     "root.children.2",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.2.children.0",
+     46.1,
+     21.5
+    ],
+    [
+     "root.children.2.children.1",
+     43.6,
+     21
+    ],
+    [
+     "root.children.3",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.3.children.0",
+     60.3,
+     21.5
+    ],
+    [
+     "root.children.3.children.1",
+     8.6,
+     21
+    ],
+    [
+     "root.children.4",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.4.children.0",
+     32.7,
+     21.5
+    ],
+    [
+     "root.children.4.children.1",
+     57.3,
+     21
+    ],
+    [
+     "root.children.5",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.5.children.0",
+     46.6,
+     21.5
+    ],
+    [
+     "root.children.5.children.1",
+     67.3,
+     21
+    ],
+    [
+     "root.children.6",
+     343.3,
+     21.5
+    ],
+    [
+     "root.children.6.children.0",
+     46.3,
+     21.5
+    ],
+    [
+     "root.children.6.children.1",
+     38.8,
+     21
+    ]
+   ]
+  },
+  "error#1": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-error\" role=\"alert\"><div class=\"dz-error-name\"><!--?lit$358889980$--></div><strong><!--?lit$358889980$-->villa</strong>\n    <!--?lit$358889980$--><!----><div><!--?lit$358889980$-->root.children[0].info: <!--?lit$358889980$-->unknown info \"ljos_kveikt\"; expected one of lights_on, switches_on, covers_open, openings_open, locks_unlocked, alerts, power_now, offline, attention, low_battery, lowest_battery, updates, devices, people_home, ha_version, clock, date</div><!---->\n    <!--?lit$358889980$--></div>",
+   "rects": []
+  }
  }
 }

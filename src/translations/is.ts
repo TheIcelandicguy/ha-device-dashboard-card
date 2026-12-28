@@ -280,6 +280,7 @@ export const IS: Translations = {
   'design.offline': 'Ótengt',
   'design.up_to_date': 'Nýjasta útgáfa',
   'design.update': 'Uppfærsla',
+  'design.none': 'Ekkert',
 
   // ── Villur ──
   'error.replay_needs_admin':
