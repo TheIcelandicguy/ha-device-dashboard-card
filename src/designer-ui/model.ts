@@ -16,7 +16,7 @@
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
-import type { DesignNode, TileDesign } from '../types';
+import type { DesignNode, DesignTile, TileDesign } from '../types';
 import { validateDesign } from '../designer/validate';
 
 export type EditResult =
@@ -168,6 +168,23 @@ export function removeNode(design: TileDesign, path: string): EditResult {
   if (!indices || !nodeAtIndices(design, indices)) return { ok: false, reason: GONE };
   if (indices.length === 0) return { ok: false, reason: 'The root cannot be removed.' };
   return finish(removeAt(design, indices), toPath(indices.slice(0, -1)));
+}
+
+/** The design with `patch` merged over its `tile` block (the tile's own look and
+ *  width). A key whose value in the patch is `undefined` is removed, and the block
+ *  goes when it is left empty, so a design that never had one gains nothing. The
+ *  root and everything under it keep their identity. */
+export function updateTile(design: TileDesign, patch: Partial<DesignTile>): EditResult {
+  const out: Record<string, unknown> = { ...(design?.tile ?? {}) };
+  for (const [k, v] of Object.entries(patch ?? {})) {
+    if (k === '__proto__') continue;
+    if (v === undefined) delete out[k];
+    else out[k] = v;
+  }
+  const next: TileDesign = { ...design };
+  if (Object.keys(out).length) next.tile = out as DesignTile;
+  else delete next.tile;
+  return finish(next);
 }
 
 /** The node at `path` with `patch` merged over it. A key whose value in the patch

@@ -3,6 +3,12 @@
  * tile to drop them on, the outline and breadcrumb that select a part, and the
  * selected part's settings (`hdd-dz-settings`).
  *
+ * A colour picker being dragged sends patches marked `draft`: the tile draws
+ * the draft (`_draft`), nothing is sent, and the picker's `change` sends the one
+ * edit; any other patch, or `hdd-dz-draft-end` (the picker lost focus without a
+ * `change`), drops the draft. The settings' swatches show the theme's colours as this tile is drawn
+ * with them (`themeColours`, read from the card's computed style).
+ *
  * The tile is a real `<ha-device-dashboard>` — the element the card bundle
  * already defined on the page; this bundle never imports it — made `inert`, so
  * nothing on it can be pressed and it never reaches a device. Its config is the
@@ -32,6 +38,16 @@
  * refuses changes nothing and its reason shows under the tile for 4 s. When the
  * chosen device lacks a reading a part needs, the card leaves the part out and
  * the line under the tile names the reading and the parts (`missingLine`).
+ *
+ * With no part selected the settings are the Tile settings (the design's `tile`
+ * block, `hdd-dz-tile` → `updateTile`, one undo step; a colour picker's draft as
+ * above). The breadcrumb's first crumb, "Tile", clears the selection to show
+ * them; with nothing selected the breadcrumb is that one crumb, marked current,
+ * so a crumb pressed from the keyboard keeps focus (`breadcrumb`). The
+ * outline's "Tile" row still selects the tile's own column. The tile
+ * is always drawn one cell wide (`benchConfig` has one column): a design wider
+ * than that gets a line under the tile (`spanBenchNote`), and the preview draws
+ * it across two columns (`previewConfig`).
  *
  * Keyboard (the inert card is invisible to assistive technology, so the outline
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
@@ -68,22 +84,23 @@ import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
-import type { DesignNode, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
-import { nodeAt, updateNode, type EditResult } from './model';
+import { nodeAt, updateNode, updateTile, type EditResult } from './model';
 import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { cardDefined, newCardSync, syncCard } from './card-host';
+import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
-  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
+  benchConfig, boxesFor, breadcrumb, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
+  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, spanBenchNote, spanColumns, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
-  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
@@ -166,6 +183,13 @@ export class HddDzWorkbench extends LitElement {
   @state() private _overSelf = false;
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
+  /** A colour picker's value while it is dragged: drawn on the tile, never sent
+   *  as an edit, so it is not an undo step. Dropped when the design or the
+   *  selection changes, on any other patch and when the picker loses focus
+   *  (`hdd-dz-draft-end`), and replaced by the one edit its `change` makes. */
+  @state() private _draft?: TileDesign;
+  /** Each theme colour as the tile is drawn with it, for the colour swatches. */
+  @state() private _theme: Partial<Record<DesignToken, string>> = {};
 
   /** The inert card the tile is drawn on (`syncCard`). */
   private _cs = newCardSync();
@@ -238,6 +262,7 @@ export class HddDzWorkbench extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
+    if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
     // A design with a per-channel block shows on the device with the most
     // channels, so its repeats show — also when its first block is added later;
     // the user's own pick is never changed while that device is there.
@@ -345,17 +370,29 @@ export class HddDzWorkbench extends LitElement {
    *  it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    const design = this.design, id = this._deviceId;
+    const design = this._draft ?? this.design, id = this._deviceId;
     const drawn = await syncCard(design && id ? host : null, this._cs, () => benchConfig(this.config, id, design!),
       { key: [design, this.config, id], hass: this.hass, again: !this._settled });
     if (!drawn) return;
     this._refreshRects();
+    this._readTheme();
     this._settled = true;
     if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; read again after it.
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
     }
+  }
+
+  /** The theme's colours as the tile is drawn with them (its own accent
+   *  included), read from the tile's computed style. Set only when they change. */
+  private _readTheme(): void {
+    const card = this._cs.card;
+    const el = card?.shadowRoot?.querySelector('.tile') ?? card;
+    if (!el?.isConnected) return;
+    const cs = getComputedStyle(el);
+    const t = themeColours(p => cs.getPropertyValue(p));
+    if (JSON.stringify(t) !== JSON.stringify(this._theme)) this._theme = t;
   }
 
   /** The card's drawn nodes in viewport coordinates (for hit-testing). */
@@ -449,10 +486,39 @@ export class HddDzWorkbench extends LitElement {
     }
   }
 
+  /** The colour picker lost focus: a draft left without a `change` goes. */
+  private _onDraftEnd = (e: Event): void => {
+    e.stopPropagation();
+    this._draft = undefined;
+  };
+
+  /** A Tile setting (`hdd-dz-tile`): one `updateTile`, so one undo step; a
+   *  colour picker's draft is drawn and kept out of the history, as a part's is.
+   *  The selection stays none. */
+  private _onTile = (e: Event): void => {
+    const d = (e as CustomEvent<{ patch?: Partial<DesignTile>; draft?: boolean }>).detail;
+    if (!this.design || !d?.patch) return;
+    e.stopPropagation();
+    if (d.draft) {
+      const r = updateTile(this.design, d.patch);
+      if (r.ok) this._draft = r.design;
+      return;
+    }
+    this._draft = undefined;
+    this._commit(updateTile(this.design, d.patch));
+  };
+
   private _onPatch = (e: Event): void => {
-    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode> }>).detail;
+    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
     e.stopPropagation();
+    // A colour picker being dragged: draw it, keep it out of the history.
+    if (d.draft) {
+      const r = updateNode(this.design, d.path, d.patch);
+      if (r.ok) this._draft = r.design;
+      return;
+    }
+    this._draft = undefined;
     // Direction: a row, column or grid turned into another, children and style kept.
     const keys = Object.keys(d.patch);
     if (keys.length === 1 && keys[0] === 'type') {
@@ -501,6 +567,7 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
+    this._suppressClick = false;
     this._press(e, { kind: 'new', item, label: item.label });
     const d = this._drag;
     // In the phone layout a finger scrolls the list, taps a part to add it, and
@@ -565,16 +632,21 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPointerMove = (e: PointerEvent): void => {
-    const d = this._drag;
+    let d = this._drag;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.active) {
       const moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0);
       if (d.kind === 'new') {
-        d.moved = Math.max(d.moved, moved);
-        const state = this._pressState(d);
-        // A swipe: the browser scrolls the list, and this press is over.
-        if (state === 'scroll') { this._endDrag(); return; }
-        if (state !== 'drag') return;
+        // `pressAfterMove` decides the hold before this move counts, so a hold
+        // whose timer has not fired yet still drags.
+        const next = pressAfterMove({ pointerType: d.pointerType, narrow: this.narrow, elapsed: performance.now() - d.t0,
+          far: d.moved, distance: moved, held: d.held });
+        d.moved = next.far;
+        if (next.held && !d.held) this._drag = d = { ...d, held: true };
+        // A swipe: the browser scrolls the list. The press stays until it is
+        // let go, so its release suppresses the click (`pressRelease`).
+        if (next.state === 'scroll') { clearTimeout(this._holdTimer); return; }
+        if (next.state !== 'drag') return;
       } else if (moved < DRAG_START) return;
       // The root cannot be moved, and a press on nothing drags nothing.
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
@@ -601,15 +673,11 @@ export class HddDzWorkbench extends LitElement {
         this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
       } else if (pressRelease(this._pressState(d)) !== 'add') {
         this._suppressClick = true;
-        setTimeout(() => { this._suppressClick = false; }, 0);
       }
       return;
     }
-    if (d.kind === 'new') {
-      // The button's click follows this pointerup; it must not add the part again.
-      this._suppressClick = true;
-      setTimeout(() => { this._suppressClick = false; }, 0);
-    }
+    // The button's click follows this pointerup; it must not add the part again.
+    if (d.kind === 'new') this._suppressClick = true;
     if (!this.design) return;
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
@@ -634,9 +702,12 @@ export class HddDzWorkbench extends LitElement {
     this._overSelf = false;
   }
 
-  private _onPaletteClick(item: PaletteItem): void {
-    if (this._suppressClick) { this._suppressClick = false; return; }
-    this._addFromPalette(item);
+  /** A finger's click can come a task or more after its pointerup, so the flag
+   *  lasts until that click or the next press (`paletteClickAdds`). */
+  private _onPaletteClick(e: MouseEvent, item: PaletteItem): void {
+    const adds = paletteClickAdds(this._suppressClick, e.detail);
+    this._suppressClick = false;
+    if (adds) this._addFromPalette(item);
   }
 
   // ── keyboard ────────────────────────────────────────────────────────────
@@ -670,8 +741,8 @@ export class HddDzWorkbench extends LitElement {
   // ── render ──────────────────────────────────────────────────────────────
 
   private _renderPalette(): TemplateResult {
-    const items = paletteFor(this._roles, 2);
-    const note = paletteNote(this._roles, 2);
+    const items = paletteFor(this._roles);
+    const note = paletteNote(this._roles);
     return html`
       <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
         id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
@@ -691,7 +762,7 @@ export class HddDzWorkbench extends LitElement {
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
                 @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
                 @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
-                @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
+                @click=${(e: MouseEvent) => this._onPaletteClick(e, i)}>${i.label}</button></li>`)}</ul>`
             : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
         })}
       </section>`;
@@ -709,6 +780,11 @@ export class HddDzWorkbench extends LitElement {
           : html`<option value="">No device of this kind</option>`}
         </select>
       </div>`;
+  }
+
+  /** The columns of the grid the chosen device's tile sits in (`spanColumns`). */
+  private _columns(): number {
+    return spanColumns(this.config, this._kindDevices.find(d => d.device_id === this._deviceId)?.area);
   }
 
   /** One line about the tile when it is not simply the design. */
@@ -739,19 +815,22 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderStage(): TemplateResult {
     const sel = this._sel;
-    const crumbs = sel ? crumbsOf(this.design, sel) : [];
+    // With nothing selected the one crumb "Tile" (the Tile settings), so the
+    // crumb a person pressed to get there is still there, focused and current.
+    const crumbs = breadcrumb(this.design, sel);
     const outlines = sel ? this._rects.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const status = this._tileStatus();
     const hasTile = this._kindDevices.length > 0 && cardDefined();
+    // The tile stays one cell wide here; a wider design says how wide it is.
+    const wide = hasTile ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
     return html`
       <section class="stage" aria-label="Tile">
         ${this._renderPicker()}
         <nav class="crumbs" aria-label="Selected part">
-          ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
+          <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
-          : html`<span class="note">Nothing selected</span>`}
+              @click=${() => { this._selected = i === 0 ? undefined : c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>
         </nav>
         ${hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
@@ -769,6 +848,7 @@ export class HddDzWorkbench extends LitElement {
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
+        ${wide ? html`<p class="note tile-status tile-wide">${wide}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }
@@ -808,7 +888,10 @@ export class HddDzWorkbench extends LitElement {
           ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
-          .inEach=${!!sel && insideEach(this.design, sel)} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+          .inEach=${!!sel && insideEach(this.design, sel)} .theme=${this._theme} .tile=${this.design?.tile}
+          .columns=${this._columns()}
+          @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile}
+          @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
       </section>`;
   }

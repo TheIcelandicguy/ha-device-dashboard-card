@@ -35,6 +35,35 @@ or comes from another release, the editor says so under the button and carries o
   Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
+- **Colour, weight and a value's icon.** A selected part has **Colour** (a
+  text, value, icon, Label, bar, switch or slider) and **Background** (a row,
+  column, grid, Per channel block or Label): a row of swatches — Theme default,
+  Accent, Text, Muted, Surface, Warning and OK drawn in your theme's real
+  colours, and Custom, which opens the browser's colour picker and a hex field
+  (`#rgb`, `#rrggbb`, or `#rrggbbaa` for transparency; the `#` is optional). A
+  half-typed or unknown colour writes nothing and says "Use a theme colour or a
+  hex colour such as #38d9c0." under the field. A colour already in a design
+  that is neither (from YAML) is drawn as none, never handed to the browser, and
+  its hex field shows the text with that reason. Dragging the colour picker
+  recolours the tile as you go and is one undo step when you let go. A text, a
+  value and a Label also have **Weight** (Normal, Medium, Bold), and a value
+  bound to a reading has **Show icon**, the reading's icon before its number.
+- **The tile's own look, a switch's shape, a slider's thickness.** With no part
+  selected (or after *Tile* in the breadcrumb, which then reads just *Tile* and
+  keeps the focus) the settings are the **Tile
+  settings**: Background and Accent (the same swatches), Corner radius, Padding,
+  Minimum height and Width in columns (1–4). A number out of range is clamped and
+  a fraction rounded, and the field shows the number written; an empty field goes back to the default. A width wider than
+  the room's columns says "This room has 3 columns, so the tile is 3 wide here."
+  The workbench keeps a wide tile one cell wide and says how wide it is on the
+  dashboard; the preview shows it across two columns among normal tiles, with a
+  caption saying the first tile shows the width.
+  The grid's own tile size, columns and gap stay in the editor's Design tab. The
+  tile's own column no longer offers a Background of its own — the tile's is the
+  one; one already written in YAML is kept and offered, so it can be changed or
+  cleared. A switch has **Shape** (Switch, Round button, Pill — no Pill on an input
+  button, which is never on, unless it already is one) and a slider **Thickness** (Default, Thin, Medium, Thick). Each
+  change is one undo step.
 - **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
   neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
   is in, to just after it, and Alt+→ into the container beside it (the one before
@@ -48,7 +77,8 @@ or comes from another release, the editor says so under the button and carries o
   one at a time under them. Adding a part keeps you on Parts; tapping a part of
   the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
   them, a tap adds a part, and a part held for a moment can be dragged up onto
-  the tile. The last control clears the phone's navigation bar, and a settings
+  the tile. A finger that slides off a part before lifting adds nothing, even
+  sideways, and a hold counts on a busy phone that runs late. The last control clears the phone's navigation bar, and a settings
   field is scrolled into view when the keyboard opens. Leaving the Preview tab
   turns Live controls off. Turning the phone, or resizing across 700 px, keeps
   the selected part, the chosen device and the pins.
@@ -75,8 +105,10 @@ or comes from another release, the editor says so under the button and carries o
   copy differs asks which to open: your private copy, or the dashboard's version,
   which replaces the private copy only at your next Save — if the edit dialog
   closes first, the private copy is kept as it was, and any changes are saved as
-  a new private design, "*name* (unsaved copy)". The designer changes no other
-  setting of the card.
+  a new private design, "*name* (unsaved copy)". When the designs in your
+  account cannot be read, a new design's id gets four random characters
+  (`stofa_k3qz`), so a later save cannot take an id the account already holds.
+  The designer changes no other setting of the card.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.
@@ -101,7 +133,7 @@ or comes from another release, the editor says so under the button and carries o
   designer says so in those words). A design with a block opens on the device
   with the most channels, and adding the first block moves the workbench there
   unless you picked the device yourself.
-- **Not in the designer yet:** colours, `states`
+- **Not in the designer yet:** `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.
 
@@ -155,7 +187,7 @@ More of what a design does:
 - **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
   round power button, filled when on) or `shape: pill` (the On / Off word, in the
   dashboard's language); `switch`, or no shape, is the switch it has always been.
-  An `input` toggle with a shape is a momentary button that never shows as on. A
+  An `input` toggle shaped `button` or `pill` is momentary and never shows as on. A
   `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
   to match, upright too. Both keep the focus ring, the disabled look and the
   40 px touch target; a shape on anything but a toggle, or a thickness on anything

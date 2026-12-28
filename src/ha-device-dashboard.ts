@@ -10,6 +10,7 @@ import { BUNDLED_FONT_CSS } from './fonts';
 import { cdnFontHref, usesCdnFont } from './font-options';
 import { computeUpdateReason } from './update-policy';
 import { THEME_KEYS, paletteFor } from './themes';
+import { statesReadyCount } from './states-ready';
 import { mainCss, extraCardMatchCss } from './styles/main';
 import { tilesCss } from './styles/tiles';
 import { detailCss } from './styles/detail';
@@ -44,7 +45,7 @@ import {
   formatFrequency, formatHumidity, formatIlluminance, formatPpm, formatPercent,
   detectInputChannels, detectShellyGen, shellyClickTypes, shellyInputChannel, shellyHostname,
   deviceSensorValues, attachExtraSensors, stripDevicePrefix, entityLabel, colorAt, formatReading,
-  getIntegrationLabel, genLabel, DEVICE_DOMAINS, lightIsDimmable,
+  getIntegrationLabel, genLabel, lightIsDimmable,
 } from './helpers';
 import type { DiscoveryStats } from './helpers';
 import { firstOutputEntity, primarySwitchEntity } from './channels';
@@ -206,34 +207,8 @@ export class HADeviceDashboard extends LitElement {
   private _cacheConfigRef: HADeviceDashboardConfig | null = null;
   /** How many `extra_sensors` ids had a state last time the list was built. */
   private _cacheBorrowedReady = -1;
-  /** How many discovered-domain entities had a state last time it was built. */
+  /** `statesReadyCount` last time it was built (`src/states-ready.ts`). */
   private _cacheStatesReady = -1;
-
-  /** Registry entities of discoverable domains that currently have a state.
-   *  Discovery snapshots each entity's attributes, and the scope and profile
-   *  decisions read `device_class` off that snapshot. After a restart the
-   *  registries arrive before the states, and a state arriving later replaces
-   *  neither registry object — so a device judged on `{}` stayed out of scope
-   *  until an unrelated rebuild.
-   *
-   *  The ones carrying a `device_class` are counted as well: an entity can have
-   *  a state first (`unavailable`, with no attributes) and its class a moment
-   *  later, which moves no count of states. Two reads per registry row. */
-  private _statesReadyCount(): number {
-    const reg = (this.hass as unknown as { entities?: Record<string, unknown> }).entities;
-    if (!reg) return 0;
-    const states = this.hass.states;
-    let n = 0;
-    let classed = 0;
-    for (const id in reg) {
-      const st = states[id];
-      if (!st || !DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
-      n++;
-      if (st.attributes?.device_class) classed++;
-    }
-    // One number for the cache key; a registry has far fewer than a million rows.
-    return n * 1_000_000 + classed;
-  }
 
   /** Borrowed ids that currently resolve to a state. Cheap: nearly every config
    *  borrows nothing, and the loop then never runs. */
@@ -470,7 +445,7 @@ export class HADeviceDashboard extends LitElement {
     // reading stayed missing until an unrelated rebuild. Count the ones that
     // currently resolve; the count changes the moment one shows up.
     const borrowedReady = this._borrowedReadyCount();
-    const statesReady = this._statesReadyCount();
+    const statesReady = statesReadyCount(this.hass);
     if (
       this._cachedDevices &&
       entitiesRef === this._cacheEntitiesRef &&
@@ -3580,8 +3555,14 @@ export class HADeviceDashboard extends LitElement {
   private _spanColumns(device: HADevice, areaKey: string | undefined): number {
     if (areaKey) return 1;
     const view = this._getActiveView() ?? undefined;
-    const rooms = view ? view.show_rooms !== false : this._config.show_rooms !== false;
-    return cascade.columnsFor(this._config, view, rooms ? this._areaStyleFor(device) : undefined);
+    return cascade.columnsFor(this._config, view, this._roomsShown(view) ? this._areaStyleFor(device) : undefined);
+  }
+
+  /** Whether rooms are shown: the view's own choice, else the card's; both
+   *  default to on. One place, read by `render()` and `_spanColumns`, so a
+   *  span is clamped to the grid the tile is actually drawn in. */
+  private _roomsShown(view: ViewConfig | null | undefined): boolean {
+    return (view ?? this._config).show_rooms !== false;
   }
 
   /** Where every drawn design node is on screen, for the designer's hit-testing:
@@ -4390,9 +4371,7 @@ export class HADeviceDashboard extends LitElement {
     const showFavourites = !activeView || activeView.show_favourites === true;
     // A view's own choice wins; otherwise the card's. Both default to on, so a
     // config that sets neither groups by room exactly as it always did.
-    const showRooms = activeView
-      ? activeView.show_rooms !== false
-      : this._config.show_rooms !== false;
+    const showRooms = this._roomsShown(activeView);
 
     // Cloud connectivity stats from binary_sensor.*_cloud entities — only
     // scanned when the cloud chips are enabled (opt-in). The Object.values

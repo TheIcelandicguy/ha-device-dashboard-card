@@ -172,12 +172,12 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
-    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts',
+    'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -197,6 +197,7 @@ try {
   const rf  = req(join(process.cwd(), OUT, 'room-filter.js'));
   const vf  = req(join(process.cwd(), OUT, 'view-filter.js'));
   const chn = req(join(process.cwd(), OUT, 'channels.js'));
+  const srd = req(join(process.cwd(), OUT, 'states-ready.js'));
   const rl  = req(join(process.cwd(), OUT, 'designer', 'roles.js'));
   const dv  = req(join(process.cwd(), OUT, 'designer', 'validate.js'));
   const dc  = req(join(process.cwd(), OUT, 'designer', 'compile.js'));
@@ -215,6 +216,7 @@ try {
   const dr  = req(join(process.cwd(), OUT, 'designer-ui', 'drop.js'));
   const bm  = req(join(process.cwd(), OUT, 'designer-ui', 'bench-model.js'));
   const pt  = req(join(process.cwd(), OUT, 'designer-ui', 'phone-tabs.js'));
+  const uc  = req(join(process.cwd(), OUT, 'designer-ui', 'colour.js'));
   const hass = fleet();
   const byName = (list, name) => list.find(d => d.name === name);
 
@@ -3656,15 +3658,16 @@ try {
     const dev = (name, entities, model) => ({ device_id: name, name, model, integration: 'shelly', isShelly: true, manufacturer: 'Shelly', entities });
     const empty = upl.rolesAvailable([], {}, {});
     eq('rolesAvailable([]) is empty', empty, { device: [], channel: [], maxChannels: 0 });
-    eq('with no device the palette is layout and name / room only',
-      upl.paletteFor(empty, 1).map(p => p.label), ['Row', 'Column', 'Name', 'Room']);
+    eq('paletteFor and paletteNote take the roles alone', [upl.paletteFor.length, upl.paletteNote.length], [1, 1]);
+    eq('with no device the palette is layout, name / room and a Label',
+      upl.paletteFor(empty).map(p => p.label), ['Row', 'Column', 'Grid', 'Space', 'Name', 'Room', 'Label']);
     ok('and says why', /No device/.test(upl.paletteNote(empty)));
 
     // A device with no reading and no switch (only its online role)
     const bare = dev('Geymsla', [E('button.geymsla_reboot')]);
     const bareR = upl.rolesAvailable([bare], { 'button.geymsla_reboot': { state: 'unknown', attributes: {} } }, {});
-    eq('a device with nothing to read offers only layout and text',
-      upl.paletteFor(bareR, 1).map(p => p.id), ['row', 'column', 'name', 'room']);
+    eq('a device with nothing to read offers only layout, text and the online icon',
+      upl.paletteFor(bareR).map(p => p.id), ['row', 'column', 'grid', 'space', 'name', 'room', 'icon-online', 'badge']);
     ok('with a reason of its own', /reading/.test(upl.paletteNote(bareR) ?? ''));
 
     const pm = [E('switch.eldhus_switch_0'), E('sensor.eldhus_power'), E('sensor.eldhus_energy')];
@@ -3681,9 +3684,10 @@ try {
     const roles = upl.rolesAvailable([dev('Eldhús', pm), dev('Stofa', ht), dev('Forstofa', i4)], states, {});
     eq('the union of every device\'s roles', [roles.device, roles.channel, roles.maxChannels],
       [['battery', 'online', 'temperature'], ['state', 'power', 'energy', 'input'], 1]);
-    const pal = upl.paletteFor(roles, 1);
-    eq('one value per role with a reading, then the controls', pal.map(p => p.label),
-      ['Row', 'Column', 'Name', 'Room', 'Power value', 'Energy value', 'Temperature value', 'Battery value', 'Switch', 'Input button']);
+    const pal = upl.paletteFor(roles);
+    eq('layout, then one value (and bar) per role with a reading, the icons and a Label, then the controls', pal.map(p => p.label),
+      ['Row', 'Column', 'Grid', 'Space', 'Per channel', 'Name', 'Room', 'Power value', 'Power bar', 'Energy value', 'Temperature value',
+        'Battery value', 'Battery bar', 'State icon', 'Battery icon', 'Online icon', 'Label', 'Switch', 'Input button']);
     eq('groups', [...new Set(pal.map(p => p.group))], ['layout', 'show', 'control']);
     eq('the switch toggles state, the input button toggles input',
       pal.filter(p => p.group === 'control').map(p => p.node), [{ type: 'toggle', role: 'state' }, { type: 'toggle', role: 'input' }]);
@@ -3736,7 +3740,7 @@ try {
     {
       // Sliders: one per slider role the devices have, each usable where it lands.
       const all = { device: ['online'], channel: ['state', 'brightness', 'cover', 'climate'], maxChannels: 1 };
-      const sl = upl.paletteFor(all, 1).filter(p => p.node.type === 'slider');
+      const sl = upl.paletteFor(all).filter(p => p.node.type === 'slider');
       eq('a slider part for each slider role the devices have, under Control',
         sl.map(p => [p.id, p.label, p.group, p.node.role]),
         [['slider-brightness', 'Brightness slider', 'control', 'brightness'], ['slider-cover', 'Position slider', 'control', 'cover'],
@@ -3759,8 +3763,8 @@ try {
       ok('every slider part passes validateDesign inside a design for a kind that has the role', tried === 4 && badSl.length === 0, badSl.join('; '));
       ok('…and the roles are exactly the ones the validator lets a slider drive', ['power', 'state', 'temperature'].every(r =>
         !dv.validateDesign({ root: { type: 'slider', role: r } }).ok) && upl.SLIDERS.every(x => dv.validateDesign({ root: { type: 'slider', role: x.role } }).ok));
-      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles, 1).some(p => p.node.type === 'slider'), false);
-      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }, 1).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
+      eq('a relay-only fleet is offered no slider', roles.channel.includes('brightness') || upl.paletteFor(roles).some(p => p.node.type === 'slider'), false);
+      eq('only the slider roles the fleet has', upl.paletteFor({ device: [], channel: ['cover'], maxChannels: 1 }).filter(p => p.group === 'control').map(p => p.id), ['slider-cover']);
       ok('a cover-only fleet gets no "nothing to bind" note', upl.paletteNote({ device: ['online'], channel: ['cover'], maxChannels: 1 }) === undefined);
 
       const dimR = { device: ['online'], channel: ['state', 'brightness'], maxChannels: 1 };
@@ -3776,14 +3780,10 @@ try {
     }
 
     {
-      // Slice 2: Space, bars, icons and a Label.
-      const s1Before = JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
-        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]);
-      eq('paletteFor(roles, 1) is what slice 1 offered: no Space, bar, icon or Label',
-        upl.paletteFor(roles, 1).map(p => p.id), ['row', 'column', 'name', 'room', 'value-power', 'value-energy', 'value-temperature', 'value-battery', 'switch', 'input']);
+      // Grid, Space, Per channel, bars, icons and a Label.
       const rich = { device: ['battery', 'signal', 'online', 'update', 'humidity'], channel: ['state', 'power', 'brightness', 'cover'], maxChannels: 1 };
-      const p2 = upl.paletteFor(rich, 2);
-      eq('slice 2: Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
+      const p2 = upl.paletteFor(rich);
+      eq('Grid, Space and Per channel after Column; each bar after its value; Position bar, the icons, then Label', p2.map(p => p.id), [
         'row', 'column', 'grid', 'space', 'each', 'name', 'room',
         'value-power', 'bar-power', 'value-brightness', 'bar-brightness', 'value-humidity', 'bar-humidity',
         'value-battery', 'bar-battery', 'value-signal', 'bar-signal', 'bar-cover',
@@ -3799,7 +3799,7 @@ try {
       eq('…a signal bar fills over -100 to 0 dBm, or it would always draw empty',
         p2.find(p => p.id === 'bar-signal').node, { type: 'bar', role: 'signal', min: -100, max: 0, style: { grow: 1 } });
       ok('…no energy or temperature bar (no natural range)', !p2.some(p => p.id === 'bar-energy' || p.id === 'bar-temperature'));
-      eq('slice 2 with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty, 2).map(p => p.id),
+      eq('with no device: layout, Grid, Space, name, room and a Label', upl.paletteFor(empty).map(p => p.id),
         ['row', 'column', 'grid', 'space', 'name', 'room', 'badge']);
       eq('the Grid part: two columns, the containers\' gap, one placeholder', p2.find(p => p.id === 'grid'),
         { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: 8 }, children: [{ type: 'spacer' }] } });
@@ -3810,17 +3810,17 @@ try {
       ].every(root => dv.validateDesign({ name: 'x', applies_to: ['relay'], root }).ok));
       ok('…and a fresh Grid holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(p2.find(p => p.id === 'grid').node));
       eq('a relay-only fleet gets no battery bar or icon', upl.paletteFor(roles.device.includes('battery')
-        ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles, 2).filter(p => /battery/.test(p.id)).map(p => p.id), []);
+        ? { ...roles, device: roles.device.filter(r => r !== 'battery') } : roles).filter(p => /battery/.test(p.id)).map(p => p.id), []);
       {
         const relayR = upl.rolesAvailable([dev('Eldhús', pm)], states, {});
-        const ids = upl.paletteFor(relayR, 2).map(p => p.id);
+        const ids = upl.paletteFor(relayR).map(p => p.id);
         ok('…a real relay fleet: a Power bar, the State and Online icons, and no battery part',
           ids.includes('bar-power') && ids.includes('icon-state') && ids.includes('icon-online') && !ids.some(i => /battery|signal|humidity/.test(i)), ids.join());
       }
-      ok('the slice 2 note still says why for no device, and is quiet with readings',
-        /No device of the chosen types/.test(upl.paletteNote(empty, 2) ?? '') && upl.paletteNote(rich, 2) === undefined
-        && /online icon/.test(upl.paletteNote(bareR, 2) ?? '') && upl.paletteNote(empty) === upl.paletteNote(empty, 1));
-      // Every slice 2 part validates in a design for a kind that has its role, in a row and in a column.
+      ok('the note says why for no device, and is quiet with readings',
+        /No device of the chosen types/.test(upl.paletteNote(empty) ?? '') && upl.paletteNote(rich) === undefined
+        && /online icon/.test(upl.paletteNote(bareR) ?? ''));
+      // Every Space, bar, icon and Label validates in a design for a kind that has its role, in a row and in a column.
       const kindFor = { power: 'relay', brightness: 'dimmer', humidity: 'sensor', battery: 'sensor', signal: 'relay', cover: 'cover',
         state: 'relay', online: 'relay', update: 'relay' };
       const bad2 = [];
@@ -3833,11 +3833,11 @@ try {
           if (!v.ok) bad2.push(`${p.id}: ${v.errors[0].message}`);
         }
       }
-      ok('every slice 2 part passes validateDesign in a row and in a column', bad2.length === 0, bad2.join('; '));
+      ok('every Space, bar, icon and Label passes validateDesign in a row and in a column', bad2.length === 0, bad2.join('; '));
       ok('…and every bar / icon role is one the expander binds (a resolved role)', p2.filter(p => p.node.role).every(p =>
         dv.DEVICE_ROLES.includes(p.node.role) || dv.CHANNEL_ROLES.includes(p.node.role)));
       eq('paletteFor never writes its nodes back: a second call is equal and fresh',
-        [JSON.stringify(upl.paletteFor(rich, 2)) === JSON.stringify(p2), upl.paletteFor(rich, 2)[2].node !== p2[2].node], [true, true]);
+        [JSON.stringify(upl.paletteFor(rich)) === JSON.stringify(p2), upl.paletteFor(rich)[2].node !== p2[2].node], [true, true]);
 
       // The placeholder rules: a user Space is a part, the bare spacer a placeholder.
       const space = p2.find(p => p.id === 'space').node;
@@ -3963,15 +3963,12 @@ try {
         ok('…and a fresh one holds only the placeholder, like a fresh Row', bm.holdsOnlyPlaceholder(each.node));
         eq('…the outline calls it "Per channel"', bm.nodeLabel(each.node), 'Per channel');
         eq('…not offered to a fleet with only single-output, no-channel-role devices',
-          [upl.paletteFor(bareR, 2).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }, 2).some(p => p.id === 'each'),
-            upl.paletteFor(empty, 2).some(p => p.id === 'each')], [false, false, false]);
+          [upl.paletteFor(bareR).some(p => p.id === 'each'), upl.paletteFor({ device: ['online', 'battery'], channel: [], maxChannels: 1 }).some(p => p.id === 'each'),
+            upl.paletteFor(empty).some(p => p.id === 'each')], [false, false, false]);
         eq('…offered when a device has more than one channel, or any channel role',
-          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }, 2).some(p => p.id === 'each'),
-            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {}), 2).some(p => p.id === 'each')], [true, true]);
-        ok('…never in slice 1', !upl.paletteFor(rich, 1).some(p => p.id === 'each') && !upl.paletteFor({ ...rich, maxChannels: 4 }, 1).some(p => p.id === 'each'));
+          [upl.paletteFor({ device: ['online'], channel: [], maxChannels: 2 }).some(p => p.id === 'each'),
+            upl.paletteFor(upl.rolesAvailable([dev('Eldhús', pm)], states, {})).some(p => p.id === 'each')], [true, true]);
       }
-      eq('slice 1 is unchanged by slice 2', JSON.stringify([upl.paletteFor(roles, 1), upl.paletteFor(empty, 1), upl.paletteFor(bareR, 1),
-        upl.paletteFor({ device: ['battery', 'online', 'signal', 'humidity', 'update'], channel: ['state', 'brightness', 'cover', 'power'], maxChannels: 2 }, 1)]), s1Before);
     }
 
     eq('newDesignId slugs the name', upl.newDesignId('Loftljós í Eldhúsi', []), 'loftljos_i_eldhusi');
@@ -3980,6 +3977,17 @@ try {
     eq('none becomes none_2', upl.newDesignId('none', []), 'none_2');
     eq('Icelandic letters are spelled out', upl.newDesignId('Þvottahús ÆÐ', []), 'thvottahus_aed');
     eq('nothing usable gives design', [upl.newDesignId('', []), upl.newDesignId('!!!', ['design'])], ['design', 'design_2']);
+    {
+      // With the account unread, the ids it holds are unknown: a new id must not take one.
+      const seq = (...xs) => { let i = 0; return () => xs[i++ % xs.length]; };
+      eq('account unread: the id takes a 4-character random suffix (a-z, 0-9)',
+        upl.newDesignId('Stofa', [], false, seq(0, 0.5, 0.99, 0.1)), 'stofa_as9d');
+      eq('…a random() of 1 or more still picks a character', upl.newDesignId('Stofa', [], false, seq(1, 0, 0, 0)), 'stofa_aaaa');
+      ok('…Math.random by default', /^loftljos_[a-z0-9]{4}$/.test(upl.newDesignId('Loftljós', [], false)));
+      eq('…a clash still takes _2', upl.newDesignId('Stofa', ['stofa_as9d'], false, seq(0, 0.5, 0.99, 0.1)), 'stofa_as9d_2');
+      eq('…none gets its suffix too, so it is never none', upl.newDesignId('none', [], false, seq(0)), 'none_aaaa');
+      eq('account read (the default): no suffix', [upl.newDesignId('Stofa', [], true, seq(0.5)), upl.newDesignId('Stofa', [])], ['stofa', 'stofa']);
+    }
   }
 
   console.log('\ndesigner preview — pickPreviewDevices');
@@ -4531,6 +4539,15 @@ try {
       eq('after the first Save (no longer over the private copy) → the ordinary rule',
         ush.forcedCloseCopy({ ...over, overPrivate: false, design: edited, edited: true, taken: ['ljos'] }, T),
         { id: 'ljos', design: edited, updated: T, publishedAs: 'ljos' });
+      // With the account unread, `taken` may lack ids the account holds: the
+      // fresh id gets New design's random suffix.
+      const unread = ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], accountRead: false, random: () => 0 }, T);
+      eq('…with the account unread, the fresh id gets four random characters (as New design\'s does), the name does not',
+        [unread?.id, unread?.design.name], ['ljos_unsaved_copy_aaaa', 'Ljós (unsaved copy)']);
+      eq('…and with it read (or not said), no suffix',
+        [ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], accountRead: true, random: () => 0 }, T).id,
+          ush.forcedCloseCopy({ ...over, design: edited, edited: true, taken: ['ljos'], random: () => 0 }, T).id],
+        ['ljos_unsaved_copy', 'ljos_unsaved_copy']);
     }
     // Each choice round-trips through setUseOn.
     const on = co.setUseOn(cfg, 'stofa_ljos', ch.views[0].on, true);
@@ -4554,6 +4571,35 @@ try {
       && co.PUBLISH_NOTE === 'A published design is stored when the dashboard is saved.');
     eq('scopeLabel: card and type', [ush.scopeLabel({ kind: 'global' }, cfg, F), ush.scopeLabel({ kind: 'type', profile: 'climate' }, cfg, F)],
       ['the whole card', 'every TRV (type)']);
+  }
+
+  console.log('\nstatesReadyCount — the one readiness count');
+  {
+    // What the card's `_statesReadyCount` computed before it moved, verbatim but
+    // for reading `hass` as an argument: the shared function must agree with it.
+    const before = (hs) => {
+      const reg = hs.entities;
+      if (!reg) return 0;
+      const states = hs.states;
+      let n = 0, classed = 0;
+      for (const id in reg) {
+        const s = states[id];
+        if (!s || !h.DEVICE_DOMAINS.has(id.slice(0, id.indexOf('.')))) continue;
+        n++;
+        if (s.attributes?.device_class) classed++;
+      }
+      return n * 1_000_000 + classed;
+    };
+    const noStates = { ...hass, states: {} };
+    const half = { ...hass, states: Object.fromEntries(Object.entries(hass.states).filter((_, i) => i % 2 === 0)) };
+    const unclassed = { ...hass, states: Object.fromEntries(Object.entries(hass.states).map(([k, v]) => [k, { ...v, attributes: {} }])) };
+    const tracker = { ...hass, entities: { ...hass.entities, 'device_tracker.pixel': ent('phone', 'mobile_app') },
+      states: { ...hass.states, 'device_tracker.pixel': st('home', { device_class: 'gps' }) } };
+    const fixtures = [['the fleet', hass], ['no states yet', noStates], ['half the states', half], ['states without a class', unclassed],
+      ['a device_tracker (not a discovered domain)', tracker], ['no entity registry', { states: hass.states }]];
+    eq('statesReadyCount gives the card\'s old value on every fixture', fixtures.map(([, hs]) => srd.statesReadyCount(hs)), fixtures.map(([, hs]) => before(hs)));
+    eq('…which on the fleet is 28 entities with a state, 19 of them with a class', srd.statesReadyCount(hass), 28_000_019);
+    eq('…and no hass at all is 0', srd.statesReadyCount(undefined), 0);
   }
 
   console.log('\ndesigner shell — work per hass push');
@@ -5097,6 +5143,9 @@ try {
     const vD = D({ type: 'column', children: [{ type: 'row', children: [{ type: 'value', role: 'power' }] }] });
     eq('crumbs: Tile › Row › Power value', bm.crumbsOf(vD, 'root.children.0.children.0').map(x => x.label), ['Tile', 'Row', 'Power value']);
     eq('crumbs of a path that is gone: none', bm.crumbsOf(vD, 'root.children.5'), []);
+    eq('breadcrumb: the selection\'s crumbs; with nothing selected (or a selection that is gone) the one crumb Tile, which stands for the Tile settings',
+      [bm.breadcrumb(vD, 'root.children.0.children.0').map(x => x.label), bm.breadcrumb(vD, undefined), bm.breadcrumb(vD, 'root.children.5'), bm.breadcrumb(undefined, undefined)],
+      [['Tile', 'Row', 'Power value'], [{ path: '', label: 'Tile' }], [{ path: '', label: 'Tile' }], []]);
     eq('outline: every node with its depth and label', bm.outlineOf(base).map(o => [o.path, o.depth, o.label]),
       [['root', 0, 'Tile'], ['root.children.0', 1, 'Name'], ['root.children.1', 1, 'Switch']]);
     eq('labels', [bm.nodeLabel({ type: 'text', text: 'Halló' }), bm.nodeLabel({ type: 'text', source: 'area' }),
@@ -5267,6 +5316,227 @@ try {
     }
   }
 
+  console.log('\ndesigner look — colour, weight and the value icon');
+  {
+    const REASON = 'Use a theme colour or a hex colour such as #38d9c0.';
+    eq('COLOUR_TOKENS: the six theme colours, in this order, with these names', uc.COLOUR_TOKENS.map(t => [t.value, t.label]),
+      [['accent', 'Accent'], ['text', 'Text'], ['muted', 'Muted'], ['surface', 'Surface'], ['warn', 'Warning'], ['ok', 'OK']]);
+    eq('…every one of them is a colour the validator takes', uc.COLOUR_TOKENS.every(t => dv.isDesignColor(t.value)), true);
+    eq('parseColour: empty, or only spaces, is the theme default (undefined)', [uc.parseColour(''), uc.parseColour('   ')],
+      [{ ok: true, value: undefined }, { ok: true, value: undefined }]);
+    eq('…a token name is the token', uc.COLOUR_TOKENS.map(t => uc.parseColour(t.value)), uc.COLOUR_TOKENS.map(t => ({ ok: true, value: t.value })));
+    eq('…a hex, with or without #, lower-cased and written with #',
+      ['#38d9c0', '38D9C0', '#ABC', 'abc', '#38D9C0FF', '#38d9c0 ', ' 38d9c0\t'].map(uc.parseColour),
+      ['#38d9c0', '#38d9c0', '#abc', '#abc', '#38d9c0ff', '#38d9c0', '#38d9c0'].map(value => ({ ok: true, value })));
+    eq('…a half-typed, pasted or named colour is refused with the reason',
+      ['#1', '#12345', 'rgb(1,2,3)', 'red', '#0000', '##38d9c0', '#38d9c0;', '#38d9c0 x', 'var(--sc-accent)', 'url(x)', '#ggg'].map(uc.parseColour),
+      Array(11).fill({ ok: false, reason: REASON }));
+    eq('…whatever it accepts passes the validator', ['#38d9c0', '38D9C0', 'abc', '#00000000', 'muted'].every(s => dv.isDesignColor(uc.parseColour(s).value)), true);
+    eq('colourKind: unset, a token, a hex', [uc.colourKind(undefined), uc.colourKind('accent'), uc.colourKind('#38d9c0')], ['default', 'token', 'custom']);
+    const types = ['text', 'value', 'icon', 'badge', 'bar', 'toggle', 'slider', 'row', 'column', 'grid', 'each', 'spacer'];
+    eq('colourTargets: Colour on text, value, icon, badge, bar, toggle, slider; Background on row, column, grid, each and badge',
+      Object.fromEntries(types.map(type => [type, uc.colourTargets({ type })])), {
+        text: { color: true, background: false }, value: { color: true, background: false }, icon: { color: true, background: false },
+        badge: { color: true, background: true }, bar: { color: true, background: false }, toggle: { color: true, background: false },
+        slider: { color: true, background: false }, row: { color: false, background: true }, column: { color: false, background: true },
+        grid: { color: false, background: true }, each: { color: false, background: true }, spacer: { color: false, background: false } });
+    eq('…and nothing for no node', uc.colourTargets(undefined), { color: false, background: false });
+    eq('TOKEN_PROPERTY names the variables the card draws a token with (render.ts colorValue)',
+      uc.COLOUR_TOKENS.map(t => `var(${uc.TOKEN_PROPERTY[t.value]})`), uc.COLOUR_TOKENS.map(t => drn.colorValue(t.value)));
+    eq('themeColours: each token\'s variable read and trimmed; one the card does not set is left out',
+      uc.themeColours((p) => ({ '--sc-accent': ' #c98a63', '--sc-text-primary': 'rgb(240, 240, 240) ', '--sc-online-color': '' })[p] ?? ''),
+      { accent: '#c98a63', text: 'rgb(240, 240, 240)' });
+    eq('pickerHex: the native picker\'s #rrggbb for a custom colour (alpha dropped, #rgb spelled out), none for a token or unset',
+      [uc.pickerHex('#38d9c0'), uc.pickerHex('#AbC'), uc.pickerHex('#38d9c080'), uc.pickerHex('accent'), uc.pickerHex(undefined)],
+      ['#38d9c0', '#aabbcc', '#38d9c0', undefined, undefined]);
+    // What a swatch may draw: a design opened as it is can hold any string, and a
+    // swatch's colour becomes CSS — `url(…)` there would make the browser fetch it.
+    eq('swatchColour: a hex colour or a theme token is drawn; anything else, as no colour',
+      ['#abc', '#38D9C0', '#38d9c080', 'accent', 'ok'].map(uc.swatchColour)
+        .concat(['url(x)', 'url(/probe)', 'red', 'var(--x)', '#12345', '#38d9c0;background:url(x)', 'rgb(1,2,3)', '', ' #abc', 42, null, undefined, {}].map(uc.swatchColour)),
+      ['#abc', '#38D9C0', '#38d9c080', 'accent', 'ok', ...Array(13).fill(undefined)]);
+    eq('colourRefusal: the reason for a colour the designer cannot draw; nothing for unset, a token or a hex',
+      [uc.colourRefusal('url(/probe)'), uc.colourRefusal('red'), uc.colourRefusal(undefined), uc.colourRefusal('muted'), uc.colourRefusal('#38d9c0')],
+      [REASON, REASON, undefined, undefined, undefined]);
+
+    eq('weightChoices: Normal, Medium, Bold on a text, a value and a Label; none elsewhere',
+      ['text', 'value', 'badge', 'icon', 'row', 'toggle', 'bar'].map(type => bm.weightChoices({ type }).map(c => c.value + ':' + c.label).join()),
+      ['normal:Normal,medium:Medium,bold:Bold', 'normal:Normal,medium:Medium,bold:Bold', 'normal:Normal,medium:Medium,bold:Bold', '', '', '', '']);
+    eq('iconOffered: only a value bound to a role',
+      [bm.iconOffered({ type: 'value', role: 'power' }), bm.iconOffered({ type: 'value', entity: 'sensor.eldhus_afl' }),
+        bm.iconOffered({ type: 'text', role: 'power' }), bm.iconOffered({ type: 'badge', role: 'power' }), bm.iconOffered(undefined)],
+      [true, false, false, false, false]);
+    eq('iconPatch: on sets icon, off clears it; never set where it is not offered',
+      [bm.iconPatch({ type: 'value', role: 'power' }, true), bm.iconPatch({ type: 'value', role: 'power', icon: true }, false),
+        bm.iconPatch({ type: 'value', entity: 'sensor.eldhus_afl' }, true)],
+      [{ icon: true }, { icon: undefined }, { icon: undefined }]);
+
+    const L3 = (root) => ({ name: 'Útlit', applies_to: ['relay', 'dimmer'], root });
+    const slider = { type: 'slider', role: 'brightness', orientation: 'vertical', thickness: 'l', min: 5, style: { grow: 1, size: 's', weight: 'bold' } };
+    const sd = L3({ type: 'column', children: [slider] });
+    const coloured = um.updateNode(sd, 'root.children.0', bm.stylePatch(slider, 'color', uc.parseColour('38D9C0').value));
+    eq('a colour patch keeps every other style key and the YAML-only fields (orientation, thickness)', coloured.ok && coloured.design.root.children[0],
+      { ...slider, style: { grow: 1, size: 's', weight: 'bold', color: '#38d9c0' } });
+    const onlyColour = { type: 'text', text: 'Afl', style: { color: 'accent' } };
+    const cleared = um.updateNode(L3({ type: 'column', children: [onlyColour] }), 'root.children.0', bm.stylePatch(onlyColour, 'color', undefined));
+    eq('clearing the last style key (Theme default) removes style', cleared.ok && cleared.design.root.children[0], { type: 'text', text: 'Afl' });
+    const row = { type: 'row', children: [{ type: 'value', role: 'power' }] };
+    const bg = um.updateNode(L3({ type: 'column', children: [row] }), 'root.children.0', bm.stylePatch(row, 'background', 'surface'));
+    eq('Background on a Row is written to its style', bg.ok && bg.design.root.children[0].style, { background: 'surface' });
+    const iconOn = um.updateNode(L3({ type: 'column', children: [row] }), 'root.children.0.children.0', bm.iconPatch(row.children[0], true));
+    eq('Show icon on a role-bound value validates', iconOn.ok && iconOn.design.root.children[0].children[0], { type: 'value', role: 'power', icon: true });
+
+    // A design with none of the look's keys (colour, background, weight, icon)
+    // gains no key from an edit it did not ask for.
+    const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+    const plainDesign = freeze(L3({ type: 'column', style: { gap: 8 }, children: [
+      { type: 'row', style: { align: 'center' }, children: [{ type: 'text', source: 'name', style: { grow: 1 } }, { type: 'toggle', role: 'state' }] },
+      { type: 'row', children: [{ type: 'value', role: 'power', unit: 'W' }, { type: 'bar', role: 'power', style: { grow: 1 } }, { type: 'badge', text: 'Afl' }] }] }));
+    const json2 = JSON.stringify(plainDesign);
+    const at = (d, path) => um.nodeAt(d, path);
+    const step = (d, path, patch) => { const r = um.updateNode(d, path, patch); return r.ok ? r.design : (() => { throw new Error(r.reason); })(); };
+    let e = plainDesign;
+    e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', 'accent'));
+    e = step(e, 'root.children.1.children.0', bm.stylePatch(at(e, 'root.children.1.children.0'), 'color', undefined));
+    e = step(e, 'root.children.1', bm.stylePatch(at(e, 'root.children.1'), 'background', '#123456'));
+    e = step(e, 'root.children.1', bm.stylePatch(at(e, 'root.children.1'), 'background', undefined));
+    e = step(e, 'root.children.0.children.0', bm.stylePatch(at(e, 'root.children.0.children.0'), 'weight', 'bold'));
+    e = step(e, 'root.children.0.children.0', bm.stylePatch(at(e, 'root.children.0.children.0'), 'weight', undefined));
+    e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), true));
+    e = step(e, 'root.children.1.children.0', bm.iconPatch(at(e, 'root.children.1.children.0'), false));
+    eq('a design with none of the look\'s keys, given a colour, a background, a weight and an icon and each taken away again, is the design it was',
+      JSON.stringify(e), json2);
+    const sized = step(plainDesign, 'root.children.1.children.2', bm.stylePatch(at(plainDesign, 'root.children.1.children.2'), 'size', 'l'));
+    const diff = (a, b, p = '') => a && typeof a === 'object'
+      ? [...new Set([...Object.keys(a), ...Object.keys(b ?? {})])].flatMap(k => diff(a[k], b?.[k], `${p}.${k}`))
+      : (JSON.stringify(a) === JSON.stringify(b) ? [] : [p]);
+    eq('…and an unrelated edit (a Label\'s Size) adds only the key it set', diff(sized, plainDesign), ['.root.children.1.children.2.style.size']);
+  }
+
+  console.log('\ndesigner look — the tile\'s own settings, a toggle\'s shape, a slider\'s thickness');
+  {
+    const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
+    const diff = (a, b, p = '') => a && typeof a === 'object'
+      ? [...new Set([...Object.keys(a), ...Object.keys(b ?? {})])].flatMap(k => diff(a[k], b?.[k], `${p}.${k}`))
+      : (JSON.stringify(a) === JSON.stringify(b) ? [] : [p]);
+    const base = freeze({ name: 'Flís', applies_to: ['relay'], root: { type: 'column', children: [
+      { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }] }] } });
+
+    const set1 = um.updateTile(base, { background: 'surface', radius: 12 });
+    eq('updateTile: sets the tile block on a design that had none', set1.ok && set1.design.tile, { background: 'surface', radius: 12 });
+    ok('…without writing the design it was given', !('tile' in base));
+    ok('…and keeps the root\'s identity (only the tile block is new)', set1.ok && set1.design.root === base.root);
+    const set2 = set1.ok && um.updateTile(set1.design, { span: 2, radius: undefined });
+    eq('…merges a patch over what is there; a key set to undefined is removed', set2.ok && set2.design.tile, { background: 'surface', span: 2 });
+    const set3 = set2.ok && um.updateTile(set2.design, { background: undefined, span: undefined });
+    eq('…and the tile block goes when its last key does', set3.ok && 'tile' in set3.design, false);
+    eq('…a design with no tile given an empty patch stays without one', um.updateTile(base, {}).design, base);
+    const bad = um.updateTile(set1.design, { radius: 99 });
+    eq('…a value the validator refuses is refused with its reason, and no design', [bad.ok, typeof bad.reason, 'design' in bad], [false, 'string', false]);
+    eq('…span 5, and a fraction, are refused too', [um.updateTile(base, { span: 5 }).ok, um.updateTile(base, { span: 1.5 }).ok, um.updateTile(base, { background: 'red' }).ok],
+      [false, false, false]);
+    eq('…and the design it was given is unchanged', set1.design.tile, { background: 'surface', radius: 12 });
+    eq('…an unknown key is the validator\'s refusal', um.updateTile(base, { shadow: 3 }).ok, false);
+
+    eq('tileNumberPatch: a number in range is written', ['radius', 'padding', 'min_height', 'span'].map(k => bm.tileNumberPatch(k, '2')),
+      [{ radius: 2 }, { padding: 2 }, { min_height: 2 }, { span: 2 }]);
+    eq('…empty, spaces or unreadable clears it', [bm.tileNumberPatch('radius', ''), bm.tileNumberPatch('padding', '  '), bm.tileNumberPatch('span', 'x')],
+      [{ radius: undefined }, { padding: undefined }, { span: undefined }]);
+    eq('…out of range clamps: radius and padding 0–32, minimum height 0–400, width 1–4',
+      [bm.tileNumberPatch('radius', '40'), bm.tileNumberPatch('radius', '-3'), bm.tileNumberPatch('padding', '33'), bm.tileNumberPatch('min_height', '401'),
+        bm.tileNumberPatch('min_height', '-1'), bm.tileNumberPatch('span', '9'), bm.tileNumberPatch('span', '0')],
+      [{ radius: 32 }, { radius: 0 }, { padding: 32 }, { min_height: 400 }, { min_height: 0 }, { span: 4 }, { span: 1 }]);
+    eq('…a fraction rounds (the Columns rule), edges included', [bm.tileNumberPatch('radius', '7.6'), bm.tileNumberPatch('span', '2.4'),
+      bm.tileNumberPatch('span', '3.5'), bm.tileNumberPatch('min_height', '399.7'), bm.tileNumberPatch('padding', '0.4')],
+      [{ radius: 8 }, { span: 2 }, { span: 4 }, { min_height: 400 }, { padding: 0 }]);
+    ok('…whatever it writes, the validator takes', ['radius', 'padding', 'min_height', 'span'].every(k => ['-9', '0', '1.5', '17', '999', ''].every(raw =>
+      um.updateTile(base, bm.tileNumberPatch(k, raw)).ok)));
+
+    eq('spanNote: says so when the room has fewer columns than the width asks for',
+      [bm.spanNote(4, 3), bm.spanNote(3, 2), bm.spanNote(2, 1)],
+      ['This room has 3 columns, so the tile is 3 wide here.', 'This room has 2 columns, so the tile is 2 wide here.',
+        'This room has 1 column, so the tile is 1 wide here.']);
+    eq('…and nothing when it fits, or no width is set', [bm.spanNote(3, 3), bm.spanNote(2, 4), bm.spanNote(undefined, 3), bm.spanNote(1, 1)],
+      [undefined, undefined, undefined, undefined]);
+    eq('spanColumns: the room\'s own columns, else the card\'s, else 3 (the card\'s default); No room is "No Area"',
+      [bm.spanColumns({ columns: 4, area_styles: { Stofa: { columns: 2 } } }, 'Stofa'), bm.spanColumns({ columns: 4 }, 'Eldhús'), bm.spanColumns({}, 'Eldhús'),
+        bm.spanColumns({ columns: 4, area_styles: { 'No Area': { columns: 1 } } }, ''), bm.spanColumns(undefined, undefined)],
+      [2, 4, 3, 1, 3]);
+
+    eq('spanBenchNote: a width of 2 or more says how wide the tile is on the dashboard (after the room\'s clamp)',
+      [bm.spanBenchNote(2, 3), bm.spanBenchNote(4, 3), bm.spanBenchNote(3, 4), bm.spanBenchNote(4, 2)],
+      ['On the dashboard this tile is 2 columns wide. See Preview.', 'On the dashboard this tile is 3 columns wide. See Preview.',
+        'On the dashboard this tile is 3 columns wide. See Preview.', 'On the dashboard this tile is 2 columns wide. See Preview.']);
+    eq('…and nothing with no width, a width of 1, or a room of one column', [bm.spanBenchNote(undefined, 3), bm.spanBenchNote(1, 3), bm.spanBenchNote(3, 1)],
+      [undefined, undefined, undefined]);
+    const pcfg = (tile) => bm.previewConfig({ type: 'custom:ha-device-dashboard', columns: 4, device_styles: { pm1: { color: '#123456', design: 'x' } } },
+      ['pm1', 'pm3', 'una'], { ...base, ...(tile ? { tile } : {}) });
+    const p0 = pcfg(undefined), p1 = pcfg({ span: 1 }), p2 = pcfg({ span: 2, radius: 8 }), p4 = pcfg({ span: 4 });
+    eq('previewConfig columns: 1 with no width and with width 1, 2 with width 2 and with 4 (the card shows 3–4 as 2 at that width)',
+      [p0.columns, p1.columns, p2.columns, p4.columns], [1, 1, 2, 2]);
+    eq('…below 2 the draft is the card rung\'s only design, as before', [p0.design, Object.keys(p0.designs), p1.design, Object.keys(p1.designs)],
+      ['__draft', ['__draft'], '__draft', ['__draft']]);
+    eq('…at 2 the first device draws the draft and the others draw it without its span (the wide tile among normal ones)',
+      [p2.design, p2.device_styles.pm1, p2.designs.__draft.tile, p2.designs.__draft_one.tile, 'tile' in p4.designs.__draft_one],
+      ['__draft_one', { color: '#123456', design: '__draft' }, { span: 2, radius: 8 }, { radius: 8 }, false]);
+    eq('…and the draft itself is not written', [JSON.stringify(p2.designs.__draft.root) === JSON.stringify(base.root), p2.designs.__draft_one.root === base.root], [true, true]);
+    const CAPTION = 'The first tile shows the width. The others are one column wide for comparison.';
+    const withSpan = (span) => ({ ...base, ...(span === undefined ? {} : { tile: { span } }) });
+    eq('previewSpanNote: the preview\'s caption with a width of 2 or more, nothing below',
+      [undefined, 1, 2, 4].map(s => bm.previewSpanNote(withSpan(s))).concat(bm.previewSpanNote(undefined)),
+      [undefined, undefined, CAPTION, CAPTION, undefined]);
+    eq('…shown exactly when previewConfig draws two columns (previewWide, one rule for both)',
+      [undefined, 1, 2, 3, 4].map(s => [bm.previewWide(withSpan(s)), bm.previewSpanNote(withSpan(s)) !== undefined,
+        bm.previewConfig({}, ['pm1', 'pm3'], withSpan(s)).columns === 2]),
+      [[false, false, false], [false, false, false], [true, true, true], [true, true, true], [true, true, true]]);
+    const shapes = (n) => bm.shapeChoices(n).map(c => [c.value, c.label]);
+    const ALL_SHAPES = [['switch', 'Switch'], ['button', 'Round button'], ['pill', 'Pill']];
+    eq('shapeChoices: Switch, Round button, Pill for an on/off toggle (shaped or not) and with no node',
+      [shapes({ type: 'toggle', role: 'state' }), shapes({ type: 'toggle', role: 'state', shape: 'pill' }), shapes({ type: 'toggle', entity: 'switch.eldhus' }), shapes(undefined)],
+      [ALL_SHAPES, ALL_SHAPES, ALL_SHAPES, ALL_SHAPES]);
+    eq('…an input (press) toggle has no Pill — a press button would always read "Off" — unless it already is one, so the choice shows what is set',
+      [shapes({ type: 'toggle', role: 'input' }), shapes({ type: 'toggle', role: 'input', shape: 'button' }), shapes({ type: 'toggle', role: 'input', shape: 'pill' })],
+      [ALL_SHAPES.slice(0, 2), ALL_SHAPES.slice(0, 2), ALL_SHAPES]);
+    eq('shapePatch: Switch is the default and clears the key; the others set it',
+      ['switch', 'button', 'pill', ''].map(bm.shapePatch), [{ shape: undefined }, { shape: 'button' }, { shape: 'pill' }, { shape: undefined }]);
+    eq('thicknessChoices: Thin, Medium, Thick (Default, which clears, is the select\'s own first option)',
+      bm.thicknessChoices.map(c => [c.value, c.label]), [['s', 'Thin'], ['m', 'Medium'], ['l', 'Thick']]);
+    const tog = um.updateNode(base, 'root.children.0.children.1', bm.shapePatch('pill'));
+    eq('a Pill toggle validates', tog.ok && tog.design.root.children[0].children[1], { type: 'toggle', role: 'state', shape: 'pill' });
+    const back = tog.ok && um.updateNode(tog.design, 'root.children.0.children.1', bm.shapePatch('switch'));
+    eq('…and Switch takes the key away again: the design it was', back.ok && JSON.stringify(back.design), JSON.stringify(base));
+    const sl = freeze({ name: 'Dimmir', applies_to: ['dimmer'], root: { type: 'column', children: [{ type: 'slider', role: 'brightness', orientation: 'vertical', min: 5 }] } });
+    const thick = um.updateNode(sl, 'root.children.0', { thickness: 'l' });
+    eq('a Thick slider validates and keeps the YAML-only orientation and its min', thick.ok && thick.design.root.children[0],
+      { type: 'slider', role: 'brightness', orientation: 'vertical', min: 5, thickness: 'l' });
+    const thin = thick.ok && um.updateNode(thick.design, 'root.children.0', { thickness: undefined });
+    eq('…Default takes it away again', thin.ok && JSON.stringify(thin.design), JSON.stringify(sl));
+
+    eq('colourTargets: the tile\'s own column has no Background in the designer (the tile\'s Background is the one); nested containers keep theirs',
+      [uc.colourTargets({ type: 'column' }, 'root'), uc.colourTargets({ type: 'row' }, 'root'), uc.colourTargets({ type: 'column' }, 'root.children.0'),
+        uc.colourTargets({ type: 'column' })],
+      [{ color: false, background: false }, { color: false, background: false }, { color: false, background: true }, { color: false, background: true }]);
+    eq('…but a tile\'s own column that already has a background (from YAML) has Background, so it can be changed or cleared; other style keys do not count',
+      [uc.colourTargets({ type: 'column', style: { background: 'surface', gap: 4 } }, 'root'), uc.colourTargets({ type: 'column', style: { gap: 4 } }, 'root'),
+        uc.colourTargets({ type: 'row', style: { background: '#123456' } }, 'root'), uc.colourTargets({ type: 'column', style: {} }, 'root')],
+      [{ color: false, background: true }, { color: false, background: false }, { color: false, background: true }, { color: false, background: false }]);
+
+    // A YAML design with a tile block and a root background keeps every key an
+    // edit did not name.
+    const yaml = freeze({ name: 'Úr YAML', applies_to: ['relay'], tile: { background: '#123456', accent: 'ok', radius: 8, padding: 6, min_height: 90, span: 2 },
+      states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }],
+      root: { type: 'column', style: { background: 'surface', gap: 4 }, children: [
+        { type: 'row', children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state', shape: 'button' }] }] } });
+    const r1 = um.updateTile(yaml, bm.tileNumberPatch('radius', '12'));
+    eq('a YAML design\'s tile: one Corner radius edit changes only tile.radius', r1.ok && diff(r1.design, yaml), ['.tile.radius']);
+    const r2 = um.updateTile(yaml, { accent: undefined });
+    eq('…Accent back to the theme removes only tile.accent', r2.ok && diff(r2.design, yaml), ['.tile.accent']);
+    const r3 = um.updateNode(yaml, 'root.children.0.children.0', bm.stylePatch(yaml.root.children[0].children[0], 'weight', 'bold'));
+    eq('…a part\'s edit leaves the tile, the states and the root\'s background alone', r3.ok && diff(r3.design, yaml), ['.root.children.0.children.0.style.weight']);
+    const r4 = um.updateNode(yaml, 'root', bm.stylePatch(yaml.root, 'gap', 8));
+    eq('…and a Gap edit on the tile\'s own column keeps its YAML background', r4.ok && r4.design.root.style, { background: 'surface', gap: 8 });
+  }
+
   console.log('\nphone-tabs — the designer below 700 px: which panel shows');
   {
     eq('four tabs, in this order, with these names', pt.DZ_TABS.map(t => [t.id, t.label]),
@@ -5321,6 +5591,32 @@ try {
       [pt.pressBlocksScroll({ pointerType: 'pen', narrow: true, state: 'wait' }), pt.pressBlocksScroll({ pointerType: 'touch', narrow: false, state: 'wait' })], [true, true]);
     eq('pressRelease: lifted while waiting it is a tap (the part is added), while held nothing, after a drag a drop',
       ['wait', 'held', 'drag', 'scroll'].map(pt.pressRelease), ['add', 'nothing', 'drop', 'nothing']);
+    {
+      // pressAfterMove: one pointer move, as the workbench feeds them in.
+      const walk = (moves, o = {}) => {
+        let s = { far: 0, held: false, state: 'wait' };
+        for (const [elapsed, distance] of moves) {
+          const n = pt.pressAfterMove({ pointerType: 'touch', narrow: true, held: s.held, far: s.far, elapsed, distance, ...o });
+          s = n;
+        }
+        return s;
+      };
+      eq('pressAfterMove: a finger that wanders more than 8 px and comes back is still a scroll, and its release adds nothing',
+        [walk([[40, 3], [80, 12], [120, 5], [160, 0]]).state, pt.pressRelease(walk([[40, 3], [80, 12], [120, 5], [160, 0]]).state),
+          walk([[40, 3], [80, 12], [120, 5]]).far], ['scroll', 'nothing', 12]);
+      eq('…a wobble within 8 px is still a tap', [walk([[40, 3], [80, 8], [120, 2]]).state, pt.pressRelease(walk([[40, 3], [80, 8]]).state)], ['wait', 'add']);
+      eq('…a hold whose timer has not fired yet is a hold: the first move after 350 ms drags, it does not scroll',
+        [walk([[100, 2], [500, 20]]), walk([[500, 40]])], [{ state: 'drag', far: 20, held: true }, { state: 'drag', far: 40, held: true }]);
+      eq('…while a swipe before 350 ms scrolls, and stays a scroll once 350 ms are past',
+        [walk([[100, 20]]).state, walk([[100, 20], [600, 21]]).state, walk([[100, 20], [600, 21]]).held], ['scroll', 'scroll', false]);
+      eq('…a held press that has not moved 4 px is held, then drags',
+        [walk([[500, 3]]).state, walk([[500, 3], [520, 4]]).state], ['held', 'drag']);
+      eq('paletteClickAdds: a pointer click adds unless its press suppressed it; a keyboard click (detail 0) always adds',
+        [pt.paletteClickAdds(false, 1), pt.paletteClickAdds(true, 1), pt.paletteClickAdds(true, 2), pt.paletteClickAdds(true, 0), pt.paletteClickAdds(false, 0)],
+        [true, false, false, true, true]);
+      eq('…a mouse never holds and drags after 4 px', [walk([[500, 3]], { pointerType: 'mouse' }), walk([[500, 3], [510, 4]], { pointerType: 'mouse' }).state],
+        [{ state: 'wait', far: 3, held: false }, 'drag']);
+    }
     eq('Live controls may stay on only while the preview shows',
       [pt.liveAllowed('preview', true), pt.liveAllowed('parts', true), pt.liveAllowed('parts', false)], [true, false, true]);
   }
