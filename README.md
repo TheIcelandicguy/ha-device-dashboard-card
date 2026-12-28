@@ -1010,13 +1010,16 @@ also has a **Design** picker (Design tab → Tile, at any scope) once the card h
 least one design: it lists them, shows what the chosen one applies to and lists its
 errors.
 
-Two examples to copy, each a complete snippet with the `design:` line to go with it:
+Three examples to copy, each a complete snippet with the `design:` line to go with it:
 
 - [`docs/examples/design-light.yaml`](docs/examples/design-light.yaml) — a dimmer or
   RGB light: icon, name, brightness as a big number and a vertical brightness slider
 - [`docs/examples/design-power-monitor.yaml`](docs/examples/design-power-monitor.yaml) —
   a relay or plug: name, then one row per channel with a switch, its power and a
   power bar
+- [`docs/examples/design-wide-tile.yaml`](docs/examples/design-wide-tile.yaml) — a
+  relay or plug two grid cells wide, with its own background, accent, corners and
+  height (the `tile` block)
 
 ### `designs` and `design`
 
@@ -1073,11 +1076,11 @@ normally. An id listed at two layers is tried once, at the more specific one.
 | `each` | Its children, repeated once per channel (`of: channels`) |
 | `text` | A `source` — `name`, `area` or `model` — or your own `text` |
 | `icon` | An icon that follows the role (on/off), or a generic one for a fixed `entity` |
-| `value` | A reading as text, with an optional `unit` |
+| `value` | A reading as text, with an optional `unit`; `icon: true` draws the role's icon before it (a `role` only — a fixed `entity` has no role icon) |
 | `bar` | A reading as a bar, between `min` (default 0) and `max` (default 100); `orientation: vertical` stands it up |
-| `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline) |
-| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve` |
-| `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up |
+| `badge` | A pill with your `text`, or the role's reading (`online` gives Online / Offline); in a `grid` it keeps its text's width rather than filling the cell |
+| `toggle` | A switch bound to the `state` role (turns it on/off) or `input` (presses the input, as tapping it on the input tile does); or a fixed `entity` of a domain it can switch — `light`, `switch`, `fan`, `input_boolean`, `valve`. `shape` sets its look: `switch` (the default), `button` (a round power button, filled when on) or `pill` (the On / Off word, in the dashboard's language). An `input` toggle with a shape is a momentary button and never shows as on. `size` scales every shape |
+| `slider` | A slider bound to `brightness`, `cover` or `climate` (a role only, never a fixed `entity`); `min` / `max` set its range and `orientation: vertical` stands it up; `thickness: s`, `m` or `l` draws its own track, 4, 8 or 14 px thick, with a thumb to match, in the slider's colour (without it the browser's own slider) |
 | `spacer` | Flexible empty space |
 
 Without `min` / `max`, a `brightness` or `cover` slider runs 0–100 in steps of 1,
@@ -1091,7 +1094,8 @@ Online / Offline, Up to date — are in the dashboard's language.
 A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A
 fixed entity is drawn even when it is missing (as `—`); a role the device does not
 have drops the node instead. Every key must be one the format has: a misspelt key
-(`orientaton`) is an error that names it, on a node, a state or the design itself.
+(`orientaton`) is an error that names it, on a node, a state, the `tile` block or
+the design itself.
 
 ### Roles
 
@@ -1160,16 +1164,50 @@ A node and a state may carry these and nothing else:
 
 | Key | Values |
 |---|---|
-| `color`, `background` | A token: `accent`, `text`, `muted`, `surface`, `warn`, `ok` |
+| `color`, `background` | A token — `accent`, `text`, `muted`, `surface`, `warn`, `ok` — or a hex colour: `#rgb`, `#rrggbb` or `#rrggbbaa` |
 | `gap`, `padding` | 0–32 (px) |
 | `align`, `justify` | `align`: `start`, `center`, `end`, `stretch`; `justify`: `start`, `center`, `end`, `between` |
 | `size` | `xs`, `s`, `m`, `l`, `xl` |
+| `weight` | `normal`, `medium`, `bold` (400, 500, 700) |
 | `grow` | 0–4: how much of the spare room the node takes |
 
-Colours are tokens, never hex codes, so a design follows the theme: `accent` is the
+A token follows the theme: `accent` is the
 theme accent, `text` and `muted` are the primary and secondary text, `surface` is the
 fill sensor chips use, `warn` is the alert colour the offline dot uses and `ok` is
-the online colour.
+the online colour. A hex colour (`"#38d9c0"`, `"#abc"`, `"#38d9c080"` with alpha —
+quote it, or YAML reads `#` as a comment) stays that colour whatever the theme. Nothing
+else is a colour: no names (`red`), no `rgb(…)`, no spaces. A colour cannot hide what
+the card draws on every tile: the focus ring and the offline dimming stay.
+
+### The tile: `tile`
+
+A design's optional `tile` block sets the look of the tile itself, for the tiles
+that draw this design and no others — the design wins over the theme there:
+
+```yaml
+designs:
+  wide_relay:
+    tile:
+      background: "#1b2a3a"   # the tile's background
+      accent: "#e0a030"       # its accent: a toggle, bar or slider inside follows it
+      radius: 18              # corner radius, 0–32 (px)
+      padding: 16             # inner padding, 0–32 (px)
+      min_height: 120         # minimum height, 0–400 (px)
+      span: 2                 # grid cells wide, 1–4
+    root: …
+```
+
+`background` and `accent` take the same colours as Style below. A 6-digit hex
+accent also sets the tile's glow. A `device_styles` `color` still draws its border
+over the design's look.
+
+`span` only asks for more cells. It is never more than the room's `columns`, so a
+3-column room never gets span 4. It is at most 2 on a card 600 px wide or less and
+1 at 380 px or less. The Favourites strip ignores it. A wide tile that does not fit
+the cells left in a row starts the next row, and the tiles keep their order, so a
+row can end with a gap. The `tile` block cannot set the grid's tile size, columns
+or gap, the theme or anything in the room, and a tile whose design is skipped or
+does not fit draws none of it.
 
 ### Limits, and when a design does not apply
 
@@ -1192,9 +1230,9 @@ A design may be 12 levels deep and 200 nodes in all.
   design that does not fit. The Conflicts panel says so; the picker flags it too
   when the layer names that one id, but not when the id sits inside a list.
 
-A design fills the **inside** of the tile. The tile itself — its size, theme and
-accent, tapping it to open the device, long-press, and the dimmed look of an offline
-device — stays the card's.
+A design fills the **inside** of the tile, plus what its `tile` block sets. The
+rest of the tile — its size, tapping it to open the device, long-press, the focus
+ring and the dimmed look of an offline device — stays the card's.
 
 ---
 

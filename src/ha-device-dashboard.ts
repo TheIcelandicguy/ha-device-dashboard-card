@@ -54,6 +54,7 @@ import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
 import { expandDesign, shouldFallBack, excludedByAppliesTo } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
+import { tileLook } from './designer/tile-look';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
@@ -3548,7 +3549,18 @@ export class HADeviceDashboard extends LitElement {
           entityName: (id) => entityLabel(states[id]?.attributes?.friendly_name, device.name, id),
         });
         if (shouldFallBack(compiled, expanded, cin.profile)) continue;
-        return this._tileShell(device, areaKey, cls, tileStyleObj,
+        // The design's `tile` block, on this path only: a skipped design or the
+        // normal tile never sees it. A copy, merged after the theme, so the design
+        // wins for its own tile and `tileStyleObj` stays the normal tile's.
+        const tile = compiled.design?.tile;
+        let shellCls = cls;
+        let shellStyle = tileStyleObj;
+        if (tile) {
+          const look = tileLook(tile, tile.span === undefined ? 1 : this._spanColumns(device, areaKey));
+          shellStyle = { ...tileStyleObj, ...look.style };
+          if (look.span > 1) shellCls = `${cls} tile-span-${look.span}`;
+        }
+        return this._tileShell(device, areaKey, shellCls, shellStyle,
           renderDesign(expanded, this._designActions, device.device_id), SHELL_TIGHT);
       }
       return null;
@@ -3559,6 +3571,17 @@ export class HADeviceDashboard extends LitElement {
       }
       return null;
     }
+  }
+
+  /** How many columns the grid a designed tile sits in has, for its `span`: the
+   *  Container cascade's count, read as `_renderAreaSection` (rooms shown) and
+   *  `render()` (rooms off: view → card) read it for `--cols`. 1 in the
+   *  Favourites strip (`areaKey` set), whose tiles sit in wrappers and do not span. */
+  private _spanColumns(device: HADevice, areaKey: string | undefined): number {
+    if (areaKey) return 1;
+    const view = this._getActiveView() ?? undefined;
+    const rooms = view ? view.show_rooms !== false : this._config.show_rooms !== false;
+    return cascade.columnsFor(this._config, view, rooms ? this._areaStyleFor(device) : undefined);
   }
 
   /** Where every drawn design node is on screen, for the designer's hit-testing:

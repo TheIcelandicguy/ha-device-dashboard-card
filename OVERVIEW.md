@@ -530,6 +530,10 @@ src/
                         no design string reaches CSS or HTML unescaped. Each
                         node's element gets `data-p` (its path), the wrapper
                         `data-d` (the device id).
+  designer/tile-look.ts tileLook() — a design's `tile` block as the tile's inline
+                        style (background, accent, radius, padding, min-height;
+                        colours through colorValue, numbers clamped again) and
+                        its span, capped by the grid's columns. Pure.
   styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
                         palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
@@ -958,7 +962,8 @@ draws it, in `src/designer/`:
    device the design does not fit back to its normal tile.
 4. **Render** — `renderDesign` is the only Lit code. It reads no entity state;
    a design supplies strings and numbers, never CSS — sizes and alignment go
-   through fixed class tables, colours through a fixed token → `--sc-*` table,
+   through fixed class tables, colours through a fixed token → `--sc-*` table
+   (a custom `#hex` colour only after `HEX_COLOR` passes it again, in `colorValue`),
    and numbers are clamped again where their units are added. Every node's
    element carries `data-p` — the source node's path in the design (`root`,
    `root.children.1.children.0`; every repeat of an `each` shares it) — and the

@@ -4,6 +4,7 @@
  *
  * A design supplies strings and numbers, never CSS. Sizes and alignment map through
  * fixed tables to `dz-` classes, tokens through a fixed table to `var(--…)` names,
+ * a custom colour only after `HEX_COLOR` passes it again here (`colorValue`),
  * and the numbers (gap, padding, grow, columns) are clamped again here and given
  * their units here. Design text only ever reaches the DOM through Lit's escaping.
  *
@@ -14,9 +15,9 @@
  */
 import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
-import type { ChannelRole, DesignStyle, DesignToken } from '../types';
+import type { ChannelRole, DesignColor, DesignStyle, DesignToken } from '../types';
 import type { DrawNode, Expanded } from './expand';
-import type { DesignError } from './validate';
+import { HEX_COLOR, type DesignError } from './validate';
 
 export interface DesignActions {
   toggle(entityId: string): void;
@@ -30,6 +31,20 @@ const TOKEN_VAR: Record<DesignToken, string> = {
   accent: 'var(--sc-accent)', text: 'var(--sc-text-primary)', muted: 'var(--sc-text-muted)',
   surface: 'var(--sc-sensor-bg)', warn: 'var(--sc-offline-dot)', ok: 'var(--sc-online-color)',
 };
+/** An own key of a fixed table, never one inherited from Object.prototype. */
+const has = (o: object, k: unknown): boolean => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
+/** The CSS a design colour becomes: a token's palette variable, or a hex colour
+ *  that passes `HEX_COLOR` again, lower-cased. Anything else is undefined, so it
+ *  is never written: a design that skipped the validator still cannot reach CSS. */
+export function colorValue(c: DesignColor | undefined): string | undefined {
+  if (has(TOKEN_VAR, c)) return TOKEN_VAR[c as DesignToken];
+  return typeof c === 'string' && HEX_COLOR.test(c) ? c.toLowerCase() : undefined;
+}
+export const WEIGHT_CLASS = { normal: 'dz-w-normal', medium: 'dz-w-medium', bold: 'dz-w-bold' } as const;
+/** A toggle's shape; `switch` is today's toggle and adds nothing. */
+export const SHAPE_CLASS = { switch: '', button: 'dz-t-button', pill: 'dz-t-pill' } as const;
+/** A slider's track; absent is the browser's own slider. */
+export const THICK_CLASS = { s: 'dz-th-s', m: 'dz-th-m', l: 'dz-th-l' } as const;
 const SIZE_CLASS = { xs: 'dz-xs', s: 'dz-s', m: 'dz-m', l: 'dz-l', xl: 'dz-xl' } as const;
 const ALIGN_CLASS = { start: 'dz-a-start', center: 'dz-a-center', end: 'dz-a-end', stretch: 'dz-a-stretch' } as const;
 const JUSTIFY_CLASS = { start: 'dz-j-start', center: 'dz-j-center', end: 'dz-j-end', between: 'dz-j-between' } as const;
@@ -54,21 +69,24 @@ export function barFraction(value: number | undefined, min = 0, max = 100): numb
   return Math.min(1, Math.max(0, (value - min) / (max - min)));
 }
 
-/** Layout and colour from a node's style, as numbers with units added here. */
-function boxStyle(s: DesignStyle, n: DrawNode) {
-  const m: Record<string, string> = {};
+/** Layout and colour from a node's style, as numbers with units added here.
+ *  `m` starts with what the renderer itself computed (a slider's fill). */
+function boxStyle(s: DesignStyle, n: DrawNode, m: Record<string, string> = {}) {
   if (s.gap !== undefined) m.gap = `${clamp(s.gap, 0, 32, 0)}px`;
   if (s.padding !== undefined) m.padding = `${clamp(s.padding, 0, 32, 0)}px`;
   if (s.grow !== undefined) m['flex-grow'] = String(clamp(s.grow, 0, 4, 0));
-  if (s.color && TOKEN_VAR[s.color]) m.color = TOKEN_VAR[s.color];
-  if (s.background && TOKEN_VAR[s.background]) m.background = TOKEN_VAR[s.background];
+  const color = colorValue(s.color);
+  if (color) m.color = color;
+  const background = colorValue(s.background);
+  if (background) m.background = background;
   if (n.type === 'grid') m['grid-template-columns'] = `repeat(${Math.round(clamp(n.columns, 1, 6, 1))}, minmax(0, 1fr))`;
   return styleMap(m);
 }
 
-/** The size / align / justify classes a style maps to, through the fixed tables. */
+/** The size / weight / align / justify classes a style maps to, through the fixed tables. */
 function styleClasses(s: DesignStyle, out: string[]): string[] {
   if (s.size && SIZE_CLASS[s.size]) out.push(SIZE_CLASS[s.size]);
+  if (has(WEIGHT_CLASS, s.weight)) out.push(WEIGHT_CLASS[s.weight!]);
   if (s.align && ALIGN_CLASS[s.align]) out.push(ALIGN_CLASS[s.align]);
   if (s.justify && JUSTIFY_CLASS[s.justify]) out.push(JUSTIFY_CLASS[s.justify]);
   return out;
@@ -108,16 +126,25 @@ export function sliderRange(n: Pick<DrawNode, 'role' | 'min' | 'max' | 'reading'
   return { lo, hi, step };
 }
 
+/** A toggle. A `button` shape is the same element with one more class (its glyph is
+ *  CSS); a `pill` has its own template, since it holds a word, so a toggle without a
+ *  shape keeps its markup exactly. A shaped `input` toggle is momentary: never on. */
 function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
-  const on = n.reading?.on === true;
+  const shape = has(SHAPE_CLASS, n.shape) ? SHAPE_CLASS[n.shape as keyof typeof SHAPE_CLASS] : '';
+  const on = n.reading?.on === true && !(shape && n.role === 'input');
   const off = !n.reading?.available || !n.entityId;
   const id = n.entityId ?? '';
   const label = n.label ?? n.role ?? 'toggle';
   const click = n.role === 'input' ? () => a.press(id) : () => a.toggle(id);
+  const cls = classes(n, 'dz-toggle' + (shape ? ' ' + shape : '') + (on ? ' dz-on' : ''));
+  if (shape === SHAPE_CLASS.pill) {
+    return control(n, html`<button class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} role="switch"
+      aria-checked=${on ? 'true' : 'false'} aria-label=${label} ?disabled=${off} @click=${off ? nothing : click}>${n.text}</button>`);
+  }
   return control(n, off
-    ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
+    ? html`<button class="${cls}" style=${boxStyle(n.style, n)} data-p=${n.path}
         role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} disabled></button>`
-    : html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
+    : html`<button class="${cls}" style=${boxStyle(n.style, n)} data-p=${n.path}
         role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} @click=${click}></button>`);
 }
 
@@ -127,23 +154,44 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   const val = clamp(n.reading?.value, lo, hi, lo);
   const id = n.entityId ?? '';
   const known = role === 'brightness' || role === 'cover' || role === 'climate';
-  const cls = classes(n, 'dz-slider' + (n.orientation === 'vertical' ? ' dz-vert' : ''));
+  // A thickness draws its own track, filled to `--dz-f` (computed here, and kept up
+  // with a drag); without one the browser's slider is left exactly as it was.
+  const thick = has(THICK_CLASS, n.thickness) ? THICK_CLASS[n.thickness as keyof typeof THICK_CLASS] : '';
+  const cls = classes(n, 'dz-slider' + (n.orientation === 'vertical' ? ' dz-vert' : '') + (thick ? ' dz-th ' + thick : ''));
   const label = n.label ?? role ?? 'slider';
   const off = !n.reading?.available || !n.entityId || !known;
+  const pct = (v: number) => `${Math.round(((v - lo) / (hi - lo)) * 1000) / 10}%`;
+  const style = boxStyle(n.style, n, thick ? { '--dz-f': pct(val) } : {});
+  const fill = thick ? (e: Event) => {
+    const el = e.target as HTMLInputElement;
+    el.style.setProperty('--dz-f', pct(clamp(Number(el.value), lo, hi, lo)));
+  } : nothing;
   const change = (e: Event) => {
     const v = Number((e.target as HTMLInputElement).value);
     if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
   };
   return control(n, off
-    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
+    ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
-    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
-        step=${step} .value=${String(val)} aria-label=${label} @change=${change}>`);
+    : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
+        step=${step} .value=${String(val)} aria-label=${label} @input=${fill} @change=${change}>`);
+}
+
+/** The icon a role shows: its off icon when the reading is off, else its on icon. */
+function roleIcon(n: DrawNode): string {
+  const pair = n.role ? ROLE_ICON[n.role] : undefined;
+  return pair ? (n.reading?.on === false ? pair[1] : pair[0]) : GENERIC_ICON;
+}
+
+/** A value with `icon`: the role's icon inside the value's element, before the text.
+ *  Its own template, so a value without one keeps its markup exactly. Decorative —
+ *  the accessible name is the text, as before. */
+function drawValueWithIcon(n: DrawNode): TemplateResult {
+  return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}><ha-icon class="dz-icon dz-value-icon" aria-hidden="true" .icon=${roleIcon(n)}></ha-icon>${valueText(n)}</span>`;
 }
 
 function drawIcon(n: DrawNode): TemplateResult {
-  const pair = n.role ? ROLE_ICON[n.role] : undefined;
-  const icon = pair ? (n.reading?.on === false ? pair[1] : pair[0]) : GENERIC_ICON;
+  const icon = roleIcon(n);
   // Decorative: the state it shows is the toggle's or the text's to announce.
   return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} data-p=${n.path} aria-hidden="true" .icon=${icon}></ha-icon>`;
 }
@@ -165,7 +213,8 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
     case 'row': case 'column': case 'grid':
       return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)} data-p=${n.path}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
     case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
-    case 'value': return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${valueText(n)}</span>`;
+    case 'value': if (n.icon) return drawValueWithIcon(n);
+      return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${valueText(n)}</span>`;
     case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
     case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)} data-p=${n.path}></span>`;
     case 'icon': return drawIcon(n);

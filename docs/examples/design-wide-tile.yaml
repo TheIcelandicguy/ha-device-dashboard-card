@@ -1,0 +1,50 @@
+# A tile design for relays and plugs that is two grid cells wide and has a look
+# of its own: a dark blue tile with an amber accent, rounder corners, more room
+# inside and a minimum height. The name and its reading sit on the left, the
+# switch and a power bar on the right; the switch and the bar follow the accent.
+#
+# Paste the `designs:` block at the top level of the card's YAML (the YAML tab
+# in the editor, or your dashboard's raw configuration). Then pick it, usually
+# for one device so it stands out:
+#
+#   device_styles:
+#     <device_id>:
+#       design: wide_relay
+#
+# `design:` also works on the card, a view, under `area_styles.<room>` and under
+# `profile_styles.relay`. `design: none` there turns off a design set further out.
+#
+# The `tile` block is the tile's own look, for this tile only; the theme stays
+# for every other tile. `span: 2` asks for two cells: never more than the room
+# has columns, 2 at most on a card 600 px wide or less, 1 at 380 px or less, and
+# none in Favourites. The tile after it moves on to the next row when it does
+# not fit, so a row can end with a gap. Quote the hex colours in YAML: a bare
+# `#` starts a comment. Tapping, long-press, the focus ring and the dimmed look
+# of an offline device stay the card's.
+
+designs:
+  wide_relay:
+    name: Wide relay
+    applies_to: [relay, plug]
+    tile:
+      background: "#1b2a3a"
+      accent: "#e0a030"
+      radius: 18
+      padding: 16
+      min_height: 120
+      span: 2
+    root:
+      type: row
+      style: { gap: 12, align: center, justify: between }
+      children:
+        - type: column
+          style: { gap: 4, grow: 1 }
+          children:
+            - { type: text, source: name, style: { size: l, weight: bold } }
+            - { type: value, role: power, icon: true, style: { size: xl } }
+            - { type: text, source: area, style: { color: muted, size: s } }
+        - type: column
+          style: { gap: 8, align: end, grow: 1 }
+          children:
+            - { type: toggle, role: state }
+            - { type: bar, role: power, max: 2000 }
