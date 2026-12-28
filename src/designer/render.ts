@@ -6,6 +6,11 @@
  * fixed tables to `dz-` classes, tokens through a fixed table to `var(--…)` names,
  * and the numbers (gap, padding, grow, columns) are clamped again here and given
  * their units here. Design text only ever reaches the DOM through Lit's escaping.
+ *
+ * Every node's element carries `data-p` — the source node's path in the design
+ * (`DrawNode.path`) — and the wrapper carries `data-d`, the device id, so the
+ * designer can hit-test the preview by rectangle (the card's `designRects()`).
+ * Only designed tiles draw through here; nothing else on the card has either.
  */
 import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -107,9 +112,9 @@ function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
   const label = n.label ?? n.role ?? 'toggle';
   const click = n.role === 'input' ? () => a.press(id) : () => a.toggle(id);
   return control(off
-    ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)}
+    ? html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
         role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} disabled></button>`
-    : html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)}
+    : html`<button class="${classes(n, 'dz-toggle' + (on ? ' dz-on' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
         role="switch" aria-checked=${on ? 'true' : 'false'} aria-label=${label} @click=${click}></button>`);
 }
 
@@ -127,9 +132,9 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
     if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
   };
   return control(off
-    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
+    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
-    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} min=${lo} max=${hi}
+    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} @change=${change}>`);
 }
 
@@ -137,7 +142,7 @@ function drawIcon(n: DrawNode): TemplateResult {
   const pair = n.role ? ROLE_ICON[n.role] : undefined;
   const icon = pair ? (n.reading?.on === false ? pair[1] : pair[0]) : GENERIC_ICON;
   // Decorative: the state it shows is the toggle's or the text's to announce.
-  return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} aria-hidden="true" .icon=${icon}></ha-icon>`;
+  return html`<ha-icon class="${classes(n, 'dz-icon')}" style=${boxStyle(n.style, n)} data-p=${n.path} aria-hidden="true" .icon=${icon}></ha-icon>`;
 }
 
 function drawBar(n: DrawNode): TemplateResult {
@@ -147,7 +152,7 @@ function drawBar(n: DrawNode): TemplateResult {
   const vert = n.orientation === 'vertical';
   const fill = styleMap(vert ? { height: `${f * 100}%` } : { width: `${f * 100}%` });
   // Named after the entity, valued in the reading's own unit; an unreadable one has no value.
-  return html`<div class="${classes(n, 'dz-bar' + (vert ? ' dz-vert' : ''))}" style=${boxStyle(n.style, n)}
+  return html`<div class="${classes(n, 'dz-bar' + (vert ? ' dz-vert' : ''))}" style=${boxStyle(n.style, n)} data-p=${n.path}
     role="progressbar" aria-label=${n.label ?? n.role ?? 'bar'} aria-valuemin=${n.min ?? 0} aria-valuemax=${n.max ?? 100}
     aria-valuenow=${v ?? nothing} aria-valuetext=${r?.text ?? '—'}><div class="dz-bar-fill" style=${fill}></div></div>`;
 }
@@ -155,11 +160,11 @@ function drawBar(n: DrawNode): TemplateResult {
 function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
   switch (n.type) {
     case 'row': case 'column': case 'grid':
-      return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
-    case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)}>${n.text}</span>`;
-    case 'value': return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)}>${valueText(n)}</span>`;
-    case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)}>${n.text}</span>`;
-    case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)}></span>`;
+      return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)} data-p=${n.path}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
+    case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
+    case 'value': return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${valueText(n)}</span>`;
+    case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
+    case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)} data-p=${n.path}></span>`;
     case 'icon': return drawIcon(n);
     case 'bar': return drawBar(n);
     case 'toggle': return drawToggle(n, a);
@@ -168,13 +173,13 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
   }
 }
 
-export function renderDesign(expanded: Expanded, actions: DesignActions): TemplateResult {
+export function renderDesign(expanded: Expanded, actions: DesignActions, deviceId = ''): TemplateResult {
   if (expanded.root === null) return nothing as unknown as TemplateResult;
-  const wrap = { type: 'column', style: expanded.tileStyle } as DrawNode;
+  const wrap = { type: 'column', style: expanded.tileStyle, path: '' } as DrawNode;
   // A state's tile-level size / align / justify reach the wrapper as classes, the
   // same mapping a container gets; box styles go through boxStyle as before.
   const cls = styleClasses(expanded.tileStyle, ['dz-root']).join(' ');
-  return html`<div class=${cls} style=${boxStyle(wrap.style, wrap)}>${drawNode(expanded.root, actions)}</div>`;
+  return html`<div class=${cls} style=${boxStyle(wrap.style, wrap)} data-d=${deviceId}>${drawNode(expanded.root, actions)}</div>`;
 }
 
 /** The error tile: which device, which design, and the first few errors. */

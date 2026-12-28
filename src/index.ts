@@ -1,10 +1,10 @@
 import './ha-device-dashboard';
 import './editor';
 import './tiles/delegated-control';
+import { BUILD_TAG } from './build-tag';
 
 // Build marker — lets you confirm in the browser console which bundle HA loaded.
-// Bump the tag on each deploy so a stale cache is obvious at a glance.
-const BUILD_TAG = 'v1.8.0';
+// The tag lives in src/build-tag.ts, which the designer bundle shares.
 // eslint-disable-next-line no-console
 console.info(
   `%c ha-device-dashboard %c ${BUILD_TAG} `,

@@ -2,11 +2,13 @@ import resolve   from '@rollup/plugin-node-resolve';
 import typescript from '@rollup/plugin-typescript';
 import terser     from '@rollup/plugin-terser';
 import fs         from 'fs';
+import path       from 'path';
 import { spawnSync } from 'child_process';
 
 const dev = process.env.ROLLUP_WATCH === 'true';
 
-const HA_DEST = 'Z:/www/community/ha-device-dashboard/ha-device-dashboard.js';
+// Each built file is copied under its own name.
+const HA_DIR = 'Z:/www/community/ha-device-dashboard';
 
 // Only where Z: can be a drive, and only when it is the Home Assistant config
 // (the shared deploy tool's own precondition). Anywhere else `Z:/…` is a
@@ -15,45 +17,73 @@ const HA_DEST = 'Z:/www/community/ha-device-dashboard/ha-device-dashboard.js';
 const canDeploy = () =>
   process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
 
-function autoDeploy() {
+/** Set when any copy to Z: failed in this run. The bump then does not run: a
+ *  new `?v=` in front of an old file would tell the browser it has a build it
+ *  does not have. */
+let copyFailed = false;
+
+/** Copy the file this build wrote to HA. `bump` runs the resource bump after
+ *  the copy — set on the LAST config only, so it runs once, after both files
+ *  are on Z: (Rollup builds an array of configs in order). */
+function autoDeploy({ bump = false } = {}) {
   return {
     name: 'auto-deploy',
     writeBundle(options) {
       const src = options.file;
       if (!canDeploy()) return;
+      const dest = `${HA_DIR}/${path.basename(src)}`;
       try {
         // No mkdir: a missing folder means the card is not installed there, and
         // the copy failing says so.
-        fs.copyFileSync(src, HA_DEST);
-        console.log(`\x1b[32m[auto-deploy] → ${HA_DEST}\x1b[0m`);
+        fs.copyFileSync(src, dest);
+        console.log(`\x1b[32m[auto-deploy] → ${dest}\x1b[0m`);
         // Copying the file is only half a deploy: HA's resource URL pins a `?v=`
         // cache-buster, so without this the browser keeps serving the build it
         // cached under the same URL. Not in watch mode — a rebuild per keystroke
         // does not need a WebSocket round trip to HA each time.
-        if (!dev) {
+        if (bump && !dev && !copyFailed) {
           spawnSync(process.execPath, ['scripts/bump-resource.mjs'], { stdio: 'inherit' });
+        } else if (bump && !dev) {
+          console.warn('\x1b[33m[auto-deploy] resource ?v= not bumped: a copy to Z: failed\x1b[0m');
         }
       } catch (e) {
+        copyFailed = true;
         console.warn(`\x1b[33m[auto-deploy] skipped: ${e.message}\x1b[0m`);
       }
     },
   };
 }
 
-export default {
-  input:  'src/index.ts',
-  output: {
-    file:      'dist/ha-device-dashboard.js',
-    format:    'es',
-    sourcemap: dev,
+const plugins = (deploy) => [
+  resolve({ browser: true }),
+  typescript({ tsconfig: './tsconfig.json' }),
+  !dev && terser({
+    format:   { comments: false },
+    compress: { drop_console: false },
+  }),
+  deploy,
+].filter(Boolean);
+
+export default [
+  // The card. Everything a dashboard needs to draw.
+  {
+    input:  'src/index.ts',
+    output: {
+      file:      'dist/ha-device-dashboard.js',
+      format:    'es',
+      sourcemap: dev,
+    },
+    plugins: plugins(autoDeploy()),
   },
-  plugins: [
-    resolve({ browser: true }),
-    typescript({ tsconfig: './tsconfig.json' }),
-    !dev && terser({
-      format:   { comments: false },
-      compress: { drop_console: false },
-    }),
-    autoDeploy(),
-  ].filter(Boolean),
-};
+  // The tile designer, loaded on demand by src/designer-loader.ts from beside the
+  // card. Last, so the resource bump sees both files.
+  {
+    input:  'src/designer-ui/index.ts',
+    output: {
+      file:      'dist/ha-device-dashboard-designer.js',
+      format:    'es',
+      sourcemap: dev,
+    },
+    plugins: plugins(autoDeploy({ bump: true })),
+  },
+];

@@ -95,13 +95,15 @@ Three things worth knowing before you start:
 1. `CHANGELOG.md`: turn **Unreleased** into `## vX.Y.Z — YYYY-MM-DD`.
 2. `package.json`: bump `version` to match. `npm run check:docs` fails if the two
    disagree, or if `OVERVIEW.md` still names the old one.
-3. `src/index.ts`: set `BUILD_TAG` to `vX.Y.Z`, then `npm run build`.
+3. `src/build-tag.ts`: set `BUILD_TAG` to `vX.Y.Z`, then `npm run build`.
    `npm run check:docs` fails if it does not start with `v` + the `package.json`
-   version.
+   version, or if either dist file — the card or the designer — lacks it.
 4. Commit, tag `vX.Y.Z`, push both.
 5. `gh release create vX.Y.Z --notes-file ...`
-6. Nothing — `.github/workflows/release-asset.yml` attaches the bundle for you
-   when the release is published.
+6. Nothing — `.github/workflows/release-asset.yml` attaches both bundles, the
+   card and `ha-device-dashboard-designer.js`, when the release is published.
+   The designer has to travel with the card: the editor fetches it from the
+   card's own folder, and a missing one turns "Design tiles" into an error.
 
 **Why step 6 is automated rather than a checklist item.** HACS downloads a
 release asset whose name equals `hacs.json`'s `filename`; with no asset it falls

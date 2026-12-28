@@ -140,7 +140,9 @@ Shelly BLU sensors); in universal mode any integration will do.
 
 ### Manual
 
-1. Copy `dist/ha-device-dashboard.js` to `/config/www/ha-device-dashboard.js`.
+1. Copy `dist/ha-device-dashboard.js` to `/config/www/ha-device-dashboard.js`,
+   and `dist/ha-device-dashboard-designer.js` beside it (the tile designer,
+   loaded by the editor from the card's folder; not a resource).
 2. **Settings → Dashboards → Resources** (or Edit Dashboard → Manage Resources)
    → add resource:
    - **URL:** `/local/ha-device-dashboard.js`
@@ -223,6 +225,15 @@ src/
   index.ts              Entry point — imports the card + editor, registers
                         the <ha-device-dashboard> custom card metadata,
                         prints a BUILD_TAG marker to the console.
+  build-tag.ts          BUILD_TAG, the release tag — its one home, shared by
+                        the card bundle and the designer bundle.
+  designer-loader.ts    designerUrl() (pure, tested) and loadDesigner(): fetch
+                        the designer bundle from beside the card on first use,
+                        refuse one whose build tag differs; never throws.
+  designer-ui/index.ts  Entry of the second bundle: <hdd-designer>, the tile
+                        designer's full-screen overlay (a native modal dialog on
+                        document.body), and its static open(), which builds and
+                        wires it for the editor. Imports pure modules only.
   ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,
@@ -286,10 +297,13 @@ src/
                         64 entries) so the render path never re-validates. Pure.
   designer/expand.ts    expandDesign() / shouldFallBack() — resolves a compiled
                         design for one device: repeats each per channel, drops
-                        what the device lacks, applies states styles. Pure.
+                        what the device lacks, applies states styles; every
+                        drawn node carries its source `path`. Pure.
   designer/render.ts    renderDesign() / renderDesignError() — the thin Lit layer
                         that draws an expanded design. Fixed lookup tables only:
-                        no design string reaches CSS or HTML unescaped.
+                        no design string reaches CSS or HTML unescaped. Each
+                        node's element gets `data-p` (its path), the wrapper
+                        `data-d` (the device id).
   styles/designer.ts    The `dz-` CSS block for designed tiles and the token →
                         palette-variable mapping.
   detection-report.ts   The redacted "what did the card detect" report behind
@@ -338,6 +352,7 @@ scripts/fixtures/       Real device rows for detection tests, plus the expected
                         cannot recreate.
 docs/                   README, card-reference.json, shelly-reference/, tools/.
 dist/ha-device-dashboard.js   Built bundle (committed).
+dist/ha-device-dashboard-designer.js   The tile designer, loaded on demand (committed).
 rollup.config.mjs, tsconfig.json, package.json, hacs.json
 update.ps1              Git-sync + build + deploy helper.
 ```
@@ -718,7 +733,21 @@ draws it, in `src/designer/`:
 4. **Render** — `renderDesign` is the only Lit code. It reads no entity state;
    a design supplies strings and numbers, never CSS — sizes and alignment go
    through fixed class tables, colours through a fixed token → `--sc-*` table,
-   and numbers are clamped again where their units are added.
+   and numbers are clamped again where their units are added. Every node's
+   element carries `data-p` — the source node's path in the design (`root`,
+   `root.children.1.children.0`; every repeat of an `each` shares it) — and the
+   wrapper carries `data-d`, the device id. The card's `designRects()` lists those
+   elements' rectangles, which is how the tile designer maps a click on its live
+   preview back to a design node.
+
+The designer's previews are real cards with `inert = true` — the platform's own
+`HTMLElement.inert`, which the card does not redeclare. The browser drops every
+user interaction with an inert subtree (embedded cards and native controls
+included), and the card's guards read the same flag so a scripted event cannot
+act either: `_call` sends nothing, input actions and replayed presses, toggles
+and their confirm dialog, tile taps and Enter, `hdd-editor-goto`, more-info and
+the detail sheet all stand down. `npm run check:designs -- on` proves it with
+real and scripted clicks, slider drags and keys against the service-call spy.
 
 Everything in `src/designer/` imports nothing from the card, the cascade, views
 or rooms, so it can be tested without a DOM (`npm run test:card`).
@@ -799,7 +828,9 @@ ones.
 ### Build
 
 - **Toolchain:** Rollup (`rollup.config.mjs`) + `@rollup/plugin-typescript` +
-  node-resolve + terser. Entry `src/index.ts` → `dist/ha-device-dashboard.js`
+  node-resolve + terser. Two outputs: `src/index.ts` → `dist/ha-device-dashboard.js`
+  (the card) and `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`
+  (the tile designer, fetched by the editor on first use)
   (`format: es`, sourcemap only in watch/dev). `tsconfig.json` targets ES2020,
   uses experimental decorators (Lit), strict mode.
 - **Scripts** (`package.json`):
@@ -824,15 +855,16 @@ ones.
   - `npm run bench:render` — DOM render cost in headless Chrome against a live
     HA. The logic was already known to be cheap; drawing is the real limit.
 - **Runtime deps:** `lit` ^3.1, `custom-card-helpers` ^1.9.
-- `src/index.ts` prints a `BUILD_TAG` (e.g. `mobile-editor-2026-07-10f`) to the
-  browser console so you can confirm which bundle HA actually loaded.
+- `src/index.ts` prints a `BUILD_TAG` (e.g. `v1.8.0`, declared in
+  `src/build-tag.ts`) to the browser console so you can confirm which bundle HA
+  actually loaded.
 
 ### Deploying to Home Assistant
 
 The repo targets an HA config mounted on the Windows `Z:` drive:
 
-- **`rollup.config.mjs` `autoDeploy` plugin** — after every build, copies the
-  bundle to `Z:/www/community/ha-device-dashboard/ha-device-dashboard.js` (silently
+- **`rollup.config.mjs` `autoDeploy` plugin** — after every build, copies each
+  bundle under its own name into `Z:/www/community/ha-device-dashboard/` (silently
   skipped if `Z:` isn't mapped). So `npm run build`/`watch` deploys automatically.
 - **`update.ps1`** — one-command update from Git: `git fetch` + `git reset --hard
   origin/<branch>` (defaults to `master`) to avoid the committed-`dist` merge

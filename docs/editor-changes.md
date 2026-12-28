@@ -11,6 +11,28 @@ difference.
 
 ---
 
+## Unreleased — a "Design tiles" button on the Design tab
+
+Design → any scope. The tile designer is a separate file loaded on demand, and
+this is the way in.
+
+**What to look at:**
+
+- The new **◇ Design tiles** button above *Scope — what am I editing?*. It is
+  at the top of the tab at every scope, not inside a section, so it is never
+  folded away.
+- Pressing it opens the designer full screen over the edit dialog (for now an
+  empty stage titled *Tile designer* with a Close button; Escape also closes).
+- Not in the shots: if the designer file is missing or from another release,
+  a red line under the button says *The designer could not be loaded (…).
+  Reinstall or update the card, then hard-refresh.* and nothing else changes.
+
+| Before | After |
+|---|---|
+| ![Design tab before](images/editor/unreleased-design-tiles-button-before.png) | ![Design tab with the Design tiles button](images/editor/unreleased-design-tiles-button-after.png) |
+
+---
+
 ## Unreleased — a Design picker in the Tile family
 
 Design → any scope → Tile. Tile designs are written in YAML under `designs:`;

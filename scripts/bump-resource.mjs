@@ -8,10 +8,12 @@
  * which is exactly what happened on 2026-08-31. Rewriting `?v=` makes
  * "deployed" and "loaded" the same fact.
  *
- * The value is `<BUILD_TAG>-<8 hex of the bundle's sha256>`. BUILD_TAG alone
- * only changes at a release, so every build in between reported "already at
- * ?v=v1.7.0" and the browser kept the bundle it had; the hash moves whenever
- * the bytes do, and stays put when a rebuild produces the same file.
+ * The value is `<BUILD_TAG>-<8 hex of sha256(card bundle, then designer
+ * bundle)>`. BUILD_TAG alone only changes at a release, so every build in
+ * between reported "already at ?v=v1.7.0" and the browser kept the bundle it
+ * had; the hash moves whenever the bytes of either file do, and stays put when
+ * a rebuild produces the same files. The designer is loaded under the card's
+ * query string, which is why its bytes are in the hash too.
  *
  * Lovelace resources are NOT in the REST API — they are a WebSocket command — so
  * this needs a long-lived access token:
@@ -47,16 +49,16 @@ const RESOURCE_PATH = '/local/community/ha-device-dashboard/ha-device-dashboard.
 const note = (m) => console.log(`\x1b[33m[bump-resource] ${m}\x1b[0m`);
 const good = (m) => console.log(`\x1b[32m[bump-resource] ${m}\x1b[0m`);
 
-/** The tag the bundle prints to the console, read from source. */
+/** The tag the bundles carry, read from its one home in source. */
 function buildTag() {
-  const src = fs.readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../src/build-tag.ts', import.meta.url), 'utf8');
   return src.match(/const BUILD_TAG = '([^']+)'/)?.[1];
 }
 
-/** The built bundle's bytes, or undefined when there is no build to point at. */
-function bundle() {
+/** A built file's bytes, or undefined when there is no build to point at. */
+function built(name) {
   try {
-    return fs.readFileSync(new URL('../dist/ha-device-dashboard.js', import.meta.url));
+    return fs.readFileSync(new URL(`../dist/${name}`, import.meta.url));
   } catch {
     return undefined;
   }
@@ -69,9 +71,12 @@ function ws() {
 
 async function main() {
   const tag = buildTag();
-  if (!tag) return note('no BUILD_TAG found in src/index.ts — skipped');
-  const bytes = bundle();
-  if (!bytes) return note('no dist/ha-device-dashboard.js — build first. Skipped');
+  if (!tag) return note('no BUILD_TAG found in src/build-tag.ts — skipped');
+  const card = built('ha-device-dashboard.js');
+  if (!card) return note('no dist/ha-device-dashboard.js — build first. Skipped');
+  const designer = built('ha-device-dashboard-designer.js');
+  if (!designer) return note('no dist/ha-device-dashboard-designer.js — build first. Skipped');
+  const bytes = [card, designer];
   const version = resourceVersion(tag, bytes);
   const next = resourceUrl(RESOURCE_PATH, tag, bytes);
   if (!TOKEN) {
