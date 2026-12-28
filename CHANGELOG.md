@@ -39,14 +39,27 @@ it. A dashboard still running an older cached copy of the card shows the error
 tile for a design carrying `own_only` until the page is reloaded, as with any
 new key.
 
-A sensors block on a canvas is as many cells high as its rows were given (two a
-row since the last change, one before it) and a cell is a twelfth of the tile's
-width, while the rows inside are drawn at their own size, about 25 px each with
-the gap. A block made at one cell a row is cut on a phone: on a 313 px tile its
-16 cells are 380 px for 16 rows needing about 405 px. At two cells a row it
-holds its rows on tiles from about 180 px wide; narrower ones still cut it (12 of
-16 rows on a 150 px tile). The empty band under the name on such a tile is the
-cells of the parts the device lacks, which a canvas keeps.
+### Several sensors on a canvas are separate parts
+
+**Add several…** on a canvas design put one Column of rows in a box a fixed
+number of cells high, while the rows inside were drawn at their own size, about
+25 px each; a cell is a twelfth of the tile's width, so on a narrow tile the box
+was shorter than its rows and cut the last ones (12 of 16 on a 150 px tile).
+Added onto the canvas itself, each sensor is now two parts on one row: a Label
+with its name, 8 cells wide at column 1, and its reading, 4 cells wide at
+column 9. They are sized by their own cells, so the list scales with the tile:
+16 sensors take 16 rows on any width, and on a tile 280 px wide or more every
+caption and reading is inside its own box. On a 150 px tile a cell is about 10 px and the text is at its 10 px floor,
+so the box trims a caption's pill border and the value's line spacing (up to
+3.8 and 1.8 px) without one row drawing over the next. A name longer than its 8
+cells ends in an ellipsis. The rows start where 12 free cells across have room
+for all of them, so the list stays together; more than the free rows (or the
+200-part limit, two parts a sensor) can hold is refused with how many fit, and
+no free row at all with "No free place that size…". The first caption is
+selected after Add; it is still one edit and one undo step. Into a Row, Column,
+Grid or Per channel block, and on every Row / Column design, Add is the Column
+of rows as before, and a canvas design saved with such a block is left as it
+is.
 
 ### Several of a device's sensors at once, as rows
 
@@ -56,16 +69,12 @@ caption. When **This device's sensors** lists two or more, it starts with
 Clear and a count ("5 selected"). **Add** puts one Column holding a Row per
 ticked sensor — a Label with the sensor's name and its reading — where a single
 part would go: the chosen slot, the selected container, after the selected
-part, else the end of the tile; on a canvas, the first free place 12 cells wide
-and two cells high per row (rows keep their own size inside the block, and two
-cells hold one on a tile down to about 180 px wide). It is one edit and one undo step, said as "3 sensors
+part, else the end of the tile (on the canvas itself, separate parts: see
+above). It is one edit and one undo step, said as "3 sensors
 added to the tile", and every row is ordinary parts afterwards: rename the
 Label, give the value a unit, move or remove a row. A block that would pass the
 200-part limit is refused in the dialog with how many still fit ("Only 12 more
-sensors fit in this design."); on a canvas a block is never drawn shorter
-than its rows, so with no free place that size the canvas's own reason is
-given, and past 24 rows "At most 24 sensors fit on a canvas as rows. Tick
-fewer."; nothing is added. Adding into a part already nested ten deep says
+sensors fit in this design."); nothing is added. Adding into a part already nested ten deep says
 "That is too many levels of rows and columns inside each other.", for a single
 part too. Space ticks, Enter on Add
 adds, Escape closes the dialog without reaching the designer. On a phone it is

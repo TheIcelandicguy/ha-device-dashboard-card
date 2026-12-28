@@ -1199,15 +1199,17 @@ Add builds ordinary parts — `sensorRows(sensors)`, one Column (`gap: 4`) of a
 Row (the palette Row's style) per sensor holding a Label with its `sensorLabels`
 name (`grow: 1`) and `sensorPart` — and inserts it as one edit where a single
 part would go: the chosen slot, the selected container, after the selected
-part, else the end of the root; on a canvas `firstFree` / `placePart` at
-`sensorRowsSize(n)`, 12 wide and two cells per row (the rows draw at their own
-size inside the block, about 22 px each: one cell holds that only on a tile of
-about 290 px, two down to about 160 px). A block is never drawn shorter than
-its rows: past the canvas's 48 rows Add says "At most 24 sensors fit on a
-canvas as rows. Tick fewer.". The node cap is checked first
+part, else the end of the root. The node cap is checked first
 (`sensorRowsRoom`: a block is 1 + 3n nodes against `MAX_DESIGN_NODES`), so a
-refusal says how many still fit (`sensorRowsRefusal`); a canvas with no place
-gives `FULL`; either is said in the dialog and nothing is added. Every key stops
+refusal says how many still fit (`sensorRowsRefusal`). Onto a canvas itself (no
+container selected) a block would be a box of fixed cells holding rows drawn at
+their own size, cut on a narrow tile, so there Add is `placeSensorParts`
+instead: per sensor a Label (8 × 1, column 1) and its value (4 × 1, column 9) on
+one row, each part sized by its own cells and so scaling with the tile, the rows
+together at the first free block 12 wide and n high. More than the free rows or
+the node cap (two nodes a sensor) hold is refused with how many fit, no free row
+with `FULL`; a refusal is said in the dialog and nothing is added. A canvas
+design saved with a block on it keeps it. Every key stops
 at the dialog: Escape closes it there, so the designer's leave prompt and Home
 Assistant's dialog never see it. A list that lists a device's sensors by itself
 on any device would be a new format node; this one is chosen and ordered by the
