@@ -34,6 +34,7 @@ import { designErrorLine, insertNode, moveNode, nodeAt, removeNode, updateNode, 
 import { BARS, ICONS, SLIDERS, entityOwners, type AvailableRoles, type DeviceSensor } from './palette';
 import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
+import { infoLabel } from './house-info-parts';
 
 type Config = HADeviceDashboardConfig;
 
@@ -510,7 +511,10 @@ export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): st
       const t = String(node.text ?? '');
       return `Text “${t.length > 18 ? `${t.slice(0, 17)}…` : t}”`;
     }
-    case 'value': return node.role ? `${roleLabel(node.role)} value${ch}` : named ? `${named} value` : 'Value';
+    case 'value': {
+      if (node.info !== undefined) return `${infoLabel(node)} value`;
+      return node.role ? `${roleLabel(node.role)} value${ch}` : named ? `${named} value` : 'Value';
+    }
     case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
     case 'slider': {
       const slider = SLIDERS.find(sl => sl.role === node.role);
@@ -528,6 +532,7 @@ export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): st
       // Its own text wins over a role in the card (`expandDesign`), so here too.
       const t = String(node.text ?? '');
       if (t) return t.length > BADGE_LABEL_MAX ? `${t.slice(0, BADGE_LABEL_MAX - 1)}…` : t;
+      if (node.info !== undefined) return `${infoLabel(node)} label`;
       return node.role ? `${roleLabel(node.role)} label${ch}` : 'Label';
     }
     default: return String((node as { type?: unknown }).type ?? '');
@@ -1236,24 +1241,71 @@ export function benchConfig(config: Config | undefined, deviceId: string, design
  *  special tile's (`data-d="special:0"`), which hit-testing keys on. */
 export const FREE_BENCH_ID = 'special:0';
 
+/** The one view `benchConfigFree` gives its card: every device filtered out of
+ *  the view (an entity pattern nothing matches) and Special tiles shown. */
+export const FREE_BENCH_VIEW = Object.freeze({
+  id: 'hdd_free_tile', name: 'Free tile', filter: Object.freeze({ entity_id_pattern: '(?!)' }), show_special: true,
+});
+
+/** The user's card-wide device filters, kept on a free tile's card so its house
+ *  info counts the devices the dashboard counts. */
+const CARD_FILTERS: ReadonlyArray<string> = ['devices', 'areas', 'hidden_devices', 'show_offline'];
+
+/** True when any part of the design reads a house info item (`info`). */
+export function hasInfoPart(design: TileDesign | undefined): boolean {
+  const todo: unknown[] = [design?.root];
+  while (todo.length) {
+    const n = todo.pop();
+    if (!n || typeof n !== 'object') continue;
+    const node = n as { info?: unknown; children?: unknown };
+    if (node.info !== undefined) return true;
+    if (Array.isArray(node.children)) todo.push(...node.children);
+  }
+  return false;
+}
+
 /**
  * The config of the workbench's card for a free design: the same narrowing as
  * `benchConfig` (the user's theme and style kept; no header, attention, rooms,
- * views, pins or embedded cards), with no device at all — `areas: []`, since
- * `devices: []` is no gate — and the draft as the one free tile
+ * pins or embedded cards), and the draft as the one free tile
  * (`special_tiles: [{ design: '__draft' }]`; the user's own special tiles are not
- * drawn). The card then draws its Special tiles section with that one tile, and
- * no "No devices found.". Never written back anywhere.
+ * drawn).
+ *
+ * A draft with no house info part gets no device at all — `areas: []`, since
+ * `devices: []` is no gate — so nothing in the house redraws the card but the
+ * entities the draft names.
+ *
+ * A draft with one (`hasInfoPart`) keeps the user's discovery and card-wide
+ * filters (`devices`, `areas`, `hidden_devices`, `show_offline`), so the part
+ * reads the fleet the dashboard reads; the devices are kept off the card by one
+ * view (`FREE_BENCH_VIEW`) that filters every device out and shows Special
+ * tiles. One view draws no tabs, and a view showing Special tiles draws no "No
+ * devices found." or empty-view line, with devices or without. That card
+ * follows the fleet's state changes as the dashboard does.
+ *
+ * Never written back anywhere.
  */
 export function benchConfigFree(config: Config | undefined, design: TileDesign): Config {
   const c = narrowed(config, [], design);
-  delete c.devices;
-  return { ...c, areas: [], special_tiles: [{ design: DRAFT_ID }] } as unknown as Config;
+  if (!hasInfoPart(design)) {
+    delete c.devices;
+    return { ...c, areas: [], special_tiles: [{ design: DRAFT_ID }] } as unknown as Config;
+  }
+  const user = (config ?? {}) as Record<string, unknown>;
+  for (const k of CARD_FILTERS) {
+    if (user[k] !== undefined) c[k] = user[k]; else delete c[k];
+  }
+  delete c.default_view;
+  return {
+    ...c,
+    views: [{ ...FREE_BENCH_VIEW, filter: { ...FREE_BENCH_VIEW.filter } }],
+    special_tiles: [{ design: DRAFT_ID }],
+  } as unknown as Config;
 }
 
 /**
  * The config of a Preview card for a free design: `benchConfigFree`'s — the
- * draft as the one free tile, never the user's own `special_tiles`, no device.
+ * draft as the one free tile, never the user's own `special_tiles`, no device tile.
  * `narrow`, for the 150 px tile, draws the draft without its `tile.span`: that
  * tile is one column (the card would clamp it to the one column anyway; this
  * says so rather than relying on it). Never written back anywhere.

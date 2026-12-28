@@ -492,14 +492,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   phone; 300 devices and one with 60 readings (`extra` 'big') at 1280 and 412 px
   (the list scrolling inside Parts, no sideways scroll, 40 px rows on the phone,
   "taeki 29" narrowing as typed to 13, pushes rebuilding nothing); and on a phone
-  by touch, 40 px rows, the back button, both boxes and the parts.
+  by touch, 40 px rows, the back button, both boxes and the parts. Then House
+  info: none on a device design; on a free one its heading after Show and before
+  Add from a device, House and System, every item by name, and its Add with name
+  box; a tap adding `{ type: 'value', info: 'lights_on' }` (said "Lights on value
+  added to the tile"), the workbench tile reading the fake fleet's 2 lights (not
+  0) and 1, then 2 again, over state pushes, still one tile (`special:0`, no
+  notice, no tabs, no "No devices found."); Devices offline with `alert: true`,
+  amber; with the box ticked People home's Text-captioned row (the box's choice
+  remembered); a drag; a Row's slot; Settings — Shows grouped House / System,
+  Room over the fleet's rooms (Stofa narrowing to 1, No room 0, Whole house
+  removing `area`; heading, crumb and outline "Lights on in Stofa value"), As
+  List drawing names, Names shown (1, and 40 clamped to 10 shown back), As
+  Number, Highlight adding and removing the amber class, Shows dropping `area`,
+  Clock with no Room, As or Highlight — each one undo step; Preview drawing the
+  same numbers; Save and reopen the same JSON; a Label with `info` from YAML
+  getting the same settings; a free canvas (a tap at 4 × 1, the pair 8 × 1 and
+  4 × 1 with the name); on a phone 40 px parts and box within 412 px and a touch
+  add; zero service calls.
   `--free-only` runs it alone; `--free-shot <name{v}.png>` saves the list
   (`-list`), New design with Free tile chosen (`-new`), a new free tile with a
   Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`), a published
   free tile with Show on dashboard open (`-place`) and its Preview (`-preview`),
   and Add from a device: the device list (`-from-list`), a chosen device with both
   boxes ticked (`-from-device`), a finished mixed tile (`-from-tile`) and the
-  chosen device on a phone (`-from-phone`).
+  chosen device on a phone (`-from-phone`), and House info: Parts at 1280×800
+  (`-info`), a tile of several items with one selected (`-info-settings`) and
+  Parts on a phone (`-info-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -732,8 +751,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `SPECIAL_FIRST`, `unpublishFreeText(placed)`, and `publishedText`'s `free`), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
   `benchConfig`, `previewConfig` — both drop the user's `special_tiles` —; for a
-  free design `isFree`, `benchConfigFree` (the user's look, `areas: []` so no
-  device, `special_tiles: [{ design: '__draft' }]`), `FREE_BENCH_ID`
+  free design `isFree`, `hasInfoPart`, `benchConfigFree` (a draft with no house
+  info part: the user's look, `areas: []` so no device; a draft with one: the
+  user's look and card-wide
+  filters — `devices`, `areas`, `hidden_devices`, `show_offline` — so house info
+  counts the dashboard's fleet; no device tile, by one view, `FREE_BENCH_VIEW`,
+  whose `entity_id_pattern` `(?!)` matches nothing and which has `show_special:
+  true`; `special_tiles: [{ design: '__draft' }]`), `FREE_BENCH_ID`
   (`special:0`, what hit-testing keys on), `previewConfigFree(config, design, {
   narrow })` (`benchConfigFree`'s, the narrow one without `tile.span`),
   `textShowsChoices(free, current)` and `freeTextNote`,
@@ -848,6 +872,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `BACK_LABEL`, `READINGS_HEADING`, `SWITCHES_HEADING`, `WITH_DEVICE`,
   `WITH_DEVICE_WHY`). It reads `hass.devices` / `entities` / `areas` / `states`
   directly, never the card's discovery.
+- `src/designer-ui/house-info-parts.ts` — a free tile's House info in the
+  designer, pure, tested by `npm run test:card`: `INFO_NAMES` (each `INFO_KEYS`
+  item's English name; a test fails on an item with no name or heading),
+  `INFO_GROUPS` (House: lights, switches, covers, doors / windows, locks, alerts,
+  power, people, clock, date; System: offline, attention, low batteries, lowest
+  battery, updates, devices, Home Assistant version), `INFO_ALERT_KEYS` (added
+  with `alert: true`), `infoPart(key)`, `infoItems(withName, design)` (Parts
+  items `info:<key>`, group `info`; with Add with name the `sensorRow` row and
+  `named` with `part`, which `placeSensorParts` places as the canvas pair),
+  `infoLabel` (the item, " in <room>" / " in No room"; `nodeLabel` adds "value" /
+  "label"), and Settings' `infoShowsChoices` / `infoShowsPatch` (drops `area`,
+  `show` / `max`, `alert` the new item does not take), `infoRoomNames` (the
+  card's devices' rooms) / `infoRoomChoices` / `infoRoomPatch` (Whole house no
+  key, No room `''`), `INFO_AS_CHOICES` / `infoAsPatch`, `infoNamesPatch` (1–10,
+  empty clears) and `infoAlertPatch`; `infoTakesArea`, `infoTakesList`,
+  `infoHasNumber` say which settings an item gets.
 - `src/designer-ui/canvas-model.ts` — the designer's canvas edits, pure, tested by
   `npm run test:card`, used only when `isCanvas(design)` (a Row / Column design
   takes the paths it always did): `DEFAULT_SIZE` (a kind's size when placed —
@@ -1310,8 +1350,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the user's config narrowed to one device (`devices: [id]`, no header, attention,
   rooms, views, pins or embedded cards) with `designs: { __draft: design }` and
   `device_styles[id].design = '__draft'`. A free design (`isFree`) is drawn
-  instead from `benchConfigFree` — no device, the draft as the one special tile —
-  and the bench's device id is `FREE_BENCH_ID` (`special:0`): no picker (the line
+  instead from `benchConfigFree` — no device tile, the draft as the one special
+  tile, the user's discovery and card-wide filters kept so its house info reads
+  the dashboard's devices (one view filters every device out and shows Special
+  tiles: one view draws no tabs, and such a view no "No devices found." or
+  empty-view line) — and the bench's device id is `FREE_BENCH_ID` (`special:0`): no picker (the line
   "A free tile belongs to no device." in its place), no roles, no sensors, no
   missing-reading line or tied notes, no `own_only` choice, and Settings gets
   `free` (a Text's Shows is Own text alone; a value's, bar's or toggle's Reads
@@ -1554,7 +1597,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too. A free design is
   drawn from `previewConfigFree` instead — the draft as the one special tile,
-  no device, never the user's `special_tiles` — on that card ("As it shows in
+  no device tile (`benchConfigFree`'s view), the user's fleet for house info,
+  never the user's `special_tiles` — on that card ("As it shows in
   Special tiles.") and on a second, always inert, whose host is corrected until
   its tile measures 150 px ("On a 150 px tile."; measured on every update, since
   the phone layout draws it behind a hidden tab), rows or canvas; no pins, no
@@ -1733,6 +1777,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   and Settings' Reads on a value, bar or toggle lists its entity's device's
   readings or switches (`_freeReads`). There is no de-duplication: an entity can
   be added twice.
+- **A free tile's House info is parts like any other.** On a free design Parts
+  has **House info** after Show and before Add from a device (`_renderInfo` in
+  `workbench.ts`, over `house-info-parts.ts`): an Add with name box
+  (`#dz-info-name`, the same `_withName` and key as the sensors' box), then
+  *House* and *System* (`h5`), every `INFO_KEYS` item a part that adds `{ type:
+  'value', info }` (`alert: true` for the items read as problems) by tap, drag,
+  slot, into a container and on a canvas at 4 × 1; with Add with name the row
+  (a Text caption) or on the canvas itself the pair, through the sensors' code.
+  Settings on a value or Label with `info` (`_infoBody` in `settings-panel.ts`):
+  Shows (an `optgroup` per heading), Room (the workbench's `_rooms()`, the
+  discovered devices' rooms), As, Names shown (number field, shown back),
+  a value's Unit, Highlight when not zero, Size and the look; no Reads. The numbers are
+  the card's: the workbench and Preview cards keep the user's fleet
+  (`benchConfigFree`) while the draft has a house info part, and only then — a
+  card holding the fleet redraws at once on any light or switch in the house,
+  which a free tile with no such part has no use for. A device design gets none
+  of it.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

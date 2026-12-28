@@ -123,7 +123,7 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import type { HomeAssistant } from 'custom-card-helpers';
-import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
+import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, InfoKey, TileDesign } from '../types';
 import type { States } from '../channels';
 import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
@@ -157,6 +157,7 @@ import {
   BACK_LABEL, FIND_LABEL, FIND_PLACEHOLDER, FROM_HEADING, NOTHING_HERE, NOT_ON_DEVICE, NO_MATCH, READINGS_HEADING, SWITCHES_HEADING, WITH_DEVICE, WITH_DEVICE_WHY,
   captionText, createRegistryCache, type RegistryHass, fromDeviceItems, looseShown, matchDevices, readsListFor, type Addable, type AddableEntity,
 } from './from-device';
+import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -443,6 +444,10 @@ export class HddDzWorkbench extends LitElement {
   private _tiedMemo?: { key: unknown[]; v: { tied?: string; foreign?: string } };
   /** Parts items for `_sensors`, made again only when that list is another object. */
   private _sensorMemo?: { src: DeviceSensor[]; withName: boolean; items: PaletteItem[] };
+  /** House info's Parts items (`infoItems`), the same objects while Add with name is. */
+  private _infoMemo?: { withName: boolean; items: PaletteItem[] };
+  /** The rooms the card's devices are in (`infoRoomNames`), for an info part's Room. */
+  private _roomsMemo?: { devices: HADevice[]; rooms: string[] };
   /** The workbench device's entity ids, for Reads (its own reading named, not by id). */
   private _ownMemo?: { device?: HADevice; ids: ReadonlySet<string> };
   /** Every device and entity Home Assistant has, for a free tile's Add from a
@@ -969,7 +974,7 @@ export class HddDzWorkbench extends LitElement {
   /** A sensor with its name onto the canvas itself: its caption and its reading
    *  as two parts on one row (`placeSensorParts`) — the first free full-width
    *  row, or (a drag) `row` — the caption selected. One edit, one undo step. */
-  private _placeNamed(named: { entityId: string; label: string; kind?: 'value' | 'toggle' }, row?: number): void {
+  private _placeNamed(named: NonNullable<PaletteItem['named']>, row?: number): void {
     const d = this.design;
     if (!d) return;
     if (this._commit(placeSensorParts(d, [named], row), undefined, () => namedSensorText(named.label, containerName(d, 'root')))) {
@@ -1727,6 +1732,7 @@ export class HddDzWorkbench extends LitElement {
             ${list.length ? html`<ul role="list">${list.map(part)}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
+        ${free ? this._renderInfo(part) : nothing}
         ${free ? this._renderFrom(part) : nothing}
         ${sensors.length && !free ? html`
           <h4 id="dz-sensors-h">This device's sensors</h4>
@@ -1858,6 +1864,30 @@ export class HddDzWorkbench extends LitElement {
   private _sayWithDeviceWhy(): void {
     this._withDeviceWhy = '';
     void this.updateComplete.then(() => { if (!this._withName) this._withDeviceWhy = WITH_DEVICE_WHY; });
+  }
+
+  /** A free tile's House info: every house info item as a part, under House
+   *  and System (`INFO_GROUPS`), with the Add with name box (the same choice as
+   *  Add from a device's). */
+  private _renderInfo(part: (i: PaletteItem) => TemplateResult): TemplateResult {
+    if (this._infoMemo?.withName !== this._withName) {
+      this._infoMemo = { withName: this._withName, items: infoItems(this._withName, this.design) };
+    }
+    const items = this._infoMemo.items;
+    return html`
+      <h4 id="dz-info-h">House info</h4>
+      <div class="info-tools"><label class="info-name"><input type="checkbox" id="dz-info-name"
+        .checked=${this._withName} @change=${this._onSensorName}>Add with name</label></div>
+      ${INFO_GROUPS.map(g => html`
+        <h5 id="dz-info-${g.id}">${g.label}</h5>
+        <ul role="list" class="info-parts" aria-labelledby="dz-info-${g.id}">${items.filter(i => g.keys.includes(i.id.slice(5) as InfoKey)).map(part)}</ul>`)}`;
+  }
+
+  /** The rooms the card's devices are in, the same array while the devices are. */
+  private _rooms(): string[] {
+    const devices = this._fc.devices(this.hass, this.config);
+    if (this._roomsMemo?.devices !== devices) this._roomsMemo = { devices, rooms: infoRoomNames(devices) };
+    return this._roomsMemo.rooms;
   }
 
   /** A free tile's Add from a device: the search and the device list, or the
@@ -2169,6 +2199,7 @@ export class HddDzWorkbench extends LitElement {
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
           .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
+          .rooms=${this._free ? this._rooms() : []}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>

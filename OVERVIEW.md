@@ -1316,8 +1316,9 @@ tab's "Show Special tiles section" switch writes).
 
 The designer starts and edits one (`src/designer-ui/`): New design's *A tile
 for* question offers **Free tile** (Rows or Canvas, `starterFree`); the workbench
-mounts its card with `benchConfigFree` — no devices (`areas: []`), the draft as
-the one `special_tiles` entry — and keys hit-testing on `special:0`
+mounts its card with `benchConfigFree` — the draft as the one `special_tiles`
+entry, and no devices (`areas: []`) unless the draft has a house info part,
+when the user's fleet stays behind one view that shows none of it — and keys hit-testing on `special:0`
 (`FREE_BENCH_ID`). Parts are `paletteFor(roles, { free: true })`: layout parts,
 Text and Label. Free designs fit no kind (`devicesForDesign` is empty), so they
 never get a Use on rung. Publish, Update published copy and Unpublish work as for
@@ -1372,6 +1373,25 @@ gets `freeInfo`: any new `states` object is a sensor change, so the tile is at
 most 2 s behind and never forces an immediate render. A clock or a date adds one
 timer to the next minute and then one a minute (`_syncClock`, after each render
 and on connect), stopped on disconnect and when no shown free tile has one.
+
+In the designer, a free design's Parts has **House info** between Show and Add
+from a device (`_renderInfo` in the workbench, over the pure
+`src/designer-ui/house-info-parts.ts`): every `INFO_KEYS` item under *House* or
+*System*, named in English (`INFO_NAMES`, which a test holds to the validator's
+list), each adding `{ type: 'value', info }` — with `alert: true` for the items
+read as problems — wherever a part goes, at 4 × 1 on a canvas. Add with name
+makes it the row `sensorRow` makes (a Text caption), or on the canvas itself the
+pair `placeSensorParts` places, through a `part` on the item's `named`. Settings
+on a value or Label with `info`: Shows (grouped), Room (the discovered devices'
+rooms, Whole house, No room), As, Names shown, a value's Unit and Highlight when
+not zero, each a patch from that module, so one undo step; `nodeLabel` names
+the part by its item ("Lights on in Stofa value"). For the numbers to be real,
+`benchConfigFree` keeps the user's discovery and card-wide filters (`devices`,
+`areas`, `hidden_devices`, `show_offline`) and keeps the device tiles off the
+card with one view (`FREE_BENCH_VIEW`): an entity pattern nothing matches and
+`show_special: true`. One view draws no tabs, and a view showing Special tiles
+draws neither "No devices found." nor the empty-view line, so the card still
+draws just the one free tile; the card itself is unchanged.
 
 ### Needs attention
 

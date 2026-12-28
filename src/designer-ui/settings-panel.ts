@@ -30,6 +30,13 @@
  * - bar: the reading it shows (among those with a natural range the devices
  *   have), Min, Max, Direction (horizontal or vertical — its `orientation`), Size
  * - icon: the role whose state it shows, its size
+ * - a value or Label reading a house info item (`info`, a free design only):
+ *   **Shows** (every item, grouped House / System; `infoShowsPatch` drops what
+ *   the new item does not take), **Room** (device items: Whole house, each room
+ *   the card's devices are in — `rooms` — by name, No room), **As** (items with
+ *   names: Number / List), **Names shown** (List only, 1–10, empty clears),
+ *   a value's Unit, **Highlight when not zero** (items with a number) and Size;
+ *   no Reads.
  * - label (a badge): what it shows — its own text, or a reading — and its size.
  *   Choosing its own text clears the role (and a channel with it, which only a
  *   role may carry); choosing a reading clears the text, which would win.
@@ -102,13 +109,17 @@ import { live } from 'lit/directives/live.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { DesignAt, DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
 import type { AvailableRoles, DeviceSensor } from './palette';
-import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
+import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, INFO_MAX_NAMES } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
   iconOffered, iconPatch, isContainer, nodeLabel, readsChoices, readsNote, rolePatch, type EntityNames, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
   sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
+import {
+  INFO_AS_CHOICES, INFO_NAMES_DEFAULT, infoAlertPatch, infoAsPatch, infoHasNumber, infoNamesPatch, infoRoomChoices, infoRoomPatch,
+  infoShowsChoices, infoShowsPatch, infoTakesArea, infoTakesList, isInfo,
+} from './house-info-parts';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
 import { controlStyles, settingsStyles } from './styles';
 
@@ -176,6 +187,8 @@ export class HddDzSettings extends LitElement {
   /** The design is a free tile: no part reads a device, so a text shows only
    *  its own text and a part's fixed entity is shown, not chosen. */
   @property({ type: Boolean }) free = false;
+  /** The rooms the card's devices are in (`infoRoomNames`): an info part's Room. */
+  @property({ attribute: false }) rooms: string[] = [];
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -304,7 +317,54 @@ export class HddDzSettings extends LitElement {
       ${this._size(n)}`;
   }
 
+  /** A part reading a house info item (`info`, a value or a Label): Shows (every
+   *  item, grouped House / System), Room (device items: Whole house, each room,
+   *  No room), As (items with names: Number / List), Names shown (a list's
+   *  length, 1–10), a value's Unit (written after the number), Highlight when
+   *  not zero (items with a number), then Size.
+   *  Each change is one patch (`house-info-parts.ts`), so one undo step. */
+  private _infoBody(n: DesignNode): TemplateResult {
+    const key = isInfo(n.info) ? n.info : undefined;
+    const room = infoTakesArea(key) ? infoRoomChoices(this.rooms ?? [], n.area) : undefined;
+    const list = n.show === 'list';
+    return html`
+      <div class="field">
+        <label for="dz-set-info">Shows</label>
+        <select id="dz-set-info" data-value=${n.info ?? ''}
+          @change=${(e: Event) => { const v = (e.target as HTMLSelectElement).value; if (isInfo(v) && v !== n.info) this._patch(infoShowsPatch(n, v)); }}>
+          ${key ? nothing : html`<option value=${String(n.info ?? '')} selected>${String(n.info ?? '')}</option>`}
+          ${infoShowsChoices().map(g => html`<optgroup label=${g.label}>${g.options.map(o => html`
+            <option value=${o.value} ?selected=${o.value === n.info}>${o.label}</option>`)}</optgroup>`)}
+        </select>
+      </div>
+      ${room ? this._select('dz-set-area', 'Room', room.value, room.options,
+        v => { const p = infoRoomPatch(v ?? ''); if (p.area !== n.area) this._patch(p); }, false) : nothing}
+      ${infoTakesList(key) ? this._select('dz-set-as', 'As', list ? 'list' : 'count', INFO_AS_CHOICES,
+        v => { if ((v === 'list') !== list) this._patch(infoAsPatch(v ?? 'count')); }, false) : nothing}
+      ${infoTakesList(key) && list ? html`
+        <div class="field">
+          <label for="dz-set-names">Names shown <span class="hint">1–${INFO_MAX_NAMES}</span></label>
+          <input id="dz-set-names" type="number" min="1" max=${INFO_MAX_NAMES} step="1" placeholder=${String(INFO_NAMES_DEFAULT)}
+            .value=${live(n.max === undefined ? '' : String(n.max))}
+            @change=${(e: Event) => this._patch(shownBack(e, infoNamesPatch((e.target as HTMLInputElement).value), 'max'))}>
+        </div>` : nothing}
+      ${n.type === 'value' ? html`
+        <div class="field">
+          <label for="dz-set-unit">Unit</label>
+          <input id="dz-set-unit" type="text" autocomplete="off" placeholder="None" .value=${live(n.unit ?? '')}
+            @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); this._patch({ unit: v || undefined }); }}>
+        </div>` : nothing}
+      ${infoHasNumber(key) ? html`
+        <div class="field check">
+          <label for="dz-set-alert">Highlight when not zero</label>
+          <input id="dz-set-alert" type="checkbox" .checked=${live(n.alert === true)}
+            @change=${(e: Event) => this._patch(infoAlertPatch((e.target as HTMLInputElement).checked))}>
+        </div>` : nothing}
+      ${this._size(n)}`;
+  }
+
   private _valueBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    if (n.info !== undefined) return this._infoBody(n);
     return html`
       ${this._roleSelect(n, valueRoles(roles, n.role))}
       <div class="field">
@@ -425,6 +485,8 @@ export class HddDzSettings extends LitElement {
   }
 
   private _badgeBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    // A house info item (from YAML): the same settings as a value reading one.
+    if (n.info !== undefined && n.entity === undefined) return this._infoBody(n);
     // A fixed entity is YAML's: the note, and Size, which patches only `style`.
     if (n.entity !== undefined) {
       return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>${this._size(n)}`;

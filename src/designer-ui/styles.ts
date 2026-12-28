@@ -413,6 +413,13 @@ export const workbenchStyles = css`
   .sensors-several { flex: 1 1 auto; margin: 0; text-align: left; }
   .sensor-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
   .sensor-name input { accent-color: var(--teal); margin: 0; }
+  /* A free tile's House info: its Add with name box (the same choice as Add
+     from a device's), then the House and System headings, each over its parts. */
+  .info-tools { margin: 0 0 4px; }
+  .info-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
+  .info-name input { accent-color: var(--teal); margin: 0; }
+  .palette > h5 { margin: 6px 0 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--t2); }
+  :host([narrow]) .info-name { min-height: 40px; }
   /* A free tile's "Add from a device": the search, then the devices as a list
      that scrolls inside Parts (a long name wraps, its room after it, quieter);
      once one is chosen, "← All devices", its name, the boxes and its Readings

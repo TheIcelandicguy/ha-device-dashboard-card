@@ -52,13 +52,15 @@ export interface AvailableRoles {
 export interface PaletteItem {
   id: string;
   label: string;
-  /** `sensor`: one of the chosen device's own sensors (`sensorItems`). */
-  group: 'layout' | 'show' | 'control' | 'sensor';
+  /** `sensor`: one of the chosen device's own sensors (`sensorItems`); `info`:
+   *  a house info item on a free tile (`infoItems` in house-info-parts.ts). */
+  group: 'layout' | 'show' | 'control' | 'sensor' | 'info';
   node: DesignNode;
   /** A sensor item made with "Add with name" (`sensorItems(…, true)`): the
    *  sensor its row reads, which on the canvas itself is placed as two parts
-   *  (`placeSensorParts`) rather than as the row. */
-  named?: { entityId: string; label: string; kind?: 'value' | 'toggle' };
+   *  (`placeSensorParts`) rather than as the row. A house info item carries its
+   *  part as `part` and `entityId` ''. */
+  named?: { entityId: string; label: string; kind?: 'value' | 'toggle'; part?: DesignNode };
 }
 
 export function rolesAvailable(
@@ -463,11 +465,17 @@ export function sensorRows(sensors: ReadonlyArray<{ entityId: string; label: str
  * `sensorRows` makes for each sensor, and what a tap or a drag of a sensor adds
  * while "Add with name" is ticked. Fresh nodes each call.
  */
-export function sensorRow(sensor: { entityId: string; label: string; kind?: 'value' | 'toggle' }, design?: TileDesign): DesignNode {
+export function sensorRow(sensor: { entityId: string; label: string; kind?: 'value' | 'toggle'; part?: DesignNode }, design?: TileDesign): DesignNode {
   return {
     type: 'row', style: { ...ROW_STYLE },
-    children: [{ type: captionType(design), text: sensor.label, style: { grow: 1 } }, entityPart(sensor.entityId, sensor.kind)],
+    children: [{ type: captionType(design), text: sensor.label, style: { grow: 1 } }, readingPart(sensor)],
   };
+}
+
+/** The reading a row or a canvas pair holds: `part` when given (a house info
+ *  item's value), else the entity's (`entityPart`). A fresh node each call. */
+export function readingPart(sensor: { entityId: string; kind?: 'value' | 'toggle'; part?: DesignNode }): DesignNode {
+  return sensor.part ? JSON.parse(JSON.stringify(sensor.part)) as DesignNode : entityPart(sensor.entityId, sensor.kind);
 }
 
 /** Every node of a design, the root included, as the validator counts them. */
