@@ -1318,8 +1318,24 @@ entry naming it (`setSpecial` in `config-ops.ts`, the designer's only writer of
 that key; an emptied list is removed). Unpublishing a free design
 (`unpublishDesign`) takes it out of `special_tiles` in the same edit. Preview
 draws the draft from `previewConfigFree` on two inert cards: as Special tiles
-shows it, and at a 150 px tile; Live controls reaches the first only. Adding
-readings and switches from a device comes later.
+shows it, and at a 150 px tile; Live controls reaches the first only.
+
+Readings and switches come from **Add from a device**, the last group in Parts on
+a free design (`src/designer-ui/from-device.ts`, pure, and `_renderFrom` in the
+workbench). It reads the registries on `hass` directly — `devices`, `entities`,
+`areas`, `states` — never the card's discovery, so a device the card's mode,
+deny-lists or scope hide is listed too, and the entities on no device are a last
+group, *Not on a device*. A device's `sensor` / `binary_sensor` entities are its
+Readings (values) and its `TOGGLE_ENTITY_DOMAINS` entities its Switches
+(toggles), when they have a usable state and are not disabled, named as Parts
+names a device's sensors (`entityLabels`). Each adds `{ type: 'value' | 'toggle',
+entity }`, or with Add with name the row `sensorRow` makes, whose caption is a
+Text on a free design (`captionType`; a device design's stays a Label, byte for
+byte) — "<device> <label>" with Include device name (`captionText`). On a canvas
+the pair is `placeSensorParts`', a switch at its 3 × 2 (`pairSize`). The answers
+are kept per registry by `createRegistryCache()`, so a state push rebuilds no
+list and no part; Settings' Reads on a free design lists the same device's
+readings or switches (`readsListFor`).
 
 ### Needs attention
 

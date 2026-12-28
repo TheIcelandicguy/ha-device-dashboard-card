@@ -11,6 +11,38 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: Parts on a free tile
+
+`npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
+and on a 412 × 915 phone (fake `hass`, invented names): a new free rows tile,
+*Stofa yfirlit*, with a Label tapped in. The befores are the bundle before the
+change, same store, config and viewport. The last two afters use a fleet with
+more devices (`fakeFleet`'s `extra` 'free': a weather station the card does not
+show, among others), so they have no before of their own; the first before is
+repeated beside them.
+
+**What to look at:**
+
+- **The end of Parts.** Before: the line "Readings and switches from your devices
+  come next." After: **Add from a device** — "Find a device" over a search field,
+  then every device as a button with its room after its name, scrolling inside
+  Parts. Row, Column, Grid, Space, Text and Label above it are unchanged.
+- **On a phone.** The same, the search and the device rows 40 px tall and one to
+  a line (the layout and show parts keep their two columns).
+- **A device chosen.** "← All devices", the device's name, *Add several…*, **Add
+  with name** and the new **Include device name**, then **Readings** and
+  **Switches** as parts.
+- **A finished tile.** Readings and a switch from the weather station and a
+  reading from a relay, each captioned as a Text with the device's name, and a
+  Label.
+
+| Before | After |
+|---|---|
+| ![Before: the line saying readings and switches come next](images/editor/unreleased-designer-free-from-device-before.png) | ![After: Add from a device with the search and the device list](images/editor/unreleased-designer-free-from-device-after.png) |
+| ![Before: on a phone, the line saying readings and switches come next](images/editor/unreleased-designer-free-from-device-phone-before.png) | ![After: on a phone, the search and 40 px device rows](images/editor/unreleased-designer-free-from-device-phone-after.png) |
+| ![Before: no way to add a device's readings to a free tile](images/editor/unreleased-designer-free-from-device-before.png) | ![After: a chosen device with both boxes ticked, its Readings and Switches](images/editor/unreleased-designer-free-from-device-chosen-after.png) |
+| ![Before: no way to add a device's readings to a free tile](images/editor/unreleased-designer-free-from-device-before.png) | ![After: a free tile mixing readings and a switch from two devices](images/editor/unreleased-designer-free-from-device-tile-after.png) |
+
 ## Unreleased — the tile designer: a free tile is placed on the dashboard
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800

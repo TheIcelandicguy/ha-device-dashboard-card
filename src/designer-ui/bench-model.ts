@@ -716,10 +716,6 @@ export function freeTextNote(free: boolean, source: string | undefined): string 
 export const FREE_PREVIEW_CAPTION = 'As it shows in Special tiles.';
 export const FREE_PREVIEW_NARROW = 'On a 150 px tile.';
 
-/** Under the entity id of a free design's value, switch or bar: Parts is where
- *  another reading comes from (Reads lists come with parts from a device). */
-export const FREE_ENTITY_NOTE = 'Change it by adding another from Parts.';
-
 /** A free design: `free` is the boolean true, valid or not — what the card
  *  reads (`compiledFor`'s `free`). It belongs to no device. */
 export function isFree(design: unknown): boolean {
@@ -1597,6 +1593,27 @@ export function readSensorName(storage: Pick<Storage, 'getItem'> | undefined): b
 export function writeSensorName(storage: Pick<Storage, 'setItem'> | undefined, on: boolean): void {
   try {
     storage?.setItem(SENSOR_NAME_KEY, on ? '1' : '0');
+  } catch { /* not remembered */ }
+}
+
+/** Where this browser remembers Parts' "Include device name" box (a free tile's
+ *  Add from a device). */
+export const SENSOR_DEVICE_NAME_KEY = 'ha_device_dashboard_sensor_device_name';
+
+/** Whether a caption added from a device starts with the device's name: what
+ *  this browser remembered, else off. A storage that cannot be read gets off. */
+export function readSensorDeviceName(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(SENSOR_DEVICE_NAME_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Remember the "Include device name" box in this browser; a refused write keeps nothing. */
+export function writeSensorDeviceName(storage: Pick<Storage, 'setItem'> | undefined, on: boolean): void {
+  try {
+    storage?.setItem(SENSOR_DEVICE_NAME_KEY, on ? '1' : '0');
   } catch { /* not remembered */ }
 }
 

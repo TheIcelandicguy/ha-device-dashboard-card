@@ -29,7 +29,7 @@ import {
   type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
-import { sensorRowsRefusal } from './palette';
+import { captionType, sensorRowsRefusal } from './palette';
 
 export type At = DesignAt;
 
@@ -233,8 +233,16 @@ function freeFullRows(design: TileDesign): number {
  *  (8 × 1) and its reading (4 × 1) side by side, the full width of one row. */
 export const SENSOR_PAIR_SIZE: Readonly<{ w: number; h: number }> = { w: CANVAS_COLUMNS, h: 1 };
 
-/** A sensor as "Add several…" places it: its entity and its name (`sensorLabels`). */
-export interface SensorToPlace { entityId: string; label: string }
+/** The cells one entity with its caption takes on the canvas itself: a
+ *  reading's pair is `SENSOR_PAIR_SIZE`; a switch keeps its own height
+ *  (`DEFAULT_SIZE.toggle`), so its row is that high. */
+export function pairSize(kind?: 'value' | 'toggle'): { w: number; h: number } {
+  return kind === 'toggle' ? { w: CANVAS_COLUMNS, h: DEFAULT_SIZE.toggle!.h } : { ...SENSOR_PAIR_SIZE };
+}
+
+/** A sensor as "Add several…" places it: its entity and its name (`sensorLabels`);
+ *  `kind` `'toggle'` for a switch (Add from a device, with its name). */
+export interface SensorToPlace { entityId: string; label: string; kind?: 'value' | 'toggle' }
 
 /**
  * "Add several…" onto the canvas itself: per sensor, in the order given, a
@@ -250,28 +258,41 @@ export interface SensorToPlace { entityId: string; label: string }
  * `row` (a drag of one sensor with "Add with name") puts the rows there
  * instead, starting on that row; refused with `fits`' reason (`TAKEN`,
  * `PAST_EDGE`) when any of their cells is taken or past the last row.
+ *
+ * The caption is a Label, or a Text on a free tile (`captionType`). A switch
+ * (`kind` `'toggle'`) is placed at its own size (`DEFAULT_SIZE.toggle`, 3 × 2)
+ * at column 9, so its row is two high (`pairSize`).
  */
 export function placeSensorParts(design: TileDesign, sensors: readonly SensorToPlace[], row?: number): EditResult {
   if (!isCanvas(design)) return { ok: false, reason: NOT_CANVAS };
   const n = sensors?.length ?? 0;
   if (!n) return { ok: false, reason: NO_SENSORS };
+  const high = sensors.reduce((sum, s) => sum + pairSize(s.kind).h, 0);
   const byNodes = Math.max(0, Math.floor((MAX_DESIGN_NODES - nodeCount(design)) / 2));
   if (row !== undefined) {
     if (n > byNodes) return { ok: false, reason: sensorRowsRefusal(byNodes) };
-    const f = fits(design, { x: 1, y: row, w: CANVAS_COLUMNS, h: n });
+    const f = fits(design, { x: 1, y: row, w: CANVAS_COLUMNS, h: high });
     if ('reason' in f) return { ok: false, reason: f.reason };
   }
-  const at = row !== undefined ? { x: 1, y: row } : n <= byNodes ? firstFree(design, CANVAS_COLUMNS, n) : undefined;
+  const at = row !== undefined ? { x: 1, y: row } : n <= byNodes ? firstFree(design, CANVAS_COLUMNS, high) : undefined;
   if (!at) {
     if (byNodes === 0) return { ok: false, reason: sensorRowsRefusal(0) };
     const byRows = freeFullRows(design);
     return { ok: false, reason: byRows === 0 ? FULL : sensorRowsRefusal(Math.min(byNodes, byRows)) };
   }
-  const cap = DEFAULT_SIZE.text!, val = DEFAULT_SIZE.value!;
-  const added = sensors.flatMap((s, i): DesignNode[] => [
-    { type: 'badge', text: s.label, at: { x: 1, y: at.y + i, w: cap.w, h: cap.h } },
-    { type: 'value', entity: s.entityId, at: { x: 1 + cap.w, y: at.y + i, w: val.w, h: val.h } },
-  ]);
+  const cap = DEFAULT_SIZE.text!, val = DEFAULT_SIZE.value!, sw = DEFAULT_SIZE.toggle!;
+  const caption = captionType(design);
+  let y = at.y;
+  const added = sensors.flatMap((s): DesignNode[] => {
+    const top = y;
+    y += pairSize(s.kind).h;
+    return [
+      { type: caption, text: s.label, at: { x: 1, y: top, w: cap.w, h: cap.h } },
+      s.kind === 'toggle'
+        ? { type: 'toggle', entity: s.entityId, at: { x: 1 + cap.w, y: top, w: sw.w, h: sw.h } }
+        : { type: 'value', entity: s.entityId, at: { x: 1 + cap.w, y: top, w: val.w, h: val.h } },
+    ];
+  });
   const before = parts(design);
   return finish(withParts(design, [...before, ...added]), child(before.length));
 }

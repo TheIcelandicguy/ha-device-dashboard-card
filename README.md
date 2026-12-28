@@ -1421,7 +1421,12 @@ drawn in a **Special tiles** section of its own (Icelandic: *Sérflísar*), afte
 Favourites and before the rooms. The tile designer makes and places one: New
 design → **Free tile**, then **Publish**, then **Show on dashboard** → *Show in
 Special tiles*. Unpublishing it takes it out of Special tiles too. Its readings
-and switches are written in YAML for now (by `entity`, as below).
+and switches come from **Add from a device** at the end of Parts: search for any
+device in Home Assistant (the ones this card does not show included, and *Not on
+a device* for helpers), choose it, and tap or drag its readings and switches onto
+the tile. **Add with name** puts each one's name beside it, and **Include device
+name** starts that name with the device's ("Veðurstöð Hiti"). In YAML they are
+written by `entity`, as below.
 
 ```yaml
 special_tiles:

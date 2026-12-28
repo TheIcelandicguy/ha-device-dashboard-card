@@ -427,7 +427,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   The free tiles' section, after it: New design's Free tile (its line, chosen by
   Tab and an arrow, Rows or Canvas by an arrow, created by Enter), the workbench
   on a free tile (the line in place of the picker, Show layout kept, Parts' Row,
-  Column, Grid, Space, Text and Label and the line after them, no sensors, no
+  Column, Grid, Space, Text and Label and Add from a device after them, no sensors, no
   line under the tile, the card drawing exactly one tile, `special:0`, with no
   notice and no "No devices found." — also with no device discovered), Text and
   Label by tap and by drag, a slot, a move button, Direction, Remove part, a Tile
@@ -440,8 +440,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   design opened after a free canvas and after a free rows design whose Show
   layout was turned on (its picker, device, parts and tied note as the first
   time, Show layout as remembered, its own tile), and a picked device kept across
-  a free design handed to the same workbench; a free design's entity shown with
-  `FREE_ENTITY_NOTE`; an invalid free design (listed Free tile, the part named,
+  a free design handed to the same workbench; a free design's value listing its
+  device's readings in Reads (one edit, one undo); an invalid free design (listed Free tile, the part named,
   its error tile as `special:0`, fixed by Remove part) and a hand-written Text
   showing the device name (Shows says so, `freeTextNote`, Own text fixes it); a
   free canvas's tap and drag; on a phone a start, a tap add and the tabs; zero
@@ -457,11 +457,40 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Live controls on a free tile's switch (off: no call from real or scripted
   presses on either tile; on: exactly one, the 150 px tile never live), a free
   canvas's advice under its 150 px tile, and on a phone the panel under the bar,
-  40 px rows and the Preview tab.
+  40 px rows and the Preview tab. Then Add from a device, on a fleet (`fakeFleet`'s
+  `extra` 'free') with a weather station of no Shelly make, a phone of a
+  deny-listed integration, a device with only a button, an event, a number and an
+  unavailable sensor, a name with markup, quotes and an emoji, and entities on no
+  device: the heading and the search, every device listed by name with its room
+  and Not on a device last (the card itself, on the same `hass`, drawing none of
+  them), "veð" typed narrowing as typed, Down to the device, Enter choosing it and
+  focus on "← All devices", Readings and Switches (nothing without a state,
+  disabled, unknown, a button or a number), Include device name unavailable with
+  its reason until Add with name (Space on it changing nothing and saying why),
+  remembered once ticked, Enter on a reading adding its Text-captioned row, the
+  reading live on the workbench and Preview tiles after a push, the device list
+  and parts the same objects over a push, a switch's row pressed on the
+  workbench (inert) and on Preview with Live controls off (no call) and on
+  (exactly one, `switch.turn_on` for its entity), Settings' Reads on the value
+  (its device's readings) and the switch (its switches), back with focus on the
+  device and the search kept, Up to the search, "No device matches.", Not on a
+  device found by an entity's name and its caption without a device name,
+  "Nothing on this device can be added to a tile.", the odd name as text in Parts,
+  the design and the tile, Add several… listing readings only and adding Text
+  rows, a drag without the name, the device and search kept over 1280 → 600 →
+  1280 px and reset for another design; a layout slot; a free canvas (a pair at
+  8 × 1 and 4 × 1, a switch's at 3 × 2); universal mode listing the deny-listed
+  phone; 300 devices and one with 60 readings (`extra` 'big') at 1280 and 412 px
+  (the list scrolling inside Parts, no sideways scroll, 40 px rows on the phone,
+  "taeki 29" narrowing as typed to 13, pushes rebuilding nothing); and on a phone
+  by touch, 40 px rows, the back button, both boxes and the parts.
   `--free-only` runs it alone; `--free-shot <name{v}.png>` saves the list
   (`-list`), New design with Free tile chosen (`-new`), a new free tile with a
-  Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`), and a published
-  free tile with Show on dashboard open (`-place`) and its Preview (`-preview`).
+  Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`), a published
+  free tile with Show on dashboard open (`-place`) and its Preview (`-preview`),
+  and Add from a device: the device list (`-from-list`), a chosen device with both
+  boxes ticked (`-from-device`), a finished mixed tile (`-from-tile`) and the
+  chosen device on a phone (`-from-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -663,7 +692,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`special:0`, what hit-testing keys on), `previewConfigFree(config, design, {
   narrow })` (`benchConfigFree`'s, the narrow one without `tile.span`),
   `textShowsChoices(free, current)` and `freeTextNote`,
-  `FREE_ENTITY_NOTE`, `FREE_PREVIEW_CAPTION` / `FREE_PREVIEW_NARROW` and `designErrorText` (the line under an
+  `readSensorDeviceName` / `writeSensorDeviceName` (`SENSOR_DEVICE_NAME_KEY`, the
+  "Include device name" box, off unless remembered), `FREE_PREVIEW_CAPTION` / `FREE_PREVIEW_NARROW` and `designErrorText` (the line under an
   invalid design's tile: a free design's part that reads a device named, else
   `designErrorLine`)), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
@@ -687,14 +717,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `binary_sensor` entities with a usable state that no role binds, labelled by
   `entityLabel` (two with one label get the object id after it), `numeric` when
   the state is a number, primary before diagnostic, then by name —; `sensorPart`, the
-  value alone, `{ type: 'value', entity }`, no Label with it; `sensorRow`, one
-  sensor with its name as one Row (what "Add with name" adds, and each row of
-  `sensorRows`); `sensorItems(sensors, withName)`, with `withName` each node the
-  row and the sensor on the item as `named`; `namedSensorText`,
-  `entityOwners`, `entityNames`), and
-  for a free tile `starterFree(name, 'rows' | 'canvas')`, `paletteFor(roles, {
-  free: true })` (Row, Column, Grid, Space — not on a canvas —, Text, Label) and
-  `FREE_PARTS_NEXT`; and
+  value alone, `{ type: 'value', entity }`, no Label with it; `sensorRow(sensor,
+  design)`, one sensor with its name as one Row (what "Add with name" adds, and
+  each row of `sensorRows(sensors, design)`) — its caption `captionType(design)`
+  (a Text on a free design, else a Label, byte for byte as before) and its part
+  `entityPart(id, kind)` (a value, or a toggle for `kind` `'toggle'`);
+  `sensorItems(sensors, withName, design)`, with `withName` each node the row and
+  the sensor on the item as `named` (with `kind` for a switch); `namedSensorText`,
+  `entityOwners`, `entityNames`; `entityLabels(device, states, domains,
+  fallback)`, `sensorLabels`' naming for any domains, and `READING_DOMAINS`), and
+  for a free tile `starterFree(name, 'rows' | 'canvas')` and `paletteFor(roles, {
+  free: true })` (Row, Column, Grid, Space — not on a canvas —, Text, Label); and
   `newDesignId` — never `none`; with `accountRead` false four random characters
   after the slug (`_k3qz`, `random` injectable), since the ids to avoid then lack
   the account's), `preview-pick.ts` (which devices to
@@ -750,6 +783,26 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Parts' "Add with name" box, `readSensorName` / `writeSensorName`
   (`SENSOR_NAME_KEY`; nothing remembered, or a storage that cannot be read, is
   off).
+- `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
+  by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
+  `name_by_user` first —, with its room's name, and whether any entity is on no
+  device), `addable(hass, id | null)` (`{ readings, switches }`: `sensor` /
+  `binary_sensor` values and `TOGGLE_ENTITY_DOMAINS` toggles with a usable state,
+  not disabled, named by `entityLabels` — on no device by friendly name or id —,
+  primary before diagnostic, then by name; `null` the entities on no device: a
+  registry entry with no device, or a state with no entry), `matchDevices` /
+  `looseShown` (the search: every typed word inside the folded name or room),
+  `captionText` (the label, or "<device> <label>" with Include device name; never
+  the device name twice; on no device the label), `fromDeviceItems` (Parts items,
+  `entity:<id>`, the row and `named` with Add with name), `readsListFor` (what
+  Settings' Reads lists on a free design) and `createRegistryCache()` (`list`,
+  `addable` — one entry per device asked —, `names`, `ownerOf`, `deviceName`),
+  which keeps every answer as the same object while the registries and states
+  it reads are, so a push rebuilds nothing; and the words (`FROM_HEADING`,
+  `FIND_LABEL`, `FIND_PLACEHOLDER`, `NOT_ON_DEVICE`, `NO_MATCH`, `NOTHING_HERE`,
+  `BACK_LABEL`, `READINGS_HEADING`, `SWITCHES_HEADING`, `WITH_DEVICE`,
+  `WITH_DEVICE_WHY`). It reads `hass.devices` / `entities` / `areas` / `states`
+  directly, never the card's discovery.
 - `src/designer-ui/canvas-model.ts` — the designer's canvas edits, pure, tested by
   `npm run test:card`, used only when `isCanvas(design)` (a Row / Column design
   takes the paths it always did): `DEFAULT_SIZE` (a kind's size when placed —
@@ -762,7 +815,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   4 × 1, a row each, the rows together at the first free 12-wide block; refused
   with how many fit by rows or the node cap, or `FULL`; given a `row` — a drag
   of one sensor with "Add with name" — the rows start there, refused with
-  `fits`' reason; `SENSOR_PAIR_SIZE`, 12 × 1, is that drag's marker), `movePartTo` (the same place returns the same
+  `fits`' reason; `SENSOR_PAIR_SIZE`, 12 × 1, is that drag's marker — `pairSize(kind)`
+  gives it, or 12 × 2 for a switch, whose toggle keeps its own 3 × 2 at column 9;
+  on a free design the caption is a Text (`captionType`)), `movePartTo` (the same place returns the same
   design: no undo step), `nudge` / `canvasPartMove` / `canvasMoveButtons` (one
   cell left, right, up or down; Out of a container on the canvas lands at
   `firstFree`), `canvasMove` (a part dropped on a container on the canvas goes in,
@@ -1214,8 +1269,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   and the bench's device id is `FREE_BENCH_ID` (`special:0`): no picker (the line
   "A free tile belongs to no device." in its place), no roles, no sensors, no
   missing-reading line or tied notes, no `own_only` choice, and Settings gets
-  `free` (a Text's Shows is Own text alone; a fixed entity is shown with
-  `FREE_ENTITY_NOTE`). It also sets the card's two notice
+  `free` (a Text's Shows is Own text alone; a value's, bar's or toggle's Reads
+  lists what Add from a device lists for its entity's device, `_freeReads`). It also sets the card's two notice
   "dismissed" fields on that instance, since the notices are per browser and
   config cannot turn them off. Native `inert` lets pointer events through, so an
   overlay above the card takes them and hit-tests `designRects()` (viewport
@@ -1607,6 +1662,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the row, or on the canvas the caption. Refusals are the single add's or "Add
   several…"'s words. "Add several…" ignores the box. Toggling it lets go of the
   remembered slot refusals (`_slotWhy`), since the items' nodes change.
+- **A free tile adds from any device, not the card's.** On a free design Parts
+  ends with **Add from a device** (`_renderFrom` in `workbench.ts`, over
+  `from-device.ts` and the workbench's own `createRegistryCache()`): "Find a
+  device" (a search field, "Search devices…"), then every device Home Assistant
+  has — whatever the card's `mode`, deny-lists or scope hide — as buttons, the room
+  after the name ("Veðurstöð · Úti"), and **Not on a device** last when such
+  entities exist; the list scrolls inside Parts (one column, 40 px rows on the
+  phone). Up / Down (Home / End) move between the search and the rows, Tab as
+  always. A device chosen (`_from`, `{ id }`, `null` for Not on a device) shows
+  "← All devices" (focus goes there; back, focus returns to the device's row),
+  its name, Add several… (its readings only, two or more), **Add with name** (the
+  same box and key as "This device's sensors") and **Include device name**
+  (`SENSOR_DEVICE_NAME_KEY`, off by default; `aria-disabled` with "Tick Add with
+  name first." under it while Add with name is off, a press then changing
+  nothing and saying it again), then **Readings** and **Switches** as parts —
+  tap, drag, slot and canvas as a sensor part — or "Nothing on this device can be
+  added to a tile."; nothing found is "No device matches.". A caption is
+  `captionText` (the device's name only when both boxes are ticked, also for Add
+  several…'s rows), and on a free design every caption is a Text (`captionType`).
+  The chosen device and the search survive an edit, a push and a resize, and
+  start again when the design becomes or stops being free (each Open makes a new
+  workbench) or the device leaves Home Assistant. Names on a free design (the
+  outline, crumbs, announcements) come from the registry cache, not discovery,
+  and Settings' Reads on a value, bar or toggle lists its entity's device's
+  readings or switches (`_freeReads`). There is no de-duplication: an entity can
+  be added twice.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

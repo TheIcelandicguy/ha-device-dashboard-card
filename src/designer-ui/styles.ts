@@ -413,6 +413,33 @@ export const workbenchStyles = css`
   .sensors-several { flex: 1 1 auto; margin: 0; text-align: left; }
   .sensor-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
   .sensor-name input { accent-color: var(--teal); margin: 0; }
+  /* A free tile's "Add from a device": the search, then the devices as a list
+     that scrolls inside Parts (a long name wraps, its room after it, quieter);
+     once one is chosen, "← All devices", its name, the boxes and its Readings
+     and Switches as parts. "Include device name" is greyed, not disabled, while
+     "Add with name" is off: it keeps focus and says why. */
+  .from { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .from .find { font-size: 11px; color: var(--t2); }
+  .from input[type='search'] {
+    width: 100%; box-sizing: border-box; min-width: 0; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px;
+  }
+  .from-devices { max-height: 320px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  .from-device { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .from-device .area { color: var(--t2); }
+  .from-device.loose { font-style: italic; }
+  .from-back { align-self: flex-start; margin: 0; }
+  .from-name { margin: 0; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .from h5 { margin: 6px 0 2px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--t2); }
+  .from-none, .from-nothing { margin: 2px 0; }
+  .sensor-device { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; }
+  .sensor-device input { accent-color: var(--teal); margin: 0; }
+  .sensor-device.off { opacity: 0.55; }
+  .sensor-device-why { margin: 0 0 4px; }
+  :host([narrow]) .palette ul.from-devices { display: block; max-height: 50dvh; }
+  :host([narrow]) .palette ul.from-devices li + li { margin-top: 4px; }
+  :host([narrow]) .from-device, :host([narrow]) .from-back, :host([narrow]) .sensor-device,
+  :host([narrow]) .from input[type='search'] { min-height: 40px; }
   dialog.sensor-rows {
     background: var(--s1); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 16px;
     width: min(440px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); overflow: hidden;
