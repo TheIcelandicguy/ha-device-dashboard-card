@@ -212,6 +212,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     state; tables map a style value to a class or `var(--sc-…)`, never to raw CSS.
     Puts `data-p="<path>"` on every node's element and `data-d="<device id>"` on the
     `dz-root` wrapper — designed tiles only, which is how the off state stays equal.
+- `src/designer-ui/` — the second bundle. `index.ts` is the overlay; the rest is
+  its pure model, tested by `npm run test:card`: `model.ts` (immutable tree edits
+  by the expander's paths, each ending in `validateDesign` — a failing edit is
+  `{ ok: false, reason }`, design unchanged), `history.ts` (undo / redo / dirty),
+  `palette.ts` (what can be dropped for the chosen devices' roles, the starter
+  design, `newDesignId` — never `none`), `preview-pick.ts` (which devices to
+  preview on).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
