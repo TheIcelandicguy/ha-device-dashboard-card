@@ -258,8 +258,37 @@ export const workbenchStyles = css`
   .overlay:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .tile-wrap.dragging .overlay { cursor: copy; }
   .tile-wrap.no-drop .overlay { cursor: not-allowed; }
-  .sel { position: absolute; pointer-events: none; outline: 2px solid var(--teal); outline-offset: 1px; border-radius: 2px; }
-  .marker { position: absolute; pointer-events: none; background: var(--amber); border-radius: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+  .sel { position: absolute; z-index: 2; pointer-events: none; outline: 2px solid var(--teal); outline-offset: 1px; border-radius: 2px; }
+  .marker { position: absolute; z-index: 2; pointer-events: none; background: var(--amber); border-radius: 1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+  .picker { flex-wrap: wrap; }
+  .layout-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t2); cursor: pointer; white-space: nowrap; }
+  .layout-switch input { accent-color: var(--teal); margin: 0; }
+  /* The layout view: container outlines shaded by depth, their names on the top
+     edge, and a dashed "+" slot where the next part can go. Neither takes a
+     pointer except the slots. A slot is opaque (z-index 1): it covers the
+     stand-in the card draws under it. The selection and the drop marker have
+     z-index 2, so they draw above the slots — the marker often sits on one. */
+  .lm { position: absolute; pointer-events: none; border: 1px dashed var(--lm); border-radius: 3px; --lm: rgba(148, 163, 184, 0.55); }
+  .lm.d1 { --lm: rgba(96, 165, 250, 0.75); }
+  .lm.d2 { --lm: rgba(192, 132, 252, 0.75); }
+  .lm.d3 { --lm: rgba(244, 114, 182, 0.75); }
+  .lm-label {
+    position: absolute; top: 0; left: 4px; transform: translateY(-50%); padding: 0 3px; border-radius: 2px;
+    font: 600 9px/11px var(--mono); letter-spacing: 0.04em; color: var(--t2); background: var(--bg); white-space: nowrap;
+    border: 1px solid var(--lm);
+  }
+  .lm.odd .lm-label { left: auto; right: 4px; }
+  .lm.refuses { background: rgba(0, 0, 0, 0.5); --lm: var(--t3); }
+  .slot {
+    position: absolute; z-index: 1; padding: 0; min-width: 0; display: flex; align-items: center; justify-content: center;
+    font: 600 13px/1 var(--mono); color: var(--t2); background: var(--bg);
+    border: 1px dashed var(--border2); border-color: rgba(255, 255, 255, 0.3); border-radius: 3px; cursor: pointer;
+  }
+  .slot:hover:not(:disabled) { color: var(--teal); background: var(--s2); border-color: rgba(45, 212, 191, 0.6); }
+  .slot.chosen { color: var(--teal); border-style: solid; border-color: var(--teal); background: linear-gradient(var(--tealbg), var(--tealbg)), var(--bg); }
+  .slot.refuses { opacity: 0.35; }
+  /* A palette part the chosen slot cannot take: focusable, drawn quieter. */
+  .part[aria-disabled='true'] { opacity: 0.45; }
   .tile-status { max-width: 380px; }
   .refusal { margin: 0; min-height: 1.4em; max-width: 380px; color: var(--amber); font-size: 12px; }
   .ghost {
