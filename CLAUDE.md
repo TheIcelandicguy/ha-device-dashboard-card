@@ -334,7 +334,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   1280 px with the entity id in its title, the outline rows of two twins show
   different text (a row cut before its bracketed part), the breadcrumb stays in
   the workbench's width, the Settings heading in its panel, and Reads' options
-  carry the ids as titles. `--sensors-shot <name{v}.png>` saves it at
+  carry the ids as titles. A twin's split outline row and its crumb, read from
+  the accessibility tree (CDP `Accessibility.getPartialAXTree`): the name their
+  text once, no doubled space, no description, no entity id; the id still on
+  hover; on a phone a split row 40 px with its text centred as a plain row's.
+  Then "Add several…": present with two or more
+  sensors and absent with one, opened by Enter with focus on its first box,
+  Add aria-disabled with its reason, three ticked by Tab and Space and added by
+  Enter as exactly one Column of three Rows (Label with the name, value with the
+  entity), drawn by the card, the block selected, said, the tied note, one undo
+  step, one Ctrl+Z removing it all; Cancel and Escape adding nothing with the
+  designer open, no leave prompt and no Escape at the page; Select all, Clear and
+  Add on the 45-sensor device; the node-cap sentence on the design that leaves;
+  Save and reopen the same JSON; on a canvas `at` 12 × 6 under the starter,
+  "At most 24…" for 45 more and `FULL` for 23; then into a selected Row, a fresh
+  Row (its placeholder replaced), a chosen layout slot (over the selection; the
+  slot moving on) and a Per channel block on the 2-channel relay given a second
+  reading (Settings' every-channel line, two repeats drawn); a refusal said
+  twice; the dialog closing on a new design object and on the list dropping to
+  one (focus on the sensor part left); on a canvas at a 280 px tile every row's
+  caption and value inside the block's box, rows not overlapping; on a phone
+  with insets 59 / 34 and on its side 47 / 47 / 21 the dialog 8 px clear of
+  each; on a phone the button and rows 40 px, the dialog within
+  412 px, two tapped and added. `--sensor-rows-shot <name{v}.png>` saves Parts
+  at 1280×800 (`''`) and on a phone (`-phone`), and when the designer has the
+  button the dialog (`-dialog`, `-dialog-phone`) and the workbench after Add
+  (`-added`). `--sensors-shot <name{v}.png>` saves it at
   1280×800 (`''`), the phone's Parts (`-phone`) and Settings
   (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
   added and the first selected; `--sensors-only` runs that section alone, and
@@ -507,7 +532,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
-  message that names the format (`uiReason`; `designErrorLine` is the line under
+  message that names the format — the block-in-block one, and "nested deeper
+  than 12 levels" as "That is too many levels of rows and columns inside each
+  other." (`uiReason`; `designErrorLine` is the line under
   a tile whose design is invalid, never a path); and `updateTile`, the one design-level edit:
   the `tile` block merged, `undefined` keys removed, the block dropped when
   empty), `history.ts` (undo / redo / dirty),
@@ -1296,17 +1323,62 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   share, cut by character, end underscores dropped, a part over `TWIN_TAIL` (6)
   shown as its last six behind "…", longer for the whole group when two would
   read the same, an empty part the id's own tail — "Hiti (a)", "vEthernet
-  (Default Switch) (…d2f4a8)"; a sensor and a binary_sensor sharing an object id
-  by their domains; counted over every own sensor so a name holds while its twin
-  is unavailable); `deviceSensors` and `entityNames` both read it. The whole
-  entity id is the `title` of the Parts button (above the drag hint), the
-  outline row, the crumb and each Reads option. An outline row cuts with an
+  (Default Switch) (…d2f4a8)"; what differs is worked out over the group's
+  distinct object ids, and the members sharing one (a sensor and a
+  binary_sensor) add their domain — alone when theirs is the group's only
+  object id ("Tengt (sensor)"), else after it ("Tengt (tengt, sensor)", "Net
+  (…d2f4a8, binary_sensor)"), so the others keep their short tails; counted
+  over every own sensor so a name holds while its twin is unavailable; a twin
+  joining or leaving a group can change the others' names — "(a)" / "(b)" become
+  "(hiti_a)" / "(hiti_b)" beside "(…hiti_a)" —, pinned by `test:card`);
+  `deviceSensors` and `entityNames` both read it. The whole entity id is the
+  `title` of the Parts button (above the drag hint) and of each Reads option,
+  and of a span inside the outline row and the crumb (`hoverText`; the split
+  row's two spans), never of those buttons: a button's own title is read out as
+  its description, and `check:designer` reads the accessibility tree to hold the
+  row's and crumb's name to their text and their description empty. An outline row cuts with an
   ellipsis on one line, and one with a bracketed part (`rowSplit` in
   `bench-model.ts`) cuts the text before it first, so twins differ in what shows;
   a crumb cuts within the workbench, the Settings heading wraps. The
   workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
   (`_sensorMemo`), the names and owners (kept while equal) as the same objects
   between edits, so a drag's pointer moves and a state push rebuild none of them.
+- **Several sensors at once are ordinary parts.** With two or more listed,
+  "This device's sensors" starts with **Add several…** (`.sensors-several`): a
+  native modal `<dialog class="sensor-rows">` in the workbench's shadow root, so
+  it is top layer above the designer's dialog. The section's sensors in its
+  order and names, a tick box each (none ticked on open, focus on the first),
+  Select all, Clear, "5 selected", Cancel and Add (`aria-disabled` with "Tick at
+  least one sensor to add." while none is ticked; pressed, it says that). Its
+  keydown stops every key, so Escape closes it there and reaches neither the
+  designer's leave prompt nor HA's dialog, and Ctrl+Z / Delete / Alt+arrows do
+  nothing behind it; `cancel` is prevented and closes it the same way; focus goes
+  back to the button on every close. Add is `sensorRows(ticked)` in `palette.ts`
+  — `{ type: 'column', style: { gap: 4 }, children: [{ type: 'row', style: {
+  align: 'center', gap: 8 }, children: [{ type: 'badge', text: <sensorLabels
+  name>, style: { grow: 1 } }, { type: 'value', entity }] }, …] }` — put where a
+  single part goes (the chosen slot, the selected container, after the selected
+  part, else the end of the root; on a canvas the same inside a container, else
+  `firstFree` at `sensorRowsSize(n)` in `canvas-model.ts`, 12 wide and
+  `SENSOR_ROW_CELLS` (2) high per row — the rows draw at their own size inside
+  it, about 22 px each, which two cells hold on a tile down to about 160 px —,
+  never cut to fit: past 48 rows `ROWS_TOO_TALL` ("At most 24 sensors fit on a
+  canvas as rows. Tick fewer."), else no place is `FULL`; the routing is the
+  workbench's `_whereToAdd`, which a palette tap shares, and `_addWhere` makes
+  the edit for both),
+  one edit, the block selected, said as `sensorsAddedText(n, containerName(…))`
+  ("3 sensors added to the tile"). Refused in the dialog, nothing added: past the
+  node cap (`sensorRowsRoom(design, n)`, a block 1 + 3n nodes against
+  `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`: "Only 12 more sensors fit in
+  this design." / "Only 1 more sensor fits…" / "No more sensors fit…"), no free
+  place on a canvas (`FULL` / `ROWS_TOO_TALL`), or the validator's reason (in
+  `UI_REASONS`' words); the status line is emptied and set again
+  (`_setRowsWhy`), so a reason given twice is said twice. The dialog closes, as
+  on Cancel, when the list drops below two (focus then on the first sensor part,
+  else the first part), or the design or the workbench device changes under it.
+  On the phone layout the dialog is the screen's width inside the side insets
+  and centred between the top and bottom ones, 8 px clear of each
+  (`inset-block`), rows and buttons 40 px, the list scrolling inside it.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

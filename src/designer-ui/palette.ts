@@ -38,7 +38,7 @@ import type { States } from '../channels';
 import { entityLabel, nameWords } from '../helpers';
 import { isOwn } from '../attention';
 import { resolveRoles } from '../designer/roles';
-import { CHANNEL_ROLES, DEVICE_ROLES } from '../designer/validate';
+import { CHANNEL_ROLES, DEVICE_ROLES, MAX_DESIGN_NODES } from '../designer/validate';
 
 export interface AvailableRoles {
   /** Device roles at least one device has, in `DEVICE_ROLES` order. */
@@ -273,7 +273,7 @@ const tailOf = (part: string, n: number): string => (part.length > n ? `…${par
  * behind "…". When that makes two read the same, the whole group shows a longer
  * tail, up to the whole part. A part that comes out empty (one id the start of
  * another) is the object id's own tail by the same rule. Twins `bordtolva_hiti_a`
- * and `bordtolva_hiti_b` give `a` and `b`; hash-tailed ids give `…43aee1`.
+ * and `bordtolva_hiti_b` give `a` and `b`; hash-tailed ids give `…d2f4a8`.
  */
 export function twinSuffixes(objectIds: readonly string[]): string[] {
   const ids = [...(objectIds ?? [])];
@@ -306,7 +306,7 @@ export function twinSuffixes(objectIds: readonly string[]): string[] {
  * announcements all give it: `entityLabel` (the device's name taken off the
  * front, the object id when it has no name), and when two or more share that
  * label, each with what tells them apart after it (`twinSuffixes`: "Hiti (a)",
- * "vEthernet (Default Switch) (…43aee1)"). The twins are counted over every own
+ * "vEthernet (Default Switch) (…d2f4a8)"). The twins are counted over every own
  * sensor, with a reading or not, so a name does not change when its twin goes
  * unavailable. A borrowed entity is not the device's own. Empty for no device.
  */
@@ -322,10 +322,21 @@ export function sensorLabels(device: HADevice | undefined, states: States | unde
   for (const [id, label] of out) groups.set(label, [...(groups.get(label) ?? []), id]);
   for (const [label, ids] of groups) {
     if (ids.length < 2) continue;
-    // A sensor and a binary_sensor can share an object id: then their domains.
+    // What differs is worked out over the distinct object ids, so a pair sharing
+    // one does not lengthen the others'. A sensor and a binary_sensor sharing an
+    // object id (and only those) add their domain: alone when theirs is the
+    // group's only object id, else after what differs ("Tengt (tengt, sensor)").
     const objects = ids.map(id => id.split('.')[1] ?? id);
-    const tails = new Set(objects).size === objects.length ? twinSuffixes(objects) : ids.map(id => id.split('.')[0]);
-    ids.forEach((id, k) => out.set(id, `${label} (${tails[k]})`));
+    const unique = [...new Set(objects)];
+    const uniqueTails = twinSuffixes(unique);
+    const tailOfObject = new Map(unique.map((o, k) => [o, uniqueTails[k]] as const));
+    const seen = new Map<string, number>();
+    for (const o of objects) seen.set(o, (seen.get(o) ?? 0) + 1);
+    ids.forEach((id, k) => {
+      const tail = tailOfObject.get(objects[k]) ?? '';
+      const shared = (seen.get(objects[k]) ?? 0) > 1;
+      out.set(id, `${label} (${shared ? (tail ? `${tail}, ${id.split('.')[0]}` : id.split('.')[0]) : tail})`);
+    });
   }
   return out;
 }
@@ -363,6 +374,58 @@ export function sensorPart(entityId: string): DesignNode {
 /** Parts items for the sensors, in their order. Fresh nodes each call. */
 export function sensorItems(sensors: readonly DeviceSensor[]): PaletteItem[] {
   return (sensors ?? []).map(s => ({ id: `sensor:${s.entityId}`, label: s.label, group: 'sensor' as const, node: sensorPart(s.entityId) }));
+}
+
+/** The gap between the rows of a sensors block ("Add several…"). */
+const ROWS_GAP = 4;
+
+/**
+ * Several sensors as ordinary parts: one Column (`gap` 4) holding, per sensor
+ * in the order given, a Row (the palette Row's style) of a Label with the
+ * sensor's name as its own text (`grow` 1) and the value reading it. Every row
+ * can afterwards be renamed, moved or removed like any part. A block of n rows
+ * is 1 + 3n nodes. Fresh nodes each call.
+ */
+export function sensorRows(sensors: readonly DeviceSensor[]): DesignNode {
+  return {
+    type: 'column', style: { gap: ROWS_GAP },
+    children: (sensors ?? []).map(s => ({
+      type: 'row', style: { ...ROW_STYLE },
+      children: [{ type: 'badge', text: s.label, style: { grow: 1 } }, sensorPart(s.entityId)],
+    }) as DesignNode),
+  };
+}
+
+/** Every node of a design, the root included, as the validator counts them. */
+function nodeCount(design: TileDesign | undefined): number {
+  let n = 0;
+  const stack: unknown[] = design?.root ? [design.root] : [];
+  while (stack.length) {
+    const node = stack.pop() as DesignNode | undefined;
+    n++;
+    if (Array.isArray(node?.children)) stack.push(...node!.children);
+  }
+  return n;
+}
+
+/** How many of `wanted` rows still fit in `design` under `MAX_DESIGN_NODES`
+ *  (a block is 1 + 3 per row); 0 to `wanted`. */
+export function sensorRowsRoom(design: TileDesign | undefined, wanted: number): number {
+  const free = MAX_DESIGN_NODES - nodeCount(design);
+  const fit = Math.max(0, Math.floor((free - 1) / 3));
+  return Math.max(0, Math.min(Math.floor(wanted) || 0, fit));
+}
+
+/** Why Add is refused when the ticked sensors pass the node cap: how many still fit. */
+export function sensorRowsRefusal(fits: number): string {
+  if (fits <= 0) return 'No more sensors fit in this design.';
+  if (fits === 1) return 'Only 1 more sensor fits in this design.';
+  return `Only ${fits} more sensors fit in this design.`;
+}
+
+/** What Add says: "5 sensors added to Row", "1 sensor added to the tile". */
+export function sensorsAddedText(count: number, container: string): string {
+  return `${count} ${count === 1 ? 'sensor' : 'sensors'} added to ${container}`;
 }
 
 /** For each entity, the device it is an own entity of; absent when none is. */

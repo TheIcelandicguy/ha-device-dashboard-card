@@ -444,7 +444,8 @@ src/
                         gridColumnsPatch, insideEach / hasEach (a part landing
                         in a per-channel block loses every channel in it, in
                         the same edit; a block into a block is refused, in the
-                        designer's words — model.ts's UI_REASONS), channelChoices / channelPatch /
+                        designer's words — model.ts's UI_REASONS, which also
+                        rewords "nested deeper than 12 levels"), channelChoices / channelPatch /
                         channelSetting / rolePatch, missingFor / missingLine
                         (what the device lacks — a reading, or a fixed channel:
                         "…has no channel 2"), outline and breadcrumb
@@ -1142,8 +1143,14 @@ apart by `twinSuffixes`: what is left of their object ids once the prefix and
 suffix they all share are taken off, shown as its last six characters behind
 "…" when longer — a PC's seven network adapters, each id ending in a hash, read
 "vEthernet (Default Switch) (…d2f4a8)", not seven lines of hex), diagnostic ones
-last. The whole entity id is a hover away, in the `title` of the Parts button,
-the outline row, the crumb and the Reads option. The workbench reads it
+last. The whole entity id is a hover away, in the `title` of the Parts button
+and the Reads option, and of the text inside the outline row and the crumb (not
+of those buttons, whose own title a screen reader would read after the name).
+What differs is worked out over the group's distinct object ids; twins that
+share one — a sensor and a binary_sensor — add their domain after it
+("Tengt (tengt, sensor)"; alone when theirs is the only id, "Tengt (sensor)"),
+so the rest keep their short tails. A name is worked out from its whole group,
+so a twin joining can lengthen the others'. The workbench reads it
 through the fleet cache's `sensors`, worked out per new `states` and handed back
 unchanged while the list is equal. Each adds `sensorPart(id)`, the value alone,
 by every path a role value takes. Settings gives such a value (or bar) a Reads
@@ -1166,6 +1173,28 @@ and the announcements name those parts by their reading (`entityNames`, passed
 to `nodeLabel`), a device's own sensor by `sensorLabels` as Parts does, so twins
 read apart there too. The card is unchanged: it already drew such a part, with that
 entity's reading, on whatever tile it met.
+
+A wall of bare numbers is what one-at-a-time gives a PC with sixteen disks, so
+with two or more listed the section starts with **Add several…**: a native modal
+`<dialog>` in the workbench's shadow root (top layer, above the designer's own
+dialog) with the same sensors, a tick box each, Select all, Clear and a count.
+Add builds ordinary parts — `sensorRows(sensors)`, one Column (`gap: 4`) of a
+Row (the palette Row's style) per sensor holding a Label with its `sensorLabels`
+name (`grow: 1`) and `sensorPart` — and inserts it as one edit where a single
+part would go: the chosen slot, the selected container, after the selected
+part, else the end of the root; on a canvas `firstFree` / `placePart` at
+`sensorRowsSize(n)`, 12 wide and two cells per row (the rows draw at their own
+size inside the block, about 22 px each: one cell holds that only on a tile of
+about 290 px, two down to about 160 px). A block is never drawn shorter than
+its rows: past the canvas's 48 rows Add says "At most 24 sensors fit on a
+canvas as rows. Tick fewer.". The node cap is checked first
+(`sensorRowsRoom`: a block is 1 + 3n nodes against `MAX_DESIGN_NODES`), so a
+refusal says how many still fit (`sensorRowsRefusal`); a canvas with no place
+gives `FULL`; either is said in the dialog and nothing is added. Every key stops
+at the dialog: Escape closes it there, so the designer's leave prompt and Home
+Assistant's dialog never see it. A list that lists a device's sensors by itself
+on any device would be a new format node; this one is chosen and ordered by the
+user and edits row by row.
 
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every

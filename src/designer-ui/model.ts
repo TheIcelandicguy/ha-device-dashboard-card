@@ -17,7 +17,7 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignNode, DesignTile, TileDesign } from '../types';
-import { validateDesign } from '../designer/validate';
+import { MAX_DESIGN_DEPTH, validateDesign } from '../designer/validate';
 
 export type EditResult =
   | { ok: true; design: TileDesign; path?: string }
@@ -33,6 +33,7 @@ const INTO_ITSELF = 'A part cannot be moved into itself.';
  *  in the designer's words. The validator itself is not changed. */
 const UI_REASONS: Readonly<Record<string, string>> = {
   'each cannot be nested inside another each': 'A Per channel block cannot go inside another Per channel block.',
+  [`nested deeper than ${MAX_DESIGN_DEPTH} levels`]: 'That is too many levels of rows and columns inside each other.',
 };
 
 /** The child indices a path walks from the root, or null when it is not a path. */
