@@ -12,7 +12,7 @@ object (entity/device/area registries plus live state), auto-discovers devices
 — Shelly/BTHome by default, every HA device in universal mode — and renders a
 device-centric fleet dashboard: tiles grouped by room, a needs-attention
 summary, filtered views, sparkline graphs, a detail sheet, and a full GUI
-editor. Public since 2026-09-07; HACS installs from its releases.
+editor. Public since 2026-09-07; the Marketplace installs from its releases.
 
 ## Three names for one thing
 
@@ -358,7 +358,7 @@ before/after screenshots of the "Hold to dim" toggle (`docs/images/editor/`).
 ## Commands
 
 Run from `E:\shelly-dashboard-card`. PowerShell, not WSL; Node 25 locally
-(CI pins Node 20).
+(CI pins Node 22).
 
 ```
 npm run typecheck        tsc --noEmit
@@ -369,7 +369,7 @@ python check_docs.py     CLAUDE.md vs the repo (paths, constants, version)
 npm run test:card        discovery, both merge passes, input channels, cascades, design scope,
                          sensor selection, room + view filter, attention grouping/muting,
                          update policy, i18n key parity, tile designs (roles, validate,
-                         compile, expand, the two docs/examples files)
+                         compile, expand, the three docs/examples files)
 npm run test:detection   getDeviceProfile + detectShellyGen over the 215 fixture rows
 npm run test:detection -- --bless   re-record expected after deciding a change is right
 npm run test:palette     WCAG floors on 300 generated palettes
@@ -377,8 +377,8 @@ npm run test:builder     docs/tools/config-builder.html's YAML output against a 
 npm run docs:guide       regenerate docs/GUIDE.md from src/help.ts
 npm run fixtures:harvest regenerate fixtures from a live HA (HA_URL/HA_TOKEN) — read the diff, it is published
 npm run bench            hot paths on a synthetic fleet; bench:render — DOM cost in headless Chrome
-npm run check:designs    headless, fake hass: `-- off` innerHTML vs master; `-- on` design taps, the look, and every designed tile against scripts/fixtures/designs-on-baseline.json (not in CI)
-npm run check:designer   headless, fake hass: the designer end to end, preview, Live controls, zero calls while off, the look (swatches, hex, picker draft, Weight, Show icon) and the Tile settings (width on the workbench and preview, Shape, Thickness), invalid colours as `url(/probe-…)` fetching nothing (request interception on the test page), the phone layout at 412 px (swipe, tap, hold-to-drag in Parts, a sideways slide adding nothing, a late hold timer still dragging), 1280 → 600 → 1280 in place, Grid, Per channel, Open asking which copy, "after <name>", a refused delete, desktop rectangles pinned (not in CI)
+npm run check:designs    headless, fake hass: `-- off` innerHTML vs master; `-- on` design taps, the look, and every designed tile against scripts/fixtures/designs-on-baseline.json (in CI with --no-pixels: markup only, no part sizes)
+npm run check:designer   headless, fake hass: the designer end to end, preview, Live controls, zero calls while off, the look (swatches, hex, picker draft, Weight, Show icon) and the Tile settings (width on the workbench and preview, Shape, Thickness), invalid colours as `url(/probe-…)` fetching nothing (request interception on the test page), the phone layout at 412 px (swipe, tap, hold-to-drag in Parts, a sideways slide adding nothing, a late hold timer still dragging), 1280 → 600 → 1280 in place, Grid, Per channel, Open asking which copy, "after <name>", a refused delete, desktop rectangles pinned (in CI with --no-pixels: the DESKTOP_RECTS comparisons skipped)
 ```
 
 `test:card` and `test:detection` compile the pure modules with `tsc --module
@@ -392,11 +392,17 @@ broke. Rows carrying a `why` were checked against real hardware and a change to
 one is a regression until argued otherwise. `detectShellyGen` is only ever
 handed `device.model`, never a display name.
 
-CI (`.github/workflows/ci.yml`) runs typecheck, lint, `npm test`, build, then
-fails if `git diff -- dist/` is non-empty; `hacs.yml` validates packaging
+CI (`.github/workflows/ci.yml`) runs typecheck, lint, `npm test`,
+`check_docs.py`, build, then fails if `git diff -- dist/` is non-empty; then the
+three headless checks on the runner's Chrome (`CHROME` from `command -v
+google-chrome`) with `--no-pixels` — `check:designs -- off` against
+`origin/master`'s bundle passed as `--reference`, `-- on`, and `check:designer`.
+`--no-pixels` skips only what depends on fonts (the baseline's part sizes,
+`DESKTOP_RECTS`); run without it locally. `hacs.yml` validates packaging
 monthly and per PR; `release-asset.yml` attaches `dist/ha-device-dashboard.js`
-to a published release from the *tag's* checkout, after proving the committed
-dist matches a rebuild of it. Release steps are in CONTRIBUTING.md.
+and `dist/ha-device-dashboard-designer.js` (the designer only for a tag that
+carries it, so a backfill of an older tag works) to a published release from the
+*tag's* checkout, after proving the committed dist matches a rebuild of it. Release steps are in CONTRIBUTING.md.
 
 ## Build and deploy
 

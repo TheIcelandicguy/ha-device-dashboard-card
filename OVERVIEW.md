@@ -131,9 +131,9 @@ in the default Shelly mode only Shelly/BTHome devices appear (see §7).
 default Shelly mode it reads the official **Shelly** integration (and BTHome for
 Shelly BLU sensors); in universal mode any integration will do.
 
-### HACS (custom repository)
+### The Marketplace (custom repository)
 
-1. HACS → three-dot menu → **Custom repositories**.
+1. The Marketplace → three-dot menu → **Custom repositories**.
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card`, category
    **Lovelace**.
 3. Install **HA Device Dashboard** and reload the browser.

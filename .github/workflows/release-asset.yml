@@ -1,9 +1,11 @@
 name: Attach release asset
 
-# HACS downloads a release asset whose name equals `filename` in hacs.json, and
-# GitHub counts only asset downloads. With no asset HACS silently falls back to
-# the file in the repo tree: the card installs fine, so nothing looks wrong —
-# the install is simply never counted and the download badge stops moving.
+# For a release, the Marketplace downloads every asset attached to it, and GitHub
+# counts only asset downloads. With no assets it silently falls back to the
+# files under dist/ in the repo tree: the card installs fine, so nothing looks
+# wrong — the install is simply never counted and the download badge stops
+# moving. (hacs.json's `filename` names the file registered as the dashboard
+# resource; it does not pick an asset.)
 #
 # That failure is invisible, which makes it a bad fit for a checklist. This does
 # it instead.
@@ -41,21 +43,30 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
 
-      - name: The asset name must match hacs.json's filename
+      - name: The files to attach
+        id: files
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           want=$(node -p "require('./hacs.json').filename")
           if [ "$want" != "ha-device-dashboard.js" ]; then
             echo "::error::hacs.json filename is '$want' — this workflow uploads 'ha-device-dashboard.js'."
-            echo "::error::HACS matches the asset name against that field exactly, so they must agree."
+            echo "::error::That field names the file registered as the dashboard resource, so they must agree."
             exit 1
           fi
           test -f "dist/$want" || { echo "::error::dist/$want missing at $TAG"; exit 1; }
+          files="dist/$want"
           # The tile designer is fetched by the editor from the card's own folder,
-          # so it ships with every release. Not matched against hacs.json: that
-          # field names the card, the one file a dashboard loads.
-          test -f dist/ha-device-dashboard-designer.js || { echo "::error::dist/ha-device-dashboard-designer.js missing at $TAG"; exit 1; }
+          # so a tag that carries it ships it. A tag from before the designer has
+          # neither its source nor its bundle, and a backfill of one attaches the
+          # card alone. Its source without its bundle is a broken tag.
+          if [ -d src/designer-ui ] || [ -f dist/ha-device-dashboard-designer.js ]; then
+            test -f dist/ha-device-dashboard-designer.js || { echo "::error::dist/ha-device-dashboard-designer.js missing at $TAG"; exit 1; }
+            files="$files dist/ha-device-dashboard-designer.js"
+          else
+            echo "::notice::$TAG is from before the tile designer: attaching the card only."
+          fi
+          echo "files=$files" >> "$GITHUB_OUTPUT"
 
       # A release is the one moment a stale bundle actually reaches users, so
       # rebuild from the tag's source and prove the committed dist matches it.
@@ -80,8 +91,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
+          FILES: ${{ steps.files.outputs.files }}
         run: |
-          gh release upload "$TAG" \
-            dist/ha-device-dashboard.js dist/ha-device-dashboard-designer.js --clobber
+          # Word-split on purpose: FILES is a list of paths this job wrote, none with spaces.
+          # shellcheck disable=SC2086
+          gh release upload "$TAG" $FILES --clobber
           gh release view "$TAG" \
             --json assets --jq '.assets[] | "attached: \(.name) (\(.size) bytes)"'

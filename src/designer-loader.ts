@@ -5,7 +5,7 @@
  * bundle: it ships beside it as `ha-device-dashboard-designer.js` and is fetched
  * the first time someone presses "Design tiles". It is looked for next to the
  * card, under the card's own query string, so the `?v=` that busts the card's
- * cache busts the designer's too, and an HACS install (`/hacsfiles/…`) finds it
+ * cache busts the designer's too, and a Marketplace install (`/hacsfiles/…`) finds it
  * in the same folder as a manual one (`/local/…`).
  *
  * The card finds its own URL without `import.meta`, which is a syntax error

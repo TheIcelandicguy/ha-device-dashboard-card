@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Headless checks for tile designs, on a FAKE `hass`. Not part of `npm test` or
- * CI: it needs Chrome, and the off-state half needs `master`'s bundle.
+ * Headless checks for tile designs, on a FAKE `hass`. Not part of `npm test`: it
+ * needs Chrome, and the off-state half needs `master`'s bundle. CI runs both
+ * halves on the runner's Chrome with `--no-pixels` and `--reference`.
  *
  *   npm run check:designs                 both halves
  *   npm run check:designs -- off          the off-state comparison only
@@ -14,10 +15,14 @@
  *   --bundle <file>      the bundle under test (default: dist/ha-device-dashboard.js)
  *   --write-baseline     record the on-state baseline (below) instead of comparing
  *                        against it; run it on a bundle whose designs draw right
+ *   --no-pixels          compare the baseline's markup only, not the recorded
+ *                        part sizes, which depend on the machine's fonts (CI
+ *                        runs on Linux); says so in the output
  *   --snapshot <file>    also compare on a hass snapshot JSON you saved yourself
  *                        ({ states, entities, devices, areas }); local only —
  *                        never commit one, it is your household
  *   CHROME=<path>        Chrome's path, when it is not in the default place
+ *   CHROME_NO_SANDBOX=1  add --no-sandbox --disable-dev-shm-usage (CI on Linux)
  *
  * OFF STATE. With no `designs` in the config, the bundle under test must render
  * the same shadow-root `innerHTML` as the reference for the same `hass` — after
@@ -77,6 +82,8 @@ const bundles = {
 const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
 const BASELINE_FILE = join('scripts', 'fixtures', 'designs-on-baseline.json');
 const WRITE_BASELINE = args.includes('--write-baseline');
+const NO_PIXELS = args.includes('--no-pixels');
+if (NO_PIXELS && WRITE_BASELINE) throw new Error('--no-pixels cannot record a baseline: the sizes are part of it.');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -183,20 +190,36 @@ const PUSH = {
 
 // ── Chrome over raw CDP ──────────────────────────────────────────────────────
 
+/** Chrome's extra flags. `CHROME_NO_SANDBOX=1` (CI on Linux) adds the two a
+ *  container needs; a local run leaves it unset and launches as before. */
+const NO_SANDBOX = process.env.CHROME_NO_SANDBOX === '1';
+const SANDBOX_ARGS = NO_SANDBOX ? ['--no-sandbox', '--disable-dev-shm-usage'] : [];
+/** Keep the last lines Chrome writes to stderr, to print if it does not start. */
+function stderrTail(chrome) {
+  let tail = '';
+  chrome.stderr?.on('data', (d) => { tail = (tail + d.toString()).split('\n').slice(-40).join('\n'); });
+  let spawnError = '';
+  chrome.on('error', (e) => { spawnError = e.message; });
+  return () => [spawnError, tail.trim()].filter(Boolean).join('\n') || '(nothing on stderr)';
+}
+const notStarted = (why) => new Error(`Chrome did not start from ${CHROME} (flags: ${NO_SANDBOX ? 'CHROME_NO_SANDBOX=1, --no-sandbox --disable-dev-shm-usage' : 'no sandbox flags'}). `
+  + 'Set CHROME to its path if it is elsewhere; on Linux CI, CHROME_NO_SANDBOX=1 may be needed.\nChrome said:\n' + why);
+
 async function launch(port) {
   const profile = join(tmpdir(), `hdd-check-designs-${port}`);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
   const chrome = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', ...SANDBOX_ARGS,
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const said = stderrTail(chrome);
   let version;
   for (let i = 0; i < 60 && !version; i++) {
     try { version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
     catch { await sleep(250); }
   }
-  if (!version) { chrome.kill(); throw new Error('Chrome did not start — set CHROME to its path.'); }
+  if (!version) { chrome.kill(); throw notStarted(said()); }
   const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((r) => { ws.onopen = r; });
   let msgId = 0;
@@ -439,7 +462,9 @@ async function runOn(b, port) {
     const was = baseline[name];
     if (!was) { check(`baseline: ${name} has a recorded baseline`, false, 'run with --write-baseline'); return; }
     const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
-    const diff = keys.filter(k => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+    // --no-pixels: the markup, and which parts there are, but not their sizes.
+    const cmp = (t) => !t ? t : NO_PIXELS ? { html: t.html, parts: t.rects.map(r => r[0]) } : t;
+    const diff = keys.filter(k => JSON.stringify(cmp(was[k])) !== JSON.stringify(cmp(now[k])));
     const first = diff[0];
     let detail = '';
     if (first) {
@@ -448,7 +473,7 @@ async function runOn(b, port) {
       detail = `${diff.length} tile(s) differ: ${diff.join(', ')}; ${first} at ${i}: baseline «${a.slice(Math.max(0, i - 60), i + 60)}» now «${b.slice(Math.max(0, i - 60), i + 60)}»`
         + (a === b ? ` rects ${JSON.stringify(was[first]?.rects)} vs ${JSON.stringify(now[first]?.rects)}` : '');
     }
-    check(`baseline: ${name} — ${keys.length} designed tiles draw as recorded (markup and every part's size)`, keys.length > 0 && diff.length === 0, detail);
+    check(`baseline: ${name} — ${keys.length} designed tiles draw as recorded (${NO_PIXELS ? 'markup only: part sizes SKIPPED, --no-pixels' : "markup and every part's size"})`, keys.length > 0 && diff.length === 0, detail);
   };
   const click = async (p, xy) => {
     for (const type of ['mousePressed', 'mouseReleased']) {
@@ -1043,6 +1068,7 @@ const srv = await serve(PORT, {
   ...(SNAPSHOT ? { '/snapshot.json': SNAPSHOT } : {}),
 });
 const browser = await launch(9251);
+if (NO_PIXELS && RUN_ON) console.log('--no-pixels: the baseline\'s recorded part sizes are SKIPPED; its markup is still compared.\n');
 let failed = 0;
 try {
   if (RUN_OFF) failed += await runOff(browser, PORT);
