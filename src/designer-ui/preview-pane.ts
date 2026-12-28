@@ -62,7 +62,7 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { benchConfig, designTie, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
+import { FREE_PREVIEW_NOTE, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
@@ -121,6 +121,12 @@ export class HddDzPreview extends LitElement {
       this._seenDesignId = this.designId;
     }
     if (changed.has('shown') && !this.shown && this._live) this._setLive(false);
+    if (isFree(this.design)) {
+      // A free tile belongs to no device: nothing to show it on, and no card.
+      if (this._live) this._setLive(false);
+      this._kindDevices = []; this._shown = []; this._pinned = []; this._tieLine = '';
+      return;
+    }
     const kinds = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
     if (kinds !== this._kindDevices) {
       this._kindDevices = kinds;
@@ -280,6 +286,13 @@ export class HddDzPreview extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
+    if (isFree(this.design)) {
+      return html`
+        <section class="preview" aria-labelledby="dz-prev-h">
+          <div class="prev-head"><h3 id="dz-prev-h">Preview</h3></div>
+          <p class="note prev-free">${FREE_PREVIEW_NOTE}</p>
+        </section>`;
+    }
     const names = this._shown.map(d => d.name).join(', ');
     const status = this._status();
     // Two columns, one tile wide and the others one column: say which. The card

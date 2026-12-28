@@ -1305,6 +1305,15 @@ the 2 s window like any sensor, anything else renders at once. With something to
 draw, the "No devices found" and empty-view returns give way to the section where
 it shows (no views, or a grid view with `show_special: true`).
 
+The designer starts and edits one (`src/designer-ui/`): New design's *A tile
+for* question offers **Free tile** (Rows or Canvas, `starterFree`); the workbench
+mounts its card with `benchConfigFree` — no devices (`areas: []`), the draft as
+the one `special_tiles` entry — and keys hit-testing on `special:0`
+(`FREE_BENCH_ID`). Parts are `paletteFor(roles, { free: true })`: layout parts,
+Text and Label. Free designs fit no kind (`devicesForDesign` is empty), so
+Preview draws nothing and Publish and Use on say `FREE_PUBLISH_LATER`. Placing
+one on the dashboard and adding readings from a device come later.
+
 ### Needs attention
 
 `src/attention.ts` is pure (states come in as a plain map). `attentionItems`

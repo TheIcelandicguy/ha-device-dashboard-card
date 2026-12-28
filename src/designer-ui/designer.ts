@@ -54,10 +54,10 @@ import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResul
 import {
   publishDesign, publishedStatus, setUseOn, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
-import { newDesignId, simpleDesign, starterCanvas } from './palette';
-import { tieOf, tiedNote, tiedTo, withOwnOnly, type DesignTie } from './bench-model';
+import { newDesignId, simpleDesign, starterCanvas, starterFree } from './palette';
+import { isFree, tieOf, tiedNote, tiedTo, withOwnOnly, type DesignTie } from './bench-model';
 import {
-  BROWSER_ONLY, DASH_NOTE, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
+  BROWSER_ONLY, DASH_NOTE, FREE_CHIP, FREE_PUBLISH_LATER, MINE_NOTE, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
@@ -101,6 +101,10 @@ export class HddDesigner extends LitElement {
   @state() private _newName = '';
   @state() private _newKinds: DeviceProfile[] = [];
   @state() private _newStart: 'simple' | 'blank' | 'canvas' = 'simple';
+  /** New design's first question: a tile of a device kind, or a free tile. */
+  @state() private _newFor: 'device' | 'free' = 'device';
+  /** A free tile's start: rows that stack, or a canvas. */
+  @state() private _newFreeLayout: 'rows' | 'canvas' = 'rows';
   @state() private _id?: string;
   /** Bumped on every history move, so Lit re-renders. */
   @state() private _rev = 0;
@@ -516,6 +520,8 @@ export class HddDesigner extends LitElement {
     this._newName = '';
     this._newKinds = [];
     this._newStart = 'simple';
+    this._newFor = 'device';
+    this._newFreeLayout = 'rows';
     this._mode = 'new';
     this._focusAfterRender = '#dz-new-name';
   }
@@ -523,10 +529,15 @@ export class HddDesigner extends LitElement {
   private _create(e?: Event): void {
     e?.preventDefault();
     const name = this._newName.trim();
-    if (!name || !this._newKinds.length || !this._loaded) return;
+    const free = this._newFor === 'free';
+    if (!name || (!free && !this._newKinds.length) || !this._loaded) return;
     const cfg = this._cfg ?? ({} as Config);
     // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
     const id = newDesignId(name, this._takenIds(), this._accountRead);
+    if (free) {
+      this._openDesign({ id, design: starterFree(name, this._newFreeLayout), updated: new Date().toISOString() }, true);
+      return;
+    }
     const kinds = ALL_PROFILES.filter(p => this._newKinds.includes(p));
     let design: TileDesign;
     if (this._newStart === 'simple') {
@@ -710,6 +721,8 @@ export class HddDesigner extends LitElement {
    *  copy". Where it goes is `publishTarget`'s: never over a different design
    *  the dashboard holds. */
   private async _publish(fromButton = false): Promise<void> {
+    // A free tile is not placed on the dashboard yet: nothing is written.
+    if (this._design && isFree(this._design)) { this._say(FREE_PUBLISH_LATER); return; }
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
     const unsettle = this._settleOwnOnly();
@@ -906,7 +919,7 @@ export class HddDesigner extends LitElement {
                   <span class="nm">${r.name}</span>
                   ${r.published === 'no' ? nothing
                     : html`<span class="chip ${r.published === 'same' ? 'live' : 'warn'}">${publishLabel(r.published, true)}</span>`}
-                  <span class="kinds">${r.kinds}</span>
+                  ${r.free ? html`<span class="chip free">${FREE_CHIP}</span>` : html`<span class="kinds">${r.kinds}</span>`}
                 </span>
                 <span class="acts">
                   <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy}
@@ -926,7 +939,7 @@ export class HddDesigner extends LitElement {
                 <span class="nm">${r.name}</span>
                 ${this._narrow ? nothing : html`<span class="id">${r.id}</span>`}
                 ${r.hasPrivate ? nothing : html`<span class="chip">No private copy</span>`}
-                <span class="kinds">${r.kinds}</span>
+                ${r.free ? html`<span class="chip free">${FREE_CHIP}</span>` : html`<span class="kinds">${r.kinds}</span>`}
               </span>
               <span class="acts">
                 <button type="button" class="open" aria-label="Open ${r.name}" ?disabled=${this._busy || !this._loaded}
@@ -942,7 +955,8 @@ export class HddDesigner extends LitElement {
 
   private _renderNew(): TemplateResult {
     const present = profilesPresent(this._fleetNow());
-    const canCreate = !!this._newName.trim() && this._newKinds.length > 0;
+    const free = this._newFor === 'free';
+    const canCreate = !!this._newName.trim() && (free || this._newKinds.length > 0);
     const toggle = (p: DeviceProfile) => {
       this._newKinds = this._newKinds.includes(p) ? this._newKinds.filter(x => x !== p) : [...this._newKinds, p];
     };
@@ -960,6 +974,22 @@ export class HddDesigner extends LitElement {
             <input id="dz-new-name" type="text" autocomplete="off" .value=${this._newName}
               @input=${(e: Event) => { this._newName = (e.target as HTMLInputElement).value; }}>
           </div>
+          <fieldset class="for">
+            <legend>A tile for</legend>
+            <label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free}
+              @change=${() => { this._newFor = 'device'; }}>Devices — a tile for each device of the kinds you pick</label>
+            <label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
+              @change=${() => { this._newFor = 'free'; }}>Free tile</label>
+            <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p>
+          </fieldset>
+          ${free ? html`
+          <fieldset class="free-layout">
+            <legend>Start from</legend>
+            <label class="radio"><input type="radio" name="dz-free-layout" value="rows" .checked=${this._newFreeLayout === 'rows'}
+              @change=${() => { this._newFreeLayout = 'rows'; }}>Rows — parts stack top to bottom</label>
+            <label class="radio"><input type="radio" name="dz-free-layout" value="canvas" .checked=${this._newFreeLayout === 'canvas'}
+              @change=${() => { this._newFreeLayout = 'canvas'; }}>Canvas — a grid of cells; drag parts to any place on it</label>
+          </fieldset>` : html`
           <fieldset>
             <legend>What is it for?</legend>
             <div class="pills">
@@ -982,7 +1012,7 @@ export class HddDesigner extends LitElement {
               @change=${() => { this._newStart = 'blank'; }}>Blank — nothing yet; parts stack top to bottom</label>
             <label class="radio"><input type="radio" name="dz-start" value="canvas" .checked=${this._newStart === 'canvas'}
               @change=${() => { this._newStart = 'canvas'; }}>Canvas — a grid of cells; drag parts to any place on it</label>
-          </fieldset>
+          </fieldset>`}
           <div class="form-actions">
             <button type="submit" class="primary create" ?disabled=${!canCreate}>Create</button>
             <button type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>Cancel</button>
@@ -1025,8 +1055,8 @@ export class HddDesigner extends LitElement {
         ${this._statusChips(errors)}
         <span class="grow"></span>
         <div class="useon-wrap">
-          ${this._useOnButton(status !== 'unpublished')}
-          ${this._useOnPanel(status !== 'unpublished', pubId)}
+          ${this._useOnButton(this._useOnEnabled(design, status))}
+          ${this._useOnPanel(this._useOnEnabled(design, status), pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
         ${this._stateChip(status)}
@@ -1056,12 +1086,12 @@ export class HddDesigner extends LitElement {
           ${this._stateChip(status)}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
-          <div class="useon-wrap">${this._useOnButton(status !== 'unpublished')}</div>
+          <div class="useon-wrap">${this._useOnButton(this._useOnEnabled(design, status))}</div>
           <span class="id" title="Design id">${id}</span>
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._useOnPanel(status !== 'unpublished', pubId)}</div>`;
+      <div class="useon-wrap useon-under">${this._useOnPanel(this._useOnEnabled(design, status), pubId)}</div>`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.
@@ -1113,8 +1143,20 @@ export class HddDesigner extends LitElement {
     return html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
   }
 
-  /** Publish — or Update published copy (when it differs) and Unpublish. */
+  /** Use on can be opened: the design is published and not a free tile. */
+  private _useOnEnabled(design: TileDesign, status: PublishStatus): boolean {
+    return status !== 'unpublished' && !isFree(design);
+  }
+
+  /** Publish — or Update published copy (when it differs) and Unpublish. A
+   *  free tile's Publish is marked unavailable (`aria-disabled`, so it keeps
+   *  focus) with why as its description; a press says why and does nothing. */
   private _publishActions(status: PublishStatus, pubId: string): TemplateResult {
+    if (this._design && isFree(this._design)) {
+      return html`<button type="button" class="publish" aria-disabled="true" aria-describedby="dz-publish-why"
+          @click=${() => this._say(FREE_PUBLISH_LATER)}>Publish</button>
+        <span class="sr" id="dz-publish-why">${FREE_PUBLISH_LATER}</span>`;
+    }
     return status === 'unpublished'
       ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish(true)}>Publish</button>`
       : html`
@@ -1170,10 +1212,11 @@ export class HddDesigner extends LitElement {
           aria-disabled=${enabled ? nothing : 'true'} aria-describedby=${enabled ? nothing : 'dz-useon-why'}
           title=${enabled ? 'Where this design is used' : nothing}
           @click=${() => {
+            if (this._design && isFree(this._design)) { this._say(FREE_PUBLISH_LATER); return; }
             this._useOnOpen = !this._useOnOpen;
             if (this._useOnOpen) this._focusAfterRender = enabled ? '.useon input' : '.useon .useon-publish';
           }}>Use on ▾</button>
-        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${USE_ON_FIRST}</span>`}`;
+        ${enabled ? nothing : html`<span class="sr" id="dz-useon-why">${this._design && isFree(this._design) ? FREE_PUBLISH_LATER : USE_ON_FIRST}</span>`}`;
   }
 
   /** Publish from Use on's panel: what the bar's Publish does, then the panel

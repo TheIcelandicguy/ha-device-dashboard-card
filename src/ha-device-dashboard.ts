@@ -3970,7 +3970,9 @@ export class HADeviceDashboard extends LitElement {
   private _renderFreeTile(s: SpecialTiles['tiles'][number], size: string, cols: number): TemplateResult {
     const cls = `tile tile-${size} tile--designed tile--free`;
     try {
-      if (!s.compiled.ok) return html`<div class=${cls}>${renderDesignError(s.id, s.compiled.errors)}</div>`;
+      // The error tile says which tile it is (`data-d`), as a drawn one does, so
+      // the designer can tell its own tile from another free tile's.
+      if (!s.compiled.ok) return html`<div class=${cls} data-d=${`special:${s.index}`}>${renderDesignError(s.id, s.compiled.errors)}</div>`;
       const states = this.hass.states as unknown as States;
       const expanded = expandFree(s.compiled, states, {
         labels: this._designLabels(),

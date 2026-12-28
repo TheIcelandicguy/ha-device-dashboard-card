@@ -1418,7 +1418,10 @@ A design with `free: true` is a **free tile**: it belongs to no device, so it ca
 mix readings and switches from anywhere in Home Assistant — a device the card does
 not show, a helper that is on no device. List it under `special_tiles` and it is
 drawn in a **Special tiles** section of its own (Icelandic: *Sérflísar*), after
-Favourites and before the rooms. Free designs are written in YAML for now.
+Favourites and before the rooms. The tile designer can start, edit and save
+one (New design → **Free tile**); putting it on the dashboard (`designs` and
+`special_tiles`) is still done in
+YAML for now.
 
 ```yaml
 special_tiles:

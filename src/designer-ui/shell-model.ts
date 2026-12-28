@@ -167,6 +167,26 @@ export function devicesOfKinds(devices: readonly HADevice[], config: Config, pro
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.device_id < b.device_id ? -1 : a.device_id > b.device_id ? 1 : 0));
 }
 
+/** The devices a design can be drawn on: none for a free design (`free:
+ *  true`, valid or not — it belongs to no device and draws only in Special
+ *  tiles), else `devicesOfKinds` over its `applies_to`. */
+export function devicesForDesign(devices: readonly HADevice[], config: Config, design: TileDesign | undefined): HADevice[] {
+  if (isFreeDesign(design)) return [];
+  const kinds = Array.isArray(design?.applies_to) ? design!.applies_to : [];
+  return devicesOfKinds(devices, config, kinds);
+}
+
+/** A free design: `free` is the boolean true, valid or not — what the card reads. */
+function isFreeDesign(design: unknown): boolean {
+  return isPlainObject(design) && design.free === true;
+}
+
+/** The chip a free design's row carries in both lists, in place of its kinds. */
+export const FREE_CHIP = 'Free tile';
+
+/** Why Publish and Use on do nothing on a free design, for now. */
+export const FREE_PUBLISH_LATER = 'Placing a free tile on the dashboard comes in a later version.';
+
 /** The kinds at least one device is, for enabling the "What is it for?" pills. */
 export function profilesPresent(fleet: readonly FleetDevice[]): Set<DeviceProfile> {
   return new Set(fleet.map(d => d.profile));
@@ -217,7 +237,10 @@ function designsOf(config: Config): Record<string, unknown> {
 export interface MyDesignRow {
   id: string;
   name: string;
+  /** "Relay, Dimmer", "Any kind"; empty for a free design, which has none. */
   kinds: string;
+  /** A free design (`free: true`, valid or not): the row's chip says so. */
+  free: boolean;
   /** Under its publish id, the card holds it: as saved here, or another version. */
   published: 'no' | 'same' | 'differs';
 }
@@ -230,7 +253,8 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
     return {
       id: p.id,
       name: designName(p.design, p.id),
-      kinds: kindsLabel(p.design?.applies_to),
+      kinds: isFreeDesign(p.design) ? '' : kindsLabel(p.design?.applies_to),
+      free: isFreeDesign(p.design),
       published: s === 'unpublished' ? 'no' : s,
     };
   });
@@ -301,7 +325,9 @@ export const UNPUBLISH_NOTE = `Unpublished. Your private copy is kept. The chang
 export interface DashboardRow {
   id: string;
   name: string;
+  /** As `MyDesignRow`'s: empty for a free design. */
   kinds: string;
+  free: boolean;
   /** One of the private designs is this design's copy (`privateFor`). */
   hasPrivate: boolean;
 }
@@ -311,7 +337,8 @@ export function dashboardRows(privates: readonly PrivateDesign[], config: Config
   return Object.entries(designsOf(config)).map(([id, d]) => ({
     id,
     name: designName(d, id),
-    kinds: kindsLabel(isPlainObject(d) ? d.applies_to : undefined),
+    kinds: isFreeDesign(d) ? '' : kindsLabel(isPlainObject(d) ? d.applies_to : undefined),
+    free: isFreeDesign(d),
     hasPrivate: !!privateFor(privates, config, id),
   }));
 }
@@ -376,9 +403,10 @@ export function openChoice(privates: readonly PrivateDesign[], config: Config, i
 
 /** The kinds a design's `applies_to` lets it draw on, as the card reads it
  *  (`compiledFor`; an invalid design's when that field validated); undefined
- *  is every kind. */
+ *  is every kind, and a free design none (the card skips it on every device). */
 function appliesToOf(design: unknown): readonly DeviceProfile[] | undefined {
   const c = compiledFor(design);
+  if (c.free) return [];
   const list = c.ok ? c.design?.applies_to : c.appliesTo;
   return list && list.length ? list : undefined;
 }

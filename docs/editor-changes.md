@@ -11,6 +11,30 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: a free tile can be started
+
+`npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
+(fake `hass`, invented names). The account holds *Veggspjald* (a free canvas,
+private) and *Yfirlit*'s copy (free, published); the dashboard holds *Yfirlit* and
+the relay design *Kort*. The befores are the bundle before the change, same
+store, config and viewport.
+
+**What to look at:**
+
+- **New design.** A first question, *A tile for*: Devices (as before) or **Free
+  tile**, with its line "A tile of its own, tied to no device. It shows in Special
+  tiles." Free tile hides *What is it for?* and offers Rows or Canvas to start
+  from; Create needs only a name. With Devices chosen the form is the one before,
+  one question lower.
+- **The design list.** A free design's row carries the chip **Free tile** where
+  a device design names its kinds; before, all three free rows read *Any kind*.
+  *Kort* still reads *Relay*.
+
+| Before | After |
+|---|---|
+| ![Before: New design asks for kinds and Simple, Blank or Canvas](images/editor/unreleased-designer-free-new-before.png) | ![After: New design asks first whether it is for devices or a free tile; Free tile chosen, Rows or Canvas](images/editor/unreleased-designer-free-new-after.png) |
+| ![Before: the free designs read Any kind in both lists](images/editor/unreleased-designer-free-list-before.png) | ![After: the free designs carry the chip Free tile in both lists](images/editor/unreleased-designer-free-list-after.png) |
+
 ## Unreleased — free tiles in the Design picker and Conflicts
 
 The editor on a fake `hass` (the recipe under *How to capture a pair*, headless,

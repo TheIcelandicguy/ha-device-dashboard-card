@@ -144,15 +144,28 @@ const GAP = 8;
 /** One line of parts, centred across: the Simple start's row and the Row part. */
 const ROW_STYLE = { align: 'center', gap: GAP } as const;
 
+/** The line under a free tile's parts, until parts reading a device's entities
+ *  can be added to one. One constant, so it goes in one place. */
+export const FREE_PARTS_NEXT = 'Readings and switches from your devices come next.';
+
 /** The parts offered for these roles. A fresh array of fresh nodes each call.
- *  On a canvas (`canvas`) there is no Space: an empty cell is the space. */
-export function paletteFor(roles: AvailableRoles, opts: { canvas?: boolean } = {}): PaletteItem[] {
+ *  On a canvas (`canvas`) there is no Space: an empty cell is the space. A free
+ *  design (`free`) belongs to no device, so it is offered the layout parts, a
+ *  Text (`{ type: 'text', text: 'Text' }`) and a Label, whatever the roles. */
+export function paletteFor(roles: AvailableRoles, opts: { canvas?: boolean; free?: boolean } = {}): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { ...ROW_STYLE }, children: [{ type: 'spacer' }] } },
     { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
     { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
   ];
   if (!opts.canvas) items.push({ id: 'space', label: 'Space', group: 'layout', node: JSON.parse(JSON.stringify(SPACE)) as DesignNode });
+  if (opts.free) {
+    items.push(
+      { id: 'text', label: 'Text', group: 'show', node: { type: 'text', text: 'Text' } },
+      { id: 'badge', label: 'Label', group: 'show', node: { type: 'badge', text: 'Label' } },
+    );
+    return items;
+  }
   // A block repeated once per channel: worth offering only when a device has
   // more than one channel, or a channel role to repeat.
   if (roles.maxChannels > 1 || roles.channel.length > 0) {
@@ -231,6 +244,19 @@ export function starterCanvas(roles: AvailableRoles): DesignNode {
   if (has(roles, 'brightness')) { children.push({ type: 'slider', role: 'brightness', at: { x: 1, y: row, w: 12, h: 2 } }); row += 2; }
   if (has(roles, 'power')) children.push({ type: 'value', role: 'power', at: { x: 1, y: row, w: 5, h: 1 } });
   return { type: 'canvas', children };
+}
+
+/**
+ * The design New design's Free tile start makes: a free design (`free: true`,
+ * no kinds — it belongs to no device) holding one Text part that reads its
+ * name. `rows`: in a column, so parts stack under it; `canvas`: on a canvas,
+ * 8 × 1 at the top left.
+ */
+export function starterFree(name: string, layout: 'rows' | 'canvas'): TileDesign {
+  const text: DesignNode = { type: 'text', text: name };
+  return layout === 'canvas'
+    ? { name, free: true, root: { type: 'canvas', children: [{ ...text, at: { x: 1, y: 1, w: 8, h: 1 } }] } }
+    : { name, free: true, root: { type: 'column', children: [text] } };
 }
 
 // ── the chosen device's own sensors ─────────────────────────────────────────

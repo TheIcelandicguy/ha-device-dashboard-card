@@ -424,6 +424,26 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`-phone-settings`); `--twins-shot <png>` the laptop's twins at 1280×800, two
   added and the first selected; `--sensors-only` runs that section alone, and
   `--designer <file>` serves that file in place of the built designer bundle.
+  The free tiles' section, after it: New design's Free tile (its line, chosen by
+  Tab and an arrow, Rows or Canvas by an arrow, created by Enter), the workbench
+  on a free tile (the line in place of the picker, Show layout kept, Parts' Row,
+  Column, Grid, Space, Text and Label and the line after them, no sensors, no
+  line under the tile, the card drawing exactly one tile, `special:0`, with no
+  notice and no "No devices found." — also with no device discovered), Text and
+  Label by tap and by drag, a slot, a move button, Direction, Remove part, a Tile
+  setting, a colour picker's draft and its change, three undos and redos, each
+  leaving the design free, valid and without a key only a device design has; a
+  Text's Shows (Own text alone), Publish and Use on aria-disabled with the reason,
+  said when pressed, sending no config; Save, the list's Free tile chip, reopen
+  and a forced close giving the same JSON; Preview's line; a device design opened
+  after a free canvas and again (its picker, device, parts, tied note and Show
+  layout as the first time, its own tile); a free design's entity shown with
+  `FREE_ENTITY_NOTE`; an invalid free design (listed Free tile, the part named,
+  its error tile as `special:0`, fixed by Remove part); a free canvas's tap and
+  drag; and on a phone a start, a tap add and the tabs; zero service calls.
+  `--free-only` runs it alone; `--free-shot <name{v}.png>` saves the list
+  (`-list`), New design with Free tile chosen (`-new`), a new free tile with a
+  Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -613,9 +633,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `withNameDraft`; `publishLabel(status, short)` — the list's chip is the short
   word —, `publishedText` (what Publish says), `historyFocusAfter` (where focus
   goes when Undo or Redo disables itself), and the notes `MINE_NOTE`, `DASH_NOTE`,
-  `USE_ON_NOTE`, `USE_ON_FIRST`, `BROWSER_ONLY`), `drop.ts`
+  `USE_ON_NOTE`, `USE_ON_FIRST`, `BROWSER_ONLY`; for free designs the rows'
+  `free` (kinds '', the chip `FREE_CHIP`), `devicesForDesign` (none for a free
+  design, which fits no kind, so Use on, `useOnAfter` and Preview offer nothing)
+  and `FREE_PUBLISH_LATER`, the reason Publish and Use on give), `drop.ts`
   (`dropTarget`), `bench-model.ts` (the workbench's edits, drop boxes, labels,
-  `benchConfig`, `previewConfig`), `model.ts` (immutable tree edits
+  `benchConfig`, `previewConfig` — both drop the user's `special_tiles` —; for a
+  free design `isFree`, `benchConfigFree` (the user's look, `areas: []` so no
+  device, `special_tiles: [{ design: '__draft' }]`), `FREE_BENCH_ID`
+  (`special:0`, what hit-testing keys on), `textShowsChoices(free)`,
+  `FREE_ENTITY_NOTE`, `FREE_PREVIEW_NOTE` and `designErrorText` (the line under an
+  invalid design's tile: a free design's part that reads a device named, else
+  `designErrorLine`)), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
   message that names the format — the block-in-block one, and "nested deeper
@@ -642,6 +671,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `sensorRows`); `sensorItems(sensors, withName)`, with `withName` each node the
   row and the sensor on the item as `named`; `namedSensorText`,
   `entityOwners`, `entityNames`), and
+  for a free tile `starterFree(name, 'rows' | 'canvas')`, `paletteFor(roles, {
+  free: true })` (Row, Column, Grid, Space — not on a canvas —, Text, Label) and
+  `FREE_PARTS_NEXT`; and
   `newDesignId` — never `none`; with `accountRead` false four random characters
   after the slug (`_k3qz`, `random` injectable), since the ids to avoid then lack
   the account's), `preview-pick.ts` (which devices to
@@ -1154,7 +1186,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (defined by the card bundle), sets `inert = true` and `setConfig(benchConfig(…))`:
   the user's config narrowed to one device (`devices: [id]`, no header, attention,
   rooms, views, pins or embedded cards) with `designs: { __draft: design }` and
-  `device_styles[id].design = '__draft'`. It also sets the card's two notice
+  `device_styles[id].design = '__draft'`. A free design (`isFree`) is drawn
+  instead from `benchConfigFree` — no device, the draft as the one special tile —
+  and the bench's device id is `FREE_BENCH_ID` (`special:0`): no picker (the line
+  "A free tile belongs to no device." in its place), no roles, no sensors, no
+  missing-reading line or tied notes, no `own_only` choice, and Settings gets
+  `free` (a Text's Shows is Own text alone; a fixed entity is shown with
+  `FREE_ENTITY_NOTE`). It also sets the card's two notice
   "dismissed" fields on that instance, since the notices are per browser and
   config cannot turn them off. Native `inert` lets pointer events through, so an
   overlay above the card takes them and hit-tests `designRects()` (viewport
@@ -1728,7 +1766,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `device-grid` with `columnsFor(config, view)` and the view's gap, and each tile
   in its own template, `tile tile-<size> tile--designed tile--free`, no
   `tabindex`, no handlers, `tileLook` as on a designed tile, the root's `data-d`
-  `special:<index>`. It never goes through `_tileShell`, and it reaches the body
+  `special:<index>` (an invalid one's error tile carries it on its shell). It never goes through `_tileShell`, and it reaches the body
   through `_renderPinnedSections`, the one expression that held Favourites, which
   returns Favourites' own value when nothing free is shown — a new `${}` there
   would add a Lit marker to every card's `innerHTML`. `_specialShown(view)`:

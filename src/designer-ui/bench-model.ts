@@ -30,7 +30,7 @@
 import type {
   ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADevice, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
-import { insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
+import { designErrorLine, insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, entityOwners, type AvailableRoles, type DeviceSensor } from './palette';
 import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
@@ -690,6 +690,53 @@ export function textBindingNote(n: DesignNode): string | undefined {
   return undefined;
 }
 
+/** What a text part's Shows offers: a device design's four; a free design's
+ *  Own text alone, since a free tile belongs to no device. */
+export function textShowsChoices(free: boolean): Array<{ value: string; label: string }> {
+  const own = { value: 'own', label: 'Own text' };
+  return free ? [own] : [{ value: 'name', label: 'Device name' }, { value: 'area', label: 'Room' }, { value: 'model', label: 'Model' }, own];
+}
+
+/** Under the entity id of a free design's value, switch or bar: Parts is where
+ *  another reading comes from (Reads lists come with parts from a device). */
+/** Preview, for a free design: there is no device to show it on. */
+export const FREE_PREVIEW_NOTE = 'A free tile belongs to no device, so there is nothing to preview it on. The workbench draws it as the card does.';
+
+export const FREE_ENTITY_NOTE = 'Change it by adding another from Parts.';
+
+/** A free design: `free` is the boolean true, valid or not — what the card
+ *  reads (`compiledFor`'s `free`). It belongs to no device. */
+export function isFree(design: unknown): boolean {
+  return !!design && typeof design === 'object' && (design as { free?: unknown }).free === true;
+}
+
+/** What a design-level key a free tile cannot have is called, for `designErrorText`. */
+const FREE_KEYS: Readonly<Record<string, string>> = { applies_to: 'device kinds', own_only: '"Only on" a device', states: 'states' };
+
+/**
+ * The line under the workbench tile for a design that fails the validator.
+ * For a free design whose first error is a part that reads a device (a role, a
+ * channel, the device's name, or a part only a device has), that part by its
+ * outline name; for a key only a device design has, the key; anything else, and
+ * every device design, `designErrorLine` as before. Never a path.
+ */
+export function designErrorText(design: TileDesign | undefined, errors: ReadonlyArray<{ path: string; message: string }>,
+  names?: EntityNames): string {
+  const e = errors[0];
+  if (!isFree(design) || !e) return designErrorLine(errors);
+  const head = 'The design has an error, so the card draws its error tile:';
+  if (Object.prototype.hasOwnProperty.call(FREE_KEYS, e.path) && /free tile/.test(e.message)) {
+    return `${head} a free tile has no ${FREE_KEYS[e.path]}. Remove ${e.path} in YAML to fix this.`;
+  }
+  if (!/free tile/.test(e.message) || !/role|channel|cannot show the device|cannot hold/.test(e.message)) return designErrorLine(errors);
+  // The part: the error's path, less a trailing key (`.role`, `.source`).
+  // (The validator writes `root.children[1].role`; the designer's paths are `root.children.1`.)
+  const path = e.path.replace(/\[(\d+)\]/g, '.$1').replace(/\.(?!children\b)[a-z_]+$/, '');
+  const node = design ? nodeAt(design, path) : undefined;
+  if (!node) return designErrorLine(errors);
+  return `${head} ${nodeLabel(node, names)} reads a device, and a free tile belongs to none. Remove it to fix this.`;
+}
+
 export type Direction = 'row' | 'column' | 'grid';
 
 const DIRECTIONS = new Set<string>(['row', 'column', 'grid']);
@@ -1150,7 +1197,7 @@ export function readsNote(node: DesignNode | undefined, inEach: boolean): string
 /** Keys of the user's config that would put something other than the one tile
  *  on the workbench, or hide the device. */
 const DROPPED: ReadonlyArray<string> = [
-  'views', 'header_cards', 'footer_cards', 'area_cards', 'areas', 'hidden_devices', 'favorites', 'design',
+  'views', 'header_cards', 'footer_cards', 'area_cards', 'areas', 'hidden_devices', 'favorites', 'design', 'special_tiles',
 ];
 
 /**
@@ -1171,6 +1218,25 @@ export function benchConfig(config: Config | undefined, deviceId: string, design
     ...c,
     device_styles: { ...styles, [deviceId]: { ...objectOr(styles[deviceId]), design: DRAFT_ID } },
   } as unknown as Config;
+}
+
+/**
+ * The config of the workbench's card for a free design: the same narrowing as
+ * `benchConfig` (the user's theme and style kept; no header, attention, rooms,
+ * views, pins or embedded cards), with no device at all — `areas: []`, since
+ * `devices: []` is no gate — and the draft as the one free tile
+ * (`special_tiles: [{ design: '__draft' }]`; the user's own special tiles are not
+ * drawn). The card then draws its Special tiles section with that one tile, and
+ * no "No devices found.". Never written back anywhere.
+ */
+/** The device id the workbench's card gives a free tile's parts: its first
+ *  special tile's (`data-d="special:0"`), which hit-testing keys on. */
+export const FREE_BENCH_ID = 'special:0';
+
+export function benchConfigFree(config: Config | undefined, design: TileDesign): Config {
+  const c = narrowed(config, [], design);
+  delete c.devices;
+  return { ...c, areas: [], special_tiles: [{ design: DRAFT_ID }] } as unknown as Config;
 }
 
 const objectOr = (v: unknown): Record<string, unknown> =>
