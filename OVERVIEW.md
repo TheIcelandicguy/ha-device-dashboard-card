@@ -1131,6 +1131,35 @@ switch keeps its 1.3 × 2.4 em shape inside its box (`TOGGLE_RATIO`, from the
 card's CSS), a slider or a control inside a container takes the box's height,
 and a Per channel box shares its height among the device's channels.
 
+Roles make a design portable, but some devices have readings no role names — a
+PC's CPU load, memory, disk. The format could always read an entity by id
+(`{ type: value, entity: … }`); the designer now offers it. Parts ends with
+"This device's sensors": `deviceSensors` in `palette.ts` lists the workbench
+device's own `sensor` / `binary_sensor` entities with a reading, minus
+`boundEntityIds` (everything `resolveRoles` binds on that device, every channel
+included), named by `entityLabel`, diagnostic ones last. The workbench reads it
+through the fleet cache's `sensors`, worked out per new `states` and handed back
+unchanged while the list is equal. Each adds `sensorPart(id)`, the value alone,
+by every path a role value takes. Settings gives such a value (or bar) a Reads
+picker over the same list (`readsChoices`: a bar's only numeric readings; the
+part's own entity kept, by name when it is the device's own, by id when it is
+gone or another device's). Any fixed `entity`, a sensor's or a YAML switch's,
+reads one device on every tile, so the designer never lets such a design go
+elsewhere unsaid. One lookup, `designTie` over `entityOwners` of every
+discovered device, used by the workbench, Preview and Use on alike, gives the
+owners, the entities no device holds, whether all are sensors, and the one
+`owner` when there is exactly one and nothing unknown. With one owner the
+workbench opens on it (when it is of the design's kinds), `tiedNote` says the
+design fits it only (under the tile and above Use on, which lists it first), and
+Preview draws the design on the owner alone, its pins `aria-disabled` with the
+reason, or says the design does not apply to the owner's kind
+(`previewTieNote`). Two or more owners are named and narrow nothing; an owner
+not on this card is said in Preview too. `foreignSensorNote` names the parts
+reading another device's entities when the workbench shows a different device. The outline
+and the announcements name those parts by their reading (`entityNames`, passed
+to `nodeLabel`). The card is unchanged: it already drew such a part, with that
+entity's reading, on whatever tile it met.
+
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every
 user interaction with an inert subtree (embedded cards and native controls

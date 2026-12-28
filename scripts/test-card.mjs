@@ -6682,6 +6682,217 @@ try {
     }
   }
 
+  console.log('\ndesigner — a device\'s own sensors as parts');
+  {
+    const E = (entity_id, extra = {}) => ({ entity_id, domain: entity_id.split('.')[0], state: 'on', attributes: {}, ...extra });
+    // A PC: its CPU temperature has a role; the rest have none. One reading is
+    // gone, one unknown, two diagnostic, one borrowed from another device.
+    const pcIds = ['sensor.bordtolva_cpu_temperature', 'sensor.bordtolva_cpu_load', 'sensor.bordtolva_memory_use', 'sensor.bordtolva_uptime',
+      'sensor.bordtolva_gpu_load', 'sensor.bordtolva_fan', 'binary_sensor.bordtolva_running', 'sensor.bordtolva_swap_use',
+      'switch.bordtolva_wake', 'sensor.bordtolva_lent'];
+    const cat = { 'sensor.bordtolva_uptime': 'diagnostic', 'sensor.bordtolva_swap_use': 'diagnostic' };
+    const pc = { device_id: 'pc', name: 'Borðtölva', integration: 'glances', isShelly: false,
+      entities: pcIds.map(id => E(id, { ...(cat[id] ? { entity_category: cat[id] } : {}), ...(id.endsWith('_lent') ? { borrowed_from: 'Stofa H&T' } : {}) })) };
+    const fn = (n, extra = {}) => ({ friendly_name: `Borðtölva ${n}`, ...extra });
+    const states = {
+      'sensor.bordtolva_cpu_temperature': { state: '48', attributes: fn('CPU temperature', { device_class: 'temperature', unit_of_measurement: '°C' }) },
+      'sensor.bordtolva_cpu_load': { state: '17', attributes: fn('CPU load', { unit_of_measurement: '%' }) },
+      'sensor.bordtolva_memory_use': { state: '62', attributes: fn('Memory use', { unit_of_measurement: '%' }) },
+      'sensor.bordtolva_uptime': { state: '76', attributes: fn('Uptime') },
+      'sensor.bordtolva_gpu_load': { state: 'unavailable', attributes: fn('GPU load') },
+      'sensor.bordtolva_fan': { state: 'unknown', attributes: fn('Fan') },
+      'binary_sensor.bordtolva_running': { state: 'on', attributes: fn('Running') },
+      'sensor.bordtolva_swap_use': { state: '4', attributes: fn('Swap use') },
+      'switch.bordtolva_wake': { state: 'off', attributes: fn('Wake') },
+      'sensor.bordtolva_lent': { state: '21', attributes: { friendly_name: 'Stofa hiti' } },
+    };
+    const entities = Object.fromEntries(pcIds.map(id => [id, { entity_id: id, device_id: 'pc', ...(cat[id] ? { entity_category: cat[id] } : {}) }]));
+    const hs = { states, entities };
+    const bound = upl.boundEntityIds(pc, hs, {});
+    eq('boundEntityIds: what a role binds on the PC — its CPU temperature, and its switch (a channel)', [...bound].sort(), ['sensor.bordtolva_cpu_temperature', 'switch.bordtolva_wake']);
+    const list = upl.deviceSensors(pc, hs, bound);
+    eq('deviceSensors: sensors and binary sensors with a state, not bound, own only; primary by label, then diagnostic',
+      list.map(s => [s.entityId, s.label, s.diagnostic]), [
+        ['sensor.bordtolva_cpu_load', 'CPU load', false], ['sensor.bordtolva_memory_use', 'Memory use', false],
+        ['binary_sensor.bordtolva_running', 'Running', false],
+        ['sensor.bordtolva_swap_use', 'Swap use', true], ['sensor.bordtolva_uptime', 'Uptime', true]]);
+    ok('…an unavailable or unknown reading, a switch and a borrowed sensor are left out',
+      !list.some(s => /gpu|fan|wake|lent/.test(s.entityId)));
+    eq('…the category is read from the registry too', upl.deviceSensors({ ...pc, entities: pc.entities.map(e => ({ ...e, entity_category: undefined })) }, hs, bound)
+      .filter(s => s.diagnostic).map(s => s.label), ['Swap use', 'Uptime']);
+    eq('a device with none gives []', upl.deviceSensors({ ...pc, entities: [E('switch.bordtolva_wake')] }, hs, new Set()), []);
+    eq('…and no device gives []', upl.deviceSensors(undefined, hs, new Set()), []);
+    // A relay: the power and energy sensors of each channel are what roles bind.
+    const twoPm = { device_id: 'r2', name: 'Herbergi 2PM', integration: 'shelly', isShelly: true, manufacturer: 'Shelly', model: 'Shelly Plus 2PM', entities: [
+      E('switch.herbergi_2pm_switch_0'), E('switch.herbergi_2pm_switch_1'), E('sensor.herbergi_2pm_switch_0_power'), E('sensor.herbergi_2pm_switch_1_power'),
+      E('sensor.herbergi_2pm_switch_0_energy'), E('sensor.herbergi_2pm_switch_1_energy'), E('sensor.herbergi_2pm_voltage')] };
+    const rs = {
+      'switch.herbergi_2pm_switch_0': { state: 'on', attributes: { friendly_name: 'Herbergi 2PM Switch 0' } },
+      'switch.herbergi_2pm_switch_1': { state: 'off', attributes: { friendly_name: 'Herbergi 2PM Switch 1' } },
+      'sensor.herbergi_2pm_switch_0_power': { state: '60', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+      'sensor.herbergi_2pm_switch_1_power': { state: '0', attributes: { device_class: 'power', unit_of_measurement: 'W' } },
+      'sensor.herbergi_2pm_switch_0_energy': { state: '3', attributes: { device_class: 'energy', unit_of_measurement: 'kWh' } },
+      'sensor.herbergi_2pm_switch_1_energy': { state: '1', attributes: { device_class: 'energy', unit_of_measurement: 'kWh' } },
+      'sensor.herbergi_2pm_voltage': { state: '231', attributes: { friendly_name: 'Herbergi 2PM Voltage', device_class: 'voltage', unit_of_measurement: 'V' } },
+    };
+    const rb = upl.boundEntityIds(twoPm, { states: rs }, {});
+    eq('per-channel power and energy sensors are bound, so not offered; the voltage is',
+      upl.deviceSensors(twoPm, { states: rs }, rb).map(s => s.label), ['Voltage']);
+    // 45 sensors
+    const many = { device_id: 'srv', name: 'Netþjónn', integration: 'glances', isShelly: false,
+      entities: Array.from({ length: 45 }, (_, i) => E(`sensor.netthjonn_m${45 - i}`)) };
+    const ms = Object.fromEntries(many.entities.map(e => [e.entity_id, { state: '1', attributes: { friendly_name: `Netþjónn Mæling ${e.entity_id.slice(18).padStart(2, '0')}` } }]));
+    const ml = upl.deviceSensors(many, { states: ms }, new Set());
+    eq('45 sensors: all of them, in label order', [ml.length, ml[0].label, ml[1].label, ml[44].label], [45, 'Mæling 01', 'Mæling 02', 'Mæling 45']);
+    eq('sensorPart: a value reading the entity', upl.sensorPart('sensor.bordtolva_cpu_load'), { type: 'value', entity: 'sensor.bordtolva_cpu_load' });
+    ok('…fresh each call', upl.sensorPart('sensor.x') !== upl.sensorPart('sensor.x'));
+    eq('sensorItems: a Parts item per sensor, its label the sensor\'s, group sensor',
+      upl.sensorItems(list.slice(0, 2)).map(i => [i.id, i.label, i.group, i.node]),
+      [['sensor:sensor.bordtolva_cpu_load', 'CPU load', 'sensor', { type: 'value', entity: 'sensor.bordtolva_cpu_load' }],
+        ['sensor:sensor.bordtolva_memory_use', 'Memory use', 'sensor', { type: 'value', entity: 'sensor.bordtolva_memory_use' }]]);
+
+    // names and owners
+    const stofa = { device_id: 'ht', name: 'Stofa H&T', integration: 'shelly', isShelly: true, entities: [E('sensor.stofa_ht_temperature')] };
+    const st2 = { ...states, 'sensor.stofa_ht_temperature': { state: '21', attributes: { friendly_name: 'Stofa H&T Temperature' } } };
+    const owners = upl.entityOwners(['sensor.bordtolva_cpu_load', 'sensor.stofa_ht_temperature', 'sensor.horfin'], [pc, stofa]);
+    eq('entityOwners: the device each entity is an own entity of; none for one no device has',
+      [owners.get('sensor.bordtolva_cpu_load')?.name, owners.get('sensor.stofa_ht_temperature')?.name, owners.has('sensor.horfin')], ['Borðtölva', 'Stofa H&T', false]);
+    eq('…a borrowed entity is not the borrower\'s', upl.entityOwners(['sensor.bordtolva_lent'], [pc]).has('sensor.bordtolva_lent'), false);
+    const names = upl.entityNames(['sensor.bordtolva_cpu_load', 'sensor.stofa_ht_temperature', 'sensor.horfin'], { states: st2 }, [pc, stofa]);
+    eq('entityNames: each label under its own device; an entity nobody has goes by its id',
+      [...names], [['sensor.bordtolva_cpu_load', 'CPU load'], ['sensor.stofa_ht_temperature', 'Temperature'], ['sensor.horfin', 'sensor.horfin']]);
+
+    // the design side
+    const dsn = (children, type = 'column') => ({ name: 'Tölvan', root: { type, children } });
+    const tied = dsn([{ type: 'text', source: 'name' }, { type: 'row', children: [{ type: 'value', entity: 'sensor.bordtolva_cpu_load' },
+      { type: 'bar', entity: 'sensor.bordtolva_memory_use' }] }, { type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', role: 'power' }]);
+    eq('fixedEntities: every entity in tree order, once each', bm.fixedEntities(tied), ['sensor.bordtolva_cpu_load', 'sensor.bordtolva_memory_use']);
+    eq('…on a canvas too, and none in a design without', [bm.fixedEntities(dsn([{ type: 'value', entity: 'sensor.a', at: { x: 1, y: 1, w: 4, h: 1 } }], 'canvas')),
+      bm.fixedEntities(dsn([{ type: 'value', role: 'power' }])), bm.fixedEntities(undefined)], [['sensor.a'], [], []]);
+    const srv = { device_id: 'srv', name: 'Netþjónn', integration: 'glances', isShelly: false, entities: [E('sensor.netthjonn_temperature')] };
+    const relay = { device_id: 'r1', name: 'Skrifstofa relay', integration: 'shelly', isShelly: true, entities: [E('switch.skrifstofa_relay_switch_0')] };
+    const fleet = [pc, stofa, srv, relay];
+    const tie = bm.tieOf(tied, fleet);
+    eq('tieOf: one owner, nothing unknown, all sensors', [tie.ids, tie.owners.map(o => o.name), tie.unknown, tie.sensorsOnly, tie.owner?.name],
+      [['sensor.bordtolva_cpu_load', 'sensor.bordtolva_memory_use'], ['Borðtölva'], [], true, 'Borðtölva']);
+    ok('…designTie over the owners looked up gives the same', JSON.stringify(bm.designTie(tied, bm.entityOwnersOf(tied, fleet))) === JSON.stringify(tie));
+    eq('designOwner: that owner', bm.designOwner(tied, fleet)?.name, 'Borðtölva');
+    eq('tiedNote: names the owner', bm.tiedNote(tie), "This design reads Borðtölva's own sensors, so it fits that device only.");
+    const gone = dsn([{ type: 'value', entity: 'sensor.horfin' }]);
+    eq('…owner not found', [bm.tiedNote(bm.tieOf(gone, fleet)), bm.designOwner(gone, fleet)], ['This design reads sensors by name, so it fits one device only.', undefined]);
+    eq('…nothing for a design with no fixed entity', bm.tiedNote(bm.tieOf(dsn([{ type: 'value', role: 'power' }]), fleet)), undefined);
+    const sw = dsn([{ type: 'toggle', entity: 'switch.skrifstofa_relay_switch_0' }]);
+    eq('a fixed switch ties a design too, and the line says entities, not sensors',
+      [bm.tiedNote(bm.tieOf(sw, fleet)), bm.designOwner(sw, fleet)?.name], ["This design reads Skrifstofa relay's own entities, so it fits that device only.", 'Skrifstofa relay']);
+    eq('…a sensor and a switch of one device: entities', bm.tiedNote(bm.tieOf(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'toggle', entity: 'switch.bordtolva_wake' }]), fleet)),
+      "This design reads Borðtölva's own entities, so it fits that device only.");
+    const two = dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.netthjonn_temperature' }]);
+    const tie2 = bm.tieOf(two, fleet);
+    eq('two owners: both named, no one owner (so nothing is narrowed or moved)', [bm.tiedNote(tie2), tie2.owner, bm.designOwner(two, fleet)],
+      ['This design reads sensors of Borðtölva and Netþjónn, so every tile it is on shows those readings.', undefined, undefined]);
+    eq('three: "X, Y and others"', bm.tiedNote(bm.tieOf(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.netthjonn_temperature' },
+      { type: 'toggle', entity: 'switch.skrifstofa_relay_switch_0' }]), fleet)), 'This design reads entities of Borðtölva, Netþjónn and others, so every tile it is on shows those readings.');
+    const half = bm.tieOf(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, { type: 'value', entity: 'sensor.horfin' }]), fleet);
+    eq('one owner and one entity nobody has: no one owner; the other named as not on this card', [half.owner, half.unknown, bm.tiedNote(half)],
+      [undefined, ['sensor.horfin'], 'This design reads sensors of Borðtölva and a device not on this card, so every tile it is on shows those readings.']);
+    eq('previewTieNote: on the owner, of the design\'s kinds', bm.previewTieNote(tie, true), 'Shown on Borðtölva only: this design reads its own sensors.');
+    eq('…the owner outside the design\'s kinds: the design does not apply there, said plainly', bm.previewTieNote(tie, false),
+      "Shown on Borðtölva only, whose sensors it reads. This design does not apply to Borðtölva's kind, so the card draws its normal tile.");
+    eq('…owner not on this card', bm.previewTieNote(bm.tieOf(gone, fleet), false), 'The device whose sensors this design reads is not on this card, so every tile here shows that same reading.');
+    eq('…two owners: the tied line', bm.previewTieNote(tie2, false), bm.tiedNote(tie2));
+    eq('…a fixed switch: entities', bm.previewTieNote(bm.tieOf(sw, fleet), true), 'Shown on Skrifstofa relay only: this design reads its own entities.');
+    eq('…none', bm.previewTieNote(bm.tieOf(dsn([{ type: 'value', role: 'power' }]), fleet), true), undefined);
+    eq('pinsTiedText', bm.pinsTiedText('Borðtölva'), 'Pins do not apply: this design is shown on Borðtölva only.');
+    const ownerMap = upl.entityOwners(bm.fixedEntities(tied), [pc, stofa]);
+    eq('foreignSensorNote: nothing on the device that owns them', bm.foreignSensorNote(tied, pc, ownerMap, names), undefined);
+    const nm2 = new Map([...names, ['sensor.bordtolva_memory_use', 'Memory use']]);
+    eq('…on another device: the parts and their owner',
+      bm.foreignSensorNote(tied, stofa, ownerMap, nm2), 'CPU load value and Memory use bar read sensors of Borðtölva.');
+    eq('…one part', bm.foreignSensorNote(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load' }]), stofa, ownerMap, names), 'CPU load value reads a sensor of Borðtölva.');
+    eq('…owner unknown: the sensor is not this device\'s',
+      bm.foreignSensorNote(dsn([{ type: 'value', entity: 'sensor.horfin' }]), stofa, new Map(), names), "sensor.horfin value reads a sensor that is not Stofa H&T's.");
+    eq('…no device: nothing, and nothing throws', bm.foreignSensorNote(tied, undefined, ownerMap, names), undefined);
+    eq('…a fixed switch of another device: an entity, not a sensor', bm.foreignSensorNote(sw, stofa, upl.entityOwners(bm.fixedEntities(sw), fleet), names),
+      'Switch reads an entity of Skrifstofa relay.');
+    eq('readsChoices: the list', bm.readsChoices(list.slice(0, 2), 'sensor.bordtolva_cpu_load'),
+      [{ value: 'sensor.bordtolva_cpu_load', label: 'CPU load' }, { value: 'sensor.bordtolva_memory_use', label: 'Memory use' }]);
+    eq('…plus the current entity by id when it is not in it (gone, or another device\'s)', bm.readsChoices(list.slice(0, 1), 'sensor.bordtolva_gpu_load'),
+      [{ value: 'sensor.bordtolva_cpu_load', label: 'CPU load' }, { value: 'sensor.bordtolva_gpu_load', label: 'sensor.bordtolva_gpu_load' }]);
+    eq('…an empty list still shows the current one', bm.readsChoices([], 'sensor.x'), [{ value: 'sensor.x', label: 'sensor.x' }]);
+    eq('deviceSensors: numeric is whether the state is a number', list.map(s => [s.label, s.numeric]),
+      [['CPU load', true], ['Memory use', true], ['Running', false], ['Swap use', true], ['Uptime', true]]);
+    eq('readsChoices for a bar: only sensors with a number', bm.readsChoices(list, 'sensor.bordtolva_cpu_load', { numeric: true }).map(o => o.label),
+      ['CPU load', 'Memory use', 'Swap use', 'Uptime']);
+    eq('…the current one kept even when it has none', bm.readsChoices(list, 'binary_sensor.bordtolva_running', { numeric: true }).map(o => o.label),
+      ['CPU load', 'Memory use', 'Running', 'Swap use', 'Uptime']);
+    const ownSet = new Set(pc.entities.map(e => e.entity_id));
+    const nmT = new Map([['sensor.bordtolva_cpu_temperature', 'CPU temperature']]);
+    eq('…the device\'s own reading a role also reads: by its name, not its id', bm.readsChoices(list.slice(0, 1), 'sensor.bordtolva_cpu_temperature', { own: ownSet, names: nmT }).at(-1),
+      { value: 'sensor.bordtolva_cpu_temperature', label: 'CPU temperature' });
+    eq('…another device\'s: by id', bm.readsChoices(list.slice(0, 1), 'sensor.stofa_ht_temperature', { own: ownSet, names }).at(-1),
+      { value: 'sensor.stofa_ht_temperature', label: 'sensor.stofa_ht_temperature' });
+    // Two with one name, and one with no name at all.
+    const dup = { ...pc, entities: [E('sensor.bordtolva_hiti_b'), E('sensor.bordtolva_hiti_a'), E('sensor.bordtolva_cpu_load'), E('sensor.bordtolva_ekkert_nafn')] };
+    const dupSt = { states: { 'sensor.bordtolva_hiti_a': { state: '40', attributes: fn('Hiti') }, 'sensor.bordtolva_hiti_b': { state: '41', attributes: fn('Hiti') },
+      'sensor.bordtolva_cpu_load': { state: '17', attributes: fn('CPU load') }, 'sensor.bordtolva_ekkert_nafn': { state: 'x', attributes: {} } } };
+    eq('two sensors with one label: each gets its object id after it; the others as they are; no name: the object id',
+      upl.deviceSensors(dup, dupSt, new Set()).map(s => s.label), ['bordtolva_ekkert_nafn', 'CPU load', 'Hiti (bordtolva_hiti_a)', 'Hiti (bordtolva_hiti_b)']);
+    eq('nodeLabel: a slider still by its kind', [bm.nodeLabel({ type: 'slider', role: 'brightness' }), bm.nodeLabel({ type: 'slider' })], ['Brightness slider', 'Slider']);
+    eq('readsNote: a fixed-entity part inside a Per channel block reads the same on every channel; nothing elsewhere',
+      [bm.readsNote({ type: 'value', entity: 'sensor.x' }, true), bm.readsNote({ type: 'value', entity: 'sensor.x' }, false), bm.readsNote({ type: 'value', role: 'power' }, true)],
+      ['Every channel shows this same reading: a sensor has no channel.', undefined, undefined]);
+
+    // naming
+    eq('nodeLabel: a fixed-entity value by its sensor\'s label, a bar likewise', [bm.nodeLabel({ type: 'value', entity: 'sensor.bordtolva_cpu_load' }, names),
+      bm.nodeLabel({ type: 'bar', entity: 'sensor.bordtolva_memory_use' }, nm2)], ['CPU load value', 'Memory use bar']);
+    eq('…with no names, as before', [bm.nodeLabel({ type: 'value', entity: 'sensor.bordtolva_cpu_load' }), bm.nodeLabel({ type: 'bar', entity: 'sensor.x' }),
+      bm.nodeLabel({ type: 'value', role: 'power' }, names)], ['Value', 'Bar', 'Power value']);
+    eq('the outline and breadcrumb name it', [bm.outlineOf(tied, nm2).map(r => r.label), bm.breadcrumb(tied, 'root.children.1.children.0', nm2).map(c => c.label)],
+      [['Tile', 'Name', 'Row', 'CPU load value', 'Memory use bar', 'CPU load value', 'Power value'], ['Tile', 'Row', 'CPU load value']]);
+    eq('…the canvas outline too', cm.canvasOutline(dsn([{ type: 'value', entity: 'sensor.bordtolva_cpu_load', at: { x: 1, y: 1, w: 4, h: 1 } }], 'canvas'), names).map(r => r.label),
+      ['Tile', 'CPU load value']);
+
+    // adding one
+    const row = { name: 'R', root: { type: 'column', children: [{ type: 'row', style: { gap: 8 }, children: [{ type: 'spacer' }] }] } };
+    const r1 = bm.insertPart(row, 'root.children.0', 0, upl.sensorPart('sensor.bordtolva_cpu_load'));
+    ok('insertPart into a fresh Row: it replaces the placeholder, the design valid', r1.ok && JSON.stringify(r1.design.root.children[0].children) === '[{"type":"value","entity":"sensor.bordtolva_cpu_load"}]'
+      && dv.validateDesign(r1.design).ok, JSON.stringify(r1));
+    eq('…and is said by its sensor\'s label', bm.addedText(r1.design, r1.path, names), 'CPU load value added to Row');
+    eq('…and the remove and move buttons name it', [bm.removeButton(r1.design, r1.path, names)?.name, bm.moveButtons(r1.design, r1.path, names).find(b => b.dir === 'out')?.name,
+      bm.removedText(r1.design, r1.path, names)], ['Remove CPU load value', 'Move CPU load value out of Row', 'CPU load value removed']);
+    const canvas = { name: 'C', root: upl.starterCanvas({ device: ['online'], channel: ['state'], maxChannels: 1 }) };
+    const node = upl.sensorPart('sensor.bordtolva_cpu_load');
+    eq('on a canvas a sensor value takes a value\'s size, 4 × 1', cm.sizeOf(node), { w: 4, h: 1 });
+    const at = cm.firstFree(canvas.design ?? canvas, 4, 1);
+    const r2 = cm.placePart(canvas, node, at);
+    ok('…placed at the first free place (row 2, beside the switch), the design valid', r2.ok && JSON.stringify(r2.design.root.children.at(-1)) === JSON.stringify({ type: 'value', entity: 'sensor.bordtolva_cpu_load', at: { x: 1, y: 2, w: 4, h: 1 } })
+      && dv.validateDesign(r2.design).ok, JSON.stringify(r2.ok ? r2.design.root.children.at(-1) : r2));
+    const each = { name: 'E', root: { type: 'column', children: [{ type: 'each', of: 'channels', children: [{ type: 'spacer' }] }] } };
+    const r3 = bm.insertPart(each, 'root.children.0', 0, upl.sensorPart('sensor.bordtolva_cpu_load'));
+    ok('into a Per channel block: allowed, the entity kept (a sensor has no channel), the design valid',
+      r3.ok && JSON.stringify(r3.design.root.children[0].children) === '[{"type":"value","entity":"sensor.bordtolva_cpu_load"}]' && dv.validateDesign(r3.design).ok, JSON.stringify(r3));
+    const swapped = um.updateNode(r1.design, r1.path, { entity: 'sensor.bordtolva_memory_use' });
+    ok('a Reads swap is one updateNode, the design valid', swapped.ok && bm.nodeLabel(um.nodeAt(swapped.design, r1.path), nm2) === 'Memory use value' && dv.validateDesign(swapped.design).ok);
+  }
+
+  console.log('\ndesigner shell — the workbench device\'s sensors, per hass push');
+  {
+    const push = (base, edit = {}) => ({ ...base, states: { ...base.states, ...edit } });
+    const pc = { device_id: 'pc', name: 'Borðtölva', integration: 'glances', isShelly: false, entities: [
+      { entity_id: 'sensor.bordtolva_cpu_load', domain: 'sensor', state: '1', attributes: {} },
+      { entity_id: 'sensor.bordtolva_gpu_load', domain: 'sensor', state: '1', attributes: {} }] };
+    const base = { states: {
+      'sensor.bordtolva_cpu_load': { state: '17', attributes: { friendly_name: 'Borðtölva CPU load' } },
+      'sensor.bordtolva_gpu_load': { state: 'unavailable', attributes: { friendly_name: 'Borðtölva GPU load' } } }, entities: {} };
+    const fc = ush.createFleetCache(() => []);
+    const s0 = fc.sensors(base, {}, pc);
+    eq('the cache lists the device\'s sensors', s0.map(s => s.label), ['CPU load']);
+    ok('…the same array after a push that changes only a reading', fc.sensors(push(base, { 'sensor.bordtolva_cpu_load': { state: '40', attributes: { friendly_name: 'Borðtölva CPU load' } } }), {}, pc) === s0);
+    const s1 = fc.sensors(push(base, { 'sensor.bordtolva_gpu_load': { state: '3', attributes: { friendly_name: 'Borðtölva GPU load' } } }), {}, pc);
+    ok('…a new one when a sensor gains a state', s1 !== s0 && s1.length === 2, JSON.stringify(s1));
+    eq('…none without a device or hass', [fc.sensors(base, {}, undefined), fc.sensors(undefined, {}, pc)], [[], []]);
+  }
+
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

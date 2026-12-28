@@ -309,7 +309,30 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
   (`-phone`); `--resize-shot <name{v}.png>` that design with its switch selected
   at 1280×800 (`''`) and on a phone (`-phone`), and the phone's Preview tab
-  (`-preview`). Not in `npm test`; run it after touching `src/designer-ui/`.
+  (`-preview`). The last section, a device's own sensors, adds a universal-mode
+  PC (Borðtölva: eleven sensors and a binary_sensor, one unavailable, two
+  diagnostic) and a server with 45 readings, and checks Parts' "This device's
+  sensors" (primary before diagnostic, by name; two with one name told apart by
+  their object id; a long name with no friendly name wrapping at 1280 and 412 px;
+  none on a device whose readings all have parts; a 2-channel relay's per-channel
+  power and energy not listed), a tap and a drag adding `{ type: 'value', entity }` with the
+  announcement and outline row named by the reading ("CPU load value added to
+  Row"), the tied note, Reads swapping the entity (one undo step), the note on
+  another device naming the owner, Preview showing the owner only, an
+  unavailable reading, the names, owners, Parts items and tile notes kept as the
+  same objects over a push, a render and a drag's moves, 45 sensors scrolling, a
+  canvas add at 4 × 1, Use on's sentence with the owner listed first, Preview's
+  pins aria-disabled with the reason, designs reading two devices, a sensor no
+  device holds, the PC's sensor on a relay design and a relay's own switch (each
+  line, Preview's devices and caption, the workbench's device), a bar's Reads
+  without non-numeric readings and a role-bound own reading by name, a sensor in
+  a Per channel block on a 2-channel relay (Settings' line, the reading drawn
+  twice), a touch add, 40 px sensor parts and the list within 412 px on a phone,
+  and zero service calls. `--sensors-shot <name{v}.png>` saves it at
+  1280×800 (`''`), the phone's Parts (`-phone`) and Settings
+  (`-phone-settings`); `--sensors-only` runs that section alone, and
+  `--designer <file>` serves that file in place of the built designer bundle.
+  Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
   runs). CI runs it with `--no-pixels`; a local run without it is the full check.
@@ -489,7 +512,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   battery, signal at -100–0, cover; `grow: 1`), an icon per `ICONS` role (state,
   battery, signal, online, update), a Label (`{ badge, text: 'Label' }`), switch,
   input button and a slider per slider role (`SLIDERS`: brightness, cover, climate,
-  each with `grow: 1`) —, `paletteNote(roles)`, the starter design, and
+  each with `grow: 1`) —, `paletteNote(roles)`, the starter design, a device's
+  own sensors (`boundEntityIds`; `deviceSensors` — its `sensor` /
+  `binary_sensor` entities with a usable state that no role binds, labelled by
+  `entityLabel` (two with one label get the object id after it), `numeric` when
+  the state is a number, primary before diagnostic, then by name —; `sensorPart`, the
+  value alone, `{ type: 'value', entity }`, no Label with it; `sensorItems`,
+  `entityOwners`, `entityNames`), and
   `newDesignId` — never `none`; with `accountRead` false four random characters
   after the slug (`_k3qz`, `random` injectable), since the ids to avoid then lack
   the account's), `preview-pick.ts` (which devices to
@@ -532,7 +561,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (the device's room's columns, else the card's, else 3), `spanNote` and
   `spanBenchNote` (the line under the workbench tile for a width of 2 or more),
   and for the outline's buttons and announcements `removeButton`, `containerName`,
-  `addedText`, `movedText` and `removedText`; and the layout view's
+  `addedText`, `movedText` and `removedText` (these, `nodeLabel` and the
+  outline take `EntityNames`, so a part reading a fixed entity is named by it:
+  "CPU load value"); for parts that read a fixed entity `fixedEntities`,
+  `designTie` / `entityOwnersOf` / `tieOf` / `designOwner`, `tiedNote`,
+  `previewTieNote`, `pinsTiedText`, `foreignSensorNote`, `readsChoices` and
+  `readsNote`; and the layout view's
   `layoutDraft`, `draftHasStandIns`, `layoutMarks`, `isSlotStandIn`, `slotStillThere`,
   `slotAfterAdd`, `slotRefusal` and `readLayoutView` / `writeLayoutView`.
 - `src/designer-ui/canvas-model.ts` — the designer's canvas edits, pure, tested by
@@ -1152,7 +1186,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   key, one function both bundles import — so ten state pushes run it once. `roles`
   reads `hass.states` (a reading's `device_class`, whether a light dims, the
   update entity) and is worked out per new `states`, returning the previous object
-  while equal. The preview's device pick (online status) and the workbench's
+  while equal. `sensors(hass, config, device)`, the workbench device's own
+  sensors for Parts, is keyed on the device, `states`, `entities` and the
+  config, and returns the previous array while the list is equal. The preview's
+  device pick (online status) and the workbench's
   missing-reading line also read the states; the line is memoised on the design,
   device, config and `states`, so a drag's pointer moves do not redo it. The cards
   themselves still get every `hass`. A new piece of derived data goes through the
@@ -1220,6 +1257,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   appended (`connectedCallback` reloads them from localStorage);
   `check:designer` fails if either notice draws on a designer card. A rename of
   those fields in the card must change `card-host.ts` too.
+- **A design with a fixed entity fits that entity's device only.** Parts ends
+  with "This device's sensors" (hidden when empty): the workbench device's
+  readings no role binds, each adding `{ type: 'value', entity }` by tap, drag,
+  slot or on a canvas (4 × 1). A role reads whatever device the tile is; a fixed
+  `entity` of any kind (a sensor, or a YAML switch) reads one device on every
+  tile, so the designer says so rather than let a design show one device's
+  reading on another's tile. One lookup serves the workbench, Preview and Use
+  on: `designTie` over `entityOwners` of every discovered device (`owners`,
+  `unknown`, `sensorsOnly`, and `owner` only for exactly one owner and nothing
+  unknown). With one owner the workbench opens on it when it is of the design's
+  kinds (unless the user picked a device) and says "This design reads <device>'s
+  own sensors, so it fits that device only." (`tiedNote`; "…own entities…" when
+  one is not a sensor; none found: "…reads sensors by name…"; two or more named,
+  three as "X, Y and others", and nothing narrowed or moved); another device there
+  gets `foreignSensorNote` ("CPU load value reads a sensor of Borðtölva.");
+  Preview shows the owner alone (`previewTieNote`: "Shown on <device> only: this
+  design reads its own sensors.", or that the design does not apply to the
+  owner's kind), its pin control and chips `aria-disabled` with `pinsTiedText`,
+  and with no owner found says the device is not on this card; Use on puts the
+  tied sentence above its list and the owner first — it blocks nothing. Settings'
+  Reads, on a value or bar with an `entity`, lists the device's sensors (a bar's
+  only `numeric` ones; the current one kept, by name when it is the device's own,
+  else by id); inside a Per channel block it adds that every channel shows the
+  same reading. A toggle or Label with an `entity` keeps its YAML note. The
+  workbench keeps its tied lines (`_tiedMemo`), Parts' sensor items
+  (`_sensorMemo`), the names and owners (kept while equal) as the same objects
+  between edits, so a drag's pointer moves and a state push rebuild none of them.
 - **Below 700 px the designer is a phone layout, decided by its own size.** Below
   500 px of height counts too (a phone on its side), read as the tallest height
   seen at the current width (`sizeAfter`), so a keyboard that shrinks the page

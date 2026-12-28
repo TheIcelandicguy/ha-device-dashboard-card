@@ -3,7 +3,13 @@
  * workbench.
  *
  * - text: what it shows (name, room, model or its own text) and its size
- * - value: the role it reads (among those the devices have), its unit, its size
+ * - value: the role it reads (among those the devices have), its unit, its size.
+ *   A value or bar reading a fixed entity has Reads over the workbench device's
+ *   own sensors (`readsChoices`: a bar's only numeric ones; its own entity kept,
+ *   by name when it is the device's own, else by id), one
+ *   `{ entity }` patch, and inside a Per channel block a line that every channel
+ *   shows the same reading (`readsNote`). A toggle or Label bound to an entity
+ *   keeps the "Edit it in YAML" note.
  * - nothing selected: the **Tile settings** — the design's `tile` block: Background
  *   and Accent (the colour control below), Corner radius, Padding, Minimum height
  *   and Width in columns (`tileNumberPatch`: rounded and clamped, empty clears),
@@ -95,11 +101,11 @@ import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { DesignAt, DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
-import type { AvailableRoles } from './palette';
+import type { AvailableRoles, DeviceSensor } from './palette';
 import { CANVAS_COLUMNS, CANVAS_MAX_ROWS } from '../designer/validate';
 import {
   barBoundPatch, barRoles, channelPatch, channelSetting, directionOf, GRID_COLUMNS_DEFAULT, gridColumnsPatch, iconRoles,
-  iconOffered, iconPatch, isContainer, nodeLabel, rolePatch, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
+  iconOffered, iconPatch, isContainer, nodeLabel, readsChoices, readsNote, rolePatch, type EntityNames, roleLabel, shapeChoices, shapePatch, sliderBoundDefault, sliderBoundPatch,
   sliderRoles, spanNote, stylePatch, textBindingNote, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
@@ -157,6 +163,12 @@ export class HddDzSettings extends LitElement {
   @property({ type: Number }) columns = 3;
   /** The selected part's Remove (`removeButton`): its name, and why not when it cannot. */
   @property({ attribute: false }) removal?: { name: string; disabled: boolean; reason?: string };
+  /** The workbench device's own sensors: what a fixed-entity value's or bar's Reads offers. */
+  @property({ attribute: false }) sensors: DeviceSensor[] = [];
+  /** What each entity the design reads is called, for the heading ("CPU load value"). */
+  @property({ attribute: false }) names?: EntityNames;
+  /** The workbench device's entity ids: a part's own entity there is named in Reads, not shown by id. */
+  @property({ attribute: false }) own?: ReadonlySet<string>;
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -223,10 +235,25 @@ export class HddDzSettings extends LitElement {
 
   private _roleSelect(n: DesignNode, roles: DesignRole[], label = 'Reads'): TemplateResult {
     if (n.entity !== undefined && n.role === undefined) {
+      // A value or bar picks another of the device's sensors; a toggle or a
+      // Label bound to an entity stays YAML's.
+      if (n.type === 'value' || n.type === 'bar') return this._readsSelect(n);
       return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>`;
     }
     return this._select('dz-set-role', label, n.role, roles.map(r => ({ value: r, label: roleLabel(r) })),
       v => { if (v) this._patch(rolePatch(n, v as DesignRole)); }, false);
+  }
+
+  /** Reads for a value or bar bound to an entity: the workbench device's sensors
+   *  (`readsChoices`: a bar's only those with a number; the part's own entity
+   *  kept, by name when it is the device's own, else by id). A choice is one
+   *  `{ entity }` patch, so one undo step. */
+  private _readsSelect(n: DesignNode): TemplateResult {
+    const note = readsNote(n, this.inEach);
+    return html`
+      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names }),
+        v => { if (v && v !== n.entity) this._patch({ entity: v }); }, false)}
+      ${note ? html`<p class="note reads-each">${note}</p>` : nothing}`;
   }
 
   /** Which channel a part bound to a channel role reads (`channelSetting`):
@@ -537,8 +564,8 @@ export class HddDzSettings extends LitElement {
     // Grow means nothing to a canvas or to a part on one: cells give the size.
     const grows = n.type !== 'canvas' && !n.at;
     return html`
-      <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n)}" @submit=${(e: Event) => e.preventDefault()}>
-        <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n)}</h4>
+      <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n, this.names)}" @submit=${(e: Event) => e.preventDefault()}>
+        <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n, this.names)}</h4>
         ${body}
         ${this._place(n)}
         ${this._channel(n, roles)}

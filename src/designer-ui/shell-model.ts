@@ -21,7 +21,7 @@ import type { States } from '../channels';
 import { NO_DESIGN } from '../cascade';
 import { compiledFor } from '../designer/compile';
 import { STORED_WHEN, publishedStatus, rungIds, usesOf, type UseOn } from './config-ops';
-import { newDesignId, rolesAvailable, type AvailableRoles } from './palette';
+import { boundEntityIds, deviceSensors, newDesignId, rolesAvailable, type AvailableRoles, type DeviceSensor } from './palette';
 import type { PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
@@ -90,7 +90,14 @@ export interface FleetCache {
   fleet(hass: HomeAssistant | undefined, config: Config | undefined): FleetDevice[];
   ofKinds(hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): HADevice[];
   roles(hass: HomeAssistant | undefined, config: Config | undefined, profiles: readonly DeviceProfile[]): AvailableRoles;
+  /** The device's own sensors no role reads (`deviceSensors`). They read the
+   *  states (which have one), so they are worked out per new `states`, and the
+   *  previous array is handed back while the list is the same. */
+  sensors(hass: HomeAssistant | undefined, config: Config | undefined, device: HADevice | undefined): DeviceSensor[];
 }
+
+const sameSensors = (a: readonly DeviceSensor[], b: readonly DeviceSensor[]): boolean =>
+  a.length === b.length && a.every((s, i) => s.entityId === b[i].entityId && s.label === b[i].label && s.diagnostic === b[i].diagnostic && s.numeric === b[i].numeric);
 
 const NO_ROLES: AvailableRoles = Object.freeze({ device: [], channel: [], maxChannels: 0 }) as AvailableRoles;
 
@@ -137,7 +144,18 @@ export function createFleetCache(
     }
     return rVal;
   };
-  return { devices, fleet, ofKinds, roles };
+  let sKey: unknown[] | undefined, sVal: DeviceSensor[] = [];
+  const sensors = (hass: HomeAssistant | undefined, config: Config | undefined, device: HADevice | undefined): DeviceSensor[] => {
+    const h = hass as unknown as { states?: States; entities?: Record<string, { entity_category?: string | null }> } | undefined;
+    const key = [device, h?.states, h?.entities, config];
+    if (!same(sKey, key)) {
+      const next = h && device ? deviceSensors(device, h, boundEntityIds(device, h, cfgOf(config))) : [];
+      if (!sameSensors(next, sVal)) sVal = next;
+      sKey = key;
+    }
+    return sVal;
+  };
+  return { devices, fleet, ofKinds, roles, sensors };
 }
 
 /** The devices of the kinds a design is for (every device when it names none),
@@ -403,7 +421,8 @@ export interface UseOnChoices {
   everywhere: UseOnChoice;
   views: UseOnChoice[];
   rooms: UseOnChoice[];
-  /** Devices that already use it, then the search matches (without repeats). */
+  /** The device a design reading entities by id belongs to (`first`), then devices
+   *  that already use it, then the search matches (without repeats). */
   devices: UseOnChoice[];
 }
 
@@ -443,10 +462,11 @@ export function matchDevices(fleet: readonly FleetDevice[], query: string, max =
  * Every place "Use on" offers for design `id`, ticked where the config uses it.
  * Views come from the config, those with an id no other view shares; rooms are `areaKeyUniverse` over the fleet (No
  * room when a device has none), plus any room the config already names, so a
- * tick can always be taken back; devices are the ones that use it and then the
- * matches for `query`.
+ * tick can always be taken back; devices are `first` (the device the design's
+ * fixed entities belong to, when there is one), the ones that use it and then
+ * the matches for `query`.
  */
-export function useOnChoices(config: Config, id: string, fleet: readonly FleetDevice[], query = ''): UseOnChoices {
+export function useOnChoices(config: Config, id: string, fleet: readonly FleetDevice[], query = '', first?: string): UseOnChoices {
   const uses = usesOf(config, id);
   const ticked = (on: UseOn) => uses.some(u => sameUse(u, on));
   const choice = (on: UseOn, label: string): UseOnChoice => {
@@ -474,6 +494,13 @@ export function useOnChoices(config: Config, id: string, fleet: readonly FleetDe
   const byId = new Map(fleet.map(d => [d.id, d]));
   const devices: UseOnChoice[] = [];
   const seen = new Set<string>();
+  // The device a design reading entities by id belongs to (`first`) leads the
+  // list, searched for or not; the others stay as choices.
+  const lead = first !== undefined ? byId.get(first) : undefined;
+  if (lead) {
+    seen.add(lead.id);
+    devices.push(choice({ kind: 'device', id: lead.id }, lead.area ? `${lead.name} · ${lead.area}` : lead.name));
+  }
   for (const u of uses) {
     if (u.kind !== 'device' || seen.has(u.id)) continue;
     seen.add(u.id);
