@@ -463,7 +463,11 @@ src/
                         stack below it; below 700 px the phone layout
                         (dialog.narrow, :host([narrow])), the dialog 100dvh
                         tall and the scrolling column padded at the bottom by
-                        max(16px, safe area) + 56 px for a navigation bar.
+                        --dz-bottom-reserve (the safe-area inset + 8 px, or
+                        72 px where a phone reports none). The dialog reads
+                        the four insets once as --dz-safe-* and pads its top
+                        and sides by them, so every view stays clear of a
+                        status bar or notch; 0 on a desktop.
   designer-ui/shell-model.ts  What the shell shows, pure: discoverDevices (the
                         card's discovery with the config's settings), fleetOf
                         (each device's kind, the editor's override first),

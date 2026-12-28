@@ -1658,7 +1658,7 @@ export class HddDzWorkbench extends LitElement {
       </div>
       ${this._drag?.active && this._ghost ? html`
         <div class="ghost ${this._overSelf ? 'no-drop' : ''}" aria-hidden="true"
-          style="left:${this._ghost.x + 12}px;top:${this._ghost.y + 12}px">${this._drag.label}</div>` : nothing}`;
+          style="left:max(var(--dz-safe-left, 0px), ${this._ghost.x + 12}px);top:max(var(--dz-safe-top, 0px), ${this._ghost.y + 12}px)">${this._drag.label}</div>` : nothing}`;
   }
 
   static styles = [controlStyles, workbenchStyles];

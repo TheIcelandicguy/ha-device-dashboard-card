@@ -51,10 +51,28 @@ function e(e,t,i,n){var s,r=arguments.length,o=r<3?t:null===n?n=Object.getOwnPro
     --red: var(--hdd-dz-red, #f87171);
     --focus: var(--hdd-dz-focus, #2dd4bf);
     --mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    /* A phone app that draws the page under its status bar, notch and home
+       indicator reports them as safe-area insets (0 everywhere else). Read once
+       here, so every rule below names one property, and a check can set them. */
+    --dz-safe-top: env(safe-area-inset-top, 0px);
+    --dz-safe-right: env(safe-area-inset-right, 0px);
+    --dz-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --dz-safe-left: env(safe-area-inset-left, 0px);
+    /* What stays clear at the bottom of the phone layout, open or collapsed:
+       the inset + 8 px where the device reports one, else 72 px — an Android app
+       drawn under the three-button navigation bar reports none. One expression:
+       inset 0 gives max(8, 72) = 72; 34 (an iPhone) gives max(42, -30) = 42; any
+       inset from 16 px up gives the inset + 8. */
+    --dz-bottom-reserve: max(calc(var(--dz-safe-bottom) + 8px), calc(72px - var(--dz-safe-bottom) * 3));
     position: fixed; inset: 0;
     width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
-    margin: 0; padding: 0; border: 0; box-sizing: border-box;
-    background: var(--bg); color: var(--text);
+    margin: 0; border: 0; box-sizing: border-box;
+    /* Every view sits inside the safe area at the top and sides; the bottom is
+       each view's own (main below, the phone layout's reserve). The strip above
+       the top bar takes the bar's colour. With no insets all of it is 0. */
+    padding: var(--dz-safe-top) var(--dz-safe-right) 0 var(--dz-safe-left);
+    background: linear-gradient(var(--s1), var(--s1)) top / 100% var(--dz-safe-top) no-repeat, var(--bg);
+    color: var(--text);
     font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px;
     display: flex; flex-direction: column;
   }
@@ -74,8 +92,11 @@ function e(e,t,i,n){var s,r=arguments.length,o=r<3?t:null===n?n=Object.getOwnPro
   .name-input { width: 170px; font-weight: 600; }
 
   /* ── body ── */
-  main { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
-  main.edit { padding: 0; display: flex; flex-direction: column; }
+  /* The bottom clears a home indicator: the inset + 8 px, at least 16. */
+  main { flex: 1; overflow: auto; padding: 16px 16px max(16px, calc(var(--dz-safe-bottom) + 8px)); min-height: 0; }
+  /* Wide, the panes end at the inset; the phone layout keeps its own reserve. */
+  main.edit { padding: 0 0 var(--dz-safe-bottom); display: flex; flex-direction: column; }
+  dialog.narrow main.edit { padding-bottom: 0; }
   section + section { margin-top: 20px; }
   h3 {
     margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
@@ -143,11 +164,11 @@ function e(e,t,i,n){var s,r=arguments.length,o=r<3?t:null===n?n=Object.getOwnPro
   }
   .useon-under .useon { top: 4px; left: 8px; right: 8px; width: auto; max-height: 70dvh; }
   /* One scrolling column: the workbench (its tile sticky at the top), then the
-     preview when its tab is chosen. The bottom padding clears a phone's
-     navigation bar: the safe area, at least 16 px, plus 56. */
+     preview when its tab is chosen. The bottom padding clears a phone's home
+     indicator or navigation bar: --dz-bottom-reserve (on the dialog). */
   dialog.narrow .workbench {
     flex-direction: column; overflow: auto;
-    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 56px);
+    padding-bottom: var(--dz-bottom-reserve);
   }
   dialog.narrow .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 0; }
   dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
@@ -187,13 +208,14 @@ function e(e,t,i,n){var s,r=arguments.length,o=r<3?t:null===n?n=Object.getOwnPro
 
   /* ── toast and prompt ── */
   .toast {
-    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: min(640px, 90vw);
+    position: absolute; left: 50%; bottom: max(16px, calc(var(--dz-safe-bottom) + 8px)); transform: translateX(-50%); max-width: min(640px, 90vw);
     background: var(--s2); border: 1px solid rgba(45, 212, 191, 0.4); border-left: 3px solid var(--teal);
     border-radius: 4px; padding: 8px 12px; font-size: 12px; display: flex; gap: 12px; align-items: center;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   }
   .toast.error { border-color: rgba(251, 191, 36, 0.5); border-left-color: var(--amber); }
-  .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  /* Centred above a home indicator, not over it. */
+  .scrim { position: absolute; inset: 0; padding-bottom: var(--dz-safe-bottom); background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
   .prompt {
     background: var(--s1); border: 1px solid var(--border2); border-radius: 4px; padding: 16px;
     width: min(440px, 92vw); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
@@ -768,7 +790,7 @@ function e(e,t,i,n){var s,r=arguments.length,o=r<3?t:null===n?n=Object.getOwnPro
       </div>
       ${this._drag?.active&&this._ghost?W`
         <div class="ghost ${this._overSelf?"no-drop":""}" aria-hidden="true"
-          style="left:${this._ghost.x+12}px;top:${this._ghost.y+12}px">${this._drag.label}</div>`:q}`:W`<p class="note">No design is open.</p>`}}zo.styles=[cn,pn],e([ce({attribute:!1})],zo.prototype,"design",void 0),e([ce({attribute:!1})],zo.prototype,"hass",void 0),e([ce({attribute:!1})],zo.prototype,"config",void 0),e([ce({attribute:!1})],zo.prototype,"profiles",void 0),e([ce({type:Boolean,reflect:!0})],zo.prototype,"narrow",void 0),e([ce({attribute:!1})],zo.prototype,"tab",void 0),e([ce({type:Boolean,reflect:!0})],zo.prototype,"collapsed",void 0),e([ue()],zo.prototype,"_deviceId",void 0),e([ue()],zo.prototype,"_selected",void 0),e([ue()],zo.prototype,"_rects",void 0),e([ue()],zo.prototype,"_drawn",void 0),e([ue()],zo.prototype,"_settled",void 0),e([ue()],zo.prototype,"_drag",void 0),e([ue()],zo.prototype,"_marker",void 0),e([ue()],zo.prototype,"_cellMarker",void 0),e([ue()],zo.prototype,"_resizing",void 0),e([ue()],zo.prototype,"_overSelf",void 0),e([ue()],zo.prototype,"_ghost",void 0),e([ue()],zo.prototype,"_refusal",void 0),e([ue()],zo.prototype,"_said",void 0),e([ue()],zo.prototype,"_draft",void 0),e([ue()],zo.prototype,"_theme",void 0),e([ue()],zo.prototype,"_layout",void 0),e([ue()],zo.prototype,"_slot",void 0),e([ue()],zo.prototype,"_tileBox",void 0);const Co=1,Eo=3,Po=4,Mo=e=>(...t)=>({_$litDirective$:e,values:t});let Oo=class{constructor(e){}get _$AU(){return this._$AM._$AU}_$AT(e,t,i){this._$Ct=e,this._$AM=t,this._$Ci=i}_$AS(e,t){return this.update(e,t)}update(e,t){return this.render(...t)}};const To={},Ro=(e,t=To)=>e._$AH=t,No=Mo(class extends Oo{constructor(){super(...arguments),this.key=q}render(e,t){return this.key=e,t}update(e,[t,i]){return t!==this.key&&(Ro(e),this.key=t),i}}),Do=Mo(class extends Oo{constructor(e){if(super(e),e.type!==Eo&&e.type!==Co&&e.type!==Po)throw Error("The `live` directive is not allowed on child or event bindings");if(!(e=>void 0===e.strings)(e))throw Error("`live` bindings can only contain a single expression")}render(e){return e}update(e,[t]){if(t===F||t===q)return t;const i=e.element,n=e.name;if(e.type===Eo){if(t===i[n])return F}else if(e.type===Po){if(!!t===i.hasAttribute(n))return F}else if(e.type===Co&&i.getAttribute(n)===t+"")return F;return Ro(e),t}}),Io="important",jo=" !"+Io,Bo=Mo(class extends Oo{constructor(e){if(super(e),e.type!==Co||"style"!==e.name||e.strings?.length>2)throw Error("The `styleMap` directive must be used in the `style` attribute and must be the only part in the attribute.")}render(e){return Object.keys(e).reduce((t,i)=>{const n=e[i];return null==n?t:t+`${i=i.includes("-")?i:i.replace(/(?:^(webkit|moz|ms|o)|)(?=[A-Z])/g,"-$&").toLowerCase()}:${n};`},"")}update(e,[t]){const{style:i}=e.element;if(void 0===this.ft)return this.ft=new Set(Object.keys(t)),this.render(t);for(const e of this.ft)null==t[e]&&(this.ft.delete(e),e.includes("-")?i.removeProperty(e):i[e]=null);for(const e in t){const n=t[e];if(null!=n){this.ft.add(e);const t="string"==typeof n&&n.endsWith(jo);e.includes("-")||t?i.setProperty(e,t?n.slice(0,-11):n,t?Io:""):i[e]=n}}return F}}),Uo=["xs","s","m","l","xl"],Lo={xs:"Extra small",s:"Small",m:"Medium",l:"Large",xl:"Extra large"},Ho=["start","center","end","stretch"],Wo=["start","center","end","between"],Fo=[0,1,2,3,4],qo=[{value:"row",label:"Side by side"},{value:"column",label:"Stacked"},{value:"grid",label:"Grid"}],Ko=[{value:"horizontal",label:"Horizontal"},{value:"vertical",label:"Vertical"}],Jo={device:[],channel:[],maxChannels:0},Yo=e=>"center"===e?"Centre":(e=>e.charAt(0).toUpperCase()+e.slice(1))(e),Vo=[{key:"radius",label:"Corner radius",hint:"px, 0–32",placeholder:"Default",min:0,max:32},{key:"padding",label:"Padding",hint:"px, 0–32",placeholder:"Default",min:0,max:32},{key:"min_height",label:"Minimum height",hint:"px, 0–400",placeholder:"Default",min:0,max:400},{key:"span",label:"Width in columns",hint:"1–4",placeholder:"1",min:1,max:4}];function Xo(e,t,i){const n=t[i];return e.target.value=void 0===n?"":String(n),t}class Go extends ae{constructor(){super(...arguments),this.path="",this.inEach=!1,this.theme={},this.columns=3,this._custom=new Set,this._colourError={}}willUpdate(e){e.has("path")&&(this._custom=new Set),(e.has("path")||e.has("node")||e.has("tile"))&&(this._colourError={})}_patch(e,t=!1){this.dispatchEvent(new CustomEvent("hdd-dz-patch",{detail:t?{path:this.path,patch:e,draft:t}:{path:this.path,patch:e},bubbles:!0,composed:!0}))}_tilePatch(e,t=!1){this.dispatchEvent(new CustomEvent("hdd-dz-tile",{detail:t?{patch:e,draft:t}:{patch:e},bubbles:!0,composed:!0}))}_style(e,t){this.node&&this._patch(Zs(this.node,e,t))}updated(){for(const e of this.renderRoot.querySelectorAll("select[data-value]")){const t=e.dataset.value??"";e.value!==t&&(e.value=t)}}_select(e,t,i,n,s,r=!0){return W`
+          style="left:max(var(--dz-safe-left, 0px), ${this._ghost.x+12}px);top:max(var(--dz-safe-top, 0px), ${this._ghost.y+12}px)">${this._drag.label}</div>`:q}`:W`<p class="note">No design is open.</p>`}}zo.styles=[cn,pn],e([ce({attribute:!1})],zo.prototype,"design",void 0),e([ce({attribute:!1})],zo.prototype,"hass",void 0),e([ce({attribute:!1})],zo.prototype,"config",void 0),e([ce({attribute:!1})],zo.prototype,"profiles",void 0),e([ce({type:Boolean,reflect:!0})],zo.prototype,"narrow",void 0),e([ce({attribute:!1})],zo.prototype,"tab",void 0),e([ce({type:Boolean,reflect:!0})],zo.prototype,"collapsed",void 0),e([ue()],zo.prototype,"_deviceId",void 0),e([ue()],zo.prototype,"_selected",void 0),e([ue()],zo.prototype,"_rects",void 0),e([ue()],zo.prototype,"_drawn",void 0),e([ue()],zo.prototype,"_settled",void 0),e([ue()],zo.prototype,"_drag",void 0),e([ue()],zo.prototype,"_marker",void 0),e([ue()],zo.prototype,"_cellMarker",void 0),e([ue()],zo.prototype,"_resizing",void 0),e([ue()],zo.prototype,"_overSelf",void 0),e([ue()],zo.prototype,"_ghost",void 0),e([ue()],zo.prototype,"_refusal",void 0),e([ue()],zo.prototype,"_said",void 0),e([ue()],zo.prototype,"_draft",void 0),e([ue()],zo.prototype,"_theme",void 0),e([ue()],zo.prototype,"_layout",void 0),e([ue()],zo.prototype,"_slot",void 0),e([ue()],zo.prototype,"_tileBox",void 0);const Co=1,Eo=3,Po=4,Mo=e=>(...t)=>({_$litDirective$:e,values:t});let Oo=class{constructor(e){}get _$AU(){return this._$AM._$AU}_$AT(e,t,i){this._$Ct=e,this._$AM=t,this._$Ci=i}_$AS(e,t){return this.update(e,t)}update(e,t){return this.render(...t)}};const To={},Ro=(e,t=To)=>e._$AH=t,No=Mo(class extends Oo{constructor(){super(...arguments),this.key=q}render(e,t){return this.key=e,t}update(e,[t,i]){return t!==this.key&&(Ro(e),this.key=t),i}}),Do=Mo(class extends Oo{constructor(e){if(super(e),e.type!==Eo&&e.type!==Co&&e.type!==Po)throw Error("The `live` directive is not allowed on child or event bindings");if(!(e=>void 0===e.strings)(e))throw Error("`live` bindings can only contain a single expression")}render(e){return e}update(e,[t]){if(t===F||t===q)return t;const i=e.element,n=e.name;if(e.type===Eo){if(t===i[n])return F}else if(e.type===Po){if(!!t===i.hasAttribute(n))return F}else if(e.type===Co&&i.getAttribute(n)===t+"")return F;return Ro(e),t}}),Io="important",jo=" !"+Io,Bo=Mo(class extends Oo{constructor(e){if(super(e),e.type!==Co||"style"!==e.name||e.strings?.length>2)throw Error("The `styleMap` directive must be used in the `style` attribute and must be the only part in the attribute.")}render(e){return Object.keys(e).reduce((t,i)=>{const n=e[i];return null==n?t:t+`${i=i.includes("-")?i:i.replace(/(?:^(webkit|moz|ms|o)|)(?=[A-Z])/g,"-$&").toLowerCase()}:${n};`},"")}update(e,[t]){const{style:i}=e.element;if(void 0===this.ft)return this.ft=new Set(Object.keys(t)),this.render(t);for(const e of this.ft)null==t[e]&&(this.ft.delete(e),e.includes("-")?i.removeProperty(e):i[e]=null);for(const e in t){const n=t[e];if(null!=n){this.ft.add(e);const t="string"==typeof n&&n.endsWith(jo);e.includes("-")||t?i.setProperty(e,t?n.slice(0,-11):n,t?Io:""):i[e]=n}}return F}}),Uo=["xs","s","m","l","xl"],Lo={xs:"Extra small",s:"Small",m:"Medium",l:"Large",xl:"Extra large"},Ho=["start","center","end","stretch"],Wo=["start","center","end","between"],Fo=[0,1,2,3,4],qo=[{value:"row",label:"Side by side"},{value:"column",label:"Stacked"},{value:"grid",label:"Grid"}],Ko=[{value:"horizontal",label:"Horizontal"},{value:"vertical",label:"Vertical"}],Jo={device:[],channel:[],maxChannels:0},Yo=e=>"center"===e?"Centre":(e=>e.charAt(0).toUpperCase()+e.slice(1))(e),Vo=[{key:"radius",label:"Corner radius",hint:"px, 0–32",placeholder:"Default",min:0,max:32},{key:"padding",label:"Padding",hint:"px, 0–32",placeholder:"Default",min:0,max:32},{key:"min_height",label:"Minimum height",hint:"px, 0–400",placeholder:"Default",min:0,max:400},{key:"span",label:"Width in columns",hint:"1–4",placeholder:"1",min:1,max:4}];function Xo(e,t,i){const n=t[i];return e.target.value=void 0===n?"":String(n),t}class Go extends ae{constructor(){super(...arguments),this.path="",this.inEach=!1,this.theme={},this.columns=3,this._custom=new Set,this._colourError={}}willUpdate(e){e.has("path")&&(this._custom=new Set),(e.has("path")||e.has("node")||e.has("tile"))&&(this._colourError={})}_patch(e,t=!1){this.dispatchEvent(new CustomEvent("hdd-dz-patch",{detail:t?{path:this.path,patch:e,draft:t}:{path:this.path,patch:e},bubbles:!0,composed:!0}))}_tilePatch(e,t=!1){this.dispatchEvent(new CustomEvent("hdd-dz-tile",{detail:t?{patch:e,draft:t}:{patch:e},bubbles:!0,composed:!0}))}_style(e,t){this.node&&this._patch(Zs(this.node,e,t))}updated(){for(const e of this.renderRoot.querySelectorAll("select[data-value]")){const t=e.dataset.value??"";e.value!==t&&(e.value=t)}}_select(e,t,i,n,s,r=!0){return W`
       <div class="field">
         <label for=${e}>${t}</label>
         <select id=${e} data-value=${i??""} @change=${e=>{const t=e.target.value;s(""===t?void 0:t)}}>

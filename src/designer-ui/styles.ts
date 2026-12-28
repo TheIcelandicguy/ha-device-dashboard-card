@@ -71,10 +71,28 @@ export const designerStyles = css`
     --red: var(--hdd-dz-red, #f87171);
     --focus: var(--hdd-dz-focus, #2dd4bf);
     --mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    /* A phone app that draws the page under its status bar, notch and home
+       indicator reports them as safe-area insets (0 everywhere else). Read once
+       here, so every rule below names one property, and a check can set them. */
+    --dz-safe-top: env(safe-area-inset-top, 0px);
+    --dz-safe-right: env(safe-area-inset-right, 0px);
+    --dz-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --dz-safe-left: env(safe-area-inset-left, 0px);
+    /* What stays clear at the bottom of the phone layout, open or collapsed:
+       the inset + 8 px where the device reports one, else 72 px — an Android app
+       drawn under the three-button navigation bar reports none. One expression:
+       inset 0 gives max(8, 72) = 72; 34 (an iPhone) gives max(42, -30) = 42; any
+       inset from 16 px up gives the inset + 8. */
+    --dz-bottom-reserve: max(calc(var(--dz-safe-bottom) + 8px), calc(72px - var(--dz-safe-bottom) * 3));
     position: fixed; inset: 0;
     width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none;
-    margin: 0; padding: 0; border: 0; box-sizing: border-box;
-    background: var(--bg); color: var(--text);
+    margin: 0; border: 0; box-sizing: border-box;
+    /* Every view sits inside the safe area at the top and sides; the bottom is
+       each view's own (main below, the phone layout's reserve). The strip above
+       the top bar takes the bar's colour. With no insets all of it is 0. */
+    padding: var(--dz-safe-top) var(--dz-safe-right) 0 var(--dz-safe-left);
+    background: linear-gradient(var(--s1), var(--s1)) top / 100% var(--dz-safe-top) no-repeat, var(--bg);
+    color: var(--text);
     font-family: 'DM Sans', system-ui, sans-serif; font-size: 13px;
     display: flex; flex-direction: column;
   }
@@ -94,8 +112,11 @@ export const designerStyles = css`
   .name-input { width: 170px; font-weight: 600; }
 
   /* ── body ── */
-  main { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
-  main.edit { padding: 0; display: flex; flex-direction: column; }
+  /* The bottom clears a home indicator: the inset + 8 px, at least 16. */
+  main { flex: 1; overflow: auto; padding: 16px 16px max(16px, calc(var(--dz-safe-bottom) + 8px)); min-height: 0; }
+  /* Wide, the panes end at the inset; the phone layout keeps its own reserve. */
+  main.edit { padding: 0 0 var(--dz-safe-bottom); display: flex; flex-direction: column; }
+  dialog.narrow main.edit { padding-bottom: 0; }
   section + section { margin-top: 20px; }
   h3 {
     margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase;
@@ -163,11 +184,11 @@ export const designerStyles = css`
   }
   .useon-under .useon { top: 4px; left: 8px; right: 8px; width: auto; max-height: 70dvh; }
   /* One scrolling column: the workbench (its tile sticky at the top), then the
-     preview when its tab is chosen. The bottom padding clears a phone's
-     navigation bar: the safe area, at least 16 px, plus 56. */
+     preview when its tab is chosen. The bottom padding clears a phone's home
+     indicator or navigation bar: --dz-bottom-reserve (on the dialog). */
   dialog.narrow .workbench {
     flex-direction: column; overflow: auto;
-    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 56px);
+    padding-bottom: var(--dz-bottom-reserve);
   }
   dialog.narrow .workbench > hdd-dz-workbench { flex: 0 0 auto; min-width: 0; min-height: 0; }
   dialog.narrow .workbench > hdd-dz-preview { flex: 0 0 auto; border-left: 0; border-top: 0; }
@@ -207,13 +228,14 @@ export const designerStyles = css`
 
   /* ── toast and prompt ── */
   .toast {
-    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: min(640px, 90vw);
+    position: absolute; left: 50%; bottom: max(16px, calc(var(--dz-safe-bottom) + 8px)); transform: translateX(-50%); max-width: min(640px, 90vw);
     background: var(--s2); border: 1px solid rgba(45, 212, 191, 0.4); border-left: 3px solid var(--teal);
     border-radius: 4px; padding: 8px 12px; font-size: 12px; display: flex; gap: 12px; align-items: center;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
   }
   .toast.error { border-color: rgba(251, 191, 36, 0.5); border-left-color: var(--amber); }
-  .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  /* Centred above a home indicator, not over it. */
+  .scrim { position: absolute; inset: 0; padding-bottom: var(--dz-safe-bottom); background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 10; }
   .prompt {
     background: var(--s1); border: 1px solid var(--border2); border-radius: 4px; padding: 16px;
     width: min(440px, 92vw); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
