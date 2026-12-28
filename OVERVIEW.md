@@ -245,7 +245,29 @@ src/
                         config and sends whole configs (hdd-designer-config).
                         Renders <hdd-dz-workbench> / <hdd-dz-preview> once they
                         are registered, and owns the undo history their edits
-                        (hdd-dz-edit) go into; Ctrl+Z is handled here.
+                        (hdd-dz-edit) go into; Ctrl+Z is handled here. Below
+                        700 px of the dialog's own width (a ResizeObserver on
+                        it, never a device check) the phone layout: a two-line
+                        bar (back, name, Save; the rest scrolling sideways),
+                        the tab (phone-tabs.ts) kept here and passed to the
+                        workbench, and the preview hidden — `shown` false,
+                        which turns Live controls off — unless its tab is
+                        chosen. Only the bar changes across 700 px: the edit
+                        view is one template, so the workbench and preview are
+                        the same elements either side and keep the selection,
+                        the device and the pins (a typed name is kept too).
+                        Open on a dashboard design asks which copy when
+                        the private one differs (openChoice), and opens it
+                        unsaved, storing no copy, when the list could not read
+                        the account (listAll); Delete keeps the
+                        row and says deleteFailedText(where) when the store's
+                        remove is not gone; a forced close (close()) saves
+                        through forcedCloseCopy, which never writes over a
+                        private copy the dashboard's version is open over
+                        (untouched: nothing; edited: a new "(unsaved copy)");
+                        Use on
+                        shows "after <name>" (useOnAfter). Its fleet comes from
+                        a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
                         parts palette, a real inert <ha-device-dashboard> (the
                         element the card bundle defined; never imported)
@@ -255,13 +277,35 @@ src/
                         and the amber drop marker, a device picker, the outline
                         and breadcrumb, and the settings panel. Pointer drags
                         (4 px to start) insert from the palette or move a part;
-                        Enter on a part adds it from the keyboard; Delete,
-                        Alt+Arrow. A refused edit shows its reason for 4 s.
+                        Enter on a part adds it from the keyboard; Delete;
+                        Alt+Up / Down among siblings, Alt+Left out of the
+                        container (outdentPart), Alt+Right into the one beside
+                        it (indentPart); the selected outline row shows the
+                        same four as 40 px buttons (moveButtons). Keys and
+                        buttons are both partMove; the selection follows the
+                        part's new path. A refused edit shows its reason for 4 s.
                         A per-channel block draws once per channel, so its
                         parts have a rect per repeat and the selection outline
                         covers them all; a design with one opens on the device
-                        with the most channels (pickBenchDevice).
-                        Sends only hdd-dz-edit { design }.
+                        with the most channels (pickBenchDevice), and moves
+                        there when its first block is added, unless the user
+                        picked the device (benchNeedsPick). In the phone
+                        layout (`narrow`) the tile block comes first and is
+                        sticky (at most 40dvh), then the tab strip (role
+                        tablist; Left / Right / Home / End; Alt+Arrow stays
+                        the part moves'), then the chosen panel; Parts is two
+                        columns, where a finger swipe scrolls, a tap adds and a
+                        part drags only after a 350 ms hold (partPress; a
+                        non-passive touchmove then stops the scroll, so it can
+                        go up onto the sticky tile); --dz-stage-h, the tile block's height, is
+                        every panel control's scroll margin, so focus never
+                        lands under the tile; a visualViewport resize scrolls
+                        the focused settings field between tile and keyboard.
+                        Its devices and roles come from createFleetCache, and
+                        the missing-reading line is kept until the design, the
+                        device, the config or the states change; the card is
+                        kept in step by syncCard.
+                        Sends hdd-dz-edit { design } and hdd-dz-tab { event }.
   designer-ui/preview-pane.ts  <hdd-dz-preview>, the design on a few real
                         devices: one inert card showing pickPreviewDevices
                         (pinned devices always included; up to 4, drawn in
@@ -271,15 +315,23 @@ src/
                         not fit (they draw their normal tile), and Live
                         controls — inert off on this card only, with "Controls
                         now switch real devices." shown while on; off again for
-                        every design opened. Escape closes the card's detail
+                        every design opened, and whenever `shown` goes false
+                        (the phone layout hid it). Escape closes the card's detail
                         sheet here; a more-info request is stopped at the pane.
+                        Its card is kept in step by syncCard; `inert` is set
+                        here, by Live controls, never by syncCard.
   designer-ui/card-host.ts  mountCard: the one place a designer card is made —
                         createElement('ha-device-dashboard') (never imported),
                         inert, config and hass, appended, and its discovery /
                         delegate notices turned off through the card's own
                         _discoveryNoticeDismissed / _delegateNoticeDismissed
-                        fields (check:designer asserts no notice shows). Also
-                        closeDetailSheet. DOM code.
+                        fields (check:designer asserts no notice shows).
+                        syncCard (with a CardSync per card, newCardSync): the
+                        workbench's and the preview's one way to create the
+                        card, hand it a config when its key changes and hass
+                        when that does, and wait for the draw; it never sets
+                        inert after creating the card. Also closeDetailSheet.
+                        DOM code.
   designer-ui/settings-panel.ts  <hdd-dz-settings>, the selected part's
                         settings: text source / own text / size, value role /
                         unit / size, toggle role, a row's, column's or grid's
@@ -299,7 +351,13 @@ src/
                         within the line, its marker a bar beside the cell; the
                         dragged part and its insides are never a target. Pure.
   designer-ui/bench-model.ts  The workbench's decisions, pure: insertPart,
-                        movePart, deletePart, shiftPart over model.ts (moving
+                        movePart, deletePart, shiftPart, outdentPart /
+                        indentPart (out of a container to just after it; into
+                        the container before it, else the one after; both
+                        through movePart, so they return the part's real new
+                        path; the placeholder is not moved), partMove /
+                        moveButtons (one decision for Alt+Arrow and the
+                        outline's buttons) over model.ts (moving
                         or deleting a container's last child also removes the
                         containers that leaves empty, in one edit — the root
                         keeps a spacer; the first real part in a fresh Row or
@@ -312,8 +370,8 @@ src/
                         columns: 2, a former one loses columns),
                         gridColumnsPatch, insideEach / hasEach (a part landing
                         in a per-channel block loses every channel in it, in
-                        the same edit; a block into a block is the validator's
-                        refusal), channelChoices / channelPatch /
+                        the same edit; a block into a block is refused, in the
+                        designer's words — model.ts's UI_REASONS), channelChoices / channelPatch /
                         channelSetting / rolePatch, missingFor / missingLine
                         (what the device lacks — a reading, or a fixed channel:
                         "…has no channel 2"), outline and breadcrumb
@@ -327,13 +385,22 @@ src/
                         controlStyles (shared buttons, fields, chips) and the
                         workbench's, settings panel's and preview's blocks; the
                         workbench and preview sit side by side from 1240 px and
-                        stack below it.
+                        stack below it; below 700 px the phone layout
+                        (dialog.narrow, :host([narrow])), the dialog 100dvh
+                        tall and the scrolling column padded at the bottom by
+                        max(16px, safe area) + 56 px for a navigation bar.
   designer-ui/shell-model.ts  What the shell shows, pure: discoverDevices (the
                         card's discovery with the config's settings), fleetOf
                         (each device's kind, the editor's override first),
-                        devicesOfKinds, the two list rows,
-                        blankDesign, useOnChoices (views, rooms with No room,
-                        device search, ticked from usesOf), scopeLabel, and
+                        devicesOfKinds, createFleetCache (discovery keyed on
+                        hass.entities / devices / areas, the config and which
+                        entities have a state — not on each hass push; roles
+                        worked out per hass.states, the same object back while
+                        equal), the two list rows, openChoice (which copy Open
+                        opens, or ask), blankDesign, useOnChoices (views, rooms
+                        with No room, device search, ticked from usesOf, each
+                        with useOnAfter: the earlier design at that rung for
+                        the same kinds), scopeLabel, and
                         publishLabel ("published" always says it is stored
                         when the dashboard is saved: the designer never sees
                         the saved config).
@@ -341,7 +408,8 @@ src/
                         insertNode, moveNode, removeNode, updateNode, addressed
                         by the expander's paths (root.children.1…). Each ends
                         in validateDesign; a failing edit is refused with a
-                        one-line reason.
+                        one-line reason (UI_REASONS rewords the block-in-block
+                        one).
   designer-ui/history.ts  createHistory: undo / redo over whole designs, and
                         dirty() against the design last marked saved.
   designer-ui/palette.ts  rolesAvailable (the union of resolveRoles over the
@@ -349,25 +417,45 @@ src/
                         that can be dropped — row, column, name, room, values,
                         switch, input button, and a brightness / position /
                         temperature slider where the devices have that role;
-                        slice 2 adds a Grid, a Space, a bar per reading with a range,
+                        with 2 as its second argument, as the workbench calls
+                        it, also a Grid, a Space, a bar per reading with a range,
                         an icon per state role, a Label, and Per channel (an
                         each over the channels) when a device has more than one
                         channel or any channel role —
                         or why only layout and text), simpleDesign (the
                         starter; a brightness slider line for dimmable
                         devices) and newDesignId. Pure.
+  designer-ui/phone-tabs.ts  The phone layout's decisions, pure: DZ_TABS (Parts,
+                        Outline, Settings, Preview), isNarrow (< 700 px of the
+                        designer's width), tabAfter (a tap selecting a part on
+                        the tile or a breadcrumb shows Settings; adding a part
+                        keeps the tab; another design starts on Parts;
+                        crossing 700 px keeps it), tabByKey (never with Alt,
+                        Ctrl or Meta), panelShown, liveAllowed,
+                        fieldScrollDelta (a focused field between the sticky
+                        tile and the keyboard), and what a press on a part in
+                        Parts is: partPress (a finger in the phone layout
+                        scrolls, taps, or drags after a 350 ms hold; a mouse,
+                        a pen or the wide layout drags after 4 px),
+                        pressBlocksScroll and pressRelease.
   designer-ui/preview-pick.ts  pickPreviewDevices: pinned devices, then one per
                         output-channel count, then an unavailable one; and
                         pickBenchDevice, the workbench's first device (the most
-                        channels for a design with a per-channel block). Pure.
+                        channels for a design with a per-channel block), and
+                        benchNeedsPick, when it picks again. Pure.
   designer-ui/store.ts  createUserStore, the DesignStore for designs not yet
                         published: the user's Home Assistant storage
                         (frontend/get|set_user_data, key
                         ha_device_dashboard_designs), localStorage when HA
-                        refuses. save says where it went; list merges both,
-                        newest per id; unknown shapes are skipped, never lost.
+                        refuses. save says where it went; remove says whether
+                        it is gone, and if not which place kept it (account:
+                        HA unreadable or refusing, nothing changed; browser:
+                        this browser's copy could not be written);
+                        list merges both, newest per id (listAll also says
+                        whether the account was read); unknown shapes are
+                        skipped, never lost.
                         hass and storage are injected, so it is tested.
-  designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf:
+  designer-ui/config-ops.ts  publishDesign, unpublishDesign, setUseOn, usesOf, rungIds:
                         immutable edits of designs and the rungs' design key
                         (an id added before a none, never twice; a list of one
                         is a string; an emptied key, block or map is removed).

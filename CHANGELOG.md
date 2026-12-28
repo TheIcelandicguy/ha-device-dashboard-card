@@ -24,16 +24,34 @@ or comes from another release, the editor says so under the button and carries o
   and a switch, and for lights that dim a second line with a brightness slider)
   or *Blank*. The tile stacks its parts: a part added to it goes
   under the first line, and a Row is one more line.
-- **The workbench.** Drag a row, a column, the name or room, a reading, a switch
-  or a slider (brightness, position or temperature, where the devices have one)
-  onto the tile; an amber line shows where it lands. Move parts by dragging,
-  select one to set its reading, unit, size, alignment, gap or grow, a slider's
-  role and its Min and Max, or turn a
-  row, a column, a grid or the tile itself side by side, stacked or into a grid
-  (Direction), Delete to
-  remove it, Ctrl+Z / Ctrl+Shift+Z to undo and redo. The outline and breadcrumb
+- **The workbench.** The parts are Row, Column, Grid, Space and Per channel;
+  Name and Room; a value, a bar and an icon per reading the devices have; a
+  Label; a Switch, an Input button, and a Brightness, Position or Temperature
+  slider — each offered only when the devices have what it reads. Drag one onto
+  the tile; an amber line shows where it lands. Move parts by dragging, select one
+  to set its reading, unit, size, alignment, gap or grow, a slider's role and its
+  Min and Max, a grid's Columns, or turn a row, a column, a grid or the tile
+  itself side by side, stacked or into a grid (Direction). Delete removes it,
+  Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes. The outline and breadcrumb
   reach every part from the keyboard. A move the design cannot take — a row into
   itself — is refused, and the reason shows under the tile.
+- **Moving without a pointer.** Alt+↑ / Alt+↓ move the selected part among its
+  neighbours, Alt+← moves it out of the row, column, grid or Per channel block it
+  is in, to just after it, and Alt+→ into the container beside it (the one before
+  it, at its end, else the one after it, at its start). The selected outline row
+  has the same four moves as buttons, on every screen size, each greyed out when
+  the move cannot be made. A container a move leaves empty goes in the same step,
+  and each move is one undo.
+- **On a phone.** Below 700 px wide the top bar is two lines (back, the name and
+  Save; then the rest, scrolling sideways), the device picker and the tile stay
+  at the top while you scroll, and **Parts · Outline · Settings · Preview** show
+  one at a time under them. Adding a part keeps you on Parts; tapping a part of
+  the tile opens its Settings. Parts are two columns of buttons: a swipe scrolls
+  them, a tap adds a part, and a part held for a moment can be dragged up onto
+  the tile. The last control clears the phone's navigation bar, and a settings
+  field is scrolled into view when the keyboard opens. Leaving the Preview tab
+  turns Live controls off. Turning the phone, or resizing across 700 px, keeps
+  the selected part, the chosen device and the pins.
 - **The preview.** The design on a few of your own devices of those kinds — one per
   channel count, plus an unavailable one — redrawn with every change. Pin a device
   to add it. A device the design does not fit shows its normal tile, and the
@@ -41,14 +59,27 @@ or comes from another release, the editor says so under the button and carries o
 - **Nothing switches by accident.** Both of the designer's cards are inert: no tap
   reaches a device. The preview's **Live controls** makes its controls work, says
   "Controls now switch real devices." while it is on, and is off again for every
-  design opened.
+  design opened. With it on, the preview's tiles keep their width (they used to
+  shrink to a sliver).
 - **Private, then published.** Save keeps a design in your Home Assistant user
   data (or this browser when that cannot be written), where no dashboard sees it.
   Publish copies it into the card's `designs:` — stored when the dashboard is
   saved — and **Use on** picks the card, a view, a room (including No room) or a
-  device, adding the design to that layer's list. Unpublish takes it off the card
-  and out of every layer; the private copy stays. The designer changes no other
+  device, adding the design to that layer's list; a tick behind an earlier design
+  for the same kinds says **after** *its name*, since the card tries that one
+  first. Unpublish takes it off the card and out of every layer; the private copy
+  stays. Delete removes the private copy and keeps it listed unless it could make
+  sure it is gone: "Could not delete it from your account. Try again." when Home
+  Assistant cannot be reached or refuses, "Could not delete it. Try again." when
+  this browser cannot let go of its copy. Open on a dashboard design whose private
+  copy differs asks which to open: your private copy, or the dashboard's version,
+  which replaces the private copy only at your next Save — if the edit dialog
+  closes first, the private copy is kept as it was, and any changes are saved as
+  a new private design, "*name* (unsaved copy)". The designer changes no other
   setting of the card.
+- **Less work on a busy house.** The designer finds the devices again only when a
+  registry or the card's settings change, not on every state change Home
+  Assistant sends.
 - **Grid.** A grid of parts in columns — two to start, 1 to 6 in its settings —
   filling each line before the next. A part dragged over it lands where the
   amber bar stands, between two cells, at the end of a line or in the empty cell
@@ -66,8 +97,10 @@ or comes from another release, the editor says so under the button and carries o
   offered when the devices have channels. A part outside it reads the first
   channel, or the one its **Channel** setting picks; on a device without that
   channel the line under the tile says "…has no channel 2". A part moved into
-  the block drops its own channel, and a block cannot go inside another. A
-  design with a block opens on the device with the most channels.
+  the block drops its own channel, and a block cannot go inside another (the
+  designer says so in those words). A design with a block opens on the device
+  with the most channels, and adding the first block moves the workbench there
+  unless you picked the device yourself.
 - **Not in the designer yet:** colours, `states`
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.

@@ -11,10 +11,21 @@
  *   not recognise are carried over as they were.
  * - `save` says where the design went. It rejects only when neither place took
  *   it — the one case a caller must not be told it is saved. `list` and `remove`
- *   never reject.
+ *   never reject; `remove` says the design is gone only when it could confirm
+ *   that, so a caller never drops a row for a design still kept. When Home
+ *   Assistant cannot be read, or refuses the write, nothing is touched — this
+ *   browser's copy is left too — and the answer names the account. The store
+ *   cannot tell an account that failed to answer from a browser with no Home
+ *   Assistant at all (both are a rejected `callWS`), so there is no browser-only
+ *   delete. When the account is fine but this browser's copy cannot be written,
+ *   the answer names the browser. A browser that cannot be read is not where
+ *   anything was listed from, so it does not count.
  * - `list` reads both places and merges them, newest `updated` per id, so a
  *   design that only reached the browser while Home Assistant was refusing is
- *   still listed once Home Assistant answers again.
+ *   still listed once Home Assistant answers again. `listAll` also says whether
+ *   the account was read: a list made without it may lack designs the account
+ *   holds, and the shell then opens a dashboard design without storing a copy
+ *   (`openChoice`).
  * - Operations on one store run one at a time, in call order. `save` and
  *   `remove` each read the whole value, change it and write it back; two of
  *   them overlapping would each write what they read, and the second write
@@ -49,9 +60,19 @@ export interface PrivateDesign {
 
 export interface DesignStore {
   list(): Promise<PrivateDesign[]>;
+  /** `list`, and whether the account was read for it: when it was not, the list
+   *  is this browser's alone, and the account may hold designs it lacks. */
+  listAll(): Promise<{ designs: PrivateDesign[]; accountRead: boolean }>;
   save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
-  remove(id: string): Promise<void>;
+  /** Gone from every place it could be listed from; or not, with the place that
+   *  kept it: `account` when Home Assistant could not be read or refused the
+   *  write (nothing is changed then), `browser` when this browser's copy could
+   *  not be written. Never rejects. */
+  remove(id: string): Promise<RemoveResult>;
 }
+
+/** What `remove` did. `where` names the place that kept the design. */
+export type RemoveResult = { gone: true } | { gone: false; where: 'account' | 'browser' };
 
 type Hass = { callWS(msg: object): Promise<unknown> };
 type BrowserStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -163,23 +184,29 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
     }
   }
 
-  /** Take `id` out of the browser copy; best effort, never throws. */
-  function dropFromBrowser(id: string): void {
+  /** Take `id` out of the browser copy; never throws. False only when this
+   *  browser holds it and could not be written. A browser that cannot be read
+   *  is not where anything was listed from, so it counts as not holding it. */
+  function dropFromBrowser(id: string): boolean {
     const br = readBrowser();
-    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return;
-    writeBrowser(br.raw.filter(r => entryId(r) !== id));
+    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return true;
+    return writeBrowser(br.raw.filter(r => entryId(r) !== id));
   }
 
+  const listAll = () => run(async () => {
+    const merged = new Map<string, PrivateDesign>();
+    const acc = await readAccount();
+    if (acc.kind === 'ok') mergeInto(merged, acc.raw);
+    const br = readBrowser();
+    if (br.kind === 'ok') mergeInto(merged, br.raw);
+    const designs = [...merged.values()].sort((a, b) =>
+      (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { designs, accountRead: acc.kind !== 'failed' };
+  });
+
   return {
-    list: () => run(async () => {
-      const merged = new Map<string, PrivateDesign>();
-      const acc = await readAccount();
-      if (acc.kind === 'ok') mergeInto(merged, acc.raw);
-      const br = readBrowser();
-      if (br.kind === 'ok') mergeInto(merged, br.raw);
-      return [...merged.values()].sort((a, b) =>
-        (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    }),
+    listAll,
+    list: () => listAll().then(r => r.designs),
 
     save: (d) => run(async (): Promise<{ where: 'account' | 'browser' }> => {
       const entry = privateDesignFrom(d);
@@ -196,13 +223,17 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
       throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
     }),
 
-    remove: (id) => run(async () => {
-      if (typeof id !== 'string') return;
+    remove: (id) => run(async (): Promise<RemoveResult> => {
+      if (typeof id !== 'string') return { gone: false, where: 'browser' };
       const acc = await readAccount();
+      // Unreadable: the account may hold it, and a delete cannot be confirmed.
+      // Leave this browser's copy too, so the design and its row stay together.
+      if (acc.kind === 'failed') return { gone: false, where: 'account' };
       if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
-        await writeAccount(acc.raw.filter(r => entryId(r) !== id));
+        // Refused: the same, for the same reason.
+        if (!(await writeAccount(acc.raw.filter(r => entryId(r) !== id)))) return { gone: false, where: 'account' };
       }
-      dropFromBrowser(id);
+      return dropFromBrowser(id) ? { gone: true } : { gone: false, where: 'browser' };
     }),
   };
 }

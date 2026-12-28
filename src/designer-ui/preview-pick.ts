@@ -86,3 +86,17 @@ export function pickBenchDevice(devices: HADevice[], states: States, perChannel:
   }
   return pickPreviewDevices(devices, states, [], [], 1)[0] ?? devices?.[0];
 }
+
+/**
+ * Whether the workbench picks its device again (`pickBenchDevice`): when the
+ * device it shows is no longer among the design's devices (or none is chosen
+ * yet), and when the design gains its first Per channel block while the device
+ * is still the one the workbench chose — so the block's repeats show. A device
+ * the user picked themself is never replaced while it is still there.
+ */
+export function benchNeedsPick(o: {
+  inList: boolean; userPicked: boolean; perChannelBefore: boolean; perChannelNow: boolean;
+}): boolean {
+  if (!o.inList) return true;
+  return !o.userPicked && o.perChannelNow && !o.perChannelBefore;
+}

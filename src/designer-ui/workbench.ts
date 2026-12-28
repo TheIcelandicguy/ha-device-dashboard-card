@@ -18,13 +18,16 @@
  * once per channel, so it and every part in it has a rect per repeat: each
  * repeat is a drop box of its own (`childrenIn` in drop.ts counts only the
  * parts inside the box under the pointer), and the outline covers them all.
- * The first device shown is the one with the most channels when the design
- * has such a block (`pickBenchDevice`).
+ * The device shown is the one with the most channels when the design has
+ * such a block (`pickBenchDevice`), also when its first block is added later,
+ * unless the user picked the device (`benchNeedsPick`).
  *
  * Pointer: press and move 4 px to drag — a palette part (inserted) or a part of
  * the tile (moved; a press inside the selected part drags that part, so a
  * container its children cover can be moved); a press without moving selects
- * the innermost part under it. Where it lands is
+ * the innermost part under it. In the phone layout a finger on a palette part
+ * scrolls the list, a tap adds the part, and it drags only after being held
+ * still for 350 ms (`partPress`). Where it lands is
  * `dropTarget`; what the edit does is `bench-model.ts`. An edit the model
  * refuses changes nothing and its reason shows under the tile for 4 s. When the
  * chosen device lacks a reading a part needs, the card leaves the part out and
@@ -34,12 +37,29 @@
  * is the way to reach a part): the outline and the breadcrumb select; Enter or
  * Space on a palette part adds it to the selected container (after a selected
  * leaf; to the tile when nothing is selected); Delete / Backspace removes the
- * selection; Alt+Arrow moves it among its siblings; Escape cancels a drag.
+ * selection; Alt+ArrowUp / Down moves it among its siblings, Alt+ArrowLeft out
+ * of its container (`outdentPart`) and Alt+ArrowRight into the one beside it
+ * (`indentPart`); Escape cancels a drag. The selected outline row also shows
+ * the four moves as buttons (`moveButtons`), for touch: the keys and the buttons
+ * are both `partMove`, so they cannot disagree, and the selection — and focus,
+ * when it was in the outline — follows the part to its new path.
  * Ctrl+Z / Ctrl+Shift+Z reach the shell, which owns the history.
  *
+ * Phone layout (`narrow`, set by the shell below 700 px of its width): the tile
+ * block — picker, breadcrumb, tile, the line under it — comes first and is
+ * sticky; under it a tab strip (Parts · Outline · Settings · Preview) shows one
+ * panel at a time. The shell owns the tab; this element reports what happened
+ * (`hdd-dz-tab`) and `tabAfter` decides: a tap that selects a part on the tile,
+ * or a breadcrumb, shows Settings; adding a part keeps Parts. Left / Right, Home
+ * and End move between tabs (`tabByKey`); Alt+Arrow is never the strip's, so it
+ * still moves the selected part. When a settings field takes focus and the
+ * on-screen keyboard opens (a `visualViewport` resize), the field is scrolled
+ * into view, between the sticky tile and the keyboard (`fieldScrollDelta`).
+ *
  * Properties: `design`, `hass`, `config` (the designer's working copy),
- * `profiles` (the kinds the design is for). Event (bubbling, composed):
- * `hdd-dz-edit` — `detail: { design }`, the whole design after one edit.
+ * `profiles` (the kinds the design is for), `narrow`, `tab`. Events (bubbling,
+ * composed): `hdd-dz-edit` — `detail: { design }`, the whole design after one
+ * edit; `hdd-dz-tab` — `detail: { event }`, a `TabEvent`.
  *
  * May import pure modules only; never the card, the editor, tiles or the detail
  * sheet.
@@ -53,15 +73,19 @@ import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, type EditResult } from './model';
-import { paletteFor, paletteNote, rolesAvailable, type AvailableRoles, type PaletteItem } from './palette';
-import { pickBenchDevice } from './preview-pick';
-import { devicesOfKinds, discoverDevices, roomLabel } from './shell-model';
-import { cardDefined, mountCard, type DesignerCard } from './card-host';
+import { paletteFor, paletteNote, type AvailableRoles, type PaletteItem } from './palette';
+import { benchNeedsPick, pickBenchDevice } from './preview-pick';
+import { createFleetCache, roomLabel } from './shell-model';
+import { cardDefined, newCardSync, syncCard } from './card-host';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
-  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, movePart, outlineOf,
-  parentOf, indexOf, sameDesign, setDirection, shiftPart, targetRect, type Direction,
+  benchConfig, boxesFor, crumbsOf, deletePart, hasEach, insertPart, insideEach, isContainer, missingLine, moveButtons, movePart,
+  outlineOf, parentOf, indexOf, partMove, sameDesign, setDirection, targetRect, type Direction, type MoveButton, type MoveDir,
 } from './bench-model';
+import {
+  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, panelShown, partPress, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  type DzTab, type PressState, type TabEvent,
+} from './phone-tabs';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -76,10 +100,15 @@ interface Drag {
   x0: number;
   y0: number;
   active: boolean;
+  /** 'mouse', 'pen' or 'touch'. */
+  pointerType: string;
+  /** When it went down (`performance.now()`). */
+  t0: number;
+  /** A palette press that had to hold (`pressNeedsHold`) and has. */
+  held: boolean;
+  /** How far it is from where it went down, at the last move. */
+  moved: number;
 }
-
-/** How far a press must move before it is a drag. */
-const DRAG_START = 4;
 /** How long a refusal stays under the tile. */
 const REFUSAL_MS = 4000;
 /** The coalescing window of the card's sensor-only renders, plus a margin. */
@@ -89,6 +118,24 @@ const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
   { id: 'layout', label: 'Layout' }, { id: 'show', label: 'Show' }, { id: 'control', label: 'Control' },
 ];
 
+/** Alt + an arrow key: up and down among the siblings, left out of the
+ *  container, right into the one beside it. */
+const ARROW_MOVES = new Map<string, MoveDir>([['ArrowUp', 'up'], ['ArrowDown', 'down'], ['ArrowLeft', 'out'], ['ArrowRight', 'in']]);
+
+/** The nearest ancestor that scrolls vertically, through shadow roots. */
+function scrollParent(el: Element): HTMLElement | null {
+  let n: Node | null = el;
+  while (n) {
+    const next: Node | null = (n as Element).assignedSlot ?? n.parentNode ?? null;
+    n = next instanceof ShadowRoot ? next.host : next;
+    if (n instanceof HTMLElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+    }
+  }
+  return null;
+}
+
 const contains = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
 
@@ -97,8 +144,18 @@ export class HddDzWorkbench extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
+  /** The phone layout: the shell's width is under 700 px. */
+  @property({ type: Boolean, reflect: true }) narrow = false;
+  /** The phone layout's tab (the shell's state). */
+  @property({ attribute: false }) tab: DzTab = 'parts';
 
   @state() private _deviceId = '';
+  /** The user chose `_deviceId` in the picker (`benchNeedsPick`). */
+  private _userPicked = false;
+  /** Whether the design had a Per channel block at the last update. */
+  private _perChannel = false;
+  /** The phone layout's hold on a palette part (`HOLD_MS`). */
+  private _holdTimer?: ReturnType<typeof setTimeout>;
   @state() private _selected?: string;
   /** Drawn nodes, relative to the overlay. */
   @state() private _rects: Array<{ path: string; rect: Rect }> = [];
@@ -110,47 +167,68 @@ export class HddDzWorkbench extends LitElement {
   @state() private _ghost?: { x: number; y: number };
   @state() private _refusal = '';
 
-  private _card?: DesignerCard;
-  private _cardKey?: unknown[];
-  private _sentHass?: HomeAssistant;
-  private _sync = 0;
+  /** The inert card the tile is drawn on (`syncCard`). */
+  private _cs = newCardSync();
   private _refusalTimer?: ReturnType<typeof setTimeout>;
   private _refusals = 0;
   private _settleTimer?: ReturnType<typeof setTimeout>;
   private _resize?: ResizeObserver;
   private _observed?: Element;
+  /** The phone layout's sticky tile block, measured for `--dz-stage-h`. */
+  private _stageWatch?: ResizeObserver;
+  private _stageObserved?: Element;
   private _suppressClick = false;
   /** The last design sent with `hdd-dz-edit`. */
   private _lastSent?: TileDesign;
   /** When this design comes back, focus the selection's outline row. */
   private _focusSelection?: TileDesign;
+  /** …or, after one of its move buttons was pressed, that button again (the row
+   *  when the button is now disabled), so the next press moves the part on. */
+  private _focusDir?: MoveDir;
+  /** The selected row's move buttons, for the design and path they were made for. */
+  private _moves?: { design: TileDesign; path: string; buttons: MoveButton[] };
   /** The innermost part under the last press on the tile. */
   private _pressHit?: string;
 
-  private _fleetKey?: { hass: unknown; config: unknown; profiles: unknown };
+  /** After an arrow key in the tab strip, focus this tab once it is chosen. */
+  private _focusTab?: DzTab;
+  /** The settings field that has focus, scrolled into view when the keyboard opens. */
+  private _field?: HTMLElement;
+
+  /** Discovery and roles, worked out once per change that can alter them, not per `hass` push. */
+  private _fc = createFleetCache();
   private _kindDevices: HADevice[] = [];
   private _roles: AvailableRoles = { device: [], channel: [], maxChannels: 0 };
+  /** The line under the tile about parts the device cannot draw, for what it was made from. */
+  private _missing?: { key: unknown[]; line: string };
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    (window.visualViewport ?? window).addEventListener('resize', this._onViewportResize);
+  }
 
   disconnectedCallback(): void {
     super.disconnectedCallback();
+    (window.visualViewport ?? window).removeEventListener('resize', this._onViewportResize);
     clearTimeout(this._refusalTimer);
     clearTimeout(this._settleTimer);
+    clearTimeout(this._holdTimer);
     this._resize?.disconnect();
     this._resize = undefined;
     this._observed = undefined;
+    this._stageWatch?.disconnect();
+    this._stageWatch = undefined;
+    this._stageObserved = undefined;
   }
 
   // ── data ────────────────────────────────────────────────────────────────
 
-  /** The devices of the design's kinds and the roles they have, recomputed when
-   *  hass, the config or the kinds change. */
+  /** The devices of the design's kinds and the roles they have. The cache
+   *  discovers again only when a registry, the config or the kinds change; the
+   *  roles read the states, and keep their identity while they are the same. */
   private _fleetNow(): void {
-    const cfg = this.config ?? ({} as Config);
-    if (this._fleetKey?.hass === this.hass && this._fleetKey?.config === cfg && this._fleetKey?.profiles === this.profiles) return;
-    this._fleetKey = { hass: this.hass, config: cfg, profiles: this.profiles };
-    if (!this.hass) { this._kindDevices = []; this._roles = { device: [], channel: [], maxChannels: 0 }; return; }
-    this._kindDevices = devicesOfKinds(discoverDevices(this.hass, cfg), cfg, this.profiles ?? []);
-    this._roles = rolesAvailable(this._kindDevices, (this.hass.states ?? {}) as States, cfg);
+    this._kindDevices = this._fc.ofKinds(this.hass, this.config, this.profiles ?? []);
+    this._roles = this._fc.roles(this.hass, this.config, this.profiles ?? []);
   }
 
   /** The selection, when it is still a part of the design. */
@@ -160,12 +238,17 @@ export class HddDzWorkbench extends LitElement {
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')) this._fleetNow();
-    if (!this._kindDevices.some(d => d.device_id === this._deviceId)) {
-      // A design with a per-channel block opens on the device with the most
-      // channels, so its repeats show; the user's own pick is never changed.
-      const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, hasEach(this.design));
-      this._deviceId = pick?.device_id ?? '';
+    // A design with a per-channel block shows on the device with the most
+    // channels, so its repeats show — also when its first block is added later;
+    // the user's own pick is never changed while that device is there.
+    const each = hasEach(this.design);
+    const inList = this._kindDevices.some(d => d.device_id === this._deviceId);
+    if (benchNeedsPick({ inList, userPicked: this._userPicked, perChannelBefore: this._perChannel, perChannelNow: each })) {
+      const pick = pickBenchDevice(this._kindDevices, (this.hass?.states ?? {}) as States, each);
+      if (!inList) this._userPicked = false;
+      if ((pick?.device_id ?? '') !== this._deviceId) { this._deviceId = pick?.device_id ?? ''; this._settled = false; }
     }
+    this._perChannel = each;
   }
 
   protected updated(): void {
@@ -179,7 +262,15 @@ export class HddDzWorkbench extends LitElement {
     if (this._focusSelection && this._focusSelection === this.design) {
       this._focusSelection = undefined;
       const sel = this._sel ?? 'root';
-      [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+      const dir = this._focusDir;
+      this._focusDir = undefined;
+      const btn = dir ? this.renderRoot.querySelector<HTMLButtonElement>(`.outline .moves [data-dir="${dir}"]`) : null;
+      if (btn && !btn.disabled) btn.focus();
+      else [...this.renderRoot.querySelectorAll<HTMLElement>('.outline [data-path]')].find(b => b.dataset.path === sel)?.focus();
+    }
+    if (this._focusTab && this._focusTab === this.tab) {
+      this.renderRoot.querySelector<HTMLElement>(`[role="tab"][data-tab="${this._focusTab}"]`)?.focus();
+      this._focusTab = undefined;
     }
     const wrap = this.renderRoot.querySelector('.tile-wrap') ?? undefined;
     if (wrap !== this._observed) {
@@ -188,7 +279,60 @@ export class HddDzWorkbench extends LitElement {
       if (wrap) this._resize.observe(wrap);
       this._observed = wrap;
     }
+    const stage = this.narrow ? this.renderRoot.querySelector('.stage') ?? undefined : undefined;
+    if (stage !== this._stageObserved) {
+      this._stageWatch ??= new ResizeObserver(() => this._measureStage());
+      if (this._stageObserved) this._stageWatch.unobserve(this._stageObserved);
+      if (stage) this._stageWatch.observe(stage);
+      this._stageObserved = stage;
+      this._measureStage();
+    }
   }
+
+  // ── the phone layout ────────────────────────────────────────────────────
+
+  /** `--dz-stage-h`: the sticky tile block's height, the scroll margin of every
+   *  control under it, so one scrolled into view (by focus, say) lands below
+   *  the tile rather than under it. Removed when wide. */
+  private _measureStage(): void {
+    const h = this._stageObserved?.getBoundingClientRect().height;
+    if (this.narrow && h) this.style.setProperty('--dz-stage-h', `${Math.ceil(h) + 8}px`);
+    else this.style.removeProperty('--dz-stage-h');
+  }
+
+  private _tabEvent(event: TabEvent): void {
+    this.dispatchEvent(new CustomEvent('hdd-dz-tab', { detail: { event }, bubbles: true, composed: true }));
+  }
+
+  private _onTabKey = (e: KeyboardEvent): void => {
+    const next = tabByKey(this.tab, e.key, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey });
+    if (!next) return;   // Alt+Arrow and the rest go on to the bench's keys
+    e.preventDefault();
+    this._focusTab = next;
+    this._tabEvent({ kind: 'choose', tab: next });
+  };
+
+  private _onSettingsFocus = (e: FocusEvent): void => {
+    const t = e.composedPath()[0];
+    this._field = t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) ? t : undefined;
+  };
+
+  /** The on-screen keyboard opened (or the screen turned): bring the focused
+   *  settings field into view, below the sticky tile and above the keyboard. */
+  private _onViewportResize = (): void => {
+    const f = this._field;
+    if (!this.narrow || !f?.isConnected || (f.getRootNode() as ShadowRoot).activeElement !== f) return;
+    f.scrollIntoView({ block: 'center' });
+    const sc = scrollParent(f);
+    if (!sc) return;
+    const stage = this.renderRoot.querySelector('.stage')?.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const top = Math.max(stage?.bottom ?? 0, sc.getBoundingClientRect().top);
+    const bottom = Math.min(vv ? vv.offsetTop + vv.height : window.innerHeight, sc.getBoundingClientRect().bottom);
+    const r = f.getBoundingClientRect();
+    const d = fieldScrollDelta({ top: r.top, bottom: r.bottom }, top, bottom);
+    if (d) sc.scrollTop += d;
+  };
 
   // ── the card ────────────────────────────────────────────────────────────
 
@@ -196,35 +340,18 @@ export class HddDzWorkbench extends LitElement {
     return this.renderRoot.querySelector<HTMLElement>('.overlay');
   }
 
-  /** Create the card once, hand it the narrowed config when the design, config
-   *  or device changes and `hass` when that does, then read where it drew. */
+  /** Keep the inert card in step (`syncCard`: the narrowed config when the
+   *  design, config or device changes, `hass` when that does), then read where
+   *  it drew. */
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
-    if (!host || !this.design || !this._deviceId || !cardDefined()) {
-      if (this._card && !host?.contains(this._card)) this._card = undefined;
-      return;
-    }
-    const key = [this.design, this.config, this._deviceId];
-    const configChanged = !this._cardKey || key.some((v, i) => v !== this._cardKey![i]);
-    const hassChanged = this.hass !== this._sentHass;
-    if (this._card && !host.contains(this._card)) { this._card = undefined; }
-    const created = !this._card;
-    if (!this._card) {
-      this._card = mountCard(host, benchConfig(this.config, this._deviceId, this.design), this.hass);
-    } else {
-      if (configChanged) this._card.setConfig(benchConfig(this.config, this._deviceId, this.design));
-      if (hassChanged) this._card.hass = this.hass;
-    }
-    if (!created && !configChanged && !hassChanged && this._settled) return;
-    this._cardKey = key;
-    this._sentHass = this.hass;
-    const run = ++this._sync;
-    await this._card.updateComplete;
-    await new Promise(r => requestAnimationFrame(() => r(undefined)));
-    if (run !== this._sync) return;
+    const design = this.design, id = this._deviceId;
+    const drawn = await syncCard(design && id ? host : null, this._cs, () => benchConfig(this.config, id, design!),
+      { key: [design, this.config, id], hass: this.hass, again: !this._settled });
+    if (!drawn) return;
     this._refreshRects();
     this._settled = true;
-    if (hassChanged) {
+    if (drawn.hassChanged) {
       // A sensor-only push is drawn up to ~2 s later; read again after it.
       clearTimeout(this._settleTimer);
       this._settleTimer = setTimeout(() => this._refreshRects(), SENSOR_SETTLE_MS);
@@ -233,7 +360,8 @@ export class HddDzWorkbench extends LitElement {
 
   /** The card's drawn nodes in viewport coordinates (for hit-testing). */
   private _viewportRects(): Array<{ path: string; rect: Rect }> {
-    const raw = this._card?.isConnected ? this._card.designRects?.() ?? [] : [];
+    const card = this._cs.card;
+    const raw = card?.isConnected ? card.designRects?.() ?? [] : [];
     return raw.filter(r => !r.deviceId || r.deviceId === this._deviceId)
       .map(r => ({ path: r.path, rect: { x: r.rect.x, y: r.rect.y, width: r.rect.width, height: r.rect.height } }));
   }
@@ -288,7 +416,7 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     const t = this._addTarget();
-    this._commit(insertPart(this.design, t.parent, t.index, item.node));
+    if (this._commit(insertPart(this.design, t.parent, t.index, item.node))) this._tabEvent({ kind: 'add' });
   }
 
   private _deleteSelected(): boolean {
@@ -298,10 +426,27 @@ export class HddDzWorkbench extends LitElement {
     return this._commit(deletePart(this.design, sel));
   }
 
-  private _shiftSelected(delta: -1 | 1): boolean {
+  /** Up / down among its siblings, out of its container or into the one beside
+   *  it (`partMove`); the selection follows the part to its new path. */
+  private _moveSelected(dir: MoveDir): boolean {
     const sel = this._sel;
     if (!this.design || !sel) return false;
-    return this._commit(shiftPart(this.design, sel, delta));
+    return this._commit(partMove(this.design, sel, dir));
+  }
+
+  /** The selected row's move buttons, made once per design and selection. */
+  private _moveButtons(path: string): MoveButton[] {
+    const d = this.design;
+    if (!d) return [];
+    if (this._moves?.design !== d || this._moves.path !== path) this._moves = { design: d, path, buttons: moveButtons(d, path) };
+    return this._moves.buttons;
+  }
+
+  private _onMoveButton(dir: MoveDir): void {
+    if (this._moveSelected(dir)) {
+      this._focusSelection = this._lastSent;
+      this._focusDir = dir;
+    }
   }
 
   private _onPatch = (e: Event): void => {
@@ -342,19 +487,54 @@ export class HddDzWorkbench extends LitElement {
     return best?.path;
   }
 
-  private _press(e: PointerEvent, d: Omit<Drag, 'pointerId' | 'el' | 'x0' | 'y0' | 'active'>): void {
+  private _press(e: PointerEvent, d: Pick<Drag, 'kind' | 'item' | 'from' | 'label'>): void {
     // A drag whose captured element left the DOM got its lostpointercapture at
     // the document, not here; it must not block this press.
     if (this._drag && !this._drag.el.isConnected) this._endDrag();
     if (e.button !== 0 || this._drag) return;
     const el = e.currentTarget as Element;
     try { el.setPointerCapture(e.pointerId); } catch { /* not capturable: moves still arrive while over it */ }
-    this._drag = { ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false };
+    this._drag = {
+      ...d, pointerId: e.pointerId, el, x0: e.clientX, y0: e.clientY, active: false,
+      pointerType: e.pointerType || 'mouse', t0: performance.now(), held: false, moved: 0,
+    };
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
     this._press(e, { kind: 'new', item, label: item.label });
+    const d = this._drag;
+    // In the phone layout a finger scrolls the list, taps a part to add it, and
+    // drags one only after holding it still (`partPress`).
+    if (d?.kind !== 'new' || d.pointerId !== e.pointerId || !pressNeedsHold(d.pointerType, this.narrow)) return;
+    clearTimeout(this._holdTimer);
+    this._holdTimer = setTimeout(() => {
+      const now = this._drag;
+      if (now !== d) return;
+      const state = partPress({ pointerType: now.pointerType, narrow: this.narrow, elapsed: Math.max(HOLD_MS, performance.now() - now.t0), moved: now.moved, held: false });
+      if (state !== 'held') return;
+      this._drag = { ...now, held: true };
+      try { navigator.vibrate?.(10); } catch { /* no vibration */ }
+    }, HOLD_MS);
   }
+
+  /** What a palette press is now (`partPress`). */
+  private _pressState(d: Drag): PressState {
+    if (d.active) return 'drag';
+    return partPress({ pointerType: d.pointerType, narrow: this.narrow, elapsed: performance.now() - d.t0, moved: d.moved, held: d.held });
+  }
+
+  /** A finger in the phone layout scrolls Parts until its hold completes; then,
+   *  and for every other press, the page must not scroll under the drag. A
+   *  touchmove is the only thing that can still stop a scroll the parts'
+   *  `touch-action` allows, so this listener is not passive. */
+  private _onPaletteTouchMove = {
+    handleEvent: (e: TouchEvent): void => {
+      const d = this._drag;
+      if (!d || d.kind !== 'new' || !e.cancelable) return;
+      if (pressBlocksScroll({ pointerType: d.pointerType, narrow: this.narrow, state: this._pressState(d) })) e.preventDefault();
+    },
+    passive: false,
+  };
 
   private _onOverlayPointerDown(e: PointerEvent): void {
     if (e.button !== 0) return;
@@ -388,7 +568,14 @@ export class HddDzWorkbench extends LitElement {
     const d = this._drag;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.active) {
-      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DRAG_START) return;
+      const moved = Math.hypot(e.clientX - d.x0, e.clientY - d.y0);
+      if (d.kind === 'new') {
+        d.moved = Math.max(d.moved, moved);
+        const state = this._pressState(d);
+        // A swipe: the browser scrolls the list, and this press is over.
+        if (state === 'scroll') { this._endDrag(); return; }
+        if (state !== 'drag') return;
+      } else if (moved < DRAG_START) return;
       // The root cannot be moved, and a press on nothing drags nothing.
       if (d.kind === 'move' && (!d.from || d.from === 'root')) return;
       const label = d.kind === 'move' ? crumbsOf(this.design, d.from!).pop()?.label ?? '' : d.label;
@@ -407,8 +594,15 @@ export class HddDzWorkbench extends LitElement {
     this._endDrag();
     if (!d.active) {
       // A press without a drag: on the tile it selects; on the palette the
-      // button's own click adds the part.
-      if (d.kind === 'move') this._selected = this._pressHit;
+      // button's own click adds the part — unless a hold completed, which adds
+      // nothing when it is let go without moving (`pressRelease`).
+      if (d.kind === 'move') {
+        this._selected = this._pressHit;
+        this._tabEvent({ kind: 'tile-tap', hit: !!this._pressHit });
+      } else if (pressRelease(this._pressState(d)) !== 'add') {
+        this._suppressClick = true;
+        setTimeout(() => { this._suppressClick = false; }, 0);
+      }
       return;
     }
     if (d.kind === 'new') {
@@ -419,7 +613,7 @@ export class HddDzWorkbench extends LitElement {
     if (!this.design) return;
     const { target } = this._targetAt(d, e.clientX, e.clientY);
     if (!target) return;   // dropped outside the tile: nothing happens
-    if (d.kind === 'new') this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node));
+    if (d.kind === 'new') { if (this._commit(insertPart(this.design, target.parentPath, target.index, d.item!.node))) this._tabEvent({ kind: 'add' }); }
     else this._commit(movePart(this.design, d.from!, target.parentPath, target.index));
   };
 
@@ -433,6 +627,7 @@ export class HddDzWorkbench extends LitElement {
   private _endDrag(): void {
     const d = this._drag;
     if (d) { try { d.el.releasePointerCapture(d.pointerId); } catch { /* already released */ } }
+    clearTimeout(this._holdTimer);
     this._drag = undefined;
     this._marker = undefined;
     this._ghost = undefined;
@@ -463,10 +658,11 @@ export class HddDzWorkbench extends LitElement {
       if (!this._sel) return;
       e.preventDefault();
       done = this._deleteSelected();
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.startsWith('Arrow')) {
+    } else if (e.altKey && !e.ctrlKey && !e.metaKey && ARROW_MOVES.has(e.key)) {
       if (!this._sel) return;
+      // Alt+Left / Right is Back / Forward in some browsers.
       e.preventDefault();
-      done = this._shiftSelected(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+      done = this._moveSelected(ARROW_MOVES.get(e.key)!);
     }
     if (done && follow) this._focusSelection = this._lastSent;
   };
@@ -477,20 +673,24 @@ export class HddDzWorkbench extends LitElement {
     const items = paletteFor(this._roles, 2);
     const note = paletteNote(this._roles, 2);
     return html`
-      <section class="palette" aria-labelledby="dz-parts-h">
+      <section class="palette" aria-labelledby="dz-parts-h" role=${this.narrow ? 'tabpanel' : nothing}
+        id=${this.narrow ? 'dz-panel-parts' : nothing} ?hidden=${!panelShown('parts', this.tab, this.narrow)}>
         <h3 id="dz-parts-h">Parts</h3>
         <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
+        ${this.narrow ? html`<p class="note parts-hint">Tap a part to add it, or hold and drag it onto the tile.</p>` : nothing}
         ${note ? html`<p class="note warn palette-note">${note}</p>` : nothing}
         ${GROUPS.map(g => {
           const list = items.filter(i => i.group === g.id);
           return html`
             <h4>${g.label}</h4>
             ${list.length ? html`<ul role="list">${list.map(i => html`
-              <li><button type="button" class="part" data-part=${i.id} aria-describedby="dz-parts-help"
+              <li><button type="button" class="part ${this._drag?.kind === 'new' && this._drag.item?.id === i.id && (this._drag.held || this._drag.active) ? 'held' : ''}"
+                data-part=${i.id} aria-describedby="dz-parts-help"
                 title="Drag onto the tile, or press Enter to add it"
                 @pointerdown=${(e: PointerEvent) => this._onPalettePointerDown(e, i)}
                 @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
-                @lostpointercapture=${this._onLostCapture}
+                @lostpointercapture=${this._onLostCapture} @touchmove=${this._onPaletteTouchMove}
+                @contextmenu=${(e: Event) => { if (this.narrow) e.preventDefault(); }}
                 @click=${() => this._onPaletteClick(i)}>${i.label}</button></li>`)}</ul>`
             : html`<p class="note empty-group">No devices of this kind report anything else.</p>`}`;
         })}
@@ -503,7 +703,7 @@ export class HddDzWorkbench extends LitElement {
       <div class="picker">
         <label for="dz-device">Device</label>
         <select id="dz-device" data-value=${this._deviceId} ?disabled=${!list.length}
-          @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._settled = false; }}>
+          @change=${(e: Event) => { this._deviceId = (e.target as HTMLSelectElement).value; this._userPicked = true; this._settled = false; }}>
           ${list.length ? list.map(d => html`
             <option value=${d.device_id} ?selected=${d.device_id === this._deviceId}>${d.name} · ${roomLabel(d.area ?? '')}</option>`)
           : html`<option value="">No device of this kind</option>`}
@@ -525,9 +725,16 @@ export class HddDzWorkbench extends LitElement {
       return `None of this design's parts apply to ${device?.name ?? 'this device'}, so the card draws its normal tile.`;
     }
     // Parts bound to a reading this device lacks: the card leaves them out.
+    // Worked out again only when the design, the device, the config or the
+    // states change — not on every pointer move of a drag.
     if (!device || !this.hass) return '';
+    const key = [this.design, device, this.hass.states, this.config];
+    const m = this._missing;
+    if (m && m.key.length === key.length && m.key.every((v, i) => v === key[i])) return m.line;
     const roles = resolveRoles(device, (this.hass.states ?? {}) as States, this.config ?? ({} as Config));
-    return missingLine(this.design, roles, device.name) ?? '';
+    const line = missingLine(this.design, roles, device.name) ?? '';
+    this._missing = { key, line };
+    return line;
   }
 
   private _renderStage(): TemplateResult {
@@ -543,7 +750,7 @@ export class HddDzWorkbench extends LitElement {
           ${crumbs.length ? html`<ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
-              @click=${() => { this._selected = c.path; }}>${c.label}</button></li>`)}</ol>`
+              @click=${() => { this._selected = c.path; this._tabEvent({ kind: 'crumb' }); }}>${c.label}</button></li>`)}</ol>`
           : html`<span class="note">Nothing selected</span>`}
         </nav>
         ${hasTile ? html`
@@ -558,36 +765,74 @@ export class HddDzWorkbench extends LitElement {
             </div>
           </div>` : nothing}
         <p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the outline;
-          Delete removes the selected part, Alt with an arrow key moves it, and Enter on a part in the list adds it.</p>
+          Delete removes the selected part; Alt with Up or Down moves it among its neighbours, Alt with Left moves it out of
+          the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
+          in the list adds it.</p>
         ${status ? html`<p class="note warn tile-status">${status}</p>` : nothing}
         <p class="refusal" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }
 
+  /** Up, down, out, in under the selected outline row — the touch way to move a
+   *  part, and the keys' twin (both are `partMove`). */
+  private _renderMoves(path: string, depth: number): TemplateResult | typeof nothing {
+    const buttons = this._moveButtons(path);
+    if (!buttons.length) return nothing;
+    return html`
+      <div class="moves" role="group" aria-label="Move" style="padding-left:${8 + Math.min(depth, 3) * 12}px">
+        ${buttons.map(b => html`<button type="button" class="move" data-dir=${b.dir} aria-label=${b.name}
+          title=${b.reason ?? b.name} ?disabled=${b.disabled} @click=${() => this._onMoveButton(b.dir)}>${b.glyph}</button>`)}
+      </div>`;
+  }
+
   private _renderSide(): TemplateResult {
     const sel = this._sel;
     const rows = outlineOf(this.design);
+    const narrow = this.narrow;
     return html`
-      <section class="side" aria-label="Outline and settings">
+      <section class="side" aria-label="Outline and settings"
+        ?hidden=${!panelShown('outline', this.tab, this.narrow) && !panelShown('settings', this.tab, this.narrow)}>
+        <div class="outline-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-outline' : nothing}
+          aria-labelledby=${narrow ? 'dz-tab-outline' : nothing}
+          ?hidden=${!panelShown('outline', this.tab, narrow)}>
         <h3 id="dz-outline-h">Outline</h3>
         <ul class="outline" aria-labelledby="dz-outline-h">
           ${rows.map(r => html`
             <li><button type="button" class="quiet node ${r.container ? 'box' : ''}" data-path=${r.path}
               style="padding-left:${8 + r.depth * 12}px" aria-current=${r.path === sel ? 'true' : 'false'}
-              @click=${() => { this._selected = r.path; }}>${r.label}</button></li>`)}
+              @click=${() => { this._selected = r.path; this._tabEvent({ kind: 'outline' }); }}>${r.label}</button>${r.path === sel ? this._renderMoves(r.path, r.depth) : nothing}</li>`)}
         </ul>
+        </div>
+        <div class="settings-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-settings' : nothing}
+          aria-labelledby=${narrow ? 'dz-tab-settings' : nothing}
+          ?hidden=${!panelShown('settings', this.tab, narrow)} @focusin=${this._onSettingsFocus}>
         <h3>Settings</h3>
         <hdd-dz-settings .node=${sel ? nodeAt(this.design!, sel) : undefined} .path=${sel ?? ''} .roles=${this._roles}
           .inEach=${!!sel && insideEach(this.design, sel)} @hdd-dz-patch=${this._onPatch}></hdd-dz-settings>
+        </div>
       </section>`;
+  }
+
+  /** The phone layout's tab strip: one tab stop, arrows between the tabs. The
+   *  Preview panel is the shell's, in another shadow root, so it has no
+   *  aria-controls; the shell labels it. */
+  private _renderTabs(): TemplateResult {
+    return html`
+      <div class="tabs" role="tablist" aria-label="Designer panels" @keydown=${this._onTabKey}>
+        ${DZ_TABS.map(t => html`<button type="button" role="tab" id="dz-tab-${t.id}" data-tab=${t.id}
+          aria-selected=${t.id === this.tab ? 'true' : 'false'} tabindex=${t.id === this.tab ? 0 : -1}
+          aria-controls=${t.id === 'preview' ? nothing : `dz-panel-${t.id}`}
+          @click=${() => this._tabEvent({ kind: 'choose', tab: t.id })}>${t.label}</button>`)}
+      </div>`;
   }
 
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
+    // Narrow: the tile first (sticky), then the tabs and the chosen panel.
     return html`
       <div class="bench" @keydown=${this._onKeydown} @dragstart=${(e: Event) => e.preventDefault()}>
-        ${this._renderPalette()}
-        ${this._renderStage()}
+        ${this.narrow ? html`${this._renderStage()}${this._renderTabs()}` : this._renderPalette()}
+        ${this.narrow ? this._renderPalette() : this._renderStage()}
         ${this._renderSide()}
       </div>
       ${this._drag?.active && this._ghost ? html`
