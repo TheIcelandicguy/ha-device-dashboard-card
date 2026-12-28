@@ -229,7 +229,7 @@ the machine-readable model that drives the editor defaults and the offline tools
 | `extra_card_style` | `ha` \| `match` | `ha` | Paint embedded cards in Home Assistant's theme, or in this card's palette. A view can override both the lists and this. |
 | `area_card_placement` | `above` \| `grid` | `above` | Room cards as a strip over the tiles, or inside the grid taking a tile's place. |
 | `designs` | map | — | Tile layouts written as a tree of nodes bound to roles, keyed by name. Drawn on tiles that `design` selects. |
-| `design` | string | — | Which entry of `designs` a tile draws. Also settable per view, room (`area_styles`), device type (`profile_styles`) and device (`device_styles`); the most specific wins and `none` undoes one set above. An id not in `designs` draws the normal tile. |
+| `design` | string or list | — | Which entry of `designs` a tile draws, or a list tried in order. Also settable per view, room (`area_styles`), device type (`profile_styles`) and device (`device_styles`). A tile draws the first design that fits it, most specific layer first; one that does not fit, or an id not in `designs`, is skipped, and `none` stops the lookup. |
 
 ### Layout
 
@@ -937,9 +937,23 @@ design: power_rows                   # every tile on the card
 
 `designs` is a map of id → design. `design: <id>` picks one, and it sits on the same
 ladder as every other tile setting: **device** (`device_styles`) → **type**
-(`profile_styles`) → **room** (`area_styles`) → **view** → **card**. The most
-specific layer that sets one wins. `design: none` is a value like any other, so a
-room or a device can switch off a design set above it.
+(`profile_styles`) → **room** (`area_styles`) → **view** → **card**.
+
+Any layer can also hold a **list**, so one card-wide line covers a mixed fleet:
+
+```yaml
+design: [light_slider, power_rows]   # dimmers take the first, relays the second
+area_styles:
+  Stofa: { design: none }            # this room draws normal tiles
+```
+
+A tile tries the designs most specific layer first, and each list in its own
+order, and draws the **first one that fits it**. A design that does not fit — its
+`applies_to` leaves the device's type out, or it binds nothing on that device — is
+skipped and the lookup goes on outward, as is an id that is not under `designs`.
+`none` stops the lookup where it stands: ids before it in the same list are still
+tried, nothing after it or further out is. With nothing left the tile draws
+normally. An id listed at two layers is tried once, at the more specific one.
 
 ### Nodes
 
@@ -1054,17 +1068,19 @@ A design may be 12 levels deep and 200 nodes in all.
 
 - **It does not fit this device** — the device's type is not in a non-empty
   `applies_to`, none of its roles exist on the device, or nothing is left to draw:
-  the device keeps its normal tile, silently. The Conflicts panel does say so when a
-  type or a device picks a design whose `applies_to` leaves it out.
+  it is skipped, silently, and the tile takes the next design in line or its normal
+  look. The Conflicts panel does say so when a type or a device picks a design whose
+  `applies_to` leaves it out.
 - **It has a mistake** — a misspelt role or key, a `toggle` on the wrong role, a
   control that drives nothing, `min` not below `max`, too many levels: every tile
-  that uses it shows the device's name and the first few errors with the path to
-  the offending line, until it is fixed. The editor's Conflicts panel and picker
-  list them too.
+  that reaches it shows the device's name and the first few errors with the path to
+  the offending line, until it is fixed. If its `applies_to` is itself correct, the
+  types it leaves out skip it as usual, so a broken light design does not take over
+  your relays. The editor's Conflicts panel and picker list the errors too.
 - **It is called `none`** — `design: none` means "no design", so a design with that
   id can never be picked; the Conflicts panel says so.
-- **`design` names an id that is not under `designs`** — it is ignored and the tiles
-  draw normally. The Conflicts panel and the picker say so.
+- **`design` names an id that is not under `designs`** — it is skipped, like a
+  design that does not fit. The Conflicts panel and the picker say so.
 
 A design fills the **inside** of the tile. The tile itself — its size, theme and
 accent, tapping it to open the device, long-press, and the dimmed look of an offline

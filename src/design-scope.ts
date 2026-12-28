@@ -11,7 +11,7 @@
  */
 import type { HADevice, DeviceProfile, HADeviceDashboardConfig, DeviceStyle } from './types';
 import { FACTORY_DEFAULTS, PROFILE_LABELS } from './helpers';
-import { NO_DESIGN } from './cascade';
+import { NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
 import { isPlainObject } from './import-guards';
 
@@ -250,15 +250,17 @@ export function keepDeviceContent(
 }
 
 /**
- * Every layer that sets a tile `design`, card first and most specific last, the
- * Tile family's rungs in the order `designs`' conflict checks name them. Only
- * non-empty strings count — the same test `cascade.designId` applies — and
- * `'none'` is included, since it is a setting too.
+ * Every id a layer sets as its tile `design`, card first and most specific last,
+ * the Tile family's rungs in the order `designs`' conflict checks name them. A
+ * list yields one entry per id, in its order. Only non-empty strings count — the
+ * test `cascade.designIdsAt` applies — and `'none'` is included, since it is a
+ * setting too (ids after it at the same rung are listed, though the lookup never
+ * reaches them).
  */
 export function designAssignments(config: HADeviceDashboardConfig): Array<{ scope: DesignScope; id: string }> {
   const out: Array<{ scope: DesignScope; id: string }> = [];
   const add = (scope: DesignScope, v: unknown) => {
-    if (typeof v === 'string' && v !== '') out.push({ scope, id: v });
+    for (const id of designIdsAt(v)) out.push({ scope, id });
   };
   add(GLOBAL_SCOPE, config.design);
   // A hand-written views list can hold a null entry; skip it rather than throw.
@@ -318,7 +320,7 @@ export function designConflicts(
   for (const [id, layers] of missing) {
     out.push({
       title: `Tile design not found: ${id}`,
-      detail: `Set at ${layers.join(', ')}. There is no ${id} under designs:, so those tiles draw normally. Add it, or pick another design in Design → Tile.`,
+      detail: `Set at ${layers.join(', ')}. There is no ${id} under designs:, so it is skipped. Add it, or pick another design in Design → Tile.`,
     });
   }
 
@@ -343,7 +345,7 @@ export function designConflicts(
   }
 
   // A type or a device that picks a design its applies_to leaves out: the pick
-  // is in force and draws nothing, so those tiles stay normal.
+  // can never be drawn there, so the lookup skips it every time.
   const typeLabel = (p: DeviceProfile) => PROFILE_LABELS[p] ?? p;
   for (const a of assigned) {
     if ((a.scope.kind !== 'type' && a.scope.kind !== 'device') || !has(a.id)) continue;
@@ -355,20 +357,23 @@ export function designConflicts(
     out.push({
       title: `Tile design "${a.id}" does not apply to ${typeLabel(profile)}`,
       detail: `${layer(a.scope)} picks ${a.id}, but its applies_to is ${types.map(typeLabel).join(', ')}, `
-        + `so ${a.scope.kind === 'type' ? 'those tiles keep' : 'the tile keeps'} the normal look. `
+        + `so ${a.scope.kind === 'type' ? 'those tiles skip' : 'the tile skips'} it. `
         + `Add ${profile} to applies_to, or pick another design there.`,
     });
   }
 
-  // A view's design outranks the card's. With every view setting one, the
-  // card-wide design is never reached.
+  // A view's design that does not fit a tile hands it on to the card's, so the
+  // card-wide design is unreachable only when every view stops the lookup with
+  // none. (Rooms, types and devices can stop it too, but not for every tile.)
   const views = (c.views ?? []).filter(Boolean);
-  const set = (x: unknown) => typeof x === 'string' && x !== '';
-  if (set(c.design) && views.length && views.every(v => set(v.design))) {
+  const cardIds = designIdsAt(c.design);
+  const cardStop = cardIds.indexOf(NO_DESIGN);
+  const cardReal = cardStop < 0 ? cardIds : cardIds.slice(0, cardStop);
+  if (cardReal.length && views.length && views.every(v => designIdsAt(v.design).includes(NO_DESIGN))) {
     out.push({
       title: 'The card-wide tile design never shows',
-      detail: `Every view sets its own design, and a view's design outranks the card's (${c.design}). `
-        + 'Set one view back to Inherit to let it fall back, or remove the card-wide design.',
+      detail: `Every view's design holds none, which stops the lookup before the card's (${cardReal.join(', ')}). `
+        + 'Take none out of one view, or remove the card-wide design.',
     });
   }
   return out;

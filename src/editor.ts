@@ -24,7 +24,7 @@ import {
   resolveCloudImage as sciResolveImage, isStockRoomImage as sciIsStockImage,
   cloudMac as sciMac, type RegistryDeviceLike as SciRegistryDevice,
 } from './shelly-cloud-import';
-import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN } from './cascade';
+import { resolveStyle, extraCardStyle, FAVOURITES_STYLE_KEY, NO_AREA_STYLE_KEY, NO_DESIGN, designIdsAt } from './cascade';
 import { compiledFor } from './designer/compile';
 import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
@@ -4338,6 +4338,10 @@ export class HADeviceDashboardEditor extends LitElement {
    * `designs`, which are written in YAML for now. Renders nothing while there
    * are no designs, so a card without them keeps the editor it had. Under the
    * picker: the design's validation errors, or what it applies to.
+   *
+   * A scope may hold a LIST of designs (tried in order). The picker writes one
+   * id, so a list set here is shown read-only, its ids joined, with its own
+   * notes; ↺ still drops it. A single value draws exactly as before.
    */
   private _renderDesignRow(): TemplateResult | typeof nothing {
     const designs = this._config.designs;
@@ -4348,8 +4352,12 @@ export class HADeviceDashboardEditor extends LitElement {
     const sc = this._designScope;
     const isGlobal = sc.kind === 'global';
     const str = (x: unknown) => (typeof x === 'string' && x !== '' ? x : undefined);
-    const own = str(this._scopeValues()['design']);
-    const inherited = isGlobal ? undefined : str(this._inheritedFrom('design')?.value);
+    const rawOwn = this._scopeValues()['design'];
+    // A list set here, even of one id: the picker cannot show it without losing it.
+    const ownList = Array.isArray(rawOwn) ? designIdsAt(rawOwn) : undefined;
+    const own = ownList ? undefined : str(rawOwn);
+    const inheritedIds = isGlobal ? [] : designIdsAt(this._inheritedFrom('design')?.value);
+    const inherited = inheritedIds.length === 1 ? inheritedIds[0] : undefined;
     // Own keys only, as the card reads them.
     const has = (id: string) => Object.prototype.hasOwnProperty.call(designs, id);
     const named = (id: string) => {
@@ -4358,14 +4366,16 @@ export class HADeviceDashboardEditor extends LitElement {
     };
     const describe = (id: string) => (id === NO_DESIGN ? 'None' : has(id) ? named(id) : `${id} — missing`);
     const missingOwn = own !== undefined && own !== NO_DESIGN && !has(own);
-    const inheritLabel = isGlobal ? 'No design' : inherited ? `Inherit — ${describe(inherited)}` : 'Inherit';
+    const inheritLabel = isGlobal ? 'No design'
+      : inheritedIds.length ? `Inherit — ${inheritedIds.map(describe).join(', ')}` : 'Inherit';
 
     // What the tiles here draw with: this scope's own pick, else the one above.
-    const eff = own ?? inherited;
+    // A list gets no note here: the Conflicts panel names its missing and broken ids.
+    const eff = ownList || inheritedIds.length > 1 && own === undefined ? undefined : own ?? inherited;
     let note: TemplateResult | typeof nothing = nothing;
     if (eff !== undefined && eff !== NO_DESIGN) {
       if (!has(eff)) {
-        note = html`<div class="dsn-design-err">There is no design called ${eff} in designs — these tiles draw normally.</div>`;
+        note = html`<div class="dsn-design-err">There is no design called ${eff} in designs — it is skipped.</div>`;
       } else {
         const compiled = compiledFor(designs[eff]);
         if (!compiled.ok) {
@@ -4378,12 +4388,17 @@ export class HADeviceDashboardEditor extends LitElement {
         } else {
           const types = compiled.design?.applies_to;
           note = html`<div class="hint" style="margin-top:4px" data-ctl="design-applies">${types?.length
-            ? `Applies to ${types.map(t => PROFILE_LABELS[t] ?? t).join(', ')}; other types keep their normal tile.`
+            ? `Applies to ${types.map(t => PROFILE_LABELS[t] ?? t).join(', ')}; other types skip it.`
             : 'Applies to any device type.'}</div>`;
         }
       }
     }
 
+    if (ownList) {
+      return this._designRow('Design', 'design', html`
+        <div class="inline-text" data-ctl="design-list" style="width:100%">${ownList.map(describe).join(', ')}</div>
+        <div class="hint" style="margin-top:2px">A list, tried in order — edit in YAML or the designer.</div>`);
+    }
     return this._designRow('Design', 'design', html`
       <select class="inline-text" data-ctl="design-pick" style="width:100%"
         @change=${(e: Event) => this._patchScope({ design: (e.target as HTMLSelectElement).value || undefined })}>

@@ -244,17 +244,21 @@ export function expandDesign(
  *  empty is no gate — the rule a view's filter lists follow, and what the editor
  *  promises ("Applies to any device type"). It needs no roles or expansion, so the
  *  card asks it first and skips both for a device the design will never draw
- *  (most of a mixed fleet). `shouldFallBack` includes it. */
+ *  (most of a mixed fleet). `shouldFallBack` includes it.
+ *
+ *  An invalid design answers from the `applies_to` it could still read
+ *  (`compiled.appliesTo`): one meant for dimmers that has a typo is skipped on a
+ *  relay rather than drawing its error tile there. Unreadable means "might
+ *  apply", so the error shows. */
 export function excludedByAppliesTo(compiled: CompiledDesign, profile: DeviceProfile): boolean {
-  if (!compiled.ok) return false;
-  const appliesTo = compiled.design?.applies_to;
+  const appliesTo = compiled.ok ? compiled.design?.applies_to : compiled.appliesTo;
   return !!appliesTo && appliesTo.length > 0 && !appliesTo.includes(profile);
 }
 
 /** True when the design should not be used for this device and the normal tile
  *  drawn. An invalid design is NOT a fallback: the caller draws an error tile. */
 export function shouldFallBack(compiled: CompiledDesign, expanded: Expanded, profile: DeviceProfile): boolean {
-  if (!compiled.ok) return false;
+  if (!compiled.ok) return false; // before excludedByAppliesTo, which can be true for an invalid design
   return excludedByAppliesTo(compiled, profile)
     || (compiled.usesRoles && expanded.bound === 0)
     || expanded.root === null;

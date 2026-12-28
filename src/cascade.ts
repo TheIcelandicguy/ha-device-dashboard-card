@@ -94,23 +94,36 @@ export function rawTileStyle(i: CascadeInput): TileStyle | undefined {
   return (i.config.smart_tile_styles ? profileDefaultTileStyle(i.profile, i.device) : undefined) ?? card;
 }
 
-/** The value that says "no design here", so a lower layer can undo one set above. */
+/** The value that says "no design from here on", so a lower layer can undo one set above. */
 export const NO_DESIGN = 'none';
 
-/**
- * The tile design a device draws with, by id into `designs`.
- * Tile family: device → type → room → view → card. The first layer that sets a
- * non-empty `design` wins — `none` included, which is how a room or a device
- * opts out of a design set above it. Undefined when unset everywhere or `none`.
- * Whether the id names an entry in `designs` is the caller's question.
- */
-export function designId(i: CascadeInput): string | undefined {
+/** One rung's `design` as a list of ids: a string is a list of one, a list keeps
+ *  its order, and anything that is not a non-empty string is dropped. */
+export function designIdsAt(value: unknown): string[] {
   const set = (v: unknown): v is string => typeof v === 'string' && v !== '';
+  if (set(value)) return [value];
+  return Array.isArray(value) ? value.filter(set) : [];
+}
+
+/**
+ * Every tile design a device could draw with, in the order to try them.
+ * Tile family: device → type → room → view → card, and within a rung its list in
+ * order. `none` ends the list where it stands — ids before it at the same rung
+ * stay candidates, nothing after it or further out does — which is how a room or
+ * a device opts out of a design set above it. An id appears once, at its most
+ * specific place. Which candidate is drawn (it exists, is valid, fits the device)
+ * is the caller's question; this only orders them.
+ */
+export function designCandidates(i: CascadeInput): string[] {
+  const out: string[] = [];
   const layers = [deviceStyle(i)?.design, profileStyle(i)?.design, areaStyle(i)?.design, i.view?.design, i.config.design];
   for (const v of layers) {
-    if (set(v)) return v === NO_DESIGN ? undefined : v;
+    for (const id of designIdsAt(v)) {
+      if (id === NO_DESIGN) return out;
+      if (!out.includes(id)) out.push(id);
+    }
   }
-  return undefined;
+  return out;
 }
 
 /** Unwrap a `custom:<key>` into the built-in style it renders as, plus its def. */

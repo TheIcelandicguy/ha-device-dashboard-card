@@ -26,7 +26,9 @@
  *
  * ON STATE. One design at card level on the same fleet: what draws, what falls
  * back, the error tile, every tap and slider, colour reaching the fills, the
- * accessible names, translated readings and the control hit area.
+ * accessible names, translated readings and the control hit area. Then lists:
+ * a card-wide list plus a room design, where each tile draws the first design
+ * that fits it and a design that does not fit hands the tile on.
  *
  * Safety: the page gets a fake `hass` whose callService / callWS / callApi push
  * to a spy array and resolve. Nothing talks to Home Assistant, nothing writes to
@@ -371,7 +373,8 @@ const ON_CONFIG = {
   design: 'main', designs: { main: MAIN, broken: BROKEN, pressy: PRESSY, power_only: POWER_ONLY },
   device_styles: {
     spare: { design: 'broken' },
-    ht: { design: 'power_only' },
+    // none after it: without it the H&T would fall through to the card's design.
+    ht: { design: ['power_only', 'none'] },
     i4: { design: 'pressy', input_actions: { 'event.forstofa_i4_input_0': { action: 'toggle', entity: 'switch.uti_relay_switch_0' } } },
   },
 };
@@ -539,9 +542,42 @@ async function runOn(b, port) {
   const cf = await J(p2, `({ calls: window.__calls.filter(c => c.kind === 'service'), dialog: !!window.__card.shadowRoot.querySelector('.cf-box') })`);
   check('confirm_off: a design toggle switching off asks first and makes no call', cf.dialog && cf.calls.length === 0, JSON.stringify(cf));
   const lay = await J(p2, `({ pm2: window.__tile('Stofa 2PM').classList.contains('tile--designed'), cov: window.__tile('Stofa gluggatjöld').classList.contains('tile--designed'), pm1: window.__tile('Eldhús relay').classList.contains('tile--designed') })`);
-  check('design: none on a device undoes the card-level design; a missing id draws normally; others keep it',
-    lay.pm2 === false && lay.cov === false && lay.pm1 === true, JSON.stringify(lay));
+  check('design: none on a device undoes the card-level design; a missing id is skipped for the card\'s; others keep it',
+    lay.pm2 === false && lay.cov === true && lay.pm1 === true, JSON.stringify(lay));
   await p2.close();
+
+  // lists: each tile draws the first design in line that fits it
+  const marked = (mark, design) => ({ ...design, root: { type: 'column', children: [{ type: 'text', text: mark }, { type: 'text', source: 'name' }, design.root] } });
+  const LIGHT_SLIDER = marked('MARK-LIGHT', { applies_to: ['dimmer', 'rgb'], root: { type: 'row', children: [
+    { type: 'text', source: 'name' }, { type: 'slider', role: 'brightness', orientation: 'vertical' }] } });
+  const POWER_ROWS = marked('MARK-POWER', { applies_to: ['relay', 'plug'], root: { type: 'each', of: 'channels', children: [
+    { type: 'row', children: [{ type: 'toggle', role: 'state' }, { type: 'value', role: 'power' }] }] } });
+  const ROOM_LIGHT = marked('MARK-ROOM', { applies_to: ['dimmer'], root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } });
+  const LISTS = { type: 'custom:ha-device-dashboard', show_rooms: false,
+    design: ['light_slider', 'power_rows'],
+    designs: { light_slider: LIGHT_SLIDER, power_rows: POWER_ROWS, room_light: ROOM_LIGHT },
+    area_styles: { Herbergi: { design: 'room_light' } } };
+  const marks = (p) => J(p, `(() => { const m = (n) => { const el = window.__tile(n); if (!el) return 'missing';
+    if (el.querySelector('.dz-error')) return 'error';
+    return el.classList.contains('tile--designed') ? (el.textContent.match(/MARK-(ROOM|POWER|LIGHT|ANY)/) ?? ['designed'])[0] : 'normal'; };
+    return { dim: m('Herbergi dimmer'), ren: m('Herbergi 2PM'), pm1: m('Eldhús relay'), ht: m('H&T'), trv: m('Stofa ofn') }; })()`);
+  const p4 = await mount(LISTS);
+  const l4 = await marks(p4);
+  check('lists: the dimmer in the room draws the room\'s lights-only design', l4.dim === 'MARK-ROOM', JSON.stringify(l4));
+  check('lists: the 2PM in that room skips the room design and the card\'s light design for power_rows', l4.ren === 'MARK-POWER', JSON.stringify(l4));
+  check('lists: a relay elsewhere draws power_rows', l4.pm1 === 'MARK-POWER', JSON.stringify(l4));
+  check('lists: a sensor and a thermostat, which no design in line fits, draw their normal tiles', l4.ht === 'normal' && l4.trv === 'normal', JSON.stringify(l4));
+  await p4.close();
+
+  // an invalid design is drawn as its error tile only where it might apply
+  const BROKEN_DIM = { applies_to: ['dimmer'], root: { type: 'row', children: [{ type: 'bogus' }] } };
+  const p5 = await mount({ ...LISTS, area_styles: undefined, design: ['broken_dim', 'power_rows', 'none', 'any'],
+    designs: { ...LISTS.designs, broken_dim: BROKEN_DIM, any: marked('MARK-ANY', { root: { type: 'text', text: 'any' } }) }, views: [{ id: 'v', name: 'V', design: 'nope' }] });
+  const l5 = await marks(p5);
+  check('lists: an invalid dimmer design draws the error tile on the dimmer', l5.dim === 'error', JSON.stringify(l5));
+  check('lists: and is skipped on a relay, which takes the next design', l5.ren === 'MARK-POWER' && l5.pm1 === 'MARK-POWER', JSON.stringify(l5));
+  check('lists: nothing after none is tried — a design for any type stays out, and a missing view id is skipped', l5.trv === 'normal' && l5.ht === 'normal', JSON.stringify(l5));
+  await p5.close();
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');

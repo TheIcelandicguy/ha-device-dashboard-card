@@ -17,8 +17,8 @@
  *
  * Pure: no DOM, no Lit. Never throws, whatever it is given.
  */
-import type { DesignNode, TileDesign } from '../types';
-import { validateDesign, type DesignError } from './validate';
+import type { DesignNode, DeviceProfile, TileDesign } from '../types';
+import { validateDesign, MAX_DESIGN_ERRORS, type DesignError } from './validate';
 
 export interface CompiledDesign {
   ok: boolean;
@@ -26,6 +26,14 @@ export interface CompiledDesign {
   design?: TileDesign;
   /** True when any node or state binds a role (not only fixed entities and text). */
   usesRoles: boolean;
+  /**
+   * An INVALID design's `applies_to`, when that field itself was valid — so a
+   * design with an error elsewhere can still say which device types it was for,
+   * and the card can skip it for the others instead of drawing its error tile on
+   * every tile it is a candidate for. Absent on a valid design (read
+   * `design.applies_to`), and when unset or not readable.
+   */
+  appliesTo?: DeviceProfile[];
   /** Stable hash of the design's JSON; the cache key. */
   hash: string;
 }
@@ -83,7 +91,18 @@ function build(raw: unknown, json: string | undefined): CompiledDesign {
   const hash = fnv1a(json);
   const v = validateDesign(raw);
   if (v.ok === true) return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash };
-  return { ok: false, errors: (v as { errors: DesignError[] }).errors, usesRoles: false, hash };
+  const errors = (v as { errors: DesignError[] }).errors;
+  return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors) };
+}
+
+/** `applies_to` off a design that failed validation, if no error touches it. A
+ *  full error list may have stopped before checking it, so that reads as unknown. */
+function readableAppliesTo(raw: unknown, errors: DesignError[]): { appliesTo?: DeviceProfile[] } {
+  if (errors.length >= MAX_DESIGN_ERRORS || typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const list = (raw as { applies_to?: unknown }).applies_to;
+  if (!Array.isArray(list) || !list.length) return {};
+  if (errors.some(e => e.path === 'applies_to' || e.path.startsWith('applies_to['))) return {};
+  return { appliesTo: list.slice() as DeviceProfile[] };
 }
 
 /** Validate a design, uncached. Never throws. */

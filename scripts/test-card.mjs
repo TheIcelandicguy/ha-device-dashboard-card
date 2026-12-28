@@ -755,6 +755,11 @@ try {
     }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
     ['global=a', 'view:v1=b', 'room:Stofa=none', 'type:relay=c', 'device:d1=a']);
   eq('and nothing for a config without designs', ds.designAssignments({}), []);
+  eq('a list at a rung yields one entry per id',
+    ds.designAssignments({ design: ['a', 'b'] }).map(x => ds.scopeKey(x.scope) + '=' + x.id),
+    ['global=a', 'global=b']);
+  eq('a list skips empty and non-string entries and keeps none',
+    ds.designAssignments({ area_styles: { Stofa: { design: ['', 3, 'c', 'none'] } } }).map(x => x.id), ['c', 'none']);
   eq('a null view entry is skipped, not a throw',
     ds.designAssignments({ views: [null, { id: 'v', design: 'a' }] }).map(a => a.id), ['a']);
 
@@ -768,6 +773,15 @@ try {
     eq('a design with no designs map', titles({ design: 'x' }), ['A tile design is set but there are no designs']);
     eq('none alone with no designs map is not a conflict', titles({ design: 'none' }), []);
     eq('an id that is not under designs', titles({ designs: { a: rows }, device_styles: { d_relay: { design: 'b' } } }), ['Tile design not found: b']);
+    eq('a list with one missing id flags that id only',
+      titles({ designs: { a: rows, c: rows }, design: ['a', 'b', 'c'] }), ['Tile design not found: b']);
+    eq('a list at a type flags applies_to per id',
+      titles({ designs: { d: { ...rows, applies_to: ['dimmer'] }, a: rows }, profile_styles: { relay: { design: ['d', 'a'] } } }),
+      ['Tile design "d" does not apply to Relay']);
+    eq('a card-wide list every view stops before never shows',
+      titles({ designs: { a: rows }, design: ['a'], views: [{ id: 'v', design: ['none'] }] }), ['The card-wide tile design never shows']);
+    eq('a card-wide list of only none is not a design that never shows',
+      titles({ designs: { a: rows }, design: ['none'], views: [{ id: 'v', design: 'none' }] }), []);
     eq('a design with errors',
       titles({ designs: { a: { root: { type: 'bogus' } } } }), ['Tile design "a" has 1 error']);
     const dimOnly = { ...rows, applies_to: ['dimmer'] };
@@ -781,8 +795,13 @@ try {
       titles({ designs: { d: { ...rows, applies_to: [] } }, profile_styles: { relay: { design: 'd' } } }), []);
     eq('a design keyed none',
       titles({ designs: { none: rows } }), ['A tile design is called none']);
-    eq('every view overriding the card-wide design (null views skipped)',
-      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, null] }), ['The card-wide tile design never shows']);
+    // A view's design that does not fit a device falls through to the card's, so
+    // only a view that stops the lookup with none hides the card-wide design.
+    eq('every view stopping the lookup with none (null views skipped)',
+      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: ['a', 'none'] }, { id: 'w', design: 'none' }, null] }),
+      ['The card-wide tile design never shows']);
+    eq('a view that sets a design without none still lets the card-wide one through',
+      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, { id: 'w', design: 'none' }] }), []);
   }
 
   // confirm_off is device-only: it must count towards the device badge, the
@@ -3117,6 +3136,25 @@ try {
     }
 
     {
+      // An invalid design still says which types it was for, when that part is sound,
+      // so a lookup can skip it on other types instead of drawing its error tile.
+      const dimBroken = dc.compileDesign({ applies_to: ['dimmer'], root: { type: 'bogus' } });
+      const badList = dc.compileDesign({ applies_to: ['dimmer', 'toaster'], root: { type: 'bogus' } });
+      const noList = dc.compileDesign({ root: { type: 'bogus' } });
+      eq('an invalid design keeps an applies_to that validated, and only that', [
+        dimBroken.ok, dimBroken.appliesTo, badList.appliesTo, noList.appliesTo,
+        dc.compileDesign(null).appliesTo, dc.compileDesign({ applies_to: ['dimmer'], root: { type: 'text', text: 'x' } }).appliesTo,
+      ], [false, ['dimmer'], undefined, undefined, undefined, undefined]);
+      eq('excludedByAppliesTo reads it: skipped on a relay, not on a dimmer; unreadable never excludes', [
+        xp.excludedByAppliesTo(dimBroken, 'relay'), xp.excludedByAppliesTo(dimBroken, 'dimmer'),
+        xp.excludedByAppliesTo(badList, 'relay'), xp.excludedByAppliesTo(noList, 'relay'),
+      ], [true, false, false, false]);
+      const full = { applies_to: ['dimmer'], root: { type: 'text', text: 'x' } };
+      for (let n = 0; n < 60; n++) full[`junk${n}`] = 1;
+      eq('a full error list reads as unknown', dc.compileDesign(full).appliesTo, undefined);
+    }
+
+    {
       // The validator refuses a control that binds nothing; the expander still
       // drops one if a compiled design carrying it ever reaches it.
       const raw = { root: row({ type: 'toggle' }, { type: 'slider', style: { grow: 1 } }, { type: 'text', text: 'x' }) };
@@ -3168,9 +3206,26 @@ try {
   // ── designer cascade ────────────────────────────────────────────────────────
   // `design` is a Tile-family key: device → type → room → view → card, the same
   // ladder as tile_style. `none` at a layer is a value, so it stops the walk.
-  console.log('\ndesigner cascade — designId');
+  console.log('\ndesigner cascade — designCandidates');
   {
     const view = (design) => ({ id: 'v', name: 'V', design });
+    // The first candidate is what the one-id cascade used to return.
+    const first = (i) => cas.designCandidates(i)[0];
+    eq('a list at a rung is tried in order, after the rungs below it',
+      cas.designCandidates(cin({ design: ['a', 'b'], area_styles: { Bedroom: { design: 'c' } } })), ['c', 'a', 'b']);
+    eq('none at the device leaves no candidate',
+      cas.designCandidates(cin({ design: 'a', device_styles: { dimmer: { design: 'none' } } })), []);
+    eq('none inside a list keeps the ids before it and stops there',
+      cas.designCandidates(cin({ design: 'a', area_styles: { Bedroom: { design: ['c', 'none'] } } })), ['c']);
+    eq('empty strings and non-strings are ignored',
+      cas.designCandidates(cin({ design: ['', 42, 'a'], device_styles: { dimmer: { design: '' } }, profile_styles: { dimmer: { design: 42 } } })), ['a']);
+    eq('an id set at two rungs is a candidate once',
+      cas.designCandidates(cin({ design: 'a' }, view('a'))), ['a']);
+    eq('designIdsAt normalises one rung', [
+      cas.designIdsAt('a'), cas.designIdsAt(['a', 'b']), cas.designIdsAt(undefined), cas.designIdsAt(''),
+      cas.designIdsAt(7), cas.designIdsAt(['', null, 'x']), cas.designIdsAt({ a: 1 }),
+    ], [['a'], ['a', 'b'], [], [], [], ['x'], []]);
+    ok('designId is gone (designCandidates replaces it)', !('designId' in cas));
     const all5 = {
       design: 'card',
       area_styles: { Bedroom: { design: 'room' } },
@@ -3188,29 +3243,29 @@ try {
       return c;
     };
     eq('device beats type beats room beats view beats card', [
-      cas.designId(cin(all5, view('view'))),
-      cas.designId(cin(strip(all5, 'device'), view('view'))),
-      cas.designId(cin(strip(all5, 'device', 'type'), view('view'))),
-      cas.designId(cin(strip(all5, 'device', 'type', 'room'), view('view'))),
-      cas.designId(cin(strip(all5, 'device', 'type', 'room'))),
+      first(cin(all5, view('view'))),
+      first(cin(strip(all5, 'device'), view('view'))),
+      first(cin(strip(all5, 'device', 'type'), view('view'))),
+      first(cin(strip(all5, 'device', 'type', 'room'), view('view'))),
+      first(cin(strip(all5, 'device', 'type', 'room'))),
     ], ['device', 'type', 'room', 'view', 'card']);
-    eq('type beats room', cas.designId(cin({
+    eq('type beats room', first(cin({
       area_styles: { Bedroom: { design: 'room' } }, profile_styles: { dimmer: { design: 'type' } },
     })), 'type');
     eq('none at the device undoes a card-level design',
-      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: cas.NO_DESIGN } } })), undefined);
+      first(cin({ design: 'card', device_styles: { dimmer: { design: cas.NO_DESIGN } } })), undefined);
     eq('none at the room undoes a view-level design but a device-level design still wins', [
-      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } } }, view('view'))),
-      cas.designId(cin({ area_styles: { Bedroom: { design: 'none' } }, device_styles: { dimmer: { design: 'device' } } }, view('view'))),
+      first(cin({ area_styles: { Bedroom: { design: 'none' } } }, view('view'))),
+      first(cin({ area_styles: { Bedroom: { design: 'none' } }, device_styles: { dimmer: { design: 'device' } } }, view('view'))),
     ], [undefined, 'device']);
     eq('a Favourites tile takes area_styles.Favourites.design', [
-      cas.designId({ ...cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } }), areaKey: cas.FAVOURITES_STYLE_KEY }),
-      cas.designId(cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } })),
+      first({ ...cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } }), areaKey: cas.FAVOURITES_STYLE_KEY }),
+      first(cin({ area_styles: { Bedroom: { design: 'room' }, Favourites: { design: 'fav' } } })),
     ], ['fav', 'room']);
-    eq('unset everywhere is undefined', cas.designId(cin({})), undefined);
+    eq('unset everywhere is undefined', first(cin({})), undefined);
     eq('an empty string is unset', [
-      cas.designId(cin({ design: 'card', device_styles: { dimmer: { design: '' } } })),
-      cas.designId(cin({ design: '' })),
+      first(cin({ design: 'card', device_styles: { dimmer: { design: '' } } })),
+      first(cin({ design: '' })),
     ], ['card', undefined]);
     eq('NO_DESIGN is the string none', cas.NO_DESIGN, 'none');
 
@@ -3221,6 +3276,9 @@ try {
     };
     eq('migrateConfig leaves design and designs alone at every layer',
       h.migrateConfig(JSON.parse(JSON.stringify(withDesigns))), withDesigns);
+    const withLists = { ...withDesigns, design: ['a', 'b'], area_styles: { Hall: { design: ['a', 'none'] } } };
+    eq('and leaves a list of designs alone',
+      h.migrateConfig(JSON.parse(JSON.stringify(withLists))), withLists);
   }
 
 } finally {
