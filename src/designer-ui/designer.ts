@@ -35,8 +35,10 @@
  * (a ResizeObserver on the dialog, not a device or viewport check — `isNarrow`) the top bar is two lines,
  * the second scrolling sideways, and the workbench's panels and the preview take
  * turns behind a tab strip the workbench draws. The tab is view state here
- * (`tabAfter` in `phone-tabs.ts`); the preview gets `shown`, and turns Live
- * controls off when it is hidden. Only the bar differs between the layouts: the
+ * (`tabAfter` in `phone-tabs.ts`), and so is whether the panels are collapsed
+ * under the handle over the tab strip (`sheetAfter`, `_sheet`); the preview
+ * gets `shown`, and turns Live controls off when it is hidden — by another tab
+ * or by the collapse. Only the bar differs between the layouts: the
  * workbench and preview are the same elements on either side of 700 px.
  */
 import { LitElement, html, nothing } from 'lit';
@@ -59,7 +61,7 @@ import {
   privateFromPublished, profileLabel, profilesPresent, scopeLabel, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
-import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
+import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -110,6 +112,9 @@ export class HddDesigner extends LitElement {
   @state() private _narrow = false;
   /** The phone layout's tab; kept, unseen, while wide. */
   @state() private _tab: DzTab = DEFAULT_TAB;
+  /** The phone layout's panels hidden under the handle over the tab strip
+   *  (`sheetAfter`); never remembered: a design opens with them shown. */
+  @state() private _sheet = false;
   /** The phone bar's second line: 'fade-start' / 'fade-end' where it hides more. */
   @state() private _moreFade = '';
   private _widthWatch?: ResizeObserver;
@@ -263,12 +268,15 @@ export class HddDesigner extends LitElement {
   private _setNarrow(narrow: boolean): void {
     if (narrow === this._narrow) return;
     this._tab = tabAfter(this._tab, { kind: 'width', narrow });
+    this._sheet = sheetAfter(this._sheet, { kind: 'width', narrow });
     this._narrow = narrow;
   }
 
   private _onTab = (e: Event): void => {
     const ev = (e as CustomEvent<{ event?: TabEvent } | undefined>).detail?.event;
-    if (ev && typeof ev === 'object') this._tab = tabAfter(this._tab, ev);
+    if (!ev || typeof ev !== 'object') return;
+    this._tab = tabAfter(this._tab, ev);
+    this._sheet = sheetAfter(this._sheet, ev);
   };
 
   private get _dialog(): HTMLDialogElement | null {
@@ -449,6 +457,7 @@ export class HddDesigner extends LitElement {
     this._deviceQuery = '';
     this._nameDraft = undefined;
     this._tab = tabAfter(this._tab, { kind: 'open' });
+    this._sheet = sheetAfter(this._sheet, { kind: 'open' });
     this._mode = 'edit';
     this._rev++;
     this._focusAfterRender = '.name-input';
@@ -1095,12 +1104,13 @@ export class HddDesigner extends LitElement {
     const ready = !!customElements.get('hdd-dz-workbench');
     const preview = !!customElements.get('hdd-dz-preview');
     const narrow = this._narrow;
-    const shown = liveAllowed(this._tab, narrow);
+    const collapsed = narrow && this._sheet;
+    const shown = liveAllowed(this._tab, narrow, collapsed);
     return html`
-      <div class="workbench" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}>
+      <div class="workbench ${collapsed ? 'collapsed' : ''}" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}>
         ${ready ? html`
           <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .narrow=${narrow} .tab=${this._tab}></hdd-dz-workbench>
+            .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed}></hdd-dz-workbench>
           ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
             .designId=${this._id} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
             id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`

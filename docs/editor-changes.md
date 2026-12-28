@@ -11,6 +11,39 @@ difference.
 
 ---
 
+## Unreleased — the tile designer on a phone: a handle that hides the panels
+
+From `npm run check:designer`, all three at 412 × 915 (a phone, touch), with
+the layout view on, on the same Simple relay design given a Row, Power value and
+Energy value, on Parts: before (`--sheet-shot`'s `{v}` empty, run on the bundle
+before the change), after with the panels open (the same file after) and after
+collapsed (`-collapsed`). The before was captured before the change.
+
+**What to look at:**
+
+- **The handle.** A 20 px band over **Parts · Outline · Settings · Preview**
+  with a short grey line in the middle. Everything above it — the top bar, the
+  device picker, the tile and the line under it — has not moved; the tabs and
+  Parts start 20 px lower.
+- **Collapsed.** A tap on it, or a drag down, hides the panels: the tab strip
+  with its handle sits near the bottom of the screen — above the same 72 px kept
+  clear for a phone's navigation bar as when the panels are open — and the tile
+  block above has the rest of the height (here mostly empty, since the tile is
+  short). A tile taller than that room makes the block scroll, by a finger on
+  the picker or the lines around the tile, not on the tile itself, which takes
+  presses for selecting parts. A tap on the handle, a drag up or a tab brings
+  the panels back.
+- Not in the shots: the handle's focus ring (a teal outline inside its band,
+  from the keyboard), and that Live controls turns off while the panels are
+  hidden.
+
+| Before | After |
+|---|---|
+| ![The phone on Parts, before: the tile block, then the tab strip](images/editor/unreleased-designer-phone-sheet-before.png) | ![The phone on Parts with a handle line over the tabs](images/editor/unreleased-designer-phone-sheet-after.png) |
+| | ![The phone with the panels collapsed: the tile above, the handle and tabs at the bottom](images/editor/unreleased-designer-phone-sheet-collapsed.png) |
+
+---
+
 ## Unreleased — the tile designer: Show layout
 
 Two pairs from `npm run check:designer`, same viewport and the same design in
