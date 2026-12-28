@@ -556,10 +556,12 @@ const SENSOR_DEVICE_NAME_KEY = 'ha_device_dashboard_sensor_device_name';
 
 /** The fake hass (spies, user data in memory) and the editor, on its Design tab.
  *  `layout`: the layout view's remembered choice — 'off' (every section measured
- *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'. */
+ *  at the tile's real spacing), 'unset' (nothing remembered: on) or 'keep'.
+ *  "Add with name" is remembered off on every mount (a sensor tapped adds the
+ *  reading alone); the section on that box forgets it to see the box start ticked. */
 const MOUNT = (config, fan = false, layout = 'off', pc = false, extra = '') => `(async () => {
   ${layout === 'off' ? `try { localStorage.setItem('${LAYOUT_KEY}', '0'); } catch {}` : layout === 'unset' ? `try { localStorage.removeItem('${LAYOUT_KEY}'); } catch {}` : ''}
-  ${layout === 'keep' ? '' : `try { localStorage.removeItem('${SENSOR_NAME_KEY}'); localStorage.removeItem('${SENSOR_DEVICE_NAME_KEY}'); } catch {}`}
+  ${layout === 'keep' ? '' : `try { localStorage.setItem('${SENSOR_NAME_KEY}', '0'); localStorage.removeItem('${SENSOR_DEVICE_NAME_KEY}'); } catch {}`}
   const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}&x=${extra}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
   window.__refuseSet = false; window.__refuseGet = false;
@@ -7014,7 +7016,7 @@ try {
   }
   // ── one sensor with its name: Parts' "Add with name" box ──
   {
-  section('sensors: "Add with name" — the box beside "Add several…", off by default, ticked by keyboard (1280 × 800)');
+  section('sensors: "Add with name" — the box beside "Add several…", ticked unless remembered off, by keyboard (1280 × 800)');
   const nw = await newPage('dist', pcCfg, [1280, 800], false, 'module', 'off', true);
   const BOX = `${WR}.querySelector('#dz-sensor-name')`;
   const boxNow = (pg) => pg.evaluate(`(() => { const b = ${BOX}; const sev = ${WR}.querySelector('.sensors-several'); const list = ${WR}.querySelector('.palette .sensors');
@@ -7036,10 +7038,16 @@ try {
     await pg.evaluate(`${partSel(id)}.scrollIntoView({ block: 'nearest' })`);
     await pg.clickAt(await centre(pg, partSel(id))); await pg.evaluate(settle);
   };
+  // Nothing remembered: the workbench reads the choice when it is made.
+  await nw.evaluate(`localStorage.removeItem('${SENSOR_NAME_KEY}')`);
   await newPcDesign(nw, 'Tölva með nöfnum');
   const nb0 = await boxNow(nw);
-  check('the PC\'s sensors: an "Add with name" checkbox on "Add several…"\'s line, before the list, unticked, nothing remembered',
-    !!nb0 && nb0.type === 'checkbox' && nb0.label === 'Add with name' && nb0.withSeveral && nb0.line && nb0.before && nb0.checked === false && nb0.stored === null, JSON.stringify(nb0));
+  check('the PC\'s sensors: an "Add with name" checkbox on "Add several…"\'s line, before the list, ticked with nothing remembered',
+    !!nb0 && nb0.type === 'checkbox' && nb0.label === 'Add with name' && nb0.withSeveral && nb0.line && nb0.before && nb0.checked === true && nb0.stored === null, JSON.stringify(nb0));
+  await nw.evaluate(`${BOX}.focus()`);
+  await spaceKey(nw);
+  const nbOff = await boxNow(nw);
+  check('…Space unticks it, remembered off in this browser', nbOff.checked === false && nbOff.stored === '0', JSON.stringify(nbOff));
   const sevRect = await nw.evaluate(`(() => { const b = ${WR}.querySelector('.sensors-several').getBoundingClientRect(), p = ${WR}.querySelector('.palette').getBoundingClientRect(), x = ${BOX}.closest('label').getBoundingClientRect();
     return { sevW: b.width, palW: p.width, boxRight: x.right, palRight: p.right, below: x.top >= b.bottom - 0.5 }; })()`);
   check('…in Parts\' column the box wraps under the button, which keeps its full width; nothing past the column',

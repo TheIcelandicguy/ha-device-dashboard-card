@@ -1217,16 +1217,16 @@ on any device would be a new format node; this one is chosen and ordered by the
 user and edits row by row.
 
 One sensor at a time can come with its name too. An **Add with name** checkbox
-sits on the line of "Add several…" (alone with one sensor), off by default and
-remembered per browser like Show layout (`readSensorName` / `writeSensorName`).
+sits on the line of "Add several…" (alone with one sensor), ticked unless this
+browser remembers it off, like Show layout (`readSensorName` / `writeSensorName`).
 Ticked, each sensor's Parts item carries the row "Add several…" would make for
 it (`sensorRow`), so a tap, a drag or a slot adds that one row wherever a single
 part goes — into a Per channel block or a container on a canvas too — said as
 "CPU load added to Row". Onto a canvas itself the row would be a box again, so it
 lands as the two parts `placeSensorParts` makes for one sensor: by tap on the
 first free full-width row, by drag on the row under the pointer behind a 12 × 1
-marker, refused when any of its cells is taken. Unticked, nothing differs from
-before; "Add several…" ignores the box.
+marker, refused when any of its cells is taken. Unticked, a sensor adds its
+reading alone; "Add several…" ignores the box.
 
 The designer's previews are real cards with `inert = true` — the platform's own
 `HTMLElement.inert`, which the card does not redeclare. The browser drops every

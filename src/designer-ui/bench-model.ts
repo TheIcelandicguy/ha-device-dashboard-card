@@ -1580,12 +1580,13 @@ export function writeLayoutView(storage: Pick<Storage, 'setItem'> | undefined, o
 export const SENSOR_NAME_KEY = 'ha_device_dashboard_sensor_name';
 
 /** Whether a sensor from "This device's sensors" is added with its name: what
- *  this browser remembered, else off. A storage that cannot be read gets off. */
+ *  on unless this browser remembered it off, as the layout view is. A storage
+ *  that cannot be read, or none at all, gets on. */
 export function readSensorName(storage: Pick<Storage, 'getItem'> | undefined): boolean {
   try {
-    return storage?.getItem(SENSOR_NAME_KEY) === '1';
+    return storage?.getItem(SENSOR_NAME_KEY) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
