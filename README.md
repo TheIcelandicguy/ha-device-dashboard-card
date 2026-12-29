@@ -1194,8 +1194,9 @@ and a `climate` slider uses the thermostat's own `min_temp`, `max_temp` and
 `target_temp_step` (4–30 °C in steps of 0.5 if it reports none, as the normal
 thermostat tile does). A brightness slider dragged to 0 sets 1 % — like the normal
 light tile's slider, it dims and never switches off; bind a `toggle` for that.
-`min` must be below `max`; a `min` given alone must be below 100 and a `max`
-given alone above 0, the other end's default. Readings that are words — On / Off, Open / Closed,
+`min` must be below `max`; on a bar, or a brightness or cover slider, a `min`
+given alone must be below 100 and a `max` given alone above 0, the other end's
+default (a climate slider's other end is its thermostat's). Readings that are words — On / Off, Open / Closed,
 Online / Offline, Up to date — are in the dashboard's language.
 
 A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A

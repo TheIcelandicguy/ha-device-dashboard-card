@@ -63,8 +63,8 @@ it can no longer have in the same edit.
   picked for, as a design of text does; its states apply where the role exists.
 - The Conflicts panel names a `special_tiles` that is not a list, an entry
   written as a bare id (with how to write it: `- design: <id>`) or without
-  `design`, and a card with views where none shows Special tiles. It no longer
-  judges ids after a rung's `none`, nor calls the card-wide design unused when a
+  `design`, and a card with views where none shows Special tiles. It does not
+  judge ids after a rung's `none`, nor call the card-wide design unused when a
   view lists it before its `none`.
 - The editor's Design row stays while its scope sets a `design`, even with no
   designs left, so a dangling one can be seen and undone. Its hint points to ◇

@@ -246,6 +246,7 @@ export function validateDesign(raw: unknown):
     if (!isObj(style)) { err(path, 'style must be an object'); return; }
     for (const key of Object.keys(style)) {
       const v = style[key];
+      if (v === undefined) continue;   // as a key left out
       const p = `${path}.${key}`;
       if (!STYLE_KEYS.has(key)) { err(p, `unknown style key "${key}"`); continue; }
       if (key === 'color' || key === 'background') {

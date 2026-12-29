@@ -3970,7 +3970,7 @@ try {
       const looseCounted = new Proxy(loose, { get: (t, k) => { keyReads++; return t[k]; } });
       xp.excludedByOwnOnly(looseCounted, owner, counting);
       eq('…and a design without the key costs one property read, the registry untouched', [keyReads, regReads], [1, 2]);
-      eq('an own_only design naming no entity is drawn anywhere',
+      eq('an own_only design naming no entity (refused by the validator) excludes no device',
         xp.excludedByOwnOnly(dc.compileDesign({ own_only: true, root: row({ type: 'text', text: 'x' }) }), pm), false);
       const grow = [E('switch.pc_wake')];
       const growing = { entities: grow };
@@ -8475,6 +8475,16 @@ try {
       dc.compiledFor(good).ok, dc.compiledFor(withUndef).ok, (dc.clearCompileCache(), dc.compiledFor(withUndef).ok), dc.compiledFor(good).ok,
       dv.validateDesign({ root: { type: 'text', text: 'a', unit: undefined } }).ok,
     ], [true, true, true, true, true]);
+    dc.clearCompileCache();
+    const styleUndef = { root: { type: 'text', text: 'a', style: { color: undefined, bogus: undefined } } };
+    eq('…a style key set to undefined too', [dc.compiledFor(styleUndef).ok, dc.compiledFor(JSON.parse(JSON.stringify(styleUndef))).ok], [true, true]);
+    // The last part with an entity gone: own_only: true goes with it, false stays.
+    const tied = (own) => ({ name: 'T', applies_to: ['relay'], own_only: own, root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'value', entity: 'sensor.pc_cpu' }] } });
+    const gone = um.removeNode(tied(true), 'root.children.1'), kept = um.removeNode(tied(false), 'root.children.1');
+    const swapped = um.updateNode(tied(true), 'root.children.1', { entity: undefined, role: 'power' });
+    eq('removing or re-binding the last part with an entity drops own_only: true in the same edit, and keeps false',
+      [gone.ok, gone.ok && 'own_only' in gone.design, kept.ok && kept.design.own_only, swapped.ok, swapped.ok && 'own_only' in swapped.design],
+      [true, false, false, true, false]);
     // States only: draws where the roles resolve, rather than never.
     console.log('\ndesign format — a design whose roles are in states only');
     const nameTile = { root: { type: 'text', source: 'name' }, states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }] };
