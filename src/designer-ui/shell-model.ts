@@ -22,7 +22,7 @@ import { NO_DESIGN } from '../cascade';
 import { compiledFor } from '../designer/compile';
 import { STORED_WHEN, publishedStatus, rungIds, specialPlaced, usesOf, type UseOn } from './config-ops';
 import { boundEntityIds, deviceSensors, newDesignId, rolesAvailable, type AvailableRoles, type DeviceSensor } from './palette';
-import { designSignature, type PrivateDesign } from './store';
+import { designSignature, earlierSigs, type PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
 
@@ -267,7 +267,7 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
   return privates.map(p => {
     const at = p.publishedAs ?? p.id;
     const s0 = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
-    const s = s0 === 'differs' && publishedOwnership({ config, publishedAs: p.publishedAs, sig: p.publishedSig, design: p.design }) === 'foreign' ? 'foreign' : s0;
+    const s = s0 === 'differs' && publishedOwnership({ config, publishedAs: p.publishedAs, sig: p.publishedSig, earlier: p.publishedBefore, design: p.design }) === 'foreign' ? 'foreign' : s0;
     const free = isFreeDesign(p.design);
     return {
       id: p.id,
@@ -384,18 +384,22 @@ export function privateFromPublished(config: Config, id: string, now: string): P
  * was published as. That id is shared by every card and dashboard, so a copy
  * published from one card can meet another card's design under it:
  * - `mine` — nothing there, no `publishedAs`, the design this copy last
- *   published (`sig`, its `designSignature`), or the design about to be written;
+ *   published (`sig`, its `designSignature`) or one it published before that
+ *   (`earlier`), or the design about to be written;
  * - `foreign` — a design whose signature is none of those;
  * - `unknown` — a design that differs while the copy remembers no signature (a
  *   record made before signatures were kept).
  * Update published copy and Unpublish ask before writing over anything but
  * `mine`.
  */
-export function publishedOwnership(o: { config: Config; publishedAs?: string; sig?: string; design?: unknown }): 'mine' | 'foreign' | 'unknown' {
+export function publishedOwnership(o: {
+  config: Config; publishedAs?: string; sig?: string; earlier?: readonly string[]; design?: unknown;
+}): 'mine' | 'foreign' | 'unknown' {
   const designs = designsOf(o.config);
   if (!o.publishedAs || !Object.prototype.hasOwnProperty.call(designs, o.publishedAs)) return 'mine';
   const there = designSignature(designs[o.publishedAs]);
   if (there === o.sig || (o.design !== undefined && there === designSignature(o.design))) return 'mine';
+  if (o.earlier?.includes(there)) return 'mine';
   return o.sig ? 'foreign' : 'unknown';
 }
 
@@ -446,7 +450,10 @@ export function openChoice(privates: readonly PrivateDesign[], config: Config, i
   if (!mine) return accountRead ? { kind: 'copy' } : { kind: 'unread', dashboard: published };
   // The same design: it is the one published here, whatever its copy says.
   if (publishedStatus(config, id, mine.design) !== 'differs') {
-    return { kind: 'private', copy: { ...mine, publishedAs: mine.publishedAs ?? id, publishedSig: designSignature(designsOf(config)[id]) } };
+    const sig = designSignature(designsOf(config)[id]);
+    const { publishedBefore: _was, ...rest } = mine;
+    const before = mine.publishedAs ? earlierSigs(mine.publishedBefore, mine.publishedSig, sig) : undefined;
+    return { kind: 'private', copy: { ...rest, publishedAs: mine.publishedAs ?? id, publishedSig: sig, ...(before ? { publishedBefore: before } : {}) } };
   }
   return { kind: 'ask', mine, dashboard: { ...published, id: mine.id, publishedAs: id } };
 }
@@ -630,7 +637,7 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
  *   id gets New design's random suffix (`random`, for tests).
  */
 export function forcedCloseCopy(o: {
-  dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string; publishedSig?: string;
+  dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string; publishedSig?: string; publishedBefore?: string[];
   overPrivate?: boolean; edited?: boolean; taken?: string[];
   accountRead?: boolean; random?: () => number;
 }, now: string): PrivateDesign | undefined {
@@ -642,7 +649,8 @@ export function forcedCloseCopy(o: {
     return { id, design: { ...o.design, name }, updated: now };
   }
   return { id: o.id, design: o.design, updated: now,
-    ...(o.publishedAs ? { publishedAs: o.publishedAs, ...(o.publishedSig ? { publishedSig: o.publishedSig } : {}) } : {}) };
+    ...(o.publishedAs ? { publishedAs: o.publishedAs, ...(o.publishedSig ? { publishedSig: o.publishedSig } : {}),
+      ...(o.publishedBefore?.length ? { publishedBefore: o.publishedBefore } : {}) } : {}) };
 }
 
 /**

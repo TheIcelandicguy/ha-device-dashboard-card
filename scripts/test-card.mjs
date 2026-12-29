@@ -5518,6 +5518,30 @@ try {
     eq('…another design under the id is foreign; with no signature remembered it is unknown',
       [own({ publishedAs: 'b', sig: sig(D('B')), design: D('B breytt') }), own({ publishedAs: 'b', design: D('B breytt') })], ['foreign', 'unknown']);
     eq('…and no publishedAs is mine (nothing of the dashboard is written over)', own({ design: D('B') }), 'mine');
+    // Published v1, then v2 from another card (or in an edit dialog that was
+    // then cancelled): this card still holds v1, which this copy published.
+    eq('publishedOwnership: a design this copy published earlier is mine; one it never did is still foreign',
+      [own({ publishedAs: 'a', sig: sig(D('A v2')), earlier: [sig(D('A'))], design: D('A v3') }),
+        own({ publishedAs: 'b', sig: sig(D('A v2')), earlier: [sig(D('A'))], design: D('A v3') })], ['mine', 'foreign']);
+    eq('earlierSigs: the last signature joins the earlier ones, the new one leaves them, no repeats',
+      [ust.earlierSigs(undefined, undefined, 'aaaaaaaa'), ust.earlierSigs(undefined, 'aaaaaaaa', 'bbbbbbbb'),
+        ust.earlierSigs(['aaaaaaaa'], 'bbbbbbbb', 'aaaaaaaa'), ust.earlierSigs(['aaaaaaaa'], 'bbbbbbbb', 'bbbbbbbb')],
+      [undefined, ['aaaaaaaa'], ['bbbbbbbb'], ['aaaaaaaa']]);
+    const many = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(8, '0'));
+    eq('…and at most MAX_PUBLISHED_BEFORE, the newest kept',
+      [ust.MAX_PUBLISHED_BEFORE, ust.earlierSigs(many, 'ffffffff', 'eeeeeeee')], [8, [...many.slice(5), 'ffffffff']]);
+    eq('privateDesignFrom keeps publishedBefore only beside publishedAs: signatures only, capped',
+      [ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedSig: 'bbbbbbbb', publishedBefore: ['aaaaaaaa', '<x>', 7] })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedBefore: ['aaaaaaaa'] })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedBefore: 'aaaaaaaa' })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedBefore: many })?.publishedBefore?.length],
+      [['aaaaaaaa'], undefined, undefined, 8]);
+    eq('myDesignRows: a copy updated elsewhere, this card holding what it published before, has changes, not a different design',
+      ush.myDesignRows([{ id: 'a', design: D('A v2'), updated: 'T', publishedAs: 'a', publishedSig: sig(D('A v2')), publishedBefore: [sig(D('A'))] }], cfg)[0].published, 'differs');
+    eq('forcedCloseCopy carries the earlier signatures too',
+      ush.forcedCloseCopy({ dirty: true, id: 'a', design: D('A2'), publishedAs: 'a', publishedSig: 'bbbbbbbb', publishedBefore: ['aaaaaaaa'] }, 'T').publishedBefore, ['aaaaaaaa']);
+    eq('openChoice: linking a copy that published something else there keeps that as earlier',
+      ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1', publishedAs: 'a', publishedSig: 'bbbbbbbb' }], cfg, 'a', 'T2').copy?.publishedBefore, ['bbbbbbbb']);
     eq('privateFromPublished remembers the dashboard design it was made from',
       ush.privateFromPublished(cfg, 'b', 'T').publishedSig, sig(D('Annað kort')));
     eq('openChoice: opening the private copy links it with the dashboard design\'s signature',
@@ -6727,16 +6751,17 @@ try {
       [worse.ok, !worse.ok && /nope_role_c/.test(worse.reason)], [false, true]);
     // The model takes a step that makes nothing worse, so an edit made of
     // several (Remove's placeholder, then the removal) can finish; the shell
-    // then keeps only edits with fewer errors (`invalidEditRefusal`, strict).
+    // uses the same rule, so a rename or a Tile setting is taken too.
     const same = um.removeNode(twoBad, 'root.children.1');
     eq('the model: an edit that fixes nothing but adds nothing is taken', [same.ok, same.ok && n(same.design)], [true, 2]);
     const errs = (d) => dv.validateDesign(d).errors ?? [];
-    eq('invalidEditRefusal: fewer errors and none new is no refusal; strict, the same count is',
-      [um.invalidEditRefusal(errs(twoBad), errs(r0.design), true), um.invalidEditRefusal(errs(twoBad), errs(same.design), false),
-        um.invalidEditRefusal(errs(twoBad), errs(same.design), true)],
-      [undefined, undefined, 'This design has errors. Remove or fix the parts they are in first.']);
-    ok('…a new error is refused by its own message, strict or not',
-      [false, true].every(s => /nope_role_c/.test(um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, root: { ...twoBad.root, children: [...twoBad.root.children, { type: 'value', role: 'nope_role_c' }] } }), s) ?? '')));
+    eq('invalidEditRefusal: fewer errors, the same errors, a new name or a Tile setting is no refusal',
+      [um.invalidEditRefusal(errs(twoBad), errs(r0.design)), um.invalidEditRefusal(errs(twoBad), errs(same.design)),
+        um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, name: 'Nýtt nafn' })),
+        um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, tile: { radius: 8 } })), um.invalidEditRefusal.length],
+      [undefined, undefined, undefined, undefined, 2]);
+    ok('…a new error is refused by its own message',
+      /nope_role_c/.test(um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, root: { ...twoBad.root, children: [...twoBad.root.children, { type: 'value', role: 'nope_role_c' }] } })) ?? ''));
     const onlyBad = { name: 'Eitt', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'value', role: 'nope_role_a' }] } };
     const lone = bm.deletePart(onlyBad, 'root.children.0');
     eq('the root\'s only part, invalid, can be removed (its placeholder step is taken)', [lone.ok, lone.ok && n(lone.design)], [true, 0]);

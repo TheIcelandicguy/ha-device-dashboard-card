@@ -284,14 +284,15 @@ src/
                         publishedAs, or by the same id and design with none
                         (privateFor). Save runs one at a time. The copy keeps
                         publishedSig, designSignature (store.ts) of what it
-                        last published; publishedOwnership tells Update
+                        last published, and publishedBefore, up to 8 it
+                        published there earlier; publishedOwnership tells Update
                         published copy and Unpublish when the dashboard holds
                         another card's design under the id ('foreign', or
                         'unknown' with no signature), and they ask Replace it /
                         Publish as a new design / Cancel first. An id
                         isUsableDesignId refuses (constructor, prototype) is
                         swapped for a fresh one at Save. An invalid design
-                        takes an edit that leaves fewer errors and adds none
+                        takes any edit that adds no error
                         (invalidEditRefusal in model.ts). Publish runs one at a
                         time and back / Close wait for it. Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from

@@ -55,7 +55,7 @@ import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { invalidEditRefusal } from './model';
-import { createUserStore, designSignature, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
+import { createUserStore, designSignature, earlierSigs, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   isUsableDesignId, publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
@@ -145,6 +145,8 @@ export class HddDesigner extends LitElement {
   private _publishedAs?: string;
   /** What this copy last published there (`designSignature`), when known. */
   private _publishedSig?: string;
+  /** What it published there before that (`PrivateDesign.publishedBefore`). */
+  private _publishedBefore?: string[];
   /** The Publish running now, if one is: ← Designs and Close wait for it. */
   private _publishing?: Promise<boolean>;
   /** A new design, or a copy made from the dashboard, not yet in the store. */
@@ -331,7 +333,7 @@ export class HddDesigner extends LitElement {
   private _forcedSaveNow(): void {
     try {
       const copy = forcedCloseCopy({
-        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig,
+        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig, publishedBefore: this._publishedBefore,
         overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
       }, new Date().toISOString());
       if (!copy) return;
@@ -481,6 +483,7 @@ export class HddDesigner extends LitElement {
     // publish back to: Publish then goes under the design's own id.
     this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
     this._publishedSig = this._publishedAs ? p.publishedSig : undefined;
+    this._publishedBefore = this._publishedAs ? p.publishedBefore : undefined;
     this._neverSaved = neverSaved;
     this._overPrivate = overPrivate;
     this._openedUnread = openedUnread;
@@ -591,7 +594,7 @@ export class HddDesigner extends LitElement {
    *  dashboard's design itself. */
   private _askUnpublish(id: string, fromBar = false): void {
     const cfg = this._cfg ?? ({} as Config);
-    const who = fromBar ? publishedOwnership({ config: cfg, publishedAs: id, sig: this._publishedSig, design: this._design }) : 'mine';
+    const who = fromBar ? publishedOwnership({ config: cfg, publishedAs: id, sig: this._publishedSig, earlier: this._publishedBefore, design: this._design }) : 'mine';
     // A free design comes out of Special tiles in the same edit (`unpublishDesign`).
     const r = unpublishDesign(cfg, id);
     const fleet = this._fleetNow();
@@ -625,9 +628,9 @@ export class HddDesigner extends LitElement {
       this._say('That change would make the design invalid, so it was not made.', true);
       return;
     }
-    // A design that already has errors takes an edit that leaves fewer and
-    // adds none, so it can be repaired here, never made worse.
-    const worse = 'errors' in vn && 'errors' in vc ? invalidEditRefusal(vc.errors, vn.errors, true) : undefined;
+    // A design that already has errors takes any edit that adds none: it can
+    // be repaired, renamed and restyled here, never made worse.
+    const worse = 'errors' in vn && 'errors' in vc ? invalidEditRefusal(vc.errors, vn.errors) : undefined;
     if (worse) { this._say(worse, true); return; }
     h.push(next);
     this._rev++;
@@ -705,7 +708,8 @@ export class HddDesigner extends LitElement {
       const kind = this._saveKind();
       const entry: PrivateDesign = {
         id, design, updated: new Date().toISOString(),
-        ...(this._publishedAs ? { publishedAs: this._publishedAs, ...(this._publishedSig ? { publishedSig: this._publishedSig } : {}) } : {}),
+        ...(this._publishedAs ? { publishedAs: this._publishedAs, ...(this._publishedSig ? { publishedSig: this._publishedSig } : {}),
+          ...(this._publishedBefore?.length ? { publishedBefore: this._publishedBefore } : {}) } : {}),
       };
       let r: { where: 'account' | 'browser'; id: string };
       let why: 'unread' | 'private' | 'taken' | 'reserved' | undefined;
@@ -782,7 +786,7 @@ export class HddDesigner extends LitElement {
     const cfg0 = this._cfg ?? ({} as Config);
     const pubAs = this._publishedAs;
     if (!choice && pubAs) {
-      const who = publishedOwnership({ config: cfg0, publishedAs: pubAs, sig: this._publishedSig, design });
+      const who = publishedOwnership({ config: cfg0, publishedAs: pubAs, sig: this._publishedSig, earlier: this._publishedBefore, design });
       if (who !== 'mine') {
         unsettle();
         const there = (cfg0.designs ?? {})[pubAs];
@@ -801,12 +805,15 @@ export class HddDesigner extends LitElement {
     const id = t.id;
     const why = whyNotPublishable(id, design);
     if (why) { unsettle(); this._say(`Not published: ${why}`, true); return false; }
-    const before = this._publishedAs, beforeSig = this._publishedSig;
+    const before = this._publishedAs, beforeSig = this._publishedSig, beforeEarlier = this._publishedBefore;
     this._publishedAs = id;
     this._publishedSig = designSignature(design);
+    // Under the same id the earlier publishes are still this copy's; a new id
+    // starts with none.
+    this._publishedBefore = id === before ? earlierSigs(beforeEarlier, beforeSig, this._publishedSig) : undefined;
     const saved = await this._save({ quiet: true });
     if (!saved) {
-      if (this._history === h) { this._publishedAs = before; this._publishedSig = beforeSig; }
+      if (this._history === h) { this._publishedAs = before; this._publishedSig = beforeSig; this._publishedBefore = beforeEarlier; }
       unsettle();
       return false;
     }
@@ -869,6 +876,7 @@ export class HddDesigner extends LitElement {
     this._id = undefined;
     this._publishedAs = undefined;
     this._publishedSig = undefined;
+    this._publishedBefore = undefined;
     this._neverSaved = false;
     this._overPrivate = false;
     this._openedUnread = false;
@@ -1136,7 +1144,7 @@ export class HddDesigner extends LitElement {
     const status0: PublishStatus = pubId ? publishedStatus(cfg, pubId, design) : 'unpublished';
     // Another card's design under that id is not this copy "with changes".
     const status: PublishStatus = status0 === 'differs'
-      && publishedOwnership({ config: cfg, publishedAs: pubId, sig: this._publishedSig, design }) === 'foreign' ? 'foreign' : status0;
+      && publishedOwnership({ config: cfg, publishedAs: pubId, sig: this._publishedSig, earlier: this._publishedBefore, design }) === 'foreign' ? 'foreign' : status0;
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);

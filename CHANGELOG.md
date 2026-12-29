@@ -364,8 +364,8 @@ cannot collide with another card loaded the same way.
   names the first in plain words, or the part it is in ("The design has 2
   errors, so the card draws its error tile. The first is in Power value: remove
   it, or fix it in YAML."). Such a design can be repaired here: an edit that
-  leaves fewer errors and adds none is taken, so each bad part can be removed in
-  turn; one that adds an error is refused. It is published only once it has none.
+  adds no error is taken, so each bad part can be removed in turn and the design
+  can still be renamed; one that adds an error is refused. It is published only once it has none.
 - **Colour, weight and a value's icon.** A selected part has **Colour** (a
   text, value, icon, Label, bar, switch or slider) and **Background** (a row,
   column, grid, Per channel block or Label): a row of swatches — Theme default,
@@ -490,7 +490,8 @@ cannot collide with another card loaded the same way.
   account could not be read, Save checks again and keeps any different private
   copy, saving the edits as a new design that is still the published one.
 - **Your published copy is not someone else's.** The private copy remembers what
-  it last published. When the dashboard holds a different design in its place —
+  it last published, and what it published before that, so its own earlier
+  version still on a dashboard is never taken for another design. When the dashboard holds a different design in its place —
   another card or dashboard keeps its own design under the same id — the edit
   bar says "This dashboard holds a different design under this id" (the list:
   "Different design here"), and Update published copy first asks *Replace

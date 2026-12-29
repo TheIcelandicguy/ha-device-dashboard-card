@@ -2281,6 +2281,27 @@ async function workSafety() {
     check('…Cancel (Escape) writes nothing and puts focus back on Unpublish', (await w.evaluate('window.__configs.length')) === w0
       && (await focusIs(w, `a => a.classList.contains('unpublish')`)));
     await w.close();
+
+    // This copy's own earlier publish is never "a different design": the
+    // dashboard still holds what it published before the last Update (made in
+    // an edit dialog that was cancelled, or from another card).
+    const own = await newPage('dist', { ...CONFIG, designs: { kort: MINE } });
+    await seed(own, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort', publishedSig: sigOf(MINE2), publishedBefore: [sigOf(MINE)] }]);
+    await openDesigner(own);
+    check('a dashboard still holding what this copy published earlier reads "Unpublished changes", not a different design',
+      (await text(own, R, '.mine .row[data-id="kort"] .chip')) === 'Unpublished changes', await text(own, R, '.mine .row[data-id="kort"] .chip'));
+    await open(own, 'mine', 'kort');
+    check('…the edit bar too', (await text(own, R, 'header .chip.state')) === 'Published · unpublished changes', await text(own, R, 'header .chip.state'));
+    await click(own, R, 'header .update'); await sleep(500); await own.evaluate(settle);
+    check('…and Update published copy asks nothing and writes it',
+      !(await own.evaluate(`!!${R}.querySelector('.prompt')`)) && JSON.stringify((await edCfg(own)).designs?.kort) === JSON.stringify(MINE2), JSON.stringify((await edCfg(own)).designs));
+    await setInput(own, R, '.name-input', 'Mitt kort þriðja', 'change');
+    await click(own, R, 'header .update'); await sleep(500); await own.evaluate(settle);
+    const orec = (await stored(own)).find(d => d.id === 'kort');
+    check('…each Update keeps what it published before: the next one is remembered beside the earlier ones',
+      orec?.publishedSig === sigOf({ ...MINE2, name: 'Mitt kort þriðja' })
+      && JSON.stringify(orec?.publishedBefore) === JSON.stringify([sigOf(MINE), sigOf(MINE2)]), JSON.stringify(orec));
+    await own.close();
   }
 
   section('an invalid design with two errors can be repaired in the designer');
@@ -2311,6 +2332,16 @@ async function workSafety() {
     await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
     await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
     check('…two undos bring it back as it was opened', JSON.stringify(await design(p)) === JSON.stringify(BAD));
+    // An edit that adds no error is taken on an invalid design: a new name.
+    await setInput(p, R, '.name-input', 'Brotin endurnefnd', 'change'); await p.evaluate(settle);
+    d = await design(p);
+    check('a new name on the invalid design is taken, its parts as they were',
+      d.name === 'Brotin endurnefnd' && JSON.stringify(d.root) === JSON.stringify(BAD.root), JSON.stringify({ n: d.name, t: await toastOf(p) }));
+    await click(p, R, 'header .save'); await sleep(400); await p.evaluate(settle);
+    check('…and Save stores it under that name',
+      (await stored(p)).find(x => x.id === 'brotin')?.design?.name === 'Brotin endurnefnd', JSON.stringify(await stored(p)));
+    await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
+    check('…one undo puts the old name back', JSON.stringify(await design(p)) === JSON.stringify(BAD));
     await click(p, R, 'header .publish'); await sleep(300); await p.evaluate(settle);
     check('…an invalid design is still not published', !(await edCfg(p)).designs?.brotin && /^Not published/.test((await toastOf(p)) ?? ''), await toastOf(p));
     check('…no page error', p.errors.length === 0, JSON.stringify(p.errors));

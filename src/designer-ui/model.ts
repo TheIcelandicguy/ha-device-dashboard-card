@@ -112,11 +112,11 @@ export function designErrorLine(errors: ReadonlyArray<{ message: string }>, part
 /** What an edit of a design that was already invalid says when it is not
  *  taken: an error `after` has that `before` did not (compared by message, as
  *  many times as each occurs, since a removal moves every later path) is named
- *  by its own message; with `strict`, `after` must also have fewer errors. The
- *  model takes any edit that adds none (an edit made of steps, such as Remove's
- *  placeholder, must be able to finish); the shell asks for fewer. */
-export function invalidEditRefusal(before: ReadonlyArray<{ message: string }>, after: ReadonlyArray<{ message: string }>,
-  strict: boolean): string | undefined {
+ *  by its own message. An edit that adds none is taken, whether or not it
+ *  fixes one: a rename, a Tile setting and a part added beside the bad one
+ *  make nothing worse. The model and the shell both use it. */
+export function invalidEditRefusal(before: ReadonlyArray<{ message: string }>,
+  after: ReadonlyArray<{ message: string }>): string | undefined {
   const left = new Map<string, number>();
   for (const e of before) left.set(e.message, (left.get(e.message) ?? 0) + 1);
   for (const e of after) {
@@ -124,7 +124,6 @@ export function invalidEditRefusal(before: ReadonlyArray<{ message: string }>, a
     if (n === 0) return UI_REASONS[e.message] ?? e.message;
     left.set(e.message, n - 1);
   }
-  if (strict && after.length >= before.length) return 'This design has errors. Remove or fix the parts they are in first.';
   return undefined;
 }
 
@@ -134,7 +133,7 @@ export function finish(design: TileDesign, path?: string, before?: TileDesign): 
   const v = validateDesign(design);
   if ('errors' in v) {
     const b = before === undefined ? undefined : validateDesign(before);
-    const why = b && 'errors' in b ? invalidEditRefusal(b.errors, v.errors, false) : undefined;
+    const why = b && 'errors' in b ? invalidEditRefusal(b.errors, v.errors) : undefined;
     if (b && 'errors' in b && why === undefined) return path === undefined ? { ok: true, design } : { ok: true, design, path };
     const m = why ?? v.errors[0]?.message;
     return { ok: false, reason: m === undefined ? 'The design is not valid.' : UI_REASONS[m] ?? m };

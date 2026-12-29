@@ -782,8 +782,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   by the expander's paths, each ending in `validateDesign` — a failing edit is
   `{ ok: false, reason }`, design unchanged; on a design already invalid an
   edit adding no error is taken (`finish(design, path, before)`), and the shell
-  takes only one leaving fewer (`invalidEditRefusal`), so bad parts can be
-  removed one at a time; `designErrorLine(errors, part?)` counts them and names
+  uses the same rule (`invalidEditRefusal`), so bad parts can be removed one at
+  a time and a rename or a Tile setting is taken too; `designErrorLine(errors, part?)` counts them and names
   the first in UI words or by its part, never "undo"; `UI_REASONS` rewords a validator
   message that names the format — the block-in-block one, and "nested deeper
   than 12 levels" as "That is too many levels of rows and columns inside each
@@ -1604,9 +1604,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   design last published under `publishedAs`, set by Publish and Update (before
   the save, put back on a failure), by a copy made from the dashboard
   (`privateFromPublished`, `openChoice`) and carried by `forcedCloseCopy`.
-  `publishedOwnership` reads it: `mine` (the dashboard's design is the
-  remembered one or the one about to be written), `foreign` (another), `unknown`
-  (no signature). Update published copy and Unpublish over a `foreign` or
+  `publishedBefore` holds what it published there before that (`earlierSigs`:
+  the newest `MAX_PUBLISHED_BEFORE`, 8, each once; a publish under another id
+  starts with none): the dashboard can still hold one of those after an Update
+  made in an edit dialog that was then cancelled, or made from another card
+  that has the design too.
+  `publishedOwnership` reads them: `mine` (the dashboard's design is the
+  remembered one, an earlier one or the one about to be written), `foreign`
+  (another), `unknown` (no signature). Update published copy and Unpublish over a `foreign` or
   `unknown` design first ask (`foreignDesignText`): Replace it, Publish as a new
   design (`publishTarget` with no `publishedAs`, beside it; not for Unpublish,
   whose button reads Unpublish it) or Cancel (nothing written, focus back where
