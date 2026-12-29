@@ -701,6 +701,7 @@ area_styles:
 | `tile_layout` | block[] | Block order/visibility for adaptive tiles in this room |
 | `tile_size` | `sm` \| `md` \| `lg` | Tile size for this room |
 | `bgColor` | string | Room block background |
+| `bgOpacity` | number | Room block background opacity, 0–100 (default 100) — of `bgColor`, or of the room theme's card background when that is unset, so the room can sit translucently over the card's backdrop |
 | `bg_image` | string | Room backdrop photo (URL, `/local/…` or data URL) |
 | `bg_image_size` | `cover` \| `contain` \| `stretch` | How it fits |
 | `bg_image_mode` | `sharp` \| `ambient` | `ambient` blurs and darkens it so tiles stay readable |
@@ -743,6 +744,7 @@ sit in a **Room chrome — this room only** block beneath them.
 | `energy_period`, `energy_entity` | Energy window / stand-in meter for this device |
 | `extra_sensors` | Sensor entities from other devices shown on this tile as its own — see below |
 | `input_actions` | What tapping an input channel runs — see below |
+| `confirm_off` | `true` asks before switching this device off (never before switching it on) — for a freezer, a server, the router. Device-only. Covers every tile style, the relay rows and the detail sheet, not a native control drawn by `delegate_controls` |
 
 #### `extra_sensors` — borrow a reading from another device
 

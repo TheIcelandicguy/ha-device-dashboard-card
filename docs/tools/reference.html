@@ -284,6 +284,8 @@ const YAMLONLY = [
   ['style_presets','Record<TileStyle, StylePreset>','none','Per-tile-style presets (variant / sensors / tile_layout / elements) applied to every tile rendered in that style. Sits below device/area overrides in the cascade.','global'],
   ['style.button_shape / button_variant / button_size','ButtonShape / ButtonVariant / ButtonSize','pill / fill / md','Global ON/OFF button styling. Only the per-room equivalents (area_styles[name].button*) have editor controls.','global'],
   ['views[i].sort_by','SortBy','inherit','Per-view device sort order. The editor exposes sort_by globally only.','view'],
+  ['views[i].extra_card_style','\'ha\' | \'match\'','inherit','How this view\'s embedded cards are painted. Card chrome, view → card; the editor sets it card-wide only.','view'],
+  ['views[i].area_card_placement','\'above\' | \'grid\'','inherit','Where this view\'s room cards sit. Card chrome, view → card; the editor sets it card-wide only.','view'],
   ['area_styles[name].bgColor','string','inherit','Room block background colour. Sits under the room backdrop photo, and overrides what a room theme paints there.','area'],
   ['area_styles[name].borderColor','string','inherit','Room block border colour (Room chrome, Advanced).','area'],
   ['area_styles[name].borderStyle','\'solid\' | \'dashed\' | \'dotted\'','solid','Room block border style.','area'],
@@ -323,6 +325,8 @@ const TABS = [
     ]},
     {name:'Extra cards', rows:[
       ['Placement','Where the embedded Lovelace cards go — top, bottom, or inside one room','header_cards / footer_cards / area_cards[room]','global','none',0],
+      ['Look','How embedded cards are painted: Home Assistant theme, or Match this card (its background, border, radius, text and accent). Header, footer and room cards alike.','extra_card_style','global','\'ha\'',0],
+      ['Where in the room','Where a room\'s area_cards sit: Above the tiles, or Among the tiles (each card takes a tile\'s place). Every room; shown when placement = Room.','area_card_placement','global','\'above\'',0],
       ['Room','Which room receives the card (placement = Room)','area_cards key','local','first room',0],
       ['Edit / ✕','Edit or remove an already-added card','header_cards[i] / footer_cards[i] / area_cards[room][i]','global','—',0],
       ['+ Add card','Start a new card — copy one from another dashboard, pick a type, or paste YAML','appends to the active list','global','—',0],
@@ -360,6 +364,7 @@ const TABS = [
       ['Style elements','Show / hide the parts of the chosen tile style (toggle, graph, secondary readings…). Options come from STYLE_ELEMENTS per style.','device_styles[id].elements','device','per STYLE_ELEMENTS (visible unless def: false; header_chips is opt-in)',0],
       ['Entity animations','Per-entity ON/OFF icon + speed + size','device_styles[id].entity_animations[eid]','device','none / 1',1],
       ['Hidden entities','Remove entities from the detail sheet list','hidden_entities','global','not hidden',1],
+      ['Ask before turning off','Confirm before switching this device off; turning on is never confirmed. Device-only. Not a native control drawn by delegate_controls.','device_styles[id].confirm_off','device','off',0],
       ['Clear device style','Delete the entire device-style block','device_styles[id] → del','device','—',0],
     ]},
     {name:'Per-type panel (All <type>s)', rows:[
@@ -414,6 +419,7 @@ const TABS = [
     {name:'Header', rows:[
       ['Card title','Header title text','title','global','none',0],
       ['Header icon / emoji','Icon before the title','style.header_icon','global','\'⚡\'',0],
+      ['Show the header','The card header as a whole; off removes the bar','show_header','global','shown',0],
       ['Show title','Show / hide the title','header_show_title','global','shown',0],
       ['Show stats','Show / hide the online·power stats row','header_show_stats','global','shown',0],
       ['Header chips (+ ↺)','Which stat chips appear','header_chips','global','online·offline·power·alerts',0],
@@ -439,6 +445,7 @@ const TABS = [
       ['Needs attention','Summary above the rooms: offline devices, firing alerts, flat batteries, pending updates. Renders only when something qualifies.','show_attention','global','on',0],
       ['Flag a battery at or below','Battery percentage that counts as needing attention','attention_battery','global','20',0],
       ['Count beta firmware','Treat a beta firmware offer as an available update. Off by default: Shelly devices offer a beta almost permanently, which drowns the real releases.','include_beta_updates','global','off',0],
+      ['Count these integrations','Integrations whose Needs attention rows are not counted; a muted one stays listed with its count. Offered with two or more integrations producing rows.','attention_muted_integrations','global','none muted',0],
       ['Firmware spread','Group the fleet by firmware version inside that summary; hidden when everything runs one version','show_firmware_summary','global','on',0],
     ]},
     {name:'What counts as a light', rows:[
@@ -446,6 +453,7 @@ const TABS = [
       ['Extra entities to count','Individual entity ids counted as lights, for anything a label does not cover','light_entities','global','none',0],
     ]},
     {name:'Tiles', rows:[
+      ['Room header chips (+ ↺)','Card-wide default for each room header\'s summary chips; area_styles[name].header_chips overrides it','area_header_chips','global','power·energy·voltage·current·temperature',0],
       ['Smart tile styles','Auto-pick a layout per device type where none is set','smart_tile_styles','global','off',0],
       ['Native controls','Render HA\'s own tiles for media players, fans, vacuums, locks and other domains this card doesn\'t draw itself. Off by default — each embeds a native element, so it costs render time on big media fleets.','delegate_controls','global','off',0],
       ['Columns','Grid column count (1–6)','columns','global','3',0],
@@ -463,7 +471,7 @@ const TABS = [
       ['Card corner radius','Card corner radius','style.card_radius','global','12px',1],
       ['Card transparency','Card transparency (inverse of opacity)','card_opacity','global','100%',1],
       ['Tiles transparency','Global tile transparency','tile_opacity','global','100%',1],
-      ['Card background image + fit','Upload/URL image + fit','card_bg_image / _size','global','none / cover',1],
+      ['Card background image + fit','Upload/URL image + fit','card_bg_image / card_bg_image_size','global','none / cover',1],
     ]},
     {name:'Colours', rows:[
       ['Accent / brand','Accent colour','style.accent_color','global','#c98a63',1],

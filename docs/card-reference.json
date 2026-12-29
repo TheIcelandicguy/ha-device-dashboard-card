@@ -250,6 +250,8 @@
     ],
     "view": [
       { "key": "views[i].sort_by", "type": "SortBy", "default": "inherit", "fn": "Per-view device sort order. The editor exposes sort_by globally only." },
+      { "key": "views[i].extra_card_style", "type": "'ha' | 'match'", "default": "inherit", "fn": "How this view's embedded cards are painted. Card chrome, view → card; the editor sets it card-wide only." },
+      { "key": "views[i].area_card_placement", "type": "'above' | 'grid'", "default": "inherit", "fn": "Where this view's room cards sit. Card chrome, view → card; the editor sets it card-wide only." },
       { "key": "views[i].show_special", "type": "boolean", "default": "false", "fn": "Show the Special tiles section (special_tiles) in this view, read as show_favourites is." }
     ],
     "area": [
@@ -296,6 +298,8 @@
         ]},
         { "name": "Extra cards", "controls": [
           { "control": "Placement", "fn": "Where the embedded Lovelace cards go — top, bottom, or inside one room", "key": "header_cards / footer_cards / area_cards[room]", "scope": "global", "default": "none", "advanced": false },
+          { "control": "Look", "fn": "How embedded cards are painted: Home Assistant theme (as on a normal dashboard) or Match this card (its background, border, radius, text and accent). Applies to header, footer and room cards alike.", "key": "extra_card_style", "scope": "global", "default": "'ha' (Home Assistant theme)", "advanced": false },
+          { "control": "Where in the room", "fn": "Where a room's area_cards sit: Above the tiles (a full-width strip) or Among the tiles (each card takes a tile's place; its grid_options.columns counts tiles). Applies to every room; shown when placement = Room.", "key": "area_card_placement", "scope": "global", "default": "'above'", "advanced": false },
           { "control": "Room", "fn": "Which room receives the card (placement = Room)", "key": "area_cards key", "scope": "local", "default": "first room", "advanced": false },
           { "control": "Edit / ✕", "fn": "Edit or remove an already-added card", "key": "header_cards[i] / footer_cards[i] / area_cards[room][i]", "scope": "global", "default": "—", "advanced": false },
           { "control": "+ Add card", "fn": "Start a new card — copy one from another dashboard, pick a type, or paste YAML", "key": "appends to the active list", "scope": "global", "default": "—", "advanced": false },
@@ -334,6 +338,7 @@
           { "control": "Style elements", "fn": "Show / hide the parts of the chosen tile style (toggle, graph, secondary readings…). Options come from STYLE_ELEMENTS per style.", "key": "device_styles[id].elements", "scope": "device", "default": "per STYLE_ELEMENTS (visible unless def: false; header_chips is opt-in)", "advanced": false },
           { "control": "Entity animations", "fn": "Per-entity ON/OFF icon + speed + size", "key": "device_styles[id].entity_animations[eid]", "scope": "device", "default": "none / 1", "advanced": true },
           { "control": "Hidden entities", "fn": "Remove entities from the detail sheet list", "key": "hidden_entities", "scope": "global", "default": "not hidden", "advanced": true },
+          { "control": "Ask before turning off", "fn": "Confirm before switching this device off (turning on is never confirmed) — for a freezer, a server, the router. Device-only, no ladder. Covers every tile style, the relay rows and the detail sheet, not a native control drawn by delegate_controls.", "key": "device_styles[id].confirm_off", "scope": "device", "default": "off", "advanced": false },
           { "control": "Clear device style", "fn": "Delete the entire device-style block", "key": "device_styles[id] → del", "scope": "device", "default": "—", "advanced": false }
         ]},
         { "name": "Per-type panel (All <type>s)", "controls": [
@@ -391,6 +396,7 @@
         { "name": "Header", "controls": [
           { "control": "Card title", "fn": "Header title text", "key": "title", "scope": "global", "default": "none", "advanced": false },
           { "control": "Header icon / emoji", "fn": "Icon before the title", "key": "style.header_icon", "scope": "global", "default": "'⚡'", "advanced": false },
+          { "control": "Show the header", "fn": "The card header as a whole; off removes the bar (turning off title and stats alone leaves an empty strip)", "key": "show_header", "scope": "global", "default": "shown", "advanced": false },
           { "control": "Show title", "fn": "Show / hide the title", "key": "header_show_title", "scope": "global", "default": "shown", "advanced": false },
           { "control": "Show stats", "fn": "Show / hide the online·power stats row", "key": "header_show_stats", "scope": "global", "default": "shown", "advanced": false },
           { "control": "Header chips (+ ↺)", "fn": "Which stat chips appear", "key": "header_chips", "scope": "global", "default": "online·offline·power·alerts", "advanced": false },
@@ -415,6 +421,7 @@
           { "control": "Needs attention", "fn": "Summary above the rooms: offline devices, firing alerts, flat batteries, pending updates. Renders only when something qualifies.", "key": "show_attention", "scope": "global", "default": "on", "advanced": false },
           { "control": "Flag a battery at or below", "fn": "Battery percentage that counts as needing attention", "key": "attention_battery", "scope": "global", "default": "20", "advanced": false },
           { "control": "Count beta firmware", "fn": "Treat a beta firmware offer as an available update. Off by default: Shelly devices offer a beta almost permanently, which drowns the real releases in the attention list, the updates chip and the tile badge.", "key": "include_beta_updates", "scope": "global", "default": "off", "advanced": false },
+          { "control": "Count these integrations", "fn": "Integrations whose Needs attention rows are not counted. A muted one stays listed at the foot with its count. Offered when two or more integrations produce rows.", "key": "attention_muted_integrations", "scope": "global", "default": "none muted", "advanced": false },
           { "control": "Firmware spread", "fn": "Group the fleet by firmware version inside that summary; hidden when everything runs one version", "key": "show_firmware_summary", "scope": "global", "default": "on", "advanced": false }
         ]},
         { "name": "What counts as a light", "controls": [
@@ -423,6 +430,7 @@
         ]},
         { "name": "Tiles", "controls": [
           { "control": "Collapse / expand all rooms", "fn": "A button in a small toolbar directly above the first room that shuts every room section at once, or reopens them. Only rendered when rooms are grouped and at least one room is shown", "key": "show_collapse_all", "scope": "global", "default": "shown", "advanced": false },
+          { "control": "Room header chips (+ ↺)", "fn": "Card-wide default for which summary chips each room header shows; a room's area_styles[name].header_chips overrides it. Only chips a discovered sensor can fill are offered.", "key": "area_header_chips", "scope": "global", "default": "power·energy·voltage·current·temperature", "advanced": false },
           { "control": "Smart tile styles", "fn": "Auto-pick a layout per device type where none is set", "key": "smart_tile_styles", "scope": "global", "default": "off", "advanced": false },
           { "control": "Native controls", "fn": "Render HA's own tiles for media players, fans, vacuums, locks and other domains this card doesn't draw itself. Off by default — each embeds a native element, so it costs render time on big media fleets.", "key": "delegate_controls", "scope": "global", "default": "off", "advanced": false },
           { "control": "Hold to dim", "fn": "Press and hold a dimmable tile, then drag up or down to set brightness — turns the light on if it's off. Replaces the small upright brightness slider on narrow tiles — one or the other, never both", "key": "dimmer_hold", "scope": "global", "default": "off", "advanced": false },
@@ -441,7 +449,7 @@
           { "control": "Card corner radius", "fn": "Card corner radius", "key": "style.card_radius", "scope": "global", "default": "12px", "advanced": true },
           { "control": "Card transparency", "fn": "Card transparency (inverse of opacity)", "key": "card_opacity", "scope": "global", "default": "100%", "advanced": true },
           { "control": "Tiles transparency", "fn": "Global tile transparency", "key": "tile_opacity", "scope": "global", "default": "100%", "advanced": true },
-          { "control": "Card background image + fit", "fn": "Upload/URL image + fit", "key": "card_bg_image / _size", "scope": "global", "default": "none / cover", "advanced": true }
+          { "control": "Card background image + fit", "fn": "Upload/URL image + fit", "key": "card_bg_image / card_bg_image_size", "scope": "global", "default": "none / cover", "advanced": true }
         ]},
         { "name": "Colours", "controls": [
           { "control": "Accent / brand", "fn": "Accent colour", "key": "style.accent_color", "scope": "global", "default": "#c98a63", "advanced": true },
