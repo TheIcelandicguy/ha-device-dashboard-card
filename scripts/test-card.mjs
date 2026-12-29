@@ -4059,8 +4059,16 @@ try {
           [['accent', 'background', 'min_height', 'padding', 'radius', 'span'], { style: {
             '--sc-tile-bg': '#1b2a3a', '--sc-accent': '#e0a030', '--sc-graph-line': '#e0a030', '--sc-accent-glow': '#e0a03059',
             '--tile-radius': '18px', padding: '16px', 'min-height': '120px' }, span: 2 }]);
+        // README's `tile` example is pasted too: it must be a whole design, not a fragment.
+        {
+          const md = readFileSync('README.md', 'utf8');
+          const block = md.match(/### The tile: `tile`[\s\S]*?```yaml\n([\s\S]*?)```/)?.[1];
+          const readmeWide = block ? yml.load(block)?.designs?.wide_relay : undefined;
+          const v = dv.validateDesign(readmeWide);
+          eq('README\'s tile example (wide_relay) validates', [v.ok, v.ok ? undefined : v.errors], [true, undefined]);
+        }
         // One design covers any channel count: the power rows repeat per channel.
-        const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
+        const raw2 =yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
         const rows = x => x.root?.children?.filter(k => k.type === 'column').length;
         eq('the power-monitor example draws one row per channel (1PM: 1, 2PM: 2)',
           [rows(ex(raw2, pm, pmS()).x), rows(ex(raw2, p2, p2S).x)], [1, 2]);

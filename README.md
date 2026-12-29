@@ -1355,7 +1355,12 @@ designs:
       padding: 16             # inner padding, 0–32 (px)
       min_height: 120         # minimum height, 0–400 (px)
       span: 2                 # grid cells wide, 1–4
-    root: …
+    root:                     # what the tile shows: see the nodes above
+      type: row
+      style: { gap: 12, align: center }
+      children:
+        - { type: text, source: name, style: { grow: 1 } }
+        - { type: toggle, role: state }
 ```
 
 `background` and `accent` take the same colours as Style above. A 6-digit hex
