@@ -108,9 +108,11 @@ version, please say which version in the issue.
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card` — category **Dashboard**
 3. Install **HA Device Dashboard**, then hard-refresh the browser
 
-The Marketplace registers the resource for you. If you need it by hand, it is:
+The Marketplace adds the resource itself. If you ever need to add it by hand,
+it is:
 
-- URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
+- URL `/hacsfiles/ha-device-dashboard-card/ha-device-dashboard.js` (the folder is
+  named after the repository)
 - Type **JavaScript Module**
 
 JavaScript Module is the type to use. A resource added as a plain JavaScript
@@ -119,10 +121,13 @@ file (`type: js`) loads the card too, the tile designer included.
 ### Manual
 
 1. Download `dist/ha-device-dashboard.js` and `dist/ha-device-dashboard-designer.js`
-2. Copy both to `/config/www/community/ha-device-dashboard/`. The second is the
-   tile designer, which the editor loads from the card's folder when you press
-   **Design tiles**; only the first is a resource
-3. **Settings → Dashboards → Resources → Add**, using the URL and type above
+2. Copy **both** into one folder under `/config/www/`, e.g.
+   `/config/www/ha-device-dashboard/`. The second is the tile designer, which the
+   editor loads from the card's own folder when you press **Design tiles**, so
+   the two must sit side by side; only the first is a resource
+3. **Settings → Dashboards → Resources → Add**: URL `/local/` followed by the
+   folder you copied to, e.g. `/local/ha-device-dashboard/ha-device-dashboard.js`,
+   type **JavaScript Module**
 4. Hard-refresh
 
 The bundle prints a build tag to the browser console on load — use it to confirm

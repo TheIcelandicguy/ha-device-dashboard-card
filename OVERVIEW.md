@@ -135,7 +135,7 @@ Shelly BLU sensors); in universal mode any integration will do.
 
 1. The Marketplace → three-dot menu → **Custom repositories**.
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card`, category
-   **Lovelace**.
+   **Dashboard**.
 3. Install **HA Device Dashboard** and reload the browser.
 
 ### Manual

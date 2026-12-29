@@ -229,6 +229,23 @@ const readme = read('README.md');
   if (undocumented.length) note('README.md', `config keys never mentioned: ${undocumented.join(', ')}`);
 }
 
+// ── the Marketplace's resource URL ──
+// The Marketplace installs into a folder named after the repository and serves
+// it under /hacsfiles/. README once gave the maintainer's own /local/community/
+// deploy path here, which is a 404 on a Marketplace install.
+{
+  const sec = readme.match(/### The Marketplace\n([\s\S]*?)\n### /)?.[1] ?? '';
+  const repo = must('the repository added in README\'s Marketplace section',
+    sec.match(/github\.com\/[\w.-]+\/([\w.-]+)/)?.[1]);
+  const file = must('filename in hacs.json', JSON.parse(read('hacs.json')).filename);
+  if (repo && file && !sec.includes(`/hacsfiles/${repo}/${file}`)) {
+    note('README.md', `the Marketplace section must give the resource as /hacsfiles/${repo}/${file}`);
+  }
+  if (/\/local\/community\//.test(sec)) {
+    note('README.md', 'the Marketplace section gives a /local/community/ URL — that is not where the Marketplace installs');
+  }
+}
+
 // ── the generated guide must match its source ──
 const help = read('src/help.ts');
 const guide = read('docs/GUIDE.md');
