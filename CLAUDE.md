@@ -68,10 +68,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   BUILD_TAG, and that every image `docs/editor-changes.md` cites exists and every
   file in `docs/images/editor/` is cited; that README's Marketplace section gives
   the resource as `/hacsfiles/<repo>/<hacs.json filename>` and no
-  `/local/community/` URL; and that the public docs, the skill and `src/` hold no
-  Shelly id with a 12-hex MAC off its short invented list — `aabbccddeeff`,
-  `112233445566`, `abcdef123456`, `a1b2c3d4e5f6` or one pair repeated — and no
-  real host name). It also guards the card bundle's
+  `/local/community/` URL; and that the public docs (`.md`, and `docs/`'s `.html` / `.json`), the skill,
+  `src/` and `scripts/` (not the fixtures) hold no device id or MAC — twelve hex
+  characters alone, in a Shelly id, or as six pairs — off the invented list
+  (`INVENTED_HEX`, the harvester's `aabbcc0000NN`, or one pair repeated), and no
+  real host name, which the check knows only by its hash). It also guards the card bundle's
   format: no `import.meta`, a strict-mode IIFE (`!function(){"use strict";` …
   `}();`), parses as a module (`rollup/parseAst`) and compiles as a classic
   script (`vm.Script`), and run twice in a fresh `vm` context over inert stubs

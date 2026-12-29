@@ -4068,7 +4068,7 @@ try {
           eq('README\'s tile example (wide_relay) validates', [v.ok, v.ok ? undefined : v.errors], [true, undefined]);
         }
         // One design covers any channel count: the power rows repeat per channel.
-        const raw2 =yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
+        const raw2 = yml.load(readFileSync(join('docs', 'examples', 'design-power-monitor.yaml'), 'utf8')).designs.power_rows;
         const rows = x => x.root?.children?.filter(k => k.type === 'column').length;
         eq('the power-monitor example draws one row per channel (1PM: 1, 2PM: 2)',
           [rows(ex(raw2, pm, pmS()).x), rows(ex(raw2, p2, p2S).x)], [1, 2]);

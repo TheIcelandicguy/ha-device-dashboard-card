@@ -16,19 +16,22 @@ difference.
 `check:designer`'s test page (fake `hass`, the editor in its 460 px column),
 with the Design tab and then the Graphs & Sensors tab drawn and every section
 opened, cropped to the *Specific entities* field. Taken by a one-off script over
-that page, not a committed flag; the befores are the same over the bundle before
-the change (`--card`). Inside Home Assistant, once its entity picker has loaded,
-the field is that picker and shows no example; this text is what the plain field
-shows until then.
+that page, not a committed flag. Inside Home Assistant, once its entity picker
+has loaded, the field is that picker and shows no example; this text is what the
+plain field shows until then.
 
-| Before | After |
+There is no before picture, on purpose: the old example was a real computer's
+sensor id, and a picture of it would publish the name this change takes out.
+Nothing else in the field moved: the same grey text in the same place, with
+another id in it.
+
+| Under the sensor chips | Under the graph sensors |
 |---|---|
-| ![Before: Specific entities under the sensor chips, example sensor id of a real computer](images/editor/unreleased-entity-placeholder-sensors-before.png) | ![After: the same field, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-sensors-after.png) |
-| ![Before: Specific entities under the graph sensors, the same example](images/editor/unreleased-entity-placeholder-graphs-before.png) | ![After: the same field, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-graphs-after.png) |
+| ![Specific entities under the sensor chips, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-sensors-after.png) | ![Specific entities under the graph sensors, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-graphs-after.png) |
 
-**What to look at:** the grey example in the empty field only. It named a real
-computer's sensor; it now names an invented one, Borðtölva, of the same kind (a
-CPU load reading with no device class).
+**What to look at:** the grey example in the empty field only. It now names an
+invented computer, Borðtölva, with a reading of the same kind as before (a CPU
+load with no device class).
 
 ---
 

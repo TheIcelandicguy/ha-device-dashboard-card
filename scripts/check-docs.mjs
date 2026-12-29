@@ -6,6 +6,7 @@
  * Run with `npm run check:docs`.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { parseAst } from 'rollup/parseAst';
 
@@ -415,27 +416,40 @@ for (const file of ['README.md', 'OVERVIEW.md']) {
 
 // ── no real hardware ids or host names in public text ──
 // The repo is public, and an example is easiest to write by pasting from a live
-// instance. A Shelly entity id carries the device's MAC (`shellyplusi4_<12 hex>`),
-// so a pasted one publishes a real device; a pasted sensor id can carry a
-// computer's host name. Examples use invented values: one hex pair repeated, or
-// one of the few spelled out below.
+// instance. A device id or a MAC pasted that way publishes a real device, and a
+// pasted sensor id can carry a computer's host name. Examples use invented
+// values: the ones below, the harvester's `aabbcc0000NN`, or one hex pair
+// repeated. A host name is known here only by its hash, so this file does not
+// spell out what it keeps out.
 {
-  const INVENTED_HEX = ['aabbccddeeff', '112233445566', 'abcdef123456', 'a1b2c3d4e5f6'];
-  const invented = (hex) => INVENTED_HEX.includes(hex) || /^([0-9a-f]{2})\1{5}$/.test(hex);
-  const mdUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? mdUnder(`${dir}/${e.name}`) : e.name.endsWith('.md') ? [`${dir}/${e.name}`] : []);
+  const INVENTED_HEX = ['aabbccddeeff', '112233445566', 'abcdef123456', 'a1b2c3d4e5f6', 'abc123def456', 'c0ffee123456', 'c0ffee654321', 'ffffff000000'];
+  const invented = (hex) => INVENTED_HEX.includes(hex) || /^aabbcc0000[0-9a-f]{2}$/.test(hex) || /^([0-9a-f]{2})\1{5}$/.test(hex);
+  const HOST_HASHES = ['815fd5085c89a3843d1b5d1a963530ced2d683f8fd0527cb6d8e656c7116ae94'];
+  const under = (dir, exts) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? under(`${dir}/${e.name}`, exts) : exts.some((x) => e.name.endsWith(x)) ? [`${dir}/${e.name}`] : []);
   const files = [
     'README.md', 'CHANGELOG.md', 'OVERVIEW.md', 'CLAUDE.md', 'CONTRIBUTING.md',
-    '.claude/skills/ha-device-dashboard-dev/SKILL.md', ...mdUnder('docs'),
-    ...readdirSync('src', { recursive: true }).map((f) => `src/${String(f).replace(/\\/g, '/')}`)
-      .filter((f) => f.endsWith('.ts') && f !== 'src/fonts.ts'),
+    '.claude/skills/ha-device-dashboard-dev/SKILL.md',
+    ...under('docs', ['.md', '.html', '.json', '.yaml', '.yml']),
+    ...under('src', ['.ts']).filter((f) => f !== 'src/fonts.ts'),
+    ...under('scripts', ['.mjs', '.py']).filter((f) => !f.startsWith('scripts/fixtures/')),
   ];
   for (const f of files) {
-    const text = read(f);
-    const real = [...text.matchAll(/shelly[a-z0-9]*[_-]([0-9a-f]{12})(?![0-9a-z])/gi)]
-      .map((m) => m[1].toLowerCase()).filter((hex) => !invented(hex));
-    if (real.length) note(f, `${real.length} Shelly id(s) with a 12-hex MAC that is not an invented one — use e.g. aabbccddeeff`);
-    if (/davidpc/i.test(text)) note(f, 'names a real computer — use an invented one, e.g. sensor.bordtolva_cpu_load');
+    const text = read(f).toLowerCase();
+    // Twelve hex characters standing alone, with a letter and a digit among
+    // them: a MAC as an id carries it. Not the tail of a UUID or of a longer hash.
+    const ids = [...text.matchAll(/(?<![0-9a-z])(?<![0-9a-f]{4}-)[0-9a-f]{12}(?![0-9a-z])/g)].map((m) => m[0])
+      .filter((hex) => /[a-f]/.test(hex) && /[0-9]/.test(hex) && !invented(hex));
+    // The same written as a Shelly id (`shellyplusi4_<mac>`), all letters or all digits included.
+    const shelly = [...text.matchAll(/shelly[a-z0-9_-]*?[_-]([0-9a-f]{12})(?![0-9a-z])/g)].map((m) => m[1]).filter((hex) => !invented(hex));
+    const macs = [...text.matchAll(/(?<![0-9a-f:])(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}(?![0-9a-f:-])/g)].map((m) => m[0].replace(/[:-]/g, ''))
+      .filter((hex) => !invented(hex));
+    const real = [...new Set([...ids, ...shelly, ...macs])];
+    if (real.length) note(f, `${real.length} device id(s) or MAC(s) that are not invented ones — use e.g. aabbccddeeff`);
+    const words = new Set(text.match(/[a-z0-9]{4,}/g) ?? []);
+    if ([...words].some((w) => HOST_HASHES.includes(createHash('sha256').update(w).digest('hex')))) {
+      note(f, 'names a real computer — use an invented one, e.g. sensor.bordtolva_cpu_load');
+    }
   }
 }
 
