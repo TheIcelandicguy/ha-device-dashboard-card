@@ -61,7 +61,7 @@ if (Test-Path $dest) {
     # Read the tag out of the console banner the bundle prints, so this keeps
     # working when BUILD_TAG changes prefix — it used to look for a literal
     # "mobile-editor-*" and silently reported nothing for every tag since. The
-    # banner names the tag by a minified variable (`%c ${Or} `, BUILD_TAG from
+    # banner names the tag by a minified variable (`%c ${Xx} `, whatever the build named it; BUILD_TAG from
     # src/build-tag.ts), so follow it to the string it is set to.
     $text = Get-Content -Raw -LiteralPath $dest
     $tag = "not found"

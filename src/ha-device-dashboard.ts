@@ -3423,14 +3423,14 @@ export class HADeviceDashboard extends LitElement {
     };
   }
 
-  /** Set after the first normal tile that threw, so a broken render logs once. */
-  private _tileFailureLogged = false;
+  /** The devices whose normal tile threw, so each broken tile logs once. */
+  private _tileFailureLogged = new Set<string>();
 
   /** `areaKey` is the `area_styles` block the tile is drawn under when that is
    *  not its own room — the Favourites strip. See `CascadeInput.areaKey`.
    *
    *  A throw while one tile is built (an entity with an attribute of a shape
-   *  nobody expected) draws that tile as its name and one line, logged once,
+   *  nobody expected) draws that tile as its name and one line, logged once a device,
    *  instead of blanking the whole card. Every part of a tile is built inside
    *  `_buildTile` — the block rows too, which `repeat` would otherwise build
    *  later, outside this `try` — so a tile that does not throw is the same
@@ -3439,11 +3439,14 @@ export class HADeviceDashboard extends LitElement {
     try {
       return this._buildTile(device, areaKey);
     } catch (err) {
-      if (!this._tileFailureLogged) {
-        this._tileFailureLogged = true;
+      if (!this._tileFailureLogged.has(device.device_id)) {
+        this._tileFailureLogged.add(device.device_id);
         console.warn(`[ha-device-dashboard] the tile of ${device.name} failed to draw`, err);
       }
-      return html`<div class="tile tile-${cascade.tileSizeFor(this._config, this._getActiveView() ?? undefined, this._areaStyleFor(device, areaKey))} tile--failed"><div class="tile-name">${device.name}</div><div style="font-size:.75em;color:var(--sc-text-muted);margin-top:4px">${t('error.tile_failed')}</div></div>`;
+      // The size is read from config too; if that is what threw, the default.
+      let size: string = 'md';
+      try { size = cascade.tileSizeFor(this._config, this._getActiveView() ?? undefined, this._areaStyleFor(device, areaKey)); } catch { /* keep the default */ }
+      return html`<div class="tile tile-${size} tile--failed"><div class="tile-name">${device.name}</div><div style="font-size:.75em;color:var(--sc-text-muted);margin-top:4px">${t('error.tile_failed')}</div></div>`;
     }
   }
 

@@ -724,7 +724,7 @@ Key elements:
   `devices` or `areas` object — a device renamed, moved or paired — renders at
   once, since such a change often comes with the same states.
 - A throw while one tile is built draws that tile as its name and "This device
-  could not be drawn." (logged once) rather than blanking the card.
+  could not be drawn." (logged once a device) rather than blanking the card.
 - Hand-written list filters (`areas`, a view's `filter` lists) read a single
   value as a list of one and a number as its text (`readList` in
   `view-filter.ts`), so `areas: [101]` matches the room "101".
@@ -1313,7 +1313,7 @@ cached shell strings and the early `applies_to` check — without them the same
 bench read +6–10% with no design and +20% with a card-wide design on a mixed fleet. An invalid design draws an error
 tile; a design that does not fit hands the tile to the next candidate, and with
 none left — or when drawing throws — the tile is the normal one (a throw is
-logged once).
+logged once a device).
 
 #### Free tiles (Special tiles)
 

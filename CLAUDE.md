@@ -2122,7 +2122,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - **A tile that throws draws its name, not a blank card.** `_renderTile` is a
   `try` around `_buildTile`: a throw while one tile is built (an attribute of a
   shape nobody expected — `effect_list` as one string) draws `tile--failed`, the
-  device name and `t('error.tile_failed')`, logged once. A `try` adds no markup,
+  device name and `t('error.tile_failed')`, logged once a device. A `try` adds no markup,
   so a tile that does not throw is the template it was. It catches only what is
   built inside the call: the block tile's rows are built there and handed to
   `repeat` as values, since `repeat` calls its template function later, while it

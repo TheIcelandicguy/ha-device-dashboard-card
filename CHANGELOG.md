@@ -670,7 +670,10 @@ More of what a design does:
   `domains`, `integrations`, `devices`, `exclude_devices`, `hidden_devices`) now
   reads a single value as a list of one and a number or a true / false as its
   text, so `areas: [101]` matches the room "101" and `areas: Stofa` the room
-  Stofa; an empty member or a nested list is left out. A card-wide `areas:` with
+  Stofa; a nested list is left out, and a bare empty word is no list at all.
+  The same holds for the discovery lists (`include_integrations`,
+  `exclude_integrations`, `include_domains`, `exclude_domains`) and in the
+  editor, which opens on such a card. A card-wide `areas:` with
   nothing after it shows every room, as no `areas` does.
 - **One tile that failed to draw left the whole card blank.** That tile now
   shows its device's name and "This device could not be drawn." (logged once in

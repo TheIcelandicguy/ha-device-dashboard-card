@@ -56,7 +56,8 @@ export const NO_AREA = '';
  * writes strings, so this changes nothing it wrote.
  */
 export function readList(value: unknown): string[] {
-  if (value == null) return [];
+  // A bare empty word is nothing written; inside a list, '' is the No Room key.
+  if (value == null || value === '') return [];
   const out: string[] = [];
   for (const v of Array.isArray(value) ? value : [value]) {
     if (typeof v === 'string') out.push(v);

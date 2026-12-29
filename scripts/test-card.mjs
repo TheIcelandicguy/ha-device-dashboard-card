@@ -478,6 +478,15 @@ try {
   const forced = h.getAllDevices(hass, { universal: true, scope: 'all', includeIntegrations: ['mobile_app'] });
   ok('include_integrations forces it back', !!byName(forced, 'Pixel'));
   const banned = h.getAllDevices(hass, { universal: true, scope: 'all', excludeIntegrations: ['hue'] });
+  {
+    // Hand-written YAML: a single word, a number, nothing.
+    const odd = (o) => { try { return h.getAllDevices(hass, { universal: true, scope: 'all', ...o }).length; } catch (e) { return String(e); } };
+    eq('discovery lists read a single word as a list of one, and a number or nothing without throwing',
+      [odd({ excludeIntegrations: 'hue' }), odd({ excludeIntegrations: [123] }), odd({ includeIntegrations: 7, excludeDomains: null, includeDomains: '' })],
+      [banned.length, odd({}), odd({})]);
+    eq('readList: a bare empty word is no list; inside a list it is the No Room key',
+      [vf.readList(''), vf.readList(['']), vf.readList('Stofa'), vf.readList([101, true, null, ['x'], {}])], [[], [''], ['Stofa'], ['101', 'true']]);
+  }
   ok('exclude_integrations drops an allowed one', !byName(banned, 'Hue lamp'));
 
   console.log('\ndomain filters');
