@@ -569,12 +569,12 @@ src/
                         (an id added before a none, never twice; a list of one
                         is a string; an emptied key, block or map is removed).
                         Never touches the private copy. Pure.
-  ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
+  ha-device-dashboard.ts  The main card LitElement (~5.0k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,
                         graph fetching, CSS-var/style building.
   editor.ts             The visual editor LitElement
-                        <ha-device-dashboard-editor> (~7.2k lines): accordion
+                        <ha-device-dashboard-editor> (~7.8k lines): accordion
                         tabs, live preview, YAML export.
   editor-layout.ts      Data-driven EDITOR_LAYOUT — tabs/sections spec that the
                         editor renders from (section-registry refactor).

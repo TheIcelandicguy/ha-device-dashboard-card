@@ -66,7 +66,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
   defaults, first-run rows, guide freshness, whether `dist` carries the current
   BUILD_TAG, and that every image `docs/editor-changes.md` cites exists and every
-  file in `docs/images/editor/` is cited). It also guards the card bundle's
+  file in `docs/images/editor/` is cited; that README's Marketplace section gives
+  the resource as `/hacsfiles/<repo>/<hacs.json filename>` and no
+  `/local/community/` URL; and that the public docs, the skill and `src/` hold no
+  Shelly id with a 12-hex MAC off its short invented list — `aabbccddeeff`,
+  `112233445566`, `abcdef123456`, `a1b2c3d4e5f6` or one pair repeated — and no
+  real host name). It also guards the card bundle's
   format: no `import.meta`, a strict-mode IIFE (`!function(){"use strict";` …
   `}();`), parses as a module (`rollup/parseAst`) and compiles as a classic
   script (`vm.Script`), and run twice in a fresh `vm` context over inert stubs
@@ -576,10 +581,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 
 ## Layout
 
-- `src/ha-device-dashboard.ts` (~4.2k lines) — main card: config, hass wiring, device
+- `src/ha-device-dashboard.ts` (~5.0k lines) — main card: config, hass wiring, device
   grouping, the discovery notice, needs-attention block, header, graph fetch,
   CSS-var building.
-- `src/editor.ts` (~7.2k lines) — GUI editor. Five tabs: Rooms & devices (which
+- `src/editor.ts` (~7.8k lines) — GUI editor. Five tabs: Rooms & devices (which
   holds the **Discovery** section: mode, scope, hide-integrations /
   hide-domains checklists), Views (one card per view: pills for profiles /
   domains / integrations / rooms, an exclude-devices list, a live "n/total"
@@ -1318,7 +1323,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   classic-script load declares no globals and shares no short minified name
   with another card; its `import(url)` stays a real dynamic import) and then the
   designer (`format: 'es'`, always `import()`ed;
-  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~179 KB,
+  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~290 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(cardUrl())` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
