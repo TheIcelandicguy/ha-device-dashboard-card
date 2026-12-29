@@ -612,8 +612,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `splitMuted`, `firmwareByIntegration`.
 - `src/design-scope.ts` — the Design tab's scope model as pure functions: what
   each rung may set (`scopeCanSet` + `whyUnavailable`), key round-tripping for
-  persistence, and how devices are grouped for the picker. No DOM, no `hass`;
-  tested by `npm run test:card`.
+  persistence, and how devices are grouped for the picker; and Reset look's two
+  lists, `RESET_LOOK_KEEP` (content, kept) and `RESET_LOOK_CLEARS` (look) — a
+  test fails on a config key in neither, so a new key must be classed. No DOM,
+  no `hass`; tested by `npm run test:card`.
 - `src/channels.ts` — a device's channels in one fixed order, pure: `outputChannels`
   (light / switch / cover / valve / climate; cheap, the render path), `deviceChannels`
   (adds each channel's power and energy sensor and gives input-only hardware its

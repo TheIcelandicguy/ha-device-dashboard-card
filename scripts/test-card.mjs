@@ -779,6 +779,17 @@ try {
     ds.keepDeviceContent(src);
     eq('the config passed in is not touched', src, { a: { color: '#fff', confirm_off: true } });
   }
+  {
+    // Every config key is either kept by Reset look or named as look it clears,
+    // so a new key has to be put in one list or the other.
+    const keep = ds.RESET_LOOK_KEEP ?? [], clears = ds.RESET_LOOK_CLEARS ?? [];
+    const unclassed = h.CONFIG_KEYS.filter(k => !keep.includes(k) && !clears.includes(k));
+    eq('Reset look: every config key is kept or cleared on purpose', unclassed, []);
+    eq('…and none is both', keep.filter(k => clears.includes(k)), []);
+    eq('…and neither list names a key the card does not have', [...keep, ...clears].filter(k => !h.CONFIG_KEYS.includes(k)), []);
+    ok('…free tiles and their title are kept, and the firmware spread with Needs attention',
+      ['special_tiles', 'special_tiles_title', 'show_firmware_summary'].every(k => keep.includes(k)));
+  }
   // A themed card must not report a permanent "change" just for having a theme.
   eq('palette keys equal to the theme are not changes',
     ds.collectOverrides({ theme: 'warm_dusk', style: { accent_color: '#c98a63' } }, pal).length, 0);

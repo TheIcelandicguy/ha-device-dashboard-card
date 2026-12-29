@@ -67,7 +67,8 @@ device; the same id may be listed twice. A free design named at a device, type,
 room, view or card `design` is skipped on every device tile, valid or not, so
 neither it nor its errors show there. The editor's Design picker leaves free
 designs out, and its Conflicts panel names a missing or non-free id in
-`special_tiles` and a rung that picks a free design. A card without
+`special_tiles` and a rung that picks a free design. The editor's Reset look
+keeps `special_tiles` and `special_tiles_title`. A card without
 `special_tiles` draws exactly as before.
 
 ### A free tile can be started in the tile designer
@@ -589,6 +590,11 @@ More of what a design does:
   card-wide design every view stops before with `none`, and a design called
   `none`, which can never be picked. The Design row shows a list set at a layer
   read-only; the picker writes one id.
+
+### Fixed
+
+- **Reset look turned the firmware spread back on.** `show_firmware_summary` is
+  kept now, with the rest of what Needs attention reports.
 
 ## v1.8.0 — 2026-12-19
 
