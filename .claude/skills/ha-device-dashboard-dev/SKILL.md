@@ -114,7 +114,7 @@ not a stale current-version claim.
 | `src/design-scope.ts` | The Design tab's scope model, pure |
 | `src/channels.ts` | A device's channels in one order, pure: `outputChannels` (render path), `deviceChannels` (designer), `primarySwitchId` (what a tap toggles) |
 | `src/states-ready.ts` | `statesReadyCount(hass)` — registry entities of discovered domains with a state, and how many with a `device_class`, as one number: the key of the card's device cache and the designer's fleet cache. Pure; both bundles import it |
-| `src/designer/` | Tile designs, pure but for `render.ts`: `roles.ts` (`resolveRoles`, `readRole`), `validate.ts` (`validateDesign`, 12 levels / 200 nodes), `compile.ts` (`compiledFor`, cached), `expand.ts` (`expandDesign`, `shouldFallBack`), `render.ts` (the Lit layer; `colorValue` checks a hex colour again before it reaches a style), `tile-look.ts` (`tileLook`: a design's `tile` block as the tile's inline style and its span, clamped to the room's columns). Imports nothing from the card, cascade, views or rooms |
+| `src/designer/` | Tile designs, pure but for `render.ts`: `roles.ts` (`resolveRoles`, `readRole`), `validate.ts` (`validateDesign`, 12 levels / 200 nodes, 50 `states`, 20 words in an `is`, `applies_to` one per type; a key on the wrong node type refused by name, "row has no entity"; `own_only: true` needs a part with an `entity`), `compile.ts` (`compiledFor`, cached), `expand.ts` (`expandDesign`, `shouldFallBack`), `render.ts` (the Lit layer; `colorValue` checks a hex colour again before it reaches a style), `tile-look.ts` (`tileLook`: a design's `tile` block as the tile's inline style and its span, clamped to the room's columns). Imports nothing from the card, cascade, views or rooms |
 | `src/sensor-keys.ts` / `sensor-pick.ts` | The mixed `sensors` list (device_class keys and entity ids, told apart by the dot); what a sensor tile leads with |
 | `src/update-policy.ts` | `computeUpdateReason()` — the 2 s coalescing window; new reactive state goes in `LOCAL_RENDER_KEYS` |
 | `src/font-options.ts` | The one font catalogue; `CDN_FONT_FAMILIES` derived from it |
@@ -364,7 +364,9 @@ rooms (`t('header.special')`: "Special tiles" / "Sérflísar", or
 (`tile--designed tile--free`, no tabindex or handlers, `data-d` `special:<index>`),
 drawn by `expandFree` with no device. A missing or non-free id draws nothing
 (Conflicts says so), an invalid free design its error tile there, an id may
-repeat. With views the section shows only where `show_special: true` (the Views tab's
+repeat. A bare `- <id>`, an entry with no `design` or a value that is not a list
+draws nothing and never throws; Conflicts says how to write it, and names a card
+with views where none shows Special tiles. With views the section shows only where `show_special: true` (the Views tab's
 "Show Special tiles section" switch, offered when the card has special tiles or
 the view sets the key), never in a
 glance view; a card with no devices or a view filtering all of them out still
@@ -395,7 +397,10 @@ as the same objects over a push; Settings' Reads on a free design lists the same
 device's readings or switches. House info: a free design's `value` / `badge` may
 carry `info:` (`INFO_KEYS` in validate.ts: `lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`) in place of
 `entity`, with `area` (device items, `INFO_AREA_KEYS`; `''` is no room), `show:
-list` + `max` 1–10 (items with names, `INFO_LIST_KEYS`) and `alert` (tone
+list` + `max` 1–10 (items with names, `INFO_LIST_KEYS`), `unit` only on a plain
+count shown as a number (`INFO_COUNT_KEYS`; the designer's Unit field only there,
+`infoTakesUnit`) and `alert` only on an item with a number (`INFO_NUMBER_KEYS`;
+tone
 `dz-info-warn` / `dz-info-clear`, the glance colours); refused on device designs
 and other parts. `expandFree` reads it through `ExpandOptions.info` (`—` without);
 the card passes `houseInfo` from `src/house-info.ts` (pure, composes

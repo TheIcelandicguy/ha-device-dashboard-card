@@ -173,6 +173,10 @@ const SAFETY_ONLY = args.includes('--safety-only');
 /** `--safety-shot <name{v}.png>`: the edit bar over another card's design (`-bar`), the prompt Update
  * published copy opens there (`-prompt`) and an invalid design with two errors (`-errors`), at 1280×800. */
 const SAFETY_SHOT = opt('--safety-shot');
+/** Only the editor's Design row (`--editor-only`); `--editor-shot <name{v}.png>` saves the Design tab's top with a
+ *  design set and none under designs (`-dangling`) and with designs (`-hint`), at 1280×800. */
+const EDITOR_ONLY = args.includes('--editor-only');
+const EDITOR_SHOT = opt('--editor-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -769,6 +773,52 @@ async function startFree(pg, name, layout = 'rows') {
   await click(pg, R, 'input[name="dz-for"][value="free"]');
   await click(pg, R, `input[name="dz-free-layout"][value="${layout}"]`);
   return true;
+}
+
+/** The editor's Design row: where it sends people to make designs, and a
+ *  design set at a scope with none left to pick still shown, so ↺ can clear it. */
+async function editorDesignRow() {
+  section('the editor\'s Design row');
+  const row = `[...window.__ed.shadowRoot.querySelectorAll('.dsn-row')].find(r => r.querySelector('.dsn-row-lbl')?.textContent.trim() === 'Design')`;
+  const read = (pg) => pg.evaluate(`(() => { const r = ${row}; if (!r) return { there: false };
+    const sel = r.querySelector('[data-ctl="design-pick"]');
+    return { there: true, selected: sel ? sel.selectedOptions[0]?.textContent.trim() : null, hint: [...r.querySelectorAll('.hint')].map(h => h.textContent.replace(/\\s+/g, ' ').trim()).join(' | '),
+      reset: !!r.querySelector('.dsn-reset') }; })()`);
+  const shot = async (pg, v) => {
+    if (!EDITOR_SHOT) return;
+    // A tall page, so nothing scrolls: from the Tile style row to the row after Design.
+    await pg.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 4000, deviceScaleFactor: DPR, mobile: false });
+    await sleep(300);
+    const clip = await pg.evaluate(`(() => { const rows = [...window.__ed.shadowRoot.querySelectorAll('.dsn-row')];
+      const i = rows.findIndex(r => r.querySelector('.dsn-row-lbl')?.textContent.trim() === 'Tile style');
+      const top = rows[i].getBoundingClientRect(); const d = (${row}); const next = rows[i + (d ? 2 : 1)]?.getBoundingClientRect();
+      const bottom = next ? next.top + 40 : (d ?? rows[i]).getBoundingClientRect().bottom + 16;
+      return { x: Math.max(0, top.left - 16), y: Math.max(0, top.top - 8), width: top.width + 32, height: bottom - top.top + 8, scale: 1 }; })()`);
+    const out = EDITOR_SHOT.replace('{v}', v);
+    await pg.shot(out, clip);
+    await pg.S('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    console.log(`(editor screenshot saved to ${out})`);
+  };
+  // A design set on the card, and no designs: map (removed, or never written).
+  const p = await newPage('dist', { ...CONFIG, design: 'farin' });
+  let s = await read(p);
+  check('a design set here with no designs: the Design row still shows it, missing, with ↺', s.there && s.selected === 'farin — missing' && s.reset, JSON.stringify(s));
+  await shot(p, '-dangling');
+  if (s.there && s.reset) {
+    await p.evaluate(`(async () => { (${row}).querySelector('.dsn-reset').click(); await window.__ed.updateComplete; await new Promise(r => setTimeout(r, 400)); return 1; })()`);
+    const cfg = await p.evaluate('JSON.parse(JSON.stringify(window.__ed._config))');
+    check('…↺ clears it', cfg.design === undefined, JSON.stringify(cfg.design));
+  }
+  const s2 = await read(p);
+  check('…and then, with nothing set and no designs, there is no Design row', !s2.there, JSON.stringify(s2));
+  await p.close();
+  // With designs: the hint points at Design tiles, not the read-only YAML tab.
+  const q = await newPage('dist', { ...CONFIG, designs: { yfirlit: FREE_YF, rofi: { name: 'Rofi', root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } } } });
+  s = await read(q);
+  check('the hint sends people to Design tiles and the dashboard\'s code editor, not the YAML tab',
+    s.there && /Design tiles/.test(s.hint) && /code editor/.test(s.hint) && !/YAML tab/.test(s.hint), JSON.stringify(s));
+  await shot(q, '-hint');
+  await q.close();
 }
 
 /** The editor's Views tab: the switch that shows Special tiles in a view. */
@@ -1465,9 +1515,9 @@ async function freeHouseInfo({ stillFree, benchCard, stored }) {
   b = await now(a);
   await select(a, '#dz-set-as', 'list');
   const ls = await drawn(a, BCARD, LP);
-  check('As List: show list; the names drawn; Names shown offered',
+  check('As List: show list; the names drawn; Names shown offered, and no Unit (a list has none)',
     (await design(a)).root.children[LP.split('.').pop()].show === 'list' && /Herbergi dimmer/.test(ls?.text ?? '') && /Stofa loftljós/.test(ls?.text ?? '')
-    && (await a.evaluate(`!!${SET}.querySelector('#dz-set-names')`)), JSON.stringify(ls));
+    && (await a.evaluate(`!!${SET}.querySelector('#dz-set-names') && !${SET}.querySelector('#dz-set-unit')`)), JSON.stringify(ls));
   await oneStep(a, b, 'As List');
   b = await now(a);
   await select(a, '#dz-set-names', '1');
@@ -1503,8 +1553,8 @@ async function freeHouseInfo({ stillFree, benchCard, stored }) {
   await oneStep(a, b, 'Shows');
   b = await now(a);
   await select(a, '#dz-set-info', 'clock');
-  const sc = await a.evaluate(`(() => { const s = ${SET}; return { room: !!s.querySelector('#dz-set-area'), as: !!s.querySelector('#dz-set-as'), alert: !!s.querySelector('#dz-set-alert') }; })()`);
-  check('Shows Clock: no Room, no As, no Highlight', !sc.room && !sc.as && !sc.alert, JSON.stringify(sc));
+  const sc = await a.evaluate(`(() => { const s = ${SET}; return { room: !!s.querySelector('#dz-set-area'), as: !!s.querySelector('#dz-set-as'), alert: !!s.querySelector('#dz-set-alert'), unit: !!s.querySelector('#dz-set-unit') }; })()`);
+  check('Shows Clock: no Room, no As, no Highlight, no Unit', !sc.room && !sc.as && !sc.alert && !sc.unit, JSON.stringify(sc));
   await oneStep(a, b, 'Shows Clock');
   await select(a, '#dz-set-info', 'lights_on');
   await stillFree(a, 'the info settings');
@@ -2423,6 +2473,8 @@ async function workSafety() {
     check('the first press fails and says so', !s1.overlay && /could not be loaded/.test(s1.msg), JSON.stringify(s1));
     const s2 = await openDesigner(p);
     check('…the second press loads it', s2.overlay, JSON.stringify(s2));
+    const left = await p.evaluate(`window.__ed.shadowRoot.querySelector('.dsn-tiles [role="alert"]')?.textContent.trim() ?? ''`);
+    check('…and the message of the first press is gone', left === '', left);
     await p.close();
   }
 
@@ -2445,7 +2497,7 @@ async function workSafety() {
 
 const browser = await launch();
 try {
-  if (SAFETY_ONLY) { await workSafety(); } else {
+  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -8002,6 +8054,7 @@ try {
   if (!SENSORS_ONLY && !VIEWS_ONLY) await freeTiles();
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
   }
 } finally {
   browser.close();

@@ -389,7 +389,10 @@ export interface ConfigConflict { title: string; detail: string }
  * with errors, a design that a type or device picks but whose `applies_to`
  * leaves that type out, a device that picks a design marked `own_only` whose
  * entities it does not own, a design keyed `none` (which `design: none` can
- * never reach), and a card-wide design every view overrides.
+ * never reach), a card-wide design every view overrides, and `special_tiles`
+ * written in a shape the card cannot read (not a list, a bare id, an entry
+ * with no `design`) or listed on a card whose views never show it. Ids after a
+ * `none` at the same rung are never tried, so nothing is said about them.
  *
  * Pure. The caller names a scope (`layerName`) and says what type a device is
  * (`profileOf`, honouring `device_styles[id].profile`), and may give a device's
@@ -411,13 +414,43 @@ export function designConflicts(
   const has = (id: string) => !!designs && Object.prototype.hasOwnProperty.call(designs, id);
   const layer = opts.layerName;
   // `none` undoes a design set above; it names no design, so it cannot dangle.
-  const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
+  // It also ends its rung: the ids after it there are never looked up. (One
+  // rung's entries share their scope object.)
+  const stopped = new Set<DesignScope>();
+  const assigned = designAssignments(c).filter(a => {
+    if (stopped.has(a.scope)) return false;
+    if (a.id === NO_DESIGN) { stopped.add(a.scope); return false; }
+    return true;
+  });
 
-  // special_tiles: each id once, missing or naming a design that is not free.
+  // special_tiles: a list of `- design: <id>`. Anything else draws nothing,
+  // so say how it is written.
+  const special: unknown = c.special_tiles;
+  if (special !== undefined && !Array.isArray(special)) {
+    out.push({
+      title: 'special_tiles is not a list',
+      detail: 'special_tiles is a list with one entry per tile, each written - design: <id>, so Special tiles draws nothing. Put a dash before each design:.',
+    });
+  }
+  let noDesign = 0;
+  // Each id once, missing or naming a design that is not free.
   const seen = new Set<string>();
-  for (const entry of Array.isArray(c.special_tiles) ? c.special_tiles : []) {
+  for (const entry of Array.isArray(special) ? special : []) {
+    if (typeof entry === 'string') {
+      if (seen.has(`'${entry}`)) continue;
+      seen.add(`'${entry}`);
+      out.push({
+        title: `special_tiles lists ${entry} as a bare id`,
+        detail: `Special tiles draws nothing for it. Write each entry as - design: ${entry} (a design: key under the dash).`,
+      });
+      continue;
+    }
     const id = isPlainObject(entry) ? (entry as { design?: unknown }).design : undefined;
-    if (typeof id !== 'string' || seen.has(id)) continue;
+    if (typeof id !== 'string') {
+      noDesign++;
+      continue;
+    }
+    if (seen.has(id)) continue;
     seen.add(id);
     if (!has(id)) {
       out.push({
@@ -433,12 +466,33 @@ export function designConflicts(
     }
   }
 
+  for (let i = 0; i < noDesign; i++) {
+    out.push({
+      title: 'A special_tiles entry has no design',
+      detail: 'Each entry of special_tiles is written - design: <id>, naming a free design under designs:. This one names none, so it draws nothing.',
+    });
+  }
+
+  // A card with views shows Special tiles only in a tiles view that asks for it.
+  const views = (c.views ?? []).filter(Boolean);
+  const drawable = Array.isArray(special) && special.some(e => {
+    const id = isPlainObject(e) ? (e as { design?: unknown }).design : undefined;
+    return typeof id === 'string' && has(id) && compiledFor(designs![id]).free === true;
+  });
+  if (drawable && views.length && !views.some(v => v.show_special === true && v.layout !== 'glance')) {
+    out.push({
+      title: 'No view shows Special tiles',
+      detail: 'This card has views, and a view shows the Special tiles section only with show_special: true (Views tab → Show Special tiles section); a glance view never does. '
+        + 'Turn it on in one view, or the free tiles in special_tiles are never seen.',
+    });
+  }
+
   if (!designs || !Object.keys(designs).length) {
     if (assigned.length) {
       out.push({
         title: 'A tile design is set but there are no designs',
         detail: `design is set at ${assigned.map(a => `${layer(a.scope)} (${a.id})`).join(', ')}, and the card has no designs: map, `
-          + 'so it does nothing. Write the design under designs: in the YAML tab, or remove it.',
+          + 'so it does nothing. Make one with ◇ Design tiles at the top of the Design tab, or write it under designs: in the dashboard\'s code editor, or remove the setting.',
       });
     }
     return out;
@@ -530,14 +584,20 @@ export function designConflicts(
   // A view's design that does not fit a tile hands it on to the card's, so the
   // card-wide design is unreachable only when every view stops the lookup with
   // none. (Rooms, types and devices can stop it too, but not for every tile.)
-  const views = (c.views ?? []).filter(Boolean);
+  // A card id a view lists before its none still draws there, through the view.
   const cardIds = designIdsAt(c.design);
   const cardStop = cardIds.indexOf(NO_DESIGN);
   const cardReal = cardStop < 0 ? cardIds : cardIds.slice(0, cardStop);
-  if (cardReal.length && views.length && views.every(v => designIdsAt(v.design).includes(NO_DESIGN))) {
+  const before = (v: { design?: unknown }): string[] | undefined => {
+    const ids = designIdsAt(v.design);
+    const stop = ids.indexOf(NO_DESIGN);
+    return stop < 0 ? undefined : ids.slice(0, stop);
+  };
+  const unreached = views.length ? cardReal.filter(id => views.every(v => before(v)?.includes(id) === false)) : [];
+  if (unreached.length) {
     out.push({
       title: 'The card-wide tile design never shows',
-      detail: `Every view's design holds none, which stops the lookup before the card's (${cardReal.join(', ')}). `
+      detail: `Every view's design holds none, which stops the lookup before the card's (${unreached.join(', ')}). `
         + 'Take none out of one view, or remove the card-wide design.',
     });
   }

@@ -1588,6 +1588,23 @@ async function runOn(b, port) {
   await pz2.close();
   check('…a card with no devices draws its free tiles instead of "No devices found", and says it when nothing free is listed',
     zero.special === 4 && !zero.empty && zero.devTiles === 0 && zero2.special === 0 && zero2.empty, JSON.stringify([zero, zero2]));
+  // special_tiles written wrongly: a bare id, a map, a string, entries with no
+  // design. Each draws no free tile and throws nothing; the device tiles stay.
+  const pw = await mount(FREE_CONFIG, '/fake-free.json');
+  const wrongShapes = await J(pw, `(async () => { const errs = [];
+    const onErr = (e) => errs.push(String(e.message ?? e.reason ?? e)); window.addEventListener('error', onErr); window.addEventListener('unhandledrejection', onErr);
+    const out = [];
+    for (const st of [['uti'], { design: 'uti' }, 'uti', [{ desing: 'uti' }, null, 7, ['uti']]]) {
+      try { window.__card.setConfig({ ...${JSON.stringify(FREE_CONFIG)}, special_tiles: st }); await window.__card.updateComplete; await new Promise(r => setTimeout(r, 50)); }
+      catch (e) { errs.push(String(e?.message ?? e)); }
+      const r = window.__card.shadowRoot;
+      out.push([r.querySelectorAll('.special-grid > .tile').length, [...r.querySelectorAll('.tile')].filter(t => !t.closest('.special-section')).length > 0]);
+    }
+    window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onErr);
+    return { out, errs }; })()`);
+  await pw.close();
+  check('…special_tiles written wrongly (a bare id, a map, a string, entries with no design) draws no free tile, throws nothing, and keeps the device tiles',
+    JSON.stringify(wrongShapes.out) === JSON.stringify([[0, true], [0, true], [0, true], [0, true]]) && !wrongShapes.errs.length, JSON.stringify(wrongShapes));
 
   // ── House info: facts about the house on a free tile ──
   // `info` parts read what the card works out: lights on, switches, devices in a

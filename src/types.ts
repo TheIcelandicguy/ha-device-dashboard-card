@@ -1212,7 +1212,8 @@ export interface DesignNode {
   source?: 'name' | 'area' | 'model';
   /** text, badge */
   text?: string;
-  /** value */
+  /** value. With `info`, only on a count shown as a number (`INFO_COUNT_KEYS`,
+   *  without `show: list`); the validator refuses it elsewhere. */
   unit?: string;
   /** value, with a `role` only: draw the role's icon before the number. A fixed
    *  `entity` has no role, so no role icon. */
@@ -1242,7 +1243,8 @@ export interface DesignNode {
   /** With `info`: `count` (absent) prints the number, `list` the names, on an
    *  item that has names (`INFO_LIST_KEYS`). */
   show?: 'count' | 'list';
-  /** With `info`: amber while the number is not zero, teal at zero. */
+  /** With `info`: amber while the number is not zero, teal at zero. Only on an
+   *  item with a number (`INFO_NUMBER_KEYS`): not `ha_version`, `clock`, `date`. */
   alert?: boolean;
   style?: DesignStyle;
 }
@@ -1295,7 +1297,8 @@ export interface TileDesign {
    *  `extra_sensors` reading does not count. Absent or false: drawn wherever it
    *  is picked. The designer sets an absent key on a design whose fixed
    *  entities all belong to one device; its Tile settings' "Only on <device>"
-   *  writes true or false, and false is then left alone. */
+   *  writes true or false, and false is then left alone. `true` needs a part
+   *  that reads an `entity`: without one the validator refuses it. */
   own_only?: boolean;
   /** A free tile: belongs to no device. Drawn only where `special_tiles` names
    *  it, never on a device tile (every device rung skips it). It may hold only
