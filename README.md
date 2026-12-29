@@ -3,7 +3,7 @@
 ![HA Device Dashboard — the fleet header, needs-attention summary, and device tiles grouped by room](docs/images/screenshots/01-hero.png)
 
 
-[![HACS](https://img.shields.io/badge/HACS-Custom-orange)](https://github.com/hacs/integration)
+[![Marketplace](https://img.shields.io/badge/Marketplace-Custom-orange)](https://github.com/hacs/integration)
 [![Release](https://img.shields.io/github/v/release/TheIcelandicguy/ha-device-dashboard-card)](https://github.com/TheIcelandicguy/ha-device-dashboard-card/releases)
 [![Downloads](https://img.shields.io/github/downloads/TheIcelandicguy/ha-device-dashboard-card/total?color=brightgreen)](https://github.com/TheIcelandicguy/ha-device-dashboard-card/releases)
 ![License](https://img.shields.io/badge/license-MIT-green)

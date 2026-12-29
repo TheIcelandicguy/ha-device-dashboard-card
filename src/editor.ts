@@ -2308,7 +2308,7 @@ export class HADeviceDashboardEditor extends LitElement {
   /**
    * Build the card type's own form editor for the current draft.
    *
-   * Every Lovelace card class — built-in and HACS alike — carries a static
+   * Every Lovelace card class — built-in and custom alike — carries a static
    * `getConfigElement()` returning its editor. Home Assistant's
    * `hui-card-element-editor` is only the edit-card dialog's wrapper around
    * exactly that, and is not even defined outside that dialog; going to the card

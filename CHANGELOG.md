@@ -699,8 +699,8 @@ pointing a tile's kWh at a Utility Meter helper.
   checkout.
 - The detection suite and the docs checker fail when they have nothing to
   compare, instead of passing.
-- CI runs on Node 22 with read-only permissions, a pinned HACS action, the
-  `CLAUDE.md` check, and Dependabot. The release workflow no longer pastes the
+- CI runs on Node 22 with read-only permissions, a pinned Marketplace
+  validation action (`hacs/action`), the `CLAUDE.md` check, and Dependabot. The release workflow no longer pastes the
   tag name into shell.
 - `update.ps1` refuses to discard uncommitted work outside `dist/` unless
   `-Force` is passed, and `bench:render` removes the browser profile it leaves
@@ -1017,7 +1017,7 @@ it, including the ordering that made the No Room bug above so confusing.
 
 In universal mode the attention list was a flat run of everything. Measured on a
 176-device instance: **53 rows**, of which 18 were Music Assistant speakers and
-13 were HACS repositories — burying the three Shellys that were genuinely
+13 were repositories from the Marketplace — burying the three Shellys that were genuinely
 offline.
 
 None of those rows was wrong. The speakers really do report `unavailable` on
@@ -1768,7 +1768,7 @@ and the events it does emit are stopped at the panel boundary. Verified: editing
 in the form emits nothing past the panel, and the only `config-changed` that
 still reaches Home Assistant is this editor saving its own config, as it should.
 
-It works for HACS cards too, which carry the same `getConfigElement`. A card
+It works for cards from the Marketplace too, which carry the same `getConfigElement`. A card
 that ships no editor falls back to YAML and says so rather than looking broken.
 
 ### The card-type list is checked against your Home Assistant
@@ -1833,7 +1833,7 @@ sits in the dashboard instead of on top of it.
 
 Nothing is restyled card by card and no card-mod is involved: the palette is
 mapped onto the Home Assistant theme variables that every Lovelace card already
-reads, and custom properties inherit through shadow roots — so it reaches HACS
+reads, and custom properties inherit through shadow roots — so it reaches custom
 cards too. A card that hard-codes its own colours keeps them, as it should.
 
 Default is `ha`, unchanged, and it is card chrome so a view can differ.
@@ -2236,7 +2236,7 @@ The editor-redesign release: 55 commits since v1.0.0.
 
 Note: the pre-release checkpoint tag `v2.1.0-full-controls` (commit `20c83ce`)
 was removed — it predated this versioning scheme and would have confused
-HACS's version ordering.
+the Marketplace's version ordering.
 
 ## v1.0.0 — 2026-08-23
 
