@@ -1152,7 +1152,7 @@ flat series has a level rather than a range, so it prints once, centred.
 
 ### A sensor you named by entity id is shown even without a unit
 
-Naming `sensor.davidpc_drives_health` (state `OK`) put a chip on the default
+Naming `sensor.bordtolva_drives_health` (state `OK`) put a chip on the default
 tile and produced **nothing at all** on a `sensor-card` — no chip, no headline,
 no warning, no way to tell why. Three of the eight readings on a Windows PC are
 like that: disk counts, audio sessions, drive health.
@@ -1182,15 +1182,15 @@ any style.
 been a matter of naming more of that device's entities — there is no cap on any
 tile style. Six on a PC works exactly as three did.
 
-What did not work is naming something unplottable. `sensor.davidpc_drives_health`
+What did not work is naming something unplottable. `sensor.bordtolva_drives_health`
 reads `OK`, and it got a graph row: a label, an empty plot area, and no
 explanation. Now it is skipped, because a line through `OK` is not a thing.
 
 The skip is deliberate but it must not be silent — that is the failure this card
 keeps repeating. The editor's conflict list reports it:
 
-> **2 graph entities have no numeric value** — `graph_sensors`: DavidPC Drives
-> health, DAVIDPC Default Device read as text, so no line can be drawn and they
+> **2 graph entities have no numeric value** — `graph_sensors`: Borðtölva Drives
+> health, Borðtölva Default Device read as text, so no line can be drawn and they
 > are skipped. They still work as chips under Sensor chips, where the value is
 > shown as it reads.
 
@@ -1231,10 +1231,10 @@ because the field commits whatever it is showing, adding one entity wrote a list
 containing only that one: every inherited id silently gone.
 
 Verified against a running editor rather than argued. Card-wide
-`sensors: [temperature, sensor.davidpc_cpuload]`, device scope inheriting: the
-field showed **no chips**, and picking `sensor.davidpc_gpuload` produced
-`[temperature, sensor.davidpc_gpuload]`. Now it shows `DAVIDPC cpuload` and
-produces `[temperature, sensor.davidpc_cpuload, sensor.davidpc_gpuload]`.
+`sensors: [temperature, sensor.bordtolva_cpu_load]`, device scope inheriting: the
+field showed **no chips**, and picking `sensor.bordtolva_gpu_load` produced
+`[temperature, sensor.bordtolva_gpu_load]`. Now it shows `Borðtölva CPU load` and
+produces `[temperature, sensor.bordtolva_cpu_load, sensor.bordtolva_gpu_load]`.
 
 This is the same shape as the "Select all" bug fixed in v1.5.0 — a choice with
 nothing on screen to represent it, removed by an unrelated action — one layer
@@ -1494,12 +1494,12 @@ told apart by the dot that every entity id has and no device class does:
 ```yaml
 tile_style: sensor-card
 sensors:
-  - sensor.davidpc_cpuload
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load
+  - sensor.bordtolva_memory_use
   - sensor.tp_link_router_cpu_used
 graph_sensors:
-  - sensor.davidpc_cpuload
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load
+  - sensor.bordtolva_memory_use
 ```
 
 A named entity applies only to the device that owns it, so one card-wide list

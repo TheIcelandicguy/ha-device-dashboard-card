@@ -62,7 +62,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: single_push
   actions:
@@ -75,7 +75,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: double_push
   actions:
@@ -88,7 +88,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: long_push
   actions:

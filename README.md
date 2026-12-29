@@ -323,8 +323,8 @@ device class:
 graph_sensors:
   - power                          # keep the defaults you still want —
   - temperature                    #   setting this key replaces them
-  - sensor.davidpc_cpuload         # plots only on the device that owns it
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load      # plots only on the device that owns it
+  - sensor.bordtolva_memory_use
 ```
 
 Note the comment: `graph_sensors` is card-wide and setting it replaces the
@@ -369,8 +369,8 @@ device_styles:
   a1b2c3d4e5f6:                     # the device id
     tile_style: sensor-card
     sensors:
-      - sensor.davidpc_cpuload      # named entities lead, in this order
-      - sensor.davidpc_memoryusage
+      - sensor.bordtolva_cpu_load   # named entities lead, in this order
+      - sensor.bordtolva_memory_use
       - temperature                 # class keys still work alongside them
 ```
 
@@ -810,7 +810,7 @@ tap replays a single push; `hold_action: { action: press }` replays a long push
 and `double_tap_action: { action: press }` a double push.
 
 ```yaml
-      event.shellyplusi4_083af2009ec0_input_3:
+      event.shellyplusi4_aabbccddeeff_input_3:
         action: press
         hold_action: { action: press }
 ```
@@ -832,7 +832,7 @@ entity's options — for whatever a third gesture used to do at the wall, since 
 tile row only has tap and hold:
 
 ```yaml
-      event.shellyplusi4_083af2009ec0_input_3:
+      event.shellyplusi4_aabbccddeeff_input_3:
         action: toggle
         entity: [light.wled_segment_1, light.wled]
         label: TV Room

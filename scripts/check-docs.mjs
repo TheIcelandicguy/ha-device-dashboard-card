@@ -396,6 +396,32 @@ for (const file of ['README.md', 'OVERVIEW.md']) {
   if (orphans.length) note(dir, `not referenced by ${page}: ${orphans.join(', ')}`);
 }
 
+// ── no real hardware ids or host names in public text ──
+// The repo is public, and an example is easiest to write by pasting from a live
+// instance. A Shelly entity id carries the device's MAC (`shellyplusi4_<12 hex>`),
+// so a pasted one publishes a real device; a pasted sensor id can carry a
+// computer's host name. Examples use invented values: one hex pair repeated, or
+// one of the few spelled out below.
+{
+  const INVENTED_HEX = ['aabbccddeeff', '112233445566', 'abcdef123456', 'a1b2c3d4e5f6'];
+  const invented = (hex) => INVENTED_HEX.includes(hex) || /^([0-9a-f]{2})\1{5}$/.test(hex);
+  const mdUnder = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? mdUnder(`${dir}/${e.name}`) : e.name.endsWith('.md') ? [`${dir}/${e.name}`] : []);
+  const files = [
+    'README.md', 'CHANGELOG.md', 'OVERVIEW.md', 'CLAUDE.md', 'CONTRIBUTING.md',
+    '.claude/skills/ha-device-dashboard-dev/SKILL.md', ...mdUnder('docs'),
+    ...readdirSync('src', { recursive: true }).map((f) => `src/${String(f).replace(/\\/g, '/')}`)
+      .filter((f) => f.endsWith('.ts') && f !== 'src/fonts.ts'),
+  ];
+  for (const f of files) {
+    const text = read(f);
+    const real = [...text.matchAll(/shelly[a-z0-9]*[_-]([0-9a-f]{12})(?![0-9a-z])/gi)]
+      .map((m) => m[1].toLowerCase()).filter((hex) => !invented(hex));
+    if (real.length) note(f, `${real.length} Shelly id(s) with a 12-hex MAC that is not an invented one — use e.g. aabbccddeeff`);
+    if (/davidpc/i.test(text)) note(f, 'names a real computer — use an invented one, e.g. sensor.bordtolva_cpu_load');
+  }
+}
+
 if (problems.length) {
   console.log(`${problems.length} doc mismatch(es):\n`);
   for (const p of problems) console.log('  • ' + p);

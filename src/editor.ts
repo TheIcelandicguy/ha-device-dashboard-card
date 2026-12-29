@@ -1422,7 +1422,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._entityField(ids, commit, {
           deviceEntities: deviceEntities ?? [],
           scopeAll: !deviceEntities?.length,
-          placeholder: 'sensor.davidpc_cpuload',
+          placeholder: 'sensor.bordtolva_cpu_load',
           multi: true,
           note: 'For readings with no device class — CPU, memory, disk. '
               + 'Shown first, in the order added, and only on the device that owns them.',
@@ -6135,7 +6135,7 @@ export class HADeviceDashboardEditor extends LitElement {
           }, {
             deviceEntities: [],
             scopeAll: true,
-            placeholder: 'sensor.davidpc_cpuload',
+            placeholder: 'sensor.bordtolva_cpu_load',
             multi: true,
             note: 'Plots readings with no device class. Drawn first, in the order added, '
                 + 'and only on the device that owns them.',

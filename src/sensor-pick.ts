@@ -69,7 +69,7 @@ export function isReading(e: HAEntity, states: StatesMap): boolean {
  * you typed an entity id for needs guarding from you — so the only things left
  * to check are that it is a reading at all and that it is alive.
  *
- * Without this, naming a unitless sensor (`sensor.davidpc_drives_health`,
+ * Without this, naming a unitless sensor (`sensor.bordtolva_drives_health`,
  * state `OK`) put a chip on the default tile and nothing whatsoever on a
  * sensor-card: no chip, no warning, no way to tell why.
  */

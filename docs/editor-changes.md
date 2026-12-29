@@ -11,6 +11,27 @@ difference.
 
 ---
 
+## Unreleased — the example in Specific entities
+
+`check:designer`'s test page (fake `hass`, the editor in its 460 px column),
+with the Design tab and then the Graphs & Sensors tab drawn and every section
+opened, cropped to the *Specific entities* field. Taken by a one-off script over
+that page, not a committed flag; the befores are the same over the bundle before
+the change (`--card`). Inside Home Assistant, once its entity picker has loaded,
+the field is that picker and shows no example; this text is what the plain field
+shows until then.
+
+| Before | After |
+|---|---|
+| ![Before: Specific entities under the sensor chips, example sensor id of a real computer](images/editor/unreleased-entity-placeholder-sensors-before.png) | ![After: the same field, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-sensors-after.png) |
+| ![Before: Specific entities under the graph sensors, the same example](images/editor/unreleased-entity-placeholder-graphs-before.png) | ![After: the same field, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-graphs-after.png) |
+
+**What to look at:** the grey example in the empty field only. It named a real
+computer's sensor; it now names an invented one, Borðtölva, of the same kind (a
+CPU load reading with no device class).
+
+---
+
 ## Unreleased — the Design row, and Unit on house info
 
 The Design row: `npm run check:designer -- --editor-only --editor-shot

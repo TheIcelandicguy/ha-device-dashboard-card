@@ -324,14 +324,14 @@ try {
   eq('Gen1 click types', h.shellyClickTypes(['single', 'double', 'long', 'single_long', 'long_single', 'triple']),
     { single: 'single', double: 'double', long: 'long' });
   eq('edges are never a press', h.shellyClickTypes(['btn_down', 'btn_up']), { single: undefined, double: undefined, long: undefined });
-  eq('Gen2 unique_id is 0-based → Button N+1', h.shellyInputChannel('event.rofi_i_stofu_bordstofuljos', 2, '083AF2009EC0-input:1'), 2);
+  eq('Gen2 unique_id is 0-based → Button N+1', h.shellyInputChannel('event.eldhus_rofi_bordljos', 2, 'AABBCCDDEEFF-input:1'), 2);
   eq('Gen1 unique_id already ends in the 1-based channel', h.shellyInputChannel('event.garage_switch_input_2', 1, 'AABBCC-sensor_1-2'), 2);
-  eq('Gen2 entity id is 0-based', h.shellyInputChannel('event.shellyplusi4_083af2009ec0_input_3', 2), 4);
+  eq('Gen2 entity id is 0-based', h.shellyInputChannel('event.shellyplusi4_aabbccddeeff_input_3', 2), 4);
   eq('Gen1 entity id is 1-based', h.shellyInputChannel('event.shellyix3_aabbcc_input_3', 1), 3);
   eq('an unnumbered input is a single-input device', h.shellyInputChannel('event.shellyplus1_abcdef123456_input', 2), 1);
   eq('hostname from an un-renamed entity id',
-    h.shellyHostname({ entities: [{ entity_id: 'event.rofi_i_stofu_ljos_stofa' }, { entity_id: 'sensor.shellyplusi4_083af2009ec0_rssi' }] }),
-    'shellyplusi4-083af2009ec0');
+    h.shellyHostname({ entities: [{ entity_id: 'event.eldhus_rofi_loftljos' }, { entity_id: 'sensor.shellyplusi4_aabbccddeeff_rssi' }] }),
+    'shellyplusi4-aabbccddeeff');
   eq('Gen1 hostnames carry a 6-hex id', h.shellyHostname({ entities: [{ entity_id: 'sensor.shellyix3_a4cf12_rssi' }] }), 'shellyix3-a4cf12');
   eq('no hostname when every entity is renamed', h.shellyHostname({ entities: [{ entity_id: 'event.hall_switch_input_1' }] }), undefined);
 
@@ -1270,7 +1270,7 @@ try {
   eq('exact name pairs', rm.get(3), 'Hol');
   eq('accents are ignored (Bílskúr ↔ Bilskur)', rm.get(2), 'Bilskur');
   eq('no match maps to undefined', rm.get(1), undefined);
-  eq('cloud MAC of a channel id strips the suffix', sci.cloudMac('d48afc7d9a2c_1'), 'd48afc7d9a2c');
+  eq('cloud MAC of a channel id strips the suffix', sci.cloudMac('a1b2c3d4e5f6_1'), 'a1b2c3d4e5f6');
   eq('virtual-group ids are not MACs', sci.cloudMac('group-3'), undefined);
   const registry = [
     { id: 'ha1', connections: [['mac', 'AA:BB:CC:00:00:01']] },
@@ -1649,7 +1649,7 @@ try {
     const ent = (id, domain, category) => ({ entity_id: id, domain, entity_category: category });
     const st = (state, unit, dc) => ({ state, attributes: { unit_of_measurement: unit, device_class: dc } });
 
-    ok('an entity id is recognised by its dot', sk.isEntityKey('sensor.davidpc_cpuload'));
+    ok('an entity id is recognised by its dot', sk.isEntityKey('sensor.bordtolva_cpu_load'));
     ok('a device_class is not', !sk.isEntityKey('temperature'));
     // The keys the card already ships must never be mistaken for entity ids.
     eq('no existing chip key contains a dot',
@@ -2500,15 +2500,15 @@ try {
     const sc = dr.createScrubber();
     const createScrub = () => { const x = dr.createScrubber(); return (t) => x.scrub(t); };
     eq('the scrubber replaces a MAC, a bare hex id and an IP',
-      sc.scrub('shellyplus1pm-B0B21C1AEFE4 at 192.168.1.40 (aa:bb:cc:dd:ee:ff)'),
+      sc.scrub('shellyplus1pm-C0FFEE123456 at 192.168.1.40 (aa:bb:cc:dd:ee:ff)'),
       'shellyplus1pm-aabbcc000001 at 10.0.0.1 (aabbcc000002)');
-    eq('the same real value maps to the same fake', sc.scrub('b0b21c1aefe4'), 'aabbcc000001');
+    eq('the same real value maps to the same fake', sc.scrub('c0ffee123456'), 'aabbcc000001');
     eq('a firmware date is not an identifier', sc.scrub('20260311-091223/1.4.4'), '20260311-091223/1.4.4');
     eq('it counts what it replaced', [sc.macs(), sc.ips()], [2, 1]);
     // An underscore is a word character, so a `\b`-edged pattern never fired
     // here — and between underscores is where an entity id keeps its MAC.
     eq('a MAC between underscores is still a MAC',
-      createScrub()('binary_sensor.shellydw2_483fda81eb54_ping'), 'binary_sensor.shellydw2_aabbcc000001_ping');
+      createScrub()('binary_sensor.shellydw2_c0ffee654321_ping'), 'binary_sensor.shellydw2_aabbcc000001_ping');
     eq('a four-part version is not an address', createScrub()('3.0.0.646'), '3.0.0.646');
     eq('ordinary words are left alone', createScrub()('sensor.kitchen_fridge_power'), 'sensor.kitchen_fridge_power');
 
@@ -2610,7 +2610,7 @@ try {
     const dr = req(join(process.cwd(), OUT, 'detection-report.js'));
     const sv = dr.createScrubber();
     eq('a four-part version that fits in bytes survives', sv.scrubVersion('1.0.10.0'), '1.0.10.0');
-    eq('a MAC inside a version string still goes', sv.scrubVersion('fw-b0b21c1aefe4/1.0.10.0'), 'fw-aabbcc000001/1.0.10.0');
+    eq('a MAC inside a version string still goes', sv.scrubVersion('fw-c0ffee123456/1.0.10.0'), 'fw-aabbcc000001/1.0.10.0');
     eq('and nothing was counted as an address', sv.ips(), 0);
     const rep = dr.buildDetectionReport([{
       device_id: 'x', name: 'x', integration: 'tuya', manufacturer: 'Tuya', model: 'TS011F',

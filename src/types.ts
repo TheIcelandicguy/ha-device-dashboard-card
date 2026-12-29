@@ -1011,7 +1011,7 @@ export interface HADeviceDashboardConfig extends LovelaceCardConfig {
    *
    * Two kinds of key, one list, told apart by the dot: a **device_class**
    * (`temperature`, `power`) or a specific **entity id**
-   * (`sensor.davidpc_cpuload`). Naming an entity is the only way to reach a
+   * (`sensor.bordtolva_cpu_load`). Naming an entity is the only way to reach a
    * reading that carries no device_class at all — CPU load, memory use, free
    * disk — which is why a PC, NAS or VM host used to render as "No sensor".
    *
