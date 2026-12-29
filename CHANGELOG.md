@@ -681,6 +681,9 @@ More of what a design does:
   `docs/card-reference.json` and the offline reference say off too.
 - **`update.ps1` always reported "build tag: not found".** It reads the tag the
   bundle's console banner prints again.
+- **A release could briefly offer the card's file without the designer's.** The
+  release workflow attaches the designer's bundle first, then the card's, one at a
+  time, and keeps no git credential on disk while dependencies install.
 
 ## v1.8.0 — 2026-12-19
 
