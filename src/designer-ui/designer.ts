@@ -47,33 +47,39 @@
 import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BUILD_TAG } from '../build-tag';
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
-import { createUserStore, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
+import { invalidEditRefusal } from './model';
+import { createUserStore, designSignature, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
-  publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
+  isUsableDesignId, publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
 import { newDesignId, simpleDesign, starterCanvas, starterFree } from './palette';
 import { isFree, tieOf, tiedNote, tiedTo, withOwnOnly, type DesignTie } from './bench-model';
 import {
   BROWSER_ONLY, DASH_NOTE, FREE_CHIP, MINE_NOTE, SPECIAL_BOX, SPECIAL_BUTTON, SPECIAL_FIRST, UNPUBLISH_NOTE, USE_ON_FIRST, USE_ON_NOTE, USE_ON_OWN_ONLY, blankDesign, createFleetCache, dashboardRows, deleteFailedText, designName, forcedCloseCopy,
   historyFocusAfter, idAfterRefusal, kindsLabel, myDesignRows, openChoice, publishLabel, publishTarget, publishedText, saveKind, savedAsNewText,
-  privateFromPublished, profileLabel, profilesPresent, scopeLabel, unpublishFreeText, unreadSaveTarget, useOnChoices, withNameDraft,
+  foreignDesignText, privateFromPublished, profileLabel, publishedOwnership, profilesPresent, scopeLabel, unpublishFreeText, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
-type PublishStatus = ReturnType<typeof publishedStatus>;
+type PublishStatus = ReturnType<typeof publishedStatus> | 'foreign';
 type Mode = 'list' | 'new' | 'edit';
 type Prompt =
   | { kind: 'leave'; then: 'close' | 'list' }
-  | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config; free?: { placed: boolean } }
+  | { kind: 'unpublish'; id: string; name: string; places: string[]; next: Config; free?: { placed: boolean };
+      /** The bar's Unpublish over a design this copy never published there. */
+      foreign?: 'foreign' | 'unknown' }
+  /** Update published copy over a design this copy never published there. */
+  | { kind: 'foreign'; name: string; known: boolean; fromButton: boolean }
   | { kind: 'delete'; id: string; name: string; published: boolean }
   | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
@@ -137,6 +143,10 @@ export class HddDesigner extends LitElement {
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
   private _publishedAs?: string;
+  /** What this copy last published there (`designSignature`), when known. */
+  private _publishedSig?: string;
+  /** The Publish running now, if one is: ← Designs and Close wait for it. */
+  private _publishing?: Promise<boolean>;
   /** A new design, or a copy made from the dashboard, not yet in the store. */
   private _neverSaved = false;
   /** The dashboard's version is open over a private copy that differs, and
@@ -321,11 +331,11 @@ export class HddDesigner extends LitElement {
   private _forcedSaveNow(): void {
     try {
       const copy = forcedCloseCopy({
-        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs,
+        dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig,
         overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
       }, new Date().toISOString());
       if (!copy) return;
-      const write = copy.id === this._id && this._saveKind() === 'write'
+      const write = copy.id === this._id && this._saveKind() === 'write' && isUsableDesignId(copy.id)
         ? this._getStore().save(copy) : this._storeNew(copy);
       write.catch(() => undefined);
     } catch { /* closing matters more than this save */ }
@@ -439,7 +449,10 @@ export class HddDesigner extends LitElement {
   private async _storeNew(entry: PrivateDesign): Promise<{ where: 'account' | 'browser'; id: string }> {
     const store = this._getStore();
     const name = designName(entry.design, entry.id);
-    let e = entry;
+    // An id no design can be stored under (`constructor`, from a dashboard
+    // design written in YAML): a fresh one, as for an id that is taken.
+    let e = isUsableDesignId(entry.id) ? entry
+      : { ...entry, id: newDesignId(name, [...this._takenIds(), entry.id], this._accountRead) };
     for (let i = 0; i < 8; i++) {
       const r = await store.create(e);
       if ('where' in r) return { where: r.where, id: e.id };
@@ -464,7 +477,10 @@ export class HddDesigner extends LitElement {
   private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false, openedUnread = false): void {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
-    this._publishedAs = p.publishedAs;
+    // A dashboard id that cannot be published to (`constructor`) is not one to
+    // publish back to: Publish then goes under the design's own id.
+    this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
+    this._publishedSig = this._publishedAs ? p.publishedSig : undefined;
     this._neverSaved = neverSaved;
     this._overPrivate = overPrivate;
     this._openedUnread = openedUnread;
@@ -569,8 +585,13 @@ export class HddDesigner extends LitElement {
     this._openPrompt({ kind: 'delete', id: p.id, name: designName(p.design, p.id), published });
   }
 
-  private _askUnpublish(id: string): void {
+  /** `fromBar`: the edit bar's Unpublish, of the id the open copy was
+   *  published as — which may now hold another card's design (`publishedOwnership`);
+   *  the prompt then says so. "On this dashboard"'s Unpublish names the
+   *  dashboard's design itself. */
+  private _askUnpublish(id: string, fromBar = false): void {
     const cfg = this._cfg ?? ({} as Config);
+    const who = fromBar ? publishedOwnership({ config: cfg, publishedAs: id, sig: this._publishedSig, design: this._design }) : 'mine';
     // A free design comes out of Special tiles in the same edit (`unpublishDesign`).
     const r = unpublishDesign(cfg, id);
     const fleet = this._fleetNow();
@@ -579,6 +600,7 @@ export class HddDesigner extends LitElement {
       kind: 'unpublish', id, name: designName(d, id), next: r.config,
       places: r.removedFrom.map(s => scopeLabel(s, cfg, fleet)),
       ...(isFree(d) ? { free: { placed: specialPlaced(cfg, id) } } : {}),
+      ...(who !== 'mine' ? { foreign: who } : {}),
     });
   }
 
@@ -598,10 +620,15 @@ export class HddDesigner extends LitElement {
     // existed gains it with its next real edit and no edit of its own.
     const next = this._ownOnly(edit);
     if (JSON.stringify(next) === JSON.stringify(this._ownOnly(cur))) return;
-    if ('errors' in validateDesign(next) && !('errors' in validateDesign(cur))) {
+    const vn = validateDesign(next), vc = validateDesign(cur);
+    if ('errors' in vn && !('errors' in vc)) {
       this._say('That change would make the design invalid, so it was not made.', true);
       return;
     }
+    // A design that already has errors takes an edit that leaves fewer and
+    // adds none, so it can be repaired here, never made worse.
+    const worse = 'errors' in vn && 'errors' in vc ? invalidEditRefusal(vc.errors, vn.errors, true) : undefined;
+    if (worse) { this._say(worse, true); return; }
     h.push(next);
     this._rev++;
   }
@@ -678,12 +705,18 @@ export class HddDesigner extends LitElement {
       const kind = this._saveKind();
       const entry: PrivateDesign = {
         id, design, updated: new Date().toISOString(),
-        ...(this._publishedAs ? { publishedAs: this._publishedAs } : {}),
+        ...(this._publishedAs ? { publishedAs: this._publishedAs, ...(this._publishedSig ? { publishedSig: this._publishedSig } : {}) } : {}),
       };
       let r: { where: 'account' | 'browser'; id: string };
-      let why: 'unread' | 'private' | 'taken' | undefined;
+      let why: 'unread' | 'private' | 'taken' | 'reserved' | undefined;
       let tried = id;
-      if (kind === 'unread') {
+      if (!isUsableDesignId(id)) {
+        // No design can be stored under this id (a dashboard design written in
+        // YAML as `constructor`): save it under a fresh one, create-only.
+        why = 'reserved';
+        tried = newDesignId(designName(design, id), [...this._takenIds(), id], this._accountRead);
+        r = await this._storeNew({ ...entry, id: tried });
+      } else if (kind === 'unread') {
         // The list was made without the account: read it again before
         // writing, and never over a private copy it may hold.
         await this._reload();
@@ -726,34 +759,71 @@ export class HddDesigner extends LitElement {
   /** Save, then put the design in the card's config. Also "Update published
    *  copy". Where it goes is `publishTarget`'s: never over a different design
    *  the dashboard holds. */
-  private async _publish(fromButton = false): Promise<void> {
+  private _publish(fromButton = false, choice?: 'replace' | 'beside'): Promise<boolean> {
+    if (this._publishing) return this._publishing;
+    const run = this._publishNow(fromButton, choice);
+    this._publishing = run;
+    const done = () => { if (this._publishing === run) this._publishing = undefined; };
+    run.then(done, done);
+    return run;
+  }
+
+  /** `_publish`. `choice` is the answer to the prompt over a design this copy
+   *  never published there (`publishedOwnership`): `replace` writes over it,
+   *  `beside` publishes under a fresh id and leaves it as it is. Without one,
+   *  such a design is not written over: the prompt is asked instead. */
+  private async _publishNow(fromButton: boolean, choice?: 'replace' | 'beside'): Promise<boolean> {
     if (this._saving) await this._saving.catch(() => undefined);
     this._commitNameDraft();
+    const h = this._history;
     const unsettle = this._settleOwnOnly();
     const design = this._design, own = this._id;
-    if (!design || !own) return;
+    if (!design || !own) return false;
     const cfg0 = this._cfg ?? ({} as Config);
-    const update = !!this._publishedAs && publishedStatus(cfg0, this._publishedAs, design) === 'differs';
+    const pubAs = this._publishedAs;
+    if (!choice && pubAs) {
+      const who = publishedOwnership({ config: cfg0, publishedAs: pubAs, sig: this._publishedSig, design });
+      if (who !== 'mine') {
+        unsettle();
+        const there = (cfg0.designs ?? {})[pubAs];
+        this._openPrompt({ kind: 'foreign', name: designName(there, pubAs), known: who === 'foreign', fromButton });
+        return false;
+      }
+    }
+    const beside = choice === 'beside';
+    const update = !beside && !!pubAs && publishedStatus(cfg0, pubAs, design) === 'differs';
     const t = publishTarget({
-      config: cfg0, id: own, publishedAs: this._publishedAs, design, privates: this._privates, accountRead: this._accountRead,
+      config: cfg0, id: own, publishedAs: beside ? undefined : pubAs, design, privates: this._privates, accountRead: this._accountRead,
     });
+    // Beside the other design: its name in the message even when the design's
+    // own id was free (then `publishTarget` saw no clash there).
+    const besideName = t.beside ?? (beside && pubAs ? designName((cfg0.designs ?? {})[pubAs], pubAs) : undefined);
     const id = t.id;
     const why = whyNotPublishable(id, design);
-    if (why) { unsettle(); this._say(`Not published: ${why}`, true); return; }
-    const before = this._publishedAs;
+    if (why) { unsettle(); this._say(`Not published: ${why}`, true); return false; }
+    const before = this._publishedAs, beforeSig = this._publishedSig;
     this._publishedAs = id;
+    this._publishedSig = designSignature(design);
     const saved = await this._save({ quiet: true });
-    if (!saved) { this._publishedAs = before; unsettle(); return; }
+    if (!saved) {
+      if (this._history === h) { this._publishedAs = before; this._publishedSig = beforeSig; }
+      unsettle();
+      return false;
+    }
     const cfg = this._cfg ?? ({} as Config);
     const next = publishDesign(cfg, id, design);
     if (next !== cfg) this._emit(next);
     // A save that went under a new id says so in the same message.
-    this._say(publishedText({ where: saved.where, note: saved.note, beside: t.beside, update, free: isFree(design) }));
+    this._say(publishedText({ where: saved.where, note: saved.note, beside: besideName, update, free: isFree(design) }));
+    // Another design open now, or the list (← Designs waits for a publish, but
+    // the editor can close the designer): nothing below is about it.
+    if (this._history !== h || this._mode !== 'edit') return true;
     // The button pressed is gone: Unpublish stands where it was. A first
-    // publish opens Use on (a free design's Show on dashboard), the next thing
-    // to choose.
+    // publish — or one beside another design, under an id no rung names yet —
+    // opens Use on (a free design's Show on dashboard), the next thing to choose.
     if (fromButton) this._focusAfterRender = '.unpublish';
-    if (before === undefined) this._useOnOpen = true;
+    if (before === undefined || beside) this._useOnOpen = true;
+    return true;
   }
 
   /** Show in Special tiles, ticked or not: the id the design is published
@@ -770,18 +840,25 @@ export class HddDesigner extends LitElement {
     if (!id || !cfg) return;
     const next = setUseOn(cfg, id, c.on as UseOn, used);
     if (next !== cfg) this._emit(next);
+    // A device ticked moves up the list (`useOnChoices` puts used devices
+    // first); its box is keyed, and focus stays on it there.
+    this._focusAfterRender = `.useon label[data-key="${CSS.escape(c.key)}"] input`;
   }
 
   // ── closing and prompts ─────────────────────────────────────────────────
 
   private _requestClose(): void {
     if (this._prompt) return;
+    // A Publish still running finishes first, as a Save does.
+    if (this._publishing) { void this._publishing.then(() => this._requestClose(), () => this._requestClose()); return; }
     this._commitNameDraft();
     if (this._dirty()) this._openPrompt({ kind: 'leave', then: 'close' });
     else this._closeNow();
   }
 
   private _backToList(): void {
+    if (this._publishing) { void this._publishing.then(() => this._backToList(), () => this._backToList()); return; }
+    if (this._mode !== 'edit') return;
     this._commitNameDraft();
     if (this._dirty()) { this._openPrompt({ kind: 'leave', then: 'list' }); return; }
     this._leaveEdit();
@@ -791,6 +868,7 @@ export class HddDesigner extends LitElement {
     this._history = undefined;
     this._id = undefined;
     this._publishedAs = undefined;
+    this._publishedSig = undefined;
     this._neverSaved = false;
     this._overPrivate = false;
     this._openedUnread = false;
@@ -854,6 +932,18 @@ export class HddDesigner extends LitElement {
     this._promptReturn = null;
     if (which === 'mine') this._openDesign(p.mine);
     else this._openDesign(p.dashboard, true, true);
+  }
+
+  /** Replace it, or Publish as a new design: the prompt goes and the publish
+   *  runs with the answer; focus follows the publish as from the bar's button. */
+  private _answerForeign(p: { fromButton: boolean }, choice: 'replace' | 'beside'): void {
+    this._prompt = undefined;
+    const back = this._promptReturn;
+    this._promptReturn = null;
+    void this._publish(p.fromButton, choice).then((done) => {
+      // A publish that did not go through leaves focus where the prompt came from.
+      if (!done && back?.isConnected) back.focus();
+    });
   }
 
   private _confirmUnpublish(next: Config): void {
@@ -1043,7 +1133,10 @@ export class HddDesigner extends LitElement {
     const cfg = this._cfg ?? ({} as Config);
     // Unpublished unless its copy names the dashboard design it is — as the
     // list rows read it (`myDesignRows`).
-    const status: PublishStatus = pubId ? publishedStatus(cfg, pubId, design) : 'unpublished';
+    const status0: PublishStatus = pubId ? publishedStatus(cfg, pubId, design) : 'unpublished';
+    // Another card's design under that id is not this copy "with changes".
+    const status: PublishStatus = status0 === 'differs'
+      && publishedOwnership({ config: cfg, publishedAs: pubId, sig: this._publishedSig, design }) === 'foreign' ? 'foreign' : status0;
     const v = validateDesign(design);
     const errors = 'errors' in v ? v.errors.length : 0;
     const name = designName(design, id);
@@ -1154,7 +1247,7 @@ export class HddDesigner extends LitElement {
 
   /** The state chip: Private, or published and when it is kept. */
   private _stateChip(status: PublishStatus): TemplateResult {
-    return html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' ? 'warn' : ''}">${publishLabel(status)}</span>`;
+    return html`<span class="chip state ${status === 'same' ? 'live' : status === 'differs' || status === 'foreign' ? 'warn' : ''}">${publishLabel(status)}</span>`;
   }
 
   /** Use on can be opened: the design is published. */
@@ -1183,10 +1276,10 @@ export class HddDesigner extends LitElement {
     return status === 'unpublished'
       ? html`<button type="button" class="publish" ?disabled=${this._busy} @click=${() => this._publish(true)}>Publish</button>`
       : html`
-          ${status === 'differs' ? html`<button type="button" class="update" ?disabled=${this._busy}
+          ${status === 'differs' || status === 'foreign' ? html`<button type="button" class="update" ?disabled=${this._busy}
             @click=${() => this._publish(true)}>Update published copy</button>` : nothing}
           <button type="button" class="publish unpublish" ?disabled=${this._busy}
-            @click=${() => this._askUnpublish(pubId)}>Unpublish</button>`;
+            @click=${() => this._askUnpublish(pubId, true)}>Unpublish</button>`;
   }
 
   private _saveButton(): TemplateResult {
@@ -1330,7 +1423,7 @@ export class HddDesigner extends LitElement {
           <h4>One device</h4>
           <input type="search" class="device-search" aria-label="Find a device" placeholder="Find a device"
             .value=${this._deviceQuery} @input=${(e: Event) => { this._deviceQuery = (e.target as HTMLInputElement).value; }}>
-          ${ch.devices.map(box)}
+          ${repeat(ch.devices, c => c.key, box)}
           ${this._deviceQuery.trim() && !ch.devices.some(d => !d.ticked)
             ? html`<p class="note">No other device matches.</p>` : nothing}
           <p class="note use-on-note">${USE_ON_NOTE}</p>
@@ -1359,22 +1452,33 @@ export class HddDesigner extends LitElement {
         <button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, true)}>Save</button>
         <button type="button" class="danger discard" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, false)}>Discard</button>
         <button type="button" class="cancel" ?disabled=${this._busy} @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'foreign') {
+      title = `Replace “${p.name}” on this dashboard?`;
+      body = html`
+        <p id="dz-prompt-desc">${foreignDesignText(p.name, p.known)}</p>
+        <p>Replace it with your design, or publish yours as a new design and leave it as it is.</p>`;
+      acts = html`
+        <button type="button" class="danger foreign-replace" ?disabled=${this._busy} @click=${() => this._answerForeign(p, 'replace')}>Replace it</button>
+        <button type="button" class="primary foreign-beside" ?disabled=${this._busy} @click=${() => this._answerForeign(p, 'beside')}>Publish as a new design</button>
+        <button type="button" class="cancel" ?disabled=${this._busy} @click=${() => this._closePrompt()}>Cancel</button>`;
     } else if (p.kind === 'unpublish' && p.free) {
       title = `Unpublish “${p.name}”?`;
       body = html`
-        <p id="dz-prompt-desc">${unpublishFreeText(p.free.placed)}</p>
+        ${p.foreign ? html`<p id="dz-prompt-desc">${foreignDesignText(p.name, p.foreign === 'foreign')}</p>` : nothing}
+        <p id=${p.foreign ? 'dz-prompt-more' : 'dz-prompt-desc'}>${unpublishFreeText(p.free.placed)}</p>
         <p>Your private copy is kept.</p>`;
       acts = html`
-        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>${p.foreign ? 'Unpublish it' : 'Unpublish'}</button>
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else if (p.kind === 'unpublish') {
       title = `Unpublish “${p.name}”?`;
       body = html`
-        <p id="dz-prompt-desc">It is taken off this dashboard${p.places.length ? ', and out of:' : '. Nothing uses it.'}</p>
+        ${p.foreign ? html`<p id="dz-prompt-desc">${foreignDesignText(p.name, p.foreign === 'foreign')}</p>` : nothing}
+        <p id=${p.foreign ? 'dz-prompt-more' : 'dz-prompt-desc'}>It is taken off this dashboard${p.places.length ? ', and out of:' : '. Nothing uses it.'}</p>
         ${p.places.length ? html`<ul>${p.places.map(s => html`<li>${s}</li>`)}</ul>` : nothing}
         <p>Those tiles go back to the normal tile. Your private copy is kept.</p>`;
       acts = html`
-        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>Unpublish</button>
+        <button type="button" class="danger confirm" @click=${() => this._confirmUnpublish(p.next)}>${p.foreign ? 'Unpublish it' : 'Unpublish'}</button>
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else if (p.kind === 'open') {
       title = `Open which “${p.name}”?`;

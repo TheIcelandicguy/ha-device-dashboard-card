@@ -1071,7 +1071,10 @@ card editor." The first publish opens Use on. Before it, Use on is greyed out
 but still opens: its panel says "Publish first to choose where it is used." and
 has a Publish button of its own. After that, **Update published copy** sends your later changes, and
 **Unpublish** takes it off the card and out of every place it is used (your private
-copy stays). **Delete** removes the private copy only, and only says so when it
+copy stays). When this dashboard holds a different design under the same id
+(another card keeps its own there), the edit bar says so, and Update published
+copy or Unpublish first asks: **Replace it**, **Publish as a new design** (beside
+it, which stays as it is) or **Cancel**. **Delete** removes the private copy only, and only says so when it
 could make sure: when Home Assistant cannot be reached or refuses, the designer says
 "Could not delete it from your account. Try again.", and when this browser cannot
 let go of its copy, "Could not delete it. Try again." — either way the design stays

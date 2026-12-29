@@ -59,6 +59,34 @@ export interface PrivateDesign {
   updated: string;
   /** The id it was last published under, when it has been. */
   publishedAs?: string;
+  /** `designSignature` of what this record last published under `publishedAs`
+   *  (or, for a copy made from the dashboard, of the design it was made from).
+   *  `publishedAs` is a bare id that every card and dashboard shares, so this
+   *  is how the designer tells its own published copy from another card's
+   *  design under the same id. Absent on a record made before it was kept:
+   *  that one is not known either way. */
+  publishedSig?: string;
+}
+
+/** What `designSignature` gives: eight lower-case hex characters. */
+const SIGNATURE = /^[0-9a-f]{8}$/;
+
+/** A short signature of a design: FNV-1a (32 bit) over its JSON with every
+ *  object's keys sorted, so the same design read back in another key order
+ *  signs the same. Not a security measure — two designs telling apart. */
+export function designSignature(design: unknown): string {
+  const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v as object).sort().map(k => [k, canon((v as Record<string, unknown>)[k])]))
+      : v;
+  let text: string;
+  try { text = JSON.stringify(canon(design)) ?? ''; } catch { text = ''; }
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 export interface DesignStore {
@@ -100,10 +128,13 @@ type Read =
 /** One stored entry, or undefined when it is not one. */
 export function privateDesignFrom(raw: unknown): PrivateDesign | undefined {
   if (!isPlainObject(raw)) return undefined;
-  const { id, design, updated, publishedAs } = raw;
+  const { id, design, updated, publishedAs, publishedSig } = raw;
   if (!isUsableDesignId(id) || !isPlainObject(design) || typeof updated !== 'string' || !updated) return undefined;
   const out: PrivateDesign = { id, design: design as unknown as TileDesign, updated };
-  if (isUsableDesignId(publishedAs)) out.publishedAs = publishedAs;
+  if (isUsableDesignId(publishedAs)) {
+    out.publishedAs = publishedAs;
+    if (typeof publishedSig === 'string' && SIGNATURE.test(publishedSig)) out.publishedSig = publishedSig;
+  }
   return out;
 }
 

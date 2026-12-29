@@ -79,16 +79,24 @@ let loading: Promise<DesignerLoad> | undefined;
  * bundle's own URL (`cardUrl()`); undefined is `{ error: NO_CARD_URL }`, not
  * cached.
  *
- * The result is cached, failures included: a module that failed to load stays
- * failed in the browser's module map until the page is reloaded anyway.
+ * A load that worked is cached, a designer from another release with it (the
+ * module is in the page, and another `import()` would give the same one). A
+ * load that failed is not: the next press tries again, so a network that
+ * dropped once does not leave the button failing until the page is reloaded.
  */
 export function loadDesigner(cardUrl: string | undefined): Promise<DesignerLoad> {
   if (!cardUrl) return Promise.resolve({ error: NO_CARD_URL });
-  return loading ??= import(designerUrl(cardUrl)).then(
+  if (loading) return loading;
+  const run: Promise<DesignerLoad> = import(designerUrl(cardUrl)).then(
     () => {
       const tag = (customElements.get('hdd-designer') as { buildTag?: unknown } | undefined)?.buildTag;
       return tag === BUILD_TAG ? 'ok' : { error: `designer ${tag}, card ${BUILD_TAG}` };
     },
-    (e: unknown) => ({ error: String((e as Error | undefined)?.message ?? e) }),
+    (e: unknown) => {
+      if (loading === run) loading = undefined;
+      return { error: String((e as Error | undefined)?.message ?? e) };
+    },
   );
+  loading = run;
+  return run;
 }

@@ -22,7 +22,7 @@ import { NO_DESIGN } from '../cascade';
 import { compiledFor } from '../designer/compile';
 import { STORED_WHEN, publishedStatus, rungIds, specialPlaced, usesOf, type UseOn } from './config-ops';
 import { boundEntityIds, deviceSensors, newDesignId, rolesAvailable, type AvailableRoles, type DeviceSensor } from './palette';
-import type { PrivateDesign } from './store';
+import { designSignature, type PrivateDesign } from './store';
 
 type Config = HADeviceDashboardConfig;
 
@@ -257,15 +257,17 @@ export interface MyDesignRow {
   /** A free design's row only: "In Special tiles" when Special tiles shows the
    *  id it is published as, else "Not shown". */
   where?: string;
-  /** Under its publish id, the card holds it: as saved here, or another version. */
-  published: 'no' | 'same' | 'differs';
+  /** Under its publish id, the card holds it: as saved here, or another
+   *  version; or a design this copy never published there (`publishedOwnership`). */
+  published: 'no' | 'same' | 'differs' | 'foreign';
 }
 
 /** "My designs": the store's list, each with whether the card carries it. */
 export function myDesignRows(privates: readonly PrivateDesign[], config: Config): MyDesignRow[] {
   return privates.map(p => {
     const at = p.publishedAs ?? p.id;
-    const s = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
+    const s0 = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
+    const s = s0 === 'differs' && publishedOwnership({ config, publishedAs: p.publishedAs, sig: p.publishedSig, design: p.design }) === 'foreign' ? 'foreign' : s0;
     const free = isFreeDesign(p.design);
     return {
       id: p.id,
@@ -285,8 +287,11 @@ export function myDesignRows(privates: readonly PrivateDesign[], config: Config)
  * that it already is: a publish made in an edit dialog that is then cancelled
  * is gone, even if the designer was closed and reopened in between.
  */
-export function publishLabel(status: 'unpublished' | 'same' | 'differs', short = false): string {
+export function publishLabel(status: 'unpublished' | 'same' | 'differs' | 'foreign', short = false): string {
   if (status === 'unpublished') return short ? '' : 'Private';
+  // Another card's or dashboard's design under the id this copy was published
+  // as: not this copy with changes, so it is not called that.
+  if (status === 'foreign') return short ? 'Different design here' : 'This dashboard holds a different design under this id';
   // The list chip is the short word; the edit bar says when it is kept.
   if (short) return status === 'differs' ? 'Unpublished changes' : 'Published';
   return status === 'differs' ? 'Published · unpublished changes' : `Published · ${STORED_WHEN}`;
@@ -371,7 +376,27 @@ export function dashboardRows(privates: readonly PrivateDesign[], config: Config
 export function privateFromPublished(config: Config, id: string, now: string): PrivateDesign | undefined {
   const d = designsOf(config)[id];
   if (!isPlainObject(d)) return undefined;
-  return { id, design: JSON.parse(JSON.stringify(d)) as TileDesign, updated: now, publishedAs: id };
+  return { id, design: JSON.parse(JSON.stringify(d)) as TileDesign, updated: now, publishedAs: id, publishedSig: designSignature(d) };
+}
+
+/**
+ * Whose design the dashboard holds under `publishedAs`, the id a private copy
+ * was published as. That id is shared by every card and dashboard, so a copy
+ * published from one card can meet another card's design under it:
+ * - `mine` — nothing there, no `publishedAs`, the design this copy last
+ *   published (`sig`, its `designSignature`), or the design about to be written;
+ * - `foreign` — a design whose signature is none of those;
+ * - `unknown` — a design that differs while the copy remembers no signature (a
+ *   record made before signatures were kept).
+ * Update published copy and Unpublish ask before writing over anything but
+ * `mine`.
+ */
+export function publishedOwnership(o: { config: Config; publishedAs?: string; sig?: string; design?: unknown }): 'mine' | 'foreign' | 'unknown' {
+  const designs = designsOf(o.config);
+  if (!o.publishedAs || !Object.prototype.hasOwnProperty.call(designs, o.publishedAs)) return 'mine';
+  const there = designSignature(designs[o.publishedAs]);
+  if (there === o.sig || (o.design !== undefined && there === designSignature(o.design))) return 'mine';
+  return o.sig ? 'foreign' : 'unknown';
 }
 
 /**
@@ -420,7 +445,9 @@ export function openChoice(privates: readonly PrivateDesign[], config: Config, i
   const mine = privateFor(privates, config, id);
   if (!mine) return accountRead ? { kind: 'copy' } : { kind: 'unread', dashboard: published };
   // The same design: it is the one published here, whatever its copy says.
-  if (publishedStatus(config, id, mine.design) !== 'differs') return { kind: 'private', copy: { ...mine, publishedAs: mine.publishedAs ?? id } };
+  if (publishedStatus(config, id, mine.design) !== 'differs') {
+    return { kind: 'private', copy: { ...mine, publishedAs: mine.publishedAs ?? id, publishedSig: designSignature(designsOf(config)[id]) } };
+  }
   return { kind: 'ask', mine, dashboard: { ...published, id: mine.id, publishedAs: id } };
 }
 
@@ -603,7 +630,7 @@ export function scopeLabel(scope: DesignScope, config: Config, fleet: readonly F
  *   id gets New design's random suffix (`random`, for tests).
  */
 export function forcedCloseCopy(o: {
-  dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string;
+  dirty: boolean; id?: string; design?: TileDesign; publishedAs?: string; publishedSig?: string;
   overPrivate?: boolean; edited?: boolean; taken?: string[];
   accountRead?: boolean; random?: () => number;
 }, now: string): PrivateDesign | undefined {
@@ -614,7 +641,8 @@ export function forcedCloseCopy(o: {
     const id = newDesignId(name, [...(Array.isArray(o.taken) ? o.taken : []), o.id], o.accountRead !== false, o.random);
     return { id, design: { ...o.design, name }, updated: now };
   }
-  return { id: o.id, design: o.design, updated: now, ...(o.publishedAs ? { publishedAs: o.publishedAs } : {}) };
+  return { id: o.id, design: o.design, updated: now,
+    ...(o.publishedAs ? { publishedAs: o.publishedAs, ...(o.publishedSig ? { publishedSig: o.publishedSig } : {}) } : {}) };
 }
 
 /**
@@ -675,9 +703,11 @@ export function unreadSaveTarget(o: {
 }
 
 /** What Save says when the design went under another id than the one it had. */
-export function savedAsNewText(where: 'account' | 'browser', why: 'unread' | 'private' | 'taken'): string {
+export function savedAsNewText(where: 'account' | 'browser', why: 'unread' | 'private' | 'taken' | 'reserved'): string {
   const at = where === 'account' ? 'to your account' : 'in this browser only';
-  const reason = why === 'unread'
+  const reason = why === 'reserved'
+    ? "Its key in the card's YAML is a reserved word, which no design can be kept under."
+    : why === 'unread'
     ? 'Your designs could not be read from your account, so a private copy kept there is not replaced.'
     : why === 'private'
       ? 'Your private copy, which is different, is kept as it was.'
@@ -707,6 +737,16 @@ export function publishTarget(o: {
   if (!Object.prototype.hasOwnProperty.call(designs, o.id) || publishedStatus(adopt, o.id, withoutOwnOnly(o.design)) !== 'differs') return { id: o.id };
   const taken = [...Object.keys(designs), ...(o.privates ?? []).flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])), o.id];
   return { id: newDesignId(designName(o.design, o.id), taken, o.accountRead !== false, o.random), beside: designName(designs[o.id], o.id) };
+}
+
+/** The first line of the prompt before Update published copy, or the bar's
+ *  Unpublish, writes over a design this copy never published there: `known`
+ *  when the copy remembers what it published and this is not it, else when it
+ *  cannot tell (a copy made before that was kept). */
+export function foreignDesignText(name: string, known: boolean): string {
+  return known
+    ? `This dashboard's “${name}” is not the design you published from here. Another card or dashboard may keep its own design under this id.`
+    : `This dashboard's “${name}” is not the same as your copy, and the designer cannot tell whether you published it from here.`;
 }
 
 /** A design object without its `own_only` key (anything else as it is). */

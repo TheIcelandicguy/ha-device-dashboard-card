@@ -22,8 +22,8 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignAt, DesignNode, DesignNodeType, TileDesign } from '../types';
-import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, MAX_DESIGN_NODES, atInBounds, atOverlap, validateDesign } from '../designer/validate';
-import { nodeAt, removeNode, uiReason, type EditResult } from './model';
+import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, MAX_DESIGN_NODES, atInBounds, atOverlap } from '../designer/validate';
+import { finish as modelFinish, nodeAt, removeNode, type EditResult } from './model';
 import {
   PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove,
   type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
@@ -175,15 +175,10 @@ export function movedToText(name: string, at: At): string {
   return `${name} moved to column ${at.x}, row ${at.y}`;
 }
 
-/** The design, validated; a refusal in the designer's words where it has them. */
-function finish(design: TileDesign, path?: string): EditResult {
-  const v = validateDesign(design);
-  if ('errors' in v) {
-    const m = v.errors[0]?.message;
-    return { ok: false, reason: m === undefined ? 'The design is not valid.' : uiReason(m) ?? m };
-  }
-  return path === undefined ? { ok: true, design } : { ok: true, design, path };
-}
+/** The design, validated, as the model's edits are (`finish` in model.ts):
+ *  a refusal in the designer's words where it has them, and an edit of a design
+ *  already invalid taken unless it adds an error. */
+const finish = modelFinish;
 
 /** A copy of `node` as it sits on a canvas at `at`: plain data, never shared
  *  with the caller, and without a `grow` (a box sizes a part on a canvas). */
@@ -207,7 +202,7 @@ export function placePart(design: TileDesign, node: DesignNode, at: At): EditRes
   const f = fits(design, at);
   if ('reason' in f) return { ok: false, reason: f.reason };
   const kids = [...parts(design), placed(node, at)];
-  return finish(withParts(design, kids), child(kids.length - 1));
+  return finish(withParts(design, kids), child(kids.length - 1), design);
 }
 
 /** Every node of a design, the root included, as the validator counts them. */
@@ -300,7 +295,7 @@ export function placeSensorParts(design: TileDesign, sensors: readonly SensorToP
     ];
   });
   const before = parts(design);
-  return finish(withParts(design, [...before, ...added]), child(before.length));
+  return finish(withParts(design, [...before, ...added]), child(before.length), design);
 }
 
 /** The topmost container that taking `path` out leaves empty — never the
@@ -340,7 +335,7 @@ export function movePartTo(design: TileDesign, path: string, at: At): EditResult
     if (now && now.x === at.x && now.y === at.y && now.w === at.w && now.h === at.h) return { ok: true, design, path };
     const kids = parts(design).slice();
     kids[indexOf(path)] = { ...node, at: { x: at.x, y: at.y, w: at.w, h: at.h } };
-    return finish(withParts(design, kids), path);
+    return finish(withParts(design, kids), path, design);
   }
   const t = takeOut(design, path);
   if ('reason' in t) return { ok: false, reason: t.reason };

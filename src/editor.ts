@@ -35,7 +35,7 @@ import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
 import { toYaml } from './yaml-out';
-import { isPlainObject, plainObjectOr, snapshotConfigFrom, dropUndefined } from './import-guards';
+import { isPlainObject, plainObjectOr, snapshotConfigFrom, snapshotsFrom, palettesFrom, dropUndefined } from './import-guards';
 import { HELP_CONCEPTS, HELP_RECIPES, HELP_INTRO, type HelpTopic } from './help';
 import { randomPalette, randomTheme } from './palette';
 import { FONT_OPTIONS, cdnFontHref } from './font-options';
@@ -464,7 +464,8 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadSnapshots(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_SNAPSHOTS);
-      this._snapshots = plainObjectOr<typeof this._snapshots>(raw ? JSON.parse(raw) : null, {});
+      // Each entry checked on its own: one bad entry is skipped, never the menu.
+      this._snapshots = snapshotsFrom(raw ? JSON.parse(raw) : null) as typeof this._snapshots;
     } catch { this._snapshots = {}; }
   }
 
@@ -687,7 +688,7 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadPalettes(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_PALETTES);
-      if (raw) { this._palettes = plainObjectOr<Record<string, ThemePalette>>(JSON.parse(raw), {}); return; }
+      if (raw) { this._palettes = palettesFrom(JSON.parse(raw)) as Record<string, ThemePalette>; return; }
       // Migrate the single "★ Saved" slot this replaced, then drop it so a
       // deleted palette cannot come back on the next load.
       const legacyKey = `shelly-dashboard:savedTheme:${this._config?.title ?? 'default'}`;

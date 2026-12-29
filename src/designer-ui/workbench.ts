@@ -526,6 +526,14 @@ export class HddDzWorkbench extends LitElement {
     // A resize belongs to the design and the part it began on: an undo, a redo or
     // another selection mid-drag ends it, and its release then commits nothing.
     if (this._resizing && (changed.has('design') || changed.has('_selected'))) this._endResize();
+    // A drag does too: its paths are the design's it began on, so an undo or a
+    // redo mid-drag ends it, and its release then does nothing (a part pressed
+    // in Parts is not added by the click that follows). The shell handing an
+    // edit back with only `own_only` changed is the same design.
+    if (this._drag && changed.has('design') && !sameApartFromOwnOnly(changed.get('design'), this.design)) {
+      if (this._drag.kind === 'new') this._suppressClick = true;
+      this._endDrag();
+    }
     // A chosen slot holds only on the design it was chosen on, or its own add's.
     // The shell may hand an edit back with `own_only` set or removed (`withOwnOnly`):
     // that is the same edit, so the slot moves onto it.
