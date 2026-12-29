@@ -60,9 +60,17 @@ $dest = $Deployed
 if (Test-Path $dest) {
     # Read the tag out of the console banner the bundle prints, so this keeps
     # working when BUILD_TAG changes prefix — it used to look for a literal
-    # "mobile-editor-*" and silently reported nothing for every tag since.
-    $m = Select-String -Path $dest -Pattern 'ha-device-dashboard %c ([\w.-]+)'
-    $tag = if ($m) { $m.Matches[0].Groups[1].Value } else { "not found" }
+    # "mobile-editor-*" and silently reported nothing for every tag since. The
+    # banner names the tag by a minified variable (`%c ${Or} `, BUILD_TAG from
+    # src/build-tag.ts), so follow it to the string it is set to.
+    $text = Get-Content -Raw -LiteralPath $dest
+    $tag = "not found"
+    if ($text -match 'ha-device-dashboard %c \$\{([\w$]+)\}') {
+        $var = [regex]::Escape($Matches[1])
+        if ($text -match ('(?<![\w$])' + $var + '="([^"]+)"')) { $tag = $Matches[1] }
+    } elseif ($text -match 'ha-device-dashboard %c ([\w.-]+)') {
+        $tag = $Matches[1]
+    }
     Write-Host "==> Deployed to HA." -ForegroundColor Green
     Write-Host "    build tag: $tag"
 } else {

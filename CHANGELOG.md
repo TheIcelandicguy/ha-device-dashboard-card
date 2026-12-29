@@ -679,6 +679,8 @@ More of what a design does:
   when they were left on, so its card had them off. It now starts with graphs off,
   as the card does, and writes `show_graphs: true` when switched on.
   `docs/card-reference.json` and the offline reference say off too.
+- **`update.ps1` always reported "build tag: not found".** It reads the tag the
+  bundle's console banner prints again.
 
 ## v1.8.0 — 2026-12-19
 
