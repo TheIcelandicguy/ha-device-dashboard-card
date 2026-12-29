@@ -291,6 +291,7 @@ export const EN: Translations = {
   'design.none': 'None',
 
   // ── Errors ──
+  'error.tile_failed': 'This device could not be drawn.',
   'error.replay_needs_admin':
     'Replaying a press needs an admin login — Home Assistant refused the event',
 };

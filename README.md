@@ -1667,6 +1667,10 @@ filter:
   areas: [Kitchen, Garage, '']   # …and the devices with no room
 ```
 
+Every list here, and the card-wide `areas`, `devices` and `hidden_devices`, also
+takes a single value (`areas: Stofa` is a list of one) and reads a number as its
+text, so a room called 101 matches `areas: [101]` without quotes.
+
 A view that matches nothing now says which gate emptied it, rather than
 rendering a blank page. Style and layout overrides: everything a view rung can carry
 — `theme`, `tile_style`, `power_monitor_variant`, `tile_layout`, `sensors`,

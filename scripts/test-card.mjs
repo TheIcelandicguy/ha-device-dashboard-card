@@ -1388,6 +1388,21 @@ try {
       run({ freeInfo: true, newStates: base.oldStates }).reason,
       run({ freeInfo: true, newStates: { ...base.oldStates, 'switch.b': 'on' }, now: 10_100, lastSensorRender: 10_000 }).reason,
     ], ['none', 'interactive']);
+
+    // A device renamed, moved to another room or paired: Home Assistant hands
+    // over new entities / devices / areas objects and often the same states.
+    // The states diff sees nothing, so the registries are compared by identity.
+    const reg = [{ e: 1 }, { d: 1 }, { a: 1 }];
+    const regRun = (next, extra = {}) => run({ oldRegistries: reg, newRegistries: next, ...extra });
+    eq('a new entities, devices or areas object renders at once, inside the window too; the same three are no change', [
+      regRun([{ e: 2 }, reg[1], reg[2]]).reason, regRun([reg[0], { d: 2 }, reg[2]]).reason,
+      regRun([reg[0], reg[1], { a: 2 }], { now: 10_100, lastSensorRender: 10_000 }).reason,
+      regRun([reg[0], reg[1], { a: 2 }], { now: 10_100, lastSensorRender: 10_000 }).render,
+      regRun([...reg]).reason,
+    ], ['registry', 'registry', 'registry', true, 'none']);
+    eq('…a new state for an entity on no cached device (a device just paired) comes with new registries, and renders', regRun(
+      [{ e: 2 }, { d: 2 }, reg[2]], { newStates: { ...base.oldStates, 'switch.nytt': 'on' } }).reason, 'registry');
+    eq('…without registries given, the old answer', run({}).reason, 'none');
   }
 
   console.log('\nfont catalogue - one list');
@@ -2101,6 +2116,39 @@ try {
       run({ integrations: ['shelly'], exclude_devices: ['garage_relay'] }), ['kitchen_light']);
   }
 
+  console.log('\nview filter - hand-written lists that are not lists of strings');
+  {
+    // YAML reads `areas: [101]` as a number and `areas: Stofa` as one string.
+    // Each gate reads a list as a list, a single value as a list of one, a
+    // number or a boolean as its text, and drops anything else (null, objects).
+    const dev = (id, integration, area, domain = 'switch') => ({
+      device_id: id, integration, area, entities: [{ domain, entity_id: `${domain}.${id}` }] });
+    const fleet = [dev('eldhus', 'shelly', 'Eldhús'), dev('stofa', 'shelly', 'Stofa', 'light'),
+      dev('herbergi', 'hue', '101', 'light'), dev('bilskur', 'mqtt', undefined, 'sensor')];
+    const profileOf = (d) => (d.integration === 'shelly' ? 'relay' : 'light');
+    const safe = (fn) => { try { return fn(); } catch (e) { return 'threw: ' + e.message; } };
+    const view = (f) => safe(() => vf.applyViewFilter(fleet, f, profileOf).map(d => d.device_id));
+    const card = (c) => safe(() => vf.applyCardFilter(fleet, c).map(d => d.device_id));
+    eq('a view: a room written as a number, a room as one string, null members, an integration as one string', [
+      view({ areas: [101] }), view({ areas: 'Stofa' }), view({ areas: [null, 'Eldhús', { x: 1 }] }), view({ areas: [null] }),
+      view({ integrations: 'HUE' }), view({ integrations: [null, 'mqtt'] }),
+    ], [['herbergi'], ['stofa'], ['eldhus'], ['eldhus', 'stofa', 'herbergi', 'bilskur'], ['herbergi'], ['bilskur']]);
+    eq('…profiles, domains and exclude_devices as one string or with junk members', [
+      view({ profiles: 'light' }), view({ domains: ['light', null] }), view({ domains: 'sensor' }),
+      view({ exclude_devices: 'stofa' }), view({ exclude_devices: [7, null, 'eldhus'] }),
+    ], [['herbergi', 'bilskur'], ['stofa', 'herbergi'], ['bilskur'], ['eldhus', 'herbergi', 'bilskur'], ['stofa', 'herbergi', 'bilskur']]);
+    eq('card-wide: a number room, one string, null (as absent), devices and hidden_devices as one string', [
+      card({ areas: [101, 'stofa'] }), card({ areas: 'Eldhús' }), card({ areas: null }),
+      card({ devices: 'stofa' }), card({ hidden_devices: 'stofa' }),
+    ], [['stofa', 'herbergi'], ['eldhus'], ['eldhus', 'stofa', 'herbergi', 'bilskur'], ['stofa'], ['eldhus', 'herbergi', 'bilskur']]);
+    eq('…the No Room hint reads the same list', [
+      safe(() => vf.missesNoRoom({ areas: 'Stofa' }, 1)), safe(() => vf.missesNoRoom({ areas: [101] }, 1)), safe(() => vf.missesNoRoom({ areas: [null] }, 1)),
+    ], [true, true, false]);
+    eq('the editor\'s room switches read the same list', [
+      safe(() => rf.isAreaOn(101, '101')), safe(() => rf.isAreaOn('Stofa', 'Sto')), safe(() => rf.toggleAreaSelection(['Stofa', '101'], 101, 'Stofa')),
+    ], [true, false, undefined]);
+  }
+
   console.log('\nlocalize - catalogues and lookup');
   {
     const keys = loc.knownKeys();
@@ -2330,6 +2378,15 @@ try {
     eq('clock: hours and minutes in the language, no number', clock, { text: want, available: true });
     eq('…12-hour when the user asks', hi.houseInfo('clock', { devices: [], states: {}, now: at, locale: 'en', hour12: true }).text,
       new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hour12: true }).format(new Date(at)));
+    // hass.locale.time_format: '12' / '24' as said, 'language' the language's
+    // own (undefined), 'system' what this browser formats an hour with — as
+    // Home Assistant's own frontend reads it.
+    eq('hour12For: 12, 24, language, system, absent', [
+      typeof hi.hour12For === 'function' && hi.hour12For('12'), typeof hi.hour12For === 'function' && hi.hour12For('24'),
+      typeof hi.hour12For === 'function' ? hi.hour12For('language') : 'missing',
+      typeof hi.hour12For === 'function' ? hi.hour12For('system') : 'missing',
+      typeof hi.hour12For === 'function' ? hi.hour12For(undefined) : 'missing',
+    ], [true, false, undefined, new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12, undefined]);
     eq('date: weekday, day and month in the language', hi.houseInfo('date', { devices: [], states: {}, now: at, locale: 'is' }).text,
       new Intl.DateTimeFormat('is', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(at)));
     eq('…a language Intl refuses falls back rather than throwing', hi.houseInfo('date', { devices: [], states: {}, now: at, locale: 'x-not a tag' }).available, true);

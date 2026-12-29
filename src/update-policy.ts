@@ -47,6 +47,9 @@ export type UpdateReason =
   | 'non-hass'
   /** No previous hass, no current hass, or no device cache yet. */
   | 'no-baseline'
+  /** A registry (`hass.entities`, `devices` or `areas`) is a new object: a
+   *  device renamed, moved to another room, paired or removed. */
+  | 'registry'
   /** An entity an input action targets changed — often on another device. */
   | 'input-target'
   /** A non-sensor entity of ours changed: render at once. */
@@ -78,6 +81,15 @@ export interface UpdatePolicyInput {
    *  counts as a sensor change and waits out the window. It never renders at
    *  once on its own. */
   freeInfo?: boolean;
+  /** The previous and the new hass's `entities`, `devices` and `areas`, in that
+   *  order. Home Assistant replaces one of those objects only when its registry
+   *  changes, and a rename or a room move often comes with the same `states`, so
+   *  the states diff alone never saw it. Compared by identity: a new object in
+   *  any place renders at once, not through the window — a registry push is
+   *  rare and is the user's own edit, which they are looking for on screen.
+   *  Absent, nothing is compared. */
+  oldRegistries?: readonly unknown[] | null;
+  newRegistries?: readonly unknown[] | null;
   now: number;
   lastSensorRender: number;
   throttleMs?: number;
@@ -105,6 +117,11 @@ export function computeUpdateReason(i: UpdatePolicyInput): UpdateDecision {
   if (!keys.has('hass')) return yes('non-hass');
 
   if (!i.oldStates || !i.newStates || !i.devices) return yes('no-baseline');
+
+  // Before the states diff: a device just paired has entities no cached device
+  // holds, so the per-device scan below could never see its first state.
+  if (i.oldRegistries && i.newRegistries
+    && i.newRegistries.some((r, n) => r !== i.oldRegistries![n])) return yes('registry');
 
   // Input targets first. A keypad key lights from an entity that usually
   // belongs to ANOTHER device — or to none the card discovered — so the

@@ -283,6 +283,7 @@ export const IS: Translations = {
   'design.none': 'Ekkert',
 
   // ── Villur ──
+  'error.tile_failed': 'Ekki tókst að teikna þetta tæki.',
   'error.replay_needs_admin':
     'Endurtekning á ýtingu krefst stjórnandaaðgangs — Home Assistant hafnaði viðburðinum',
 };
