@@ -26,7 +26,7 @@
   ],
 
   "defaults": {
-    "$comment": "The actual runtime default VALUES. getStubConfig() materialises FACTORY_DEFAULTS (helpers.ts: theme, tile_style, tile_size, columns, sort_by, smart_tile_styles, show_graphs, graph_hours, header_chips) on top of {type}; everything else is implicit. A config builder should emit a key ONLY when it differs from the value here (mirrors _set deleting keys equal to default).",
+    "$comment": "The actual runtime default VALUES. getStubConfig() materialises FACTORY_DEFAULTS (helpers.ts: theme, tile_style, tile_size, columns, sort_by, smart_tile_styles, graph_hours, header_chips) on top of {type}; everything else is implicit. A config builder should emit a key ONLY when it differs from the value here (mirrors _set deleting keys equal to default).",
     "theme": "warm_dusk",
     "title": "Shelly",
     "columns": 3,
@@ -36,7 +36,7 @@
     "power_monitor_variant": "big-number",
     "smart_tile_styles": false,
     "show_offline": true,
-    "show_graphs": true,
+    "show_graphs": false,
     "graph_hours": 24,
     "energy_period": "total",
     "effects": false,
@@ -67,7 +67,7 @@
     { "setting": "Tile style",           "value": "Adaptive — per-profile block layout",            "source": "rawStyle → 'default'" },
     { "setting": "Smart tile styles",    "value": "Off",                                            "source": "smart_tile_styles unset" },
     { "setting": "Header chips",         "value": "Online · Offline · Power · Alerts",              "source": "DEFAULT_HEADER_CHIPS" },
-    { "setting": "Graphs (sparklines)",  "value": "On",                                             "source": "show_graphs ?? true" },
+    { "setting": "Graphs (sparklines)",  "value": "Off",                                            "source": "show_graphs ?? false" },
     { "setting": "History window",       "value": "24 h",                                           "source": "graph_hours ?? 24" },
     { "setting": "Offline devices",      "value": "Shown",                                          "source": "hidden only if show_offline === false" },
     { "setting": "Header orbs / effects","value": "Off",                                            "source": "effects ?? false" },

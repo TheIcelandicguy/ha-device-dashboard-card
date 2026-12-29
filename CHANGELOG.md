@@ -675,6 +675,10 @@ More of what a design does:
 - **One tile that failed to draw left the whole card blank.** That tile now
   shows its device's name and "This device could not be drawn." (logged once in
   the browser console), and every other tile draws.
+- **The offline config builder said graphs are on by default** and wrote nothing
+  when they were left on, so its card had them off. It now starts with graphs off,
+  as the card does, and writes `show_graphs: true` when switched on.
+  `docs/card-reference.json` and the offline reference say off too.
 
 ## v1.8.0 — 2026-12-19
 
