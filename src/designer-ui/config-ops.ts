@@ -70,6 +70,18 @@ export function isUsableDesignId(id: unknown): id is string {
     && id !== '__proto__' && id !== 'prototype' && !own(Object.prototype, id);
 }
 
+/** What a panel is refused with: the designer does not place panels yet. */
+export const PANEL_NOT_HERE = 'A panel is drawn by the panel card, not by this card.';
+
+/** A panel (`panel: true`, valid or not). Never placed by the designer. */
+const isPanel = (d: unknown): boolean => isPlainObject(d) && d.panel === true;
+
+/** The card's design `id` is a panel (an own key of `designs` only). */
+const namesPanel = (config: Config, id: string): boolean => {
+  const m = (config as unknown as Obj | undefined)?.designs;
+  return isPlainObject(m) && own(m, id) && isPanel(m[id]);
+};
+
 /** Why `design` cannot be published as `id`, or undefined when it can. */
 export function whyNotPublishable(id: unknown, design: unknown): string | undefined {
   if (!isUsableDesignId(id)) {
@@ -77,6 +89,7 @@ export function whyNotPublishable(id: unknown, design: unknown): string | undefi
       ? `"${NO_DESIGN}" means no design; give the design another id.`
       : 'A design id must be a name without spaces at either end, and not a reserved word.';
   }
+  if (isPanel(design)) return PANEL_NOT_HERE;
   const v = validateDesign(design);
   if ('errors' in v) {
     const first = v.errors[0];
@@ -268,6 +281,7 @@ export function specialPlaced(config: Config, id: string): boolean {
  */
 export function setSpecial(config: Config, id: string, on: boolean): Config {
   if (!isUsableDesignId(id)) return config;
+  if (on && namesPanel(config, id)) return config;
   const raw = (config as unknown as Obj).special_tiles;
   if (raw !== undefined && !Array.isArray(raw)) return config;
   const list: unknown[] = Array.isArray(raw) ? raw : [];
@@ -308,6 +322,7 @@ export function specialViewsNote(config: Config): string | undefined {
  */
 export function setUseOn(config: Config, id: string, on: UseOn, used: boolean): Config {
   if (!isUsableDesignId(id)) return config;
+  if (used && namesPanel(config, id)) return config;
   const edit = (v: unknown) => (used ? withId(v, id) : withoutId(v, id));
   switch (on.kind) {
     case 'everywhere': {

@@ -699,10 +699,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     design refuses all three by name. **Panels:** `panel: true` implies `free` and
     follows every free rule in its own words ("a panel cannot…"), plus `screen`
     (required; each side a whole `SCREEN_MIN` 200 – `SCREEN_MAX` 4000), `blanks`
-    (at most `MAX_BLANKS` 40; a name matching `BLANK_NAME`, never `ITEM_BLANK`
-    `item`; `kind` from `BLANK_KINDS`; `label` a string of at most 60; `list`
+    (at most `MAX_BLANKS` 40; a name matching `BLANK_NAME`, at most
+    `MAX_BLANK_NAME` 32 long, never `ITEM_BLANK` `item` nor a reserved name
+    (`prototype`, or one `Object.prototype` carries: `constructor`…), and quoted
+    in a message cut to 40; `kind` from `BLANK_KINDS`; `label` a string of at most 60; `list`
     only true), a `canvas` root whose parts end on `panelRows(screen)` or above
-    (`round(12 × height / width)`, 4–48: 10 at 464 × 404), and of `tile` only
+    (`round(12 × height / width)`, 4–48: 10 at 464 × 404; it never throws, and
+    a side that is not a positive finite number reads as 4), and of `tile` only
     `background` and `padding`. A part reads one of `entity`, `blank` (declared;
     `blank: item` only inside an each over a list blank; a list blank never as a
     part's `blank`; a `text` blank only on a text or a badge, and a text reads
@@ -720,8 +723,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
     A panel gets `panel: true` and `free: true` (an invalid one too, read off
-    its raw `panel`), and a valid one `rows` (`panelRows`) and `blanks` (`{}`
-    when it declares none). `namedEntities` names fixed entities only, never a
+    its raw `panel`), and a valid one `rows` (`panelRows`) and `blanks`, a
+    fresh copy of own keys only with no `undefined` entries (`{}` when it
+    declares none). Until panels have their card, the card never draws one in
+    Special tiles, the editor's conflicts name a panel in `special_tiles` and a
+    rung that picks one ("…is a panel"), and the designer leaves panels out of
+    both lists, offers them no device, and will not publish one, put one on a
+    rung or in `special_tiles` (`PANEL_NOT_HERE` in `config-ops.ts`). `namedEntities` names fixed entities only, never a
     blank. `expandFree` does not draw the new parts yet: a button or stepper
     is a node `render.ts` draws as nothing (an empty box on a canvas), a slider
     with `of` a disabled slider, a part reading only a blank or a `sum` a `—`

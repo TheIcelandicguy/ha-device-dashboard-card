@@ -961,6 +961,31 @@ try {
       'Card picks uti, a free tile, which is drawn only in Special tiles; device tiles skip it. List it under special_tiles instead, or pick another design there.',
       'states: a free tile has no states: every when reads a device role. Special tiles shows the errors in its place until the design is fixed.',
     ]);
+    // Panels: drawn by the panel card, never by this card.
+    const panelD = { name: 'Herbergi', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [{ type: 'text', text: 'Herbergi', at: { x: 1, y: 1, w: 6, h: 1 } }] } };
+    const panelBad = { ...panelD, states: [] };
+    eq('a panel in special_tiles and a panel at a rung, each once, valid or not, never as a free tile', [
+      titles({ designs: { herb: panelD, uti: freeD }, special_tiles: [{ design: 'herb' }, { design: 'herb' }, { design: 'uti' }] }),
+      titles({ designs: { herb: panelD }, design: 'herb', device_styles: { d_relay: { design: ['herb', 'none'] } } }),
+      titles({ designs: { herb: panelBad }, special_tiles: [{ design: 'herb' }], area_styles: { Stofa: { design: 'herb' } } }),
+      titles({ designs: { herb: panelD } }),
+      titles({ designs: { herb: panelD }, special_tiles: [{ design: 'herb' }], views: [{ id: 'v' }] }),
+    ], [
+      ['Special tile "herb" is a panel'],
+      ['Tile design "herb" is a panel', 'Tile design "herb" is a panel'],
+      ['Special tile "herb" is a panel', 'Tile design "herb" has 1 error', 'Tile design "herb" is a panel'],
+      [],
+      ['Special tile "herb" is a panel'],
+    ]);
+    eq('…the details say the panel card draws it, and an invalid panel\'s error line says so too', [
+      ds.designConflicts({ designs: { herb: panelD }, special_tiles: [{ design: 'herb' }] }, opts)[0]?.detail,
+      ds.designConflicts({ designs: { herb: panelD }, design: 'herb' }, opts)[0]?.detail,
+      ds.designConflicts({ designs: { herb: panelBad } }, opts)[0]?.detail,
+    ], [
+      'special_tiles lists herb, a panel (panel: true), which is drawn by the panel card, not here, so Special tiles draws nothing for it. Remove it from special_tiles.',
+      'Card picks herb, a panel, which is drawn by the panel card, not here; device tiles skip it. Pick another design there.',
+      'states: a panel has no states: a button\'s look gives it its colours. A panel is drawn by the panel card, not here.',
+    ]);
   }
 
   // confirm_off is device-only: it must count towards the device badge, the
@@ -3817,6 +3842,77 @@ try {
         ush.devicesForDesign([], cfgP, herbergi); ush.designName(herbergi, 'herbergi'); ush.kindsLabel(herbergi.applies_to);
       } catch (e) { threw = String(e && e.stack || e); }
       ok('expandFree and the designer\'s lists take a panel design and the new parts without throwing', threw === '', threw);
+    }
+    {
+      // Until the designer learns panels, it does not offer one, and nothing it writes places one.
+      const bare = { name: 'Herbergi', panel: true, screen: SCREEN, root: { type: 'canvas', children: [] } };
+      const stofa = { name: 'Stofa', root: row({ type: 'toggle', role: 'state' }) };
+      const cfgP = { type: 'custom:ha-device-dashboard', designs: { herbergi: bare, stofa, brot: { ...bare, states: [] } } };
+      const privs = [{ id: 'herbergi', design: bare, updated: '2026-12-30T10:00:00Z' }, { id: 'stofa', design: stofa, updated: '2026-12-30T10:00:00Z' }];
+      eq('the designer\'s lists leave a panel out, valid or not, private and on the dashboard', [
+        ush.myDesignRows(privs, cfgP).map(r => r.id), ush.dashboardRows(privs, cfgP).map(r => r.id),
+      ], [['stofa'], ['stofa']]);
+      const pm = { device_id: 'pm1', name: 'Eldhús', profile: 'relay', entities: [] };
+      eq('…offers it no device, and reads it as belonging to none', [ush.devicesForDesign([pm], cfgP, bare).length, bm.isFree(bare)], [0, true]);
+      eq('…and no config op places a panel on a rung, in special_tiles or under designs', [
+        co.setUseOn(cfgP, 'herbergi', { kind: 'everywhere' }, true) === cfgP,
+        co.setUseOn(cfgP, 'herbergi', { kind: 'device', id: 'pm1' }, true) === cfgP,
+        co.setSpecial(cfgP, 'herbergi', true) === cfgP,
+        co.setSpecial(cfgP, 'brot', true) === cfgP,
+        co.publishDesign(cfgP, 'annad', bare) === cfgP,
+        co.whyNotPublishable('annad', bare),
+        co.setUseOn(cfgP, 'stofa', { kind: 'everywhere' }, true).design,
+      ], [true, true, true, true, true, 'A panel is drawn by the panel card, not by this card.', 'stofa']);
+      const placed = { ...cfgP, design: 'herbergi', special_tiles: [{ design: 'herbergi' }] };
+      eq('…but takes one out of both, so a hand-written one can be undone', [
+        co.setUseOn(placed, 'herbergi', { kind: 'everywhere' }, false).design, co.setSpecial(placed, 'herbergi', false).special_tiles,
+      ], [undefined, undefined]);
+    }
+    {
+      // blank names: no reserved word, no long name; names in messages cut to 40
+      const ms = errs(P([], { blanks: { constructor: { kind: 'sensor' }, prototype: { kind: 'light', list: true }, ['a'.repeat(33)]: { kind: 'sensor' }, ['b'.repeat(32)]: { kind: 'sensor' } } }));
+      eq('a blank cannot be called constructor or prototype, or be longer than 32', ms, [
+        'blanks.constructor: a blank cannot be called constructor: that name is reserved',
+        'blanks.prototype: a blank cannot be called prototype: that name is reserved',
+        `blanks.${'a'.repeat(33)}: a blank's name is at most 32 characters`,
+      ]);
+      eq('…the limit is a constant', dv.MAX_BLANK_NAME, 32);
+      const long = 'l' + 'x'.repeat(399);
+      const longMsgs = errs(P([
+        { type: 'button', blank: long, at: at(1, 1, 2, 1) },
+        { type: 'each', of: long + 't', at: at(1, 2, 12, 2), children: [{ type: 'value', blank: 'item' }] },
+        { type: 'value', sum: long + 't', at: at(3, 1, 2, 1) },
+        { type: 'each', of: long, at: at(1, 4, 12, 2), children: [{ type: 'value', blank: 'item' }] },
+      ], { blanks: { [long]: { kind: 'text', list: true }, [long + 't']: { kind: 'sensor' } } }));
+      ok('…a long name in a message is cut to 40', longMsgs.length === 6 && longMsgs.every(m => m.length < 250 && !m.includes('x'.repeat(41))), JSON.stringify(longMsgs.map(m => m.length)));
+      eq('of: item, and a sum that is not a string, each with its own message', errs(P([
+        { type: 'each', of: 'item', at: at(1, 1, 12, 2), children: [{ type: 'button', entity: 'light.stofa_loft' }] },
+        { type: 'value', sum: 7, at: at(1, 3, 2, 1) },
+      ])), [
+        'root.children[0].of: an each repeats over a list blank; item is one entity',
+        'root.children[1].sum: sum must be the name of a list blank',
+      ]);
+      eq('panelRows never throws: anything that is not a finite number reads 4', [
+        dv.panelRows({ width: Symbol('w'), height: 404 }), dv.panelRows({ width: { valueOf() { throw new Error('x'); } }, height: 404 }),
+        dv.panelRows({ width: '464', height: '404' }), dv.panelRows(null), dv.panelRows(undefined), dv.panelRows({ width: 464, height: Infinity }),
+        dv.panelRows({ width: 0, height: 404 }), dv.panelRows({ get width() { throw new Error('x'); }, height: 1 }),
+      ], [4, 4, 4, 4, 4, 4, 4, 4]);
+      const raw = P([], { blanks: { a: { kind: 'sensor', label: undefined }, b: undefined, c: { kind: 'light', list: true, label: 'Ljós' } } });
+      const cb = dc.compileDesign(raw).blanks;
+      eq('compile hands out a clean copy of blanks: own keys, no undefined entries', [cb, Object.keys(cb), cb === raw.blanks, cb.c === raw.blanks.c],
+        [{ a: { kind: 'sensor' }, c: { kind: 'light', list: true, label: 'Ljós' } }, ['a', 'c'], false, false]);
+    }
+    {
+      // Old against new: designs in the vocabulary before panels, and the errors
+      // the validator gave each of them then. Every one reads the same today.
+      const before = JSON.parse(readFileSync('scripts/fixtures/designs-before-panels.json', 'utf8'));
+      const diffs = [];
+      for (const { design: d, errors: want } of before.cases) {
+        const r = dv.validateDesign(d);
+        const got = r.ok ? null : r.errors.map(e => `${e.path}: ${e.message}`);
+        if (JSON.stringify(got) !== JSON.stringify(want) || (r.ok && r.design !== d)) diffs.push(JSON.stringify({ d, got, want }).slice(0, 400));
+      }
+      ok(`${before.cases.length} designs from before panels validate as they did, message for message`, before.cases.length >= 300 && diffs.length === 0, diffs.slice(0, 3).join(' | '));
     }
     {
       // untrusted panels: odd values everywhere end in errors, never a throw

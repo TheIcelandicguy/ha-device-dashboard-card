@@ -457,6 +457,12 @@ export function designConflicts(
         title: `Special tile not found: ${id}`,
         detail: `special_tiles lists ${id}, and there is no ${id} under designs:, so Special tiles draws nothing for it. Add it, or remove it from special_tiles.`,
       });
+    } else if (compiledFor(designs![id]).panel === true) {
+      out.push({
+        title: `Special tile "${id}" is a panel`,
+        detail: `special_tiles lists ${id}, a panel (panel: true), which is drawn by the panel card, not here, so Special tiles draws nothing for it. `
+          + 'Remove it from special_tiles.',
+      });
     } else if (compiledFor(designs![id]).free !== true) {
       out.push({
         title: `Special tile "${id}" is not a free tile`,
@@ -477,7 +483,9 @@ export function designConflicts(
   const views = (c.views ?? []).filter(Boolean);
   const drawable = Array.isArray(special) && special.some(e => {
     const id = isPlainObject(e) ? (e as { design?: unknown }).design : undefined;
-    return typeof id === 'string' && has(id) && compiledFor(designs![id]).free === true;
+    if (typeof id !== 'string' || !has(id)) return false;
+    const compiled = compiledFor(designs![id]);
+    return compiled.free === true && compiled.panel !== true;
   });
   if (drawable && views.length && !views.some(v => v.show_special === true && v.layout !== 'glance')) {
     out.push({
@@ -527,7 +535,9 @@ export function designConflicts(
     out.push({
       title: `Tile design "${id}" has ${n} error${n === 1 ? '' : 's'}`,
       detail: `${first ? `${first.path || '(design)'}: ${first.message}. ` : ''}`
-        + (compiled.free === true
+        + (compiled.panel === true
+          ? 'A panel is drawn by the panel card, not here.'
+          : compiled.free === true
           ? 'Special tiles shows the errors in its place until the design is fixed.'
           : 'Every tile that uses it shows the errors instead of the device until the design is fixed.'),
     });
@@ -536,6 +546,14 @@ export function designConflicts(
   // A free design picked at a device rung: device tiles skip it, every time.
   for (const a of assigned) {
     if (!has(a.id) || compiledFor(designs[a.id]).free !== true) continue;
+    if (compiledFor(designs[a.id]).panel === true) {
+      out.push({
+        title: `Tile design "${a.id}" is a panel`,
+        detail: `${layer(a.scope)} picks ${a.id}, a panel, which is drawn by the panel card, not here; device tiles skip it. `
+          + 'Pick another design there.',
+      });
+      continue;
+    }
     out.push({
       title: `Tile design "${a.id}" is a free tile`,
       detail: `${layer(a.scope)} picks ${a.id}, a free tile, which is drawn only in Special tiles; device tiles skip it. `

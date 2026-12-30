@@ -643,7 +643,8 @@ src/
                         errors, with depth and node limits. Also the panel
                         format (`panel: true`: a screen, blanks, an each over a
                         list blank, `sum`, buttons and steppers), which nothing
-                        draws yet. Pure.
+                        draws yet: Special tiles skips a panel and the designer
+                        leaves panels out. Pure.
   designer/compile.ts   compiledFor() — validates a tile design once and caches the
                         result (by object identity, then by the design's JSON,
                         64 entries) so the render path never re-validates. Pure.

@@ -1588,6 +1588,17 @@ async function runOn(b, port) {
   await pz2.close();
   check('…a card with no devices draws its free tiles instead of "No devices found", and says it when nothing free is listed',
     zero.special === 4 && !zero.empty && zero.devTiles === 0 && zero2.special === 0 && zero2.empty, JSON.stringify([zero, zero2]));
+  // A panel is the panel card's: Special tiles never draws one, valid or not.
+  const PANEL = { name: 'Herbergi', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+    { type: 'text', text: 'Herbergi', at: at(1, 1, 6, 1) }, { type: 'button', entity: 'light.stofa_loft', at: at(1, 2, 4, 2) }] } };
+  const ppn = await mount({ type: 'custom:ha-device-dashboard', areas: [], designs: { uti: FREE_ROWS, herb: PANEL, brot: { ...PANEL, states: [] } },
+    special_tiles: [{ design: 'herb' }, { design: 'uti' }, { design: 'brot' }] }, '/fake-free.json');
+  const pn = await J(ppn, `(() => { const r = window.__card.shadowRoot;
+    return { special: r.querySelectorAll('.special-grid > .tile').length, errors: r.querySelectorAll('.special-grid .dz-error').length,
+      ids: [...r.querySelectorAll('.special-grid .dz-root')].map(e => e.dataset.d) }; })()`);
+  await ppn.close();
+  check('…a panel in special_tiles, valid or not, draws nothing there; the free tile beside it still draws',
+    pn.special === 1 && pn.errors === 0 && JSON.stringify(pn.ids) === '["special:1"]', JSON.stringify(pn));
   // special_tiles written wrongly: a bare id, a map, a string, entries with no
   // design. Each draws no free tile and throws nothing; the device tiles stay.
   const pw = await mount(FREE_CONFIG, '/fake-free.json');

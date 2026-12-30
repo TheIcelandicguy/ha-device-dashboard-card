@@ -49,6 +49,8 @@ export const BLANK_NAME = /^[a-z][a-z0-9_]*$/;
 /** What a part inside an each over a list blank reads as that each's item, so
  *  no blank may have it as its name. */
 export const ITEM_BLANK = 'item';
+/** A blank's name is at most this long. */
+export const MAX_BLANK_NAME = 32;
 /** A blank's label and a button's name are plain text of at most this many characters. */
 export const MAX_LABEL_LENGTH = 60;
 /** An icon name as Home Assistant writes one (`mdi:lamp`): lower-case letters,
@@ -69,8 +71,9 @@ export const BUTTON_DOMAINS: readonly string[] = ['light', 'switch', 'input_bool
  *  464 × 404 screen. Its cells stretch a little to fill the screen exactly.
  *  Anything that is not a usable screen reads as the least, 4. */
 export function panelRows(screen: PanelScreen): number {
-  const w = Number(screen?.width), h = Number(screen?.height);
-  if (!(w > 0) || !Number.isFinite(h)) return CANVAS_EMPTY_ROWS;
+  let w: unknown, h: unknown;
+  try { w = screen?.width; h = screen?.height; } catch { return CANVAS_EMPTY_ROWS; }
+  if (typeof w !== 'number' || typeof h !== 'number' || !(w > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return CANVAS_EMPTY_ROWS;
   const rows = Math.round((CANVAS_COLUMNS * h) / w);
   return Math.min(CANVAS_MAX_ROWS, Math.max(CANVAS_EMPTY_ROWS, Number.isFinite(rows) ? rows : CANVAS_EMPTY_ROWS));
 }
@@ -358,9 +361,9 @@ export function validateDesign(raw: unknown):
     const kind = kindOf(name);
     if (!kind) return;
     if (kind === 'text' && type !== 'text' && type !== 'badge') {
-      err(`${path}.blank`, `${name} is a text blank, words a display fills in; only a text or a badge can show it`);
+      err(`${path}.blank`, `${name.slice(0, 40)} is a text blank, words a display fills in; only a text or a badge can show it`);
     } else if (kind !== 'text' && type === 'text') {
-      err(`${path}.blank`, `a text shows words, so it reads a text blank; ${name} is a ${kind} blank`);
+      err(`${path}.blank`, `a text shows words, so it reads a text blank; ${name.slice(0, 40)} is a ${kind} blank`);
     }
   };
 
@@ -376,7 +379,7 @@ export function validateDesign(raw: unknown):
         if (listOf === undefined) err(`${path}.blank`, 'blank: item is the item of a list block, so it goes only inside an each over a list blank');
         else if (isList(listOf)) checkKind(listOf, type, path);
       } else if (!declared(b)) err(`${path}.blank`, undeclared(b));
-      else if (isList(b)) err(`${path}.blank`, `${b} is a list: put the part in an each with of: ${b} and read blank: item`);
+      else if (isList(b)) err(`${path}.blank`, `${b.slice(0, 40)} is a list: put the part in an each with of: ${b.slice(0, 40)} and read blank: item`);
       else checkKind(b, type, path);
     }
     if (n.sum !== undefined) {
@@ -385,7 +388,7 @@ export function validateDesign(raw: unknown):
       else if (typeof s !== 'string') err(`${path}.sum`, 'sum must be the name of a list blank');
       else if (s === ITEM_BLANK) err(`${path}.sum`, 'sum adds up a list blank; item is one entity');
       else if (!declared(s)) err(`${path}.sum`, undeclared(s));
-      else if (!isList(s) && isObj(blanks![s])) err(`${path}.sum`, `sum adds up a list; ${s} is not a list`);
+      else if (!isList(s) && isObj(blanks![s])) err(`${path}.sum`, `sum adds up a list; ${s.slice(0, 40)} is not a list`);
     }
     if (n.digits !== undefined) {
       if (!panel) err(`${path}.digits`, 'digits is for a value on a panel');
@@ -514,7 +517,7 @@ export function validateDesign(raw: unknown):
         else if (typeof of !== 'string') err(`${path}.of`, 'each on a panel needs of: the name of a list blank');
         else if (of === ITEM_BLANK) err(`${path}.of`, 'an each repeats over a list blank; item is one entity');
         else if (!declared(of)) err(`${path}.of`, undeclared(of));
-        else if (!isList(of) && isObj(blanks![of])) err(`${path}.of`, `${of} is not a list, so an each cannot repeat over it`);
+        else if (!isList(of) && isObj(blanks![of])) err(`${path}.of`, `${of.slice(0, 40)} is not a list, so an each cannot repeat over it`);
         if (of !== 'channels' && n.columns !== undefined && !isWhole(n.columns, 1, 6)) err(`${path}.columns`, 'columns must be a whole number from 1 to 6');
       }
       if (inEach) err(path, 'each cannot be nested inside another each');
@@ -737,6 +740,9 @@ export function validateDesign(raw: unknown):
             const p = `blanks.${name.slice(0, 40)}`;
             if (name === ITEM_BLANK) err(p, 'item is the name a list block gives each of its items; call the blank something else');
             else if (!BLANK_NAME.test(name)) err(p, 'a blank\'s name is a lower-case word: a letter, then letters, digits or _');
+            // A name a plain object already answers to (`constructor`) would read as filled.
+            else if (name === 'prototype' || own(Object.prototype, name)) err(p, `a blank cannot be called ${name}: that name is reserved`);
+            else if (name.length > MAX_BLANK_NAME) err(p, `a blank's name is at most ${MAX_BLANK_NAME} characters`);
             const d = b[name];
             if (!isObj(d)) { err(p, 'a blank must be an object with a kind'); continue; }
             checkKeys(d, BLANK_KEY_SET, p, 'a blank');

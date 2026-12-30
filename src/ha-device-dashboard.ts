@@ -402,7 +402,8 @@ export class HADeviceDashboard extends LitElement {
       // Own keys only, so an id such as `constructor` never reaches the prototype.
       if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(designs, id)) return;
       const compiled = compiledFor(designs[id]);
-      if (compiled.free !== true) return;
+      // A panel is drawn by the panel card, never in Special tiles.
+      if (compiled.free !== true || compiled.panel === true) return;
       tiles.push({ index, id, compiled });
       if (!compiled.ok) return;
       for (const e of namedEntities(compiled.design)) entities.add(e);

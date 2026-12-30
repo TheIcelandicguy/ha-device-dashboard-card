@@ -123,11 +123,29 @@ function build(raw: unknown, json: string | undefined): CompiledDesign {
     const free = v.design.free === true || v.design.panel === true ? { free: true as const } : {};
     // The validator has checked the screen of a valid panel.
     const panel = v.design.panel === true && v.design.screen
-      ? { panel: true as const, rows: panelRows(v.design.screen), blanks: v.design.blanks ?? {} } : {};
+      ? { panel: true as const, rows: panelRows(v.design.screen), blanks: cleanBlanks(v.design.blanks) } : {};
     return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own, ...free, ...panel };
   }
   const errors = (v as { errors: DesignError[] }).errors;
   return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors), ...readableOwnOnly(raw, errors), ...readableFree(raw) };
+}
+
+/** A valid panel's blanks as a fresh object: own keys only, every entry and
+ *  its keys set to `undefined` left out, so an equal design compiled from
+ *  another object (the cache by JSON) has the same blanks, and the caller's
+ *  object is never handed out. */
+function cleanBlanks(raw: Record<string, BlankDef> | undefined): Record<string, BlankDef> {
+  const out: Record<string, BlankDef> = {};
+  if (!raw) return out;
+  for (const name of Object.keys(raw)) {
+    const d = raw[name];
+    if (d === undefined) continue;
+    const c: BlankDef = { kind: d.kind };
+    if (d.label !== undefined) c.label = d.label;
+    if (d.list === true) c.list = true;
+    out[name] = c;
+  }
+  return out;
 }
 
 /** `free` off a design that failed validation: the boolean true, read off the
