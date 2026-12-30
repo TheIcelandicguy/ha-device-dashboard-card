@@ -1790,6 +1790,36 @@ fill:
   and drag, sideways on a button at least twice as wide as high; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
   light), `stepper` (a thermostat's − and +), and rows and columns, each
   placed with `at`. The design's `tile` may set `background` and `padding`.
+- **`pages`** are more screens of the same panel: `pages: { <name>: { title, root } }`,
+  at most 12, each root a canvas laid out as the main one (`title` is for you
+  and is not drawn). `more: <page>` on a button placed on the canvas (or the
+  only part of an `each`) puts a **More** box in its top corner — a square of
+  44 px, or 34 % (about a third) of the tile's shorter side when the tile is
+  smaller, 37 px on a 108 × 110 tile — that opens the page; the tile itself
+  still toggles and dims. A button with `go: <page>` turns to a page and
+  `go: back` to the main one; it has an icon and a name (More / Back) and no
+  on or off. The main page comes back by itself after a minute with no touch,
+  when the config changes and when the card is shown again. A page that is not
+  shown is not watched: the panel redraws only for what the page on screen
+  reads, and turning to a page draws it as things are then.
+- **The controls a page is for**: a `button` on a `script` runs it (a short
+  pressed look, no on or off), and with `data` calls it with those values, as
+  Home Assistant's own dashboards do — `data: { hours: "1" }` on
+  `script.eldhus_timi` is the service `script.eldhus_timi` with `hours: "1"`
+  (at most 8 values, each a name of lower-case letters, digits and `_` and
+  text, a number or true / false; never drawn). `effect: <name>` on a light's
+  button turns the light on with that effect, and the button looks on while
+  the light runs it. `cycle: true` on a fan's button steps its speed with each
+  press, Off → Low → Mid → High → Off on a fan of three speeds (its
+  `percentage_step`), the word showing the speed; a fan of other speeds steps
+  through them and shows the percentage, and one of more than 6 speeds steps
+  25, 50, 75 and 100 %. A press from the top speed turns the fan off. Sliders:
+  `of: hue` (a rainbow strip, `hs_color` at full saturation), `of: white` (the
+  white channel of an RGBW or RGBWW light, its colour kept; on an RGBWW light
+  the warm and cool channels keep their ratio, the larger set to the slider;
+  disabled on a light with no white channel) and `of: speed` (a fan's
+  `percentage`, in its own steps; 0 turns it off). Free tiles take these too,
+  on fixed entities; `pages`, `go` and `more` are for panels only.
 - `height` (pixels, `350` or `"350px"`) sets the box's height instead of filling the window;
   `language: is` or `en` sets the panel's own words (Home Assistant's language
   when unset).
@@ -1831,9 +1861,10 @@ button, a `climate` a stepper. When it all does not fit, the heating rows get
 shorter first, then everything is drawn smaller, never cut or scrolled. `icon`
 and `name` work on any row, and a row's `power` may be one sensor or a list.
 
-A button works for a `light`, `switch`, `input_boolean`, `fan`, `scene` or
-`climate` (light, switch, climate and scene are the ones in real use). A light
-or heating row of another kind (a `cover`, a `group`, a `script`) is still
+A button works for a `light`, `switch`, `input_boolean`, `fan`, `scene`,
+`climate` or `script` (light, switch, climate and scene are the ones in real
+use; a script runs, with no on or off). A light
+or heating row of another kind (a `cover`, a `group`) is still
 drawn, with its name, greyed out as if offline, and pressing it does nothing; a
 row with no entity is left out.
 
@@ -1860,6 +1891,34 @@ What looks different from the card before panel designs:
   screen, or four lights in two columns) dims by holding and dragging left to
   right, and its brightness fill grows from the left; a squarer one still dims
   up and down.
+
+**Pages on a panel set up before panel designs.** Such a config takes `pages:`
+as a panel design does, laid out on its screen of 12 columns and at least 30
+rows, and a light takes `more: <page>` for a More box on its tile. A `more`
+naming a page that is not there is left out; pages that are not valid show the
+error line. Parts on its pages name their entities:
+
+```yaml
+type: custom:hdd-room-panel
+title: Eldhús
+temperature: sensor.eldhus_hiti
+lights:
+  - { entity: light.eldhus_rond, name: Rönd, more: vifta }
+  - light.eldhus_loft
+pages:
+  vifta:
+    title: Vifta og kaffi
+    root:
+      type: canvas
+      children:
+        - { type: button, entity: script.eldhus_kaffi, name: Kaffi, at: { x: 1, y: 1, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_bless, name: Bless, at: { x: 7, y: 1, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_vifta_timi, name: 1 klst, data: { hours: "1" }, at: { x: 1, y: 9, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_vifta_timi, name: 4 klst, data: { hours: "4" }, at: { x: 7, y: 9, w: 6, h: 8 } }
+        - { type: button, entity: fan.eldhus_vifta, cycle: true, at: { x: 1, y: 17, w: 4, h: 7 } }
+        - { type: slider, of: speed, entity: fan.eldhus_vifta, at: { x: 5, y: 17, w: 8, h: 7 } }
+        - { type: button, go: back, at: { x: 1, y: 24, w: 12, h: 7 } }
+```
 
 A design that is not a panel, or a config with neither a design nor lights and
 heating, shows a line saying so instead.

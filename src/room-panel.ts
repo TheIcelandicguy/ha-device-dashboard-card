@@ -15,6 +15,11 @@
  * press, hold and drag is the engine's (`src/designer/gestures.ts`); this file
  * makes the calls, keeps what a press asked for until Home Assistant answers,
  * and redraws only when something it shows changed.
+ *
+ * A design's `pages` are other screens of the same box: a More box or a `go`
+ * button turns to one, `go: back` to the main one. The page shown (`_page`,
+ * `''` the main one) is this element's alone: a new config, the card leaving
+ * the page or `PAGE_IDLE_MS` with no pointer or key on it turn it back.
  */
 import { LitElement, html, css, PropertyValues, TemplateResult } from 'lit';
 import { translate } from './localize';
@@ -24,13 +29,13 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
-  type PendingMap, type PendingValues,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
+  speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
 import { TILE_NUMBERS } from './designer/validate';
 import { designerStyles } from './styles/designer';
 import {
-  fillNames, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, ROOM_TAG_DEFAULT,
+  fillNames, goPage, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, PAGE_IDLE_MS, ROOM_TAG_DEFAULT,
   type RoomPanelConfig, type StatesLike,
 } from './room-panel-logic';
 
@@ -56,12 +61,15 @@ export class HddRoomPanel extends LitElement {
     _config: { state: true },
     _height: { state: true },
     _pending: { state: true },
+    _page: { state: true },
   };
 
   declare hass?: PanelHass;
   declare _config?: RoomPanelConfig;
   declare _height: number;
   declare _pending: PendingMap;
+  /** The page shown: a name under the design's `pages`, `''` the main one. */
+  declare _page: string;
 
   private _drawn?: Drawn;
   private _watched: string[] = [];
@@ -70,11 +78,13 @@ export class HddRoomPanel extends LitElement {
   private _labelCache?: { lang: string; labels: RoleLabels };
   private _frame: number | null = null;
   private _settle: number | null = null;
+  private _idle: number | null = null;
 
   constructor() {
     super();
     this._pending = {};
     this._height = 0;
+    this._page = '';
   }
 
   static getStubConfig(hass?: PanelHass) { return stubConfig(hass?.states, TAG); }
@@ -84,10 +94,25 @@ export class HddRoomPanel extends LitElement {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid configuration');
     this._config = config;
     this._drawn = this._work(config);
-    this._watched = this._drawn.kind === 'panel' ? watchedIds(this._drawn.compiled.design, this._drawn.fill) : [];
+    this._turn('');
     this._clearPending();
     this._measure();
   }
+
+  /** Show a page (`''` the main one) and watch what it reads. The idle timer
+   *  runs while a page other than the main one is shown. */
+  private _turn(page: string): void {
+    this._page = page;
+    const d = this._drawn;
+    this._watched = d?.kind === 'panel' ? watchedIds(d.compiled.design, d.fill, page) : [];
+    this._armIdle();
+  }
+
+  private _armIdle = (): void => {
+    if (this._idle != null) { clearTimeout(this._idle); this._idle = null; }
+    if (!this._page || !this.isConnected) return;
+    this._idle = window.setTimeout(() => { this._idle = null; if (this._page) this._turn(''); }, PAGE_IDLE_MS);
+  };
 
   /** The design, its fill and the box's own style; or the error the card shows. */
   private _work(config: RoomPanelConfig): Drawn {
@@ -116,6 +141,11 @@ export class HddRoomPanel extends LitElement {
     super.connectedCallback();
     window.addEventListener('resize', this._measure);
     window.addEventListener('orientationchange', this._measure);
+    // Any pointer or key on the card keeps a page other than the main one up.
+    this.addEventListener('pointerdown', this._armIdle, true);
+    this.addEventListener('keydown', this._armIdle, true);
+    // Back on the page, the panel starts on its main page.
+    if (this._page) this._turn('');
     // The view settles its own padding and header after the card is attached.
     this._frame = requestAnimationFrame(() => { this._frame = null; this._measure(); });
     this._settle = window.setTimeout(() => { this._settle = null; this._measure(); }, 600);
@@ -130,7 +160,11 @@ export class HddRoomPanel extends LitElement {
     super.disconnectedCallback();
     window.removeEventListener('resize', this._measure);
     window.removeEventListener('orientationchange', this._measure);
+    this.removeEventListener('pointerdown', this._armIdle, true);
+    this.removeEventListener('keydown', this._armIdle, true);
     this._inertWatch?.disconnect();
+    if (this._idle != null) { clearTimeout(this._idle); this._idle = null; }
+    if (this._page) this._turn('');
     if (this._frame != null) { cancelAnimationFrame(this._frame); this._frame = null; }
     if (this._settle != null) { clearTimeout(this._settle); this._settle = null; }
     this._clearPending();
@@ -206,10 +240,10 @@ export class HddRoomPanel extends LitElement {
   // ── actions ────────────────────────────────────────────────────────────────
 
   private readonly _actions: DesignActions = {
-    tap: (entityId) => {
+    tap: (entityId, data) => {
       if (this.inert || !this.hass) return;
       const st = overlayPending(this.hass.states as unknown as States, this._pending)[entityId];
-      const call = buttonCall(entityId, st);
+      const call = buttonCall(entityId, st, data);
       if (!call) return;
       if (call.on !== undefined) this._ask(entityId, { on: call.on });
       this._call(call.domain, call.service, call.data);
@@ -233,6 +267,41 @@ export class HddRoomPanel extends LitElement {
       if (this.inert) return;
       this._ask(entityId, { temperature });
       if (send) this._call('climate', 'set_temperature', { entity_id: entityId, temperature });
+    },
+    // A More box or a go button: the page turns here, and nothing is called.
+    go: (page) => {
+      if (this.inert || this._drawn?.kind !== 'panel') return;
+      this._turn(goPage(this._drawn.compiled.design, page));
+    },
+    cycle: (entityId) => {
+      if (this.inert || !this.hass) return;
+      const st = overlayPending(this.hass.states as unknown as States, this._pending)[entityId];
+      const c = cycleCall(entityId, st);
+      if (!c) return;
+      this._ask(entityId, { percentage: c.percentage });
+      this._call(c.domain, c.service, c.data);
+    },
+    effect: (entityId, effect) => {
+      if (this.inert) return;
+      const c = effectCall(entityId, effect);
+      this._call(c.domain, c.service, c.data);
+    },
+    hue: (entityId, hue, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { on: true, hue });
+      if (send) this._call('light', 'turn_on', { entity_id: entityId, ...hueData(hue) });
+    },
+    white: (entityId, white, send) => {
+      if (this.inert || !this.hass) return;
+      const data = whiteData(this.hass.states[entityId] as never, white);
+      if (!data) return;
+      this._ask(entityId, { on: true, white });
+      if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
+    },
+    speed: (entityId, percentage, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { percentage });
+      if (send) { const c = speedCall(entityId, percentage); this._call(c.domain, c.service, c.data); }
     },
     // A toggle with a fixed entity (a free tile's part, on a panel too).
     toggle: (entityId) => {
@@ -265,6 +334,9 @@ export class HddRoomPanel extends LitElement {
         upToDate: t('design.up_to_date'), update: t('design.update'),
         lower: t('design.lower'), raise: t('design.raise'),
         colourTemp: t('design.colour_temp'), dimHint: t('design.dim_hint'),
+        more: t('design.more'), back: t('design.back'),
+        hue: t('design.hue'), white: t('design.white'), speed: t('design.speed'),
+        low: t('design.low'), mid: t('design.mid'), high: t('design.high'),
       } };
     }
     return this._labelCache.labels;
@@ -304,6 +376,7 @@ export class HddRoomPanel extends LitElement {
       const x = expandFree(d.compiled, states, {
         fill: d.fill,
         pending: this._pending,
+        page: this._page,
         labels: this._labels(),
         entityName: (id) => d.names[id] ?? (states[id]?.attributes?.friendly_name as string | undefined) ?? id,
       });

@@ -1,6 +1,7 @@
 /**
  * The numbers behind a free tile's or a panel's acting parts — a `button`, the
- * warm–cool slider (`slider` with `of: color_temp`) and a `stepper` — and the
+ * warm–cool, colour, white and speed sliders (`slider` with `of: color_temp`,
+ * `hue`, `white`, `speed`) and a `stepper` — and the
  * press, hold and drag a dimming button is worked by. Pure: no DOM, no timers,
  * no `hass`. `src/designer/gestures.ts` feeds it pointer events, `expand.ts`
  * reads entities through it, and a host (the main card for a free tile, the
@@ -37,13 +38,20 @@ type StatesLike = Readonly<Record<string, StateLike | undefined>>;
 
 /** What a host lays over an entity's state until Home Assistant answers (or
  *  `PENDING_MS` passes): the light on or off, its brightness (1–100), its
- *  kelvin, a thermostat's setpoint; `held` while a dimming button is held, for
+ *  kelvin, its hue (0–359), its white channel (0–100), a fan's percentage, a
+ *  thermostat's setpoint; `held` while a dimming button is held, for
  *  its held look. `at` is when the values were asked for and `heldAt` when the
  *  hold (or a drag under it) last moved, both on the host's clock; the pending
  *  functions below keep them. */
-export interface Pending { on?: boolean; brightness?: number; kelvin?: number; temperature?: number; held?: true; at?: number; heldAt?: number }
+export interface Pending {
+  on?: boolean; brightness?: number; kelvin?: number; temperature?: number;
+  hue?: number; white?: number; percentage?: number;
+  held?: true; at?: number; heldAt?: number;
+}
 /** The values a press asks for, without the bookkeeping. */
-export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature'>;
+export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature' | 'hue' | 'white' | 'percentage'>;
+/** Every value field of `Pending`, in one place. */
+const VALUE_KEYS = ['on', 'brightness', 'kelvin', 'temperature', 'hue', 'white', 'percentage'] as const;
 export type PendingMap = Readonly<Record<string, Pending | undefined>>;
 
 const domainOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('.')));
@@ -157,37 +165,198 @@ export function nextSetpoint(target: number, dir: 1 | -1, r: { min?: number; max
 }
 
 /** A button's entity cannot be pressed: missing, unavailable, or unknown (a
- *  scene nobody has run yet reads unknown, which is not a fault). */
+ *  scene or a script nobody has run yet reads unknown, which is not a fault). */
 export function buttonGone(entityId: string, st: StateLike | undefined): boolean {
   if (!st || st.state === 'unavailable') return true;
-  return st.state === 'unknown' && domainOf(entityId) !== 'scene';
+  const d = domainOf(entityId);
+  return st.state === 'unknown' && d !== 'scene' && d !== 'script';
 }
 
-/** Whether a button shows as on: a climate in any mode but off, a scene never,
- *  anything else `on`. */
+/** Whether a button shows as on: a climate in any mode but off, a scene or a
+ *  script never (it runs and is done), anything else `on`. */
 export function buttonOn(entityId: string, st: StateLike | undefined): boolean {
   if (!st || buttonGone(entityId, st)) return false;
   const d = domainOf(entityId);
-  if (d === 'scene') return false;
+  if (d === 'scene' || d === 'script') return false;
   return d === 'climate' ? st.state !== 'off' : st.state === 'on';
 }
 
 /** The call a button press makes, or null when it makes none (gone, or a
  *  domain a button does not press): a scene is turned on; a climate goes off,
  *  or back on to its last mode; anything else through `homeassistant.turn_on`
- *  / `turn_off`, so a group or a helper works as well as a light. `on` is
- *  what the press leaves it as, for the host's pending value (absent for a
- *  scene). */
-export function buttonCall(entityId: string, st: StateLike | undefined):
-  { domain: string; service: string; data: { entity_id: string }; on?: boolean } | null {
+ *  / `turn_off`, so a group or a helper works as well as a light; a script is
+ *  run (`script.turn_on`). `on` is what the press leaves it as, for the host's
+ *  pending value — absent for a scene and a script, which have no on to keep
+ *  and so no `confirm_off` either. */
+export function buttonCall(entityId: string, st: StateLike | undefined, scriptData?: Readonly<Record<string, unknown>>):
+  { domain: string; service: string; data: Record<string, unknown>; on?: boolean } | null {
   if (buttonGone(entityId, st)) return null;
   const d = domainOf(entityId);
   const data = { entity_id: entityId };
-  if (d === 'scene') return { domain: 'scene', service: 'turn_on', data };
+  // A script given data is called by name with it as its variables, as Home
+  // Assistant's dashboards do (`script.turn_on` would not pass them on).
+  if (d === 'script' && scriptData) return { domain: 'script', service: entityId.slice(7), data: { ...scriptData } };
+  if (d === 'scene' || d === 'script') return { domain: d, service: 'turn_on', data };
   const on = !buttonOn(entityId, st);
   if (d === 'climate') return { domain: 'climate', service: on ? 'turn_on' : 'turn_off', data, on };
   if (!['light', 'switch', 'input_boolean', 'fan'].includes(d)) return null;
   return { domain: 'homeassistant', service: on ? 'turn_on' : 'turn_off', data, on };
+}
+
+/** A button with an `effect` shows as on while the light is on and its
+ *  `effect` attribute is that name. */
+export function effectOn(st: StateLike | undefined, effect: string): boolean {
+  return st?.state === 'on' && st.attributes?.effect === effect;
+}
+
+/** The call an effect button makes: the light turned on with that effect. */
+export function effectCall(entityId: string, effect: string): { domain: string; service: string; data: { entity_id: string; effect: string } } {
+  return { domain: 'light', service: 'turn_on', data: { entity_id: entityId, effect } };
+}
+
+const COLOUR_MODES = ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'];
+const modesOf = (st: StateLike | undefined): unknown[] => {
+  const m: unknown = st?.attributes?.supported_color_modes;
+  return Array.isArray(m) ? m : [];
+};
+
+/** Whether the light takes a colour (a mode of hs, xy, rgb, rgbw or rgbww). */
+export function hasHue(st: StateLike | undefined): boolean {
+  return modesOf(st).some(m => COLOUR_MODES.includes(String(m)));
+}
+
+/** The light's hue, whole degrees 0–359, off `hs_color`; 0 (the strip's start)
+ *  when none is set. */
+export function hueOf(st: StateLike | undefined): number {
+  const hs: unknown = st?.attributes?.hs_color;
+  const h = Array.isArray(hs) ? finite(hs[0]) : undefined;
+  return h === undefined ? 0 : ((Math.round(h) % 360) + 360) % 360;
+}
+
+/** What a hue slider sends: full saturation at that hue, whole degrees 0–359. */
+export function hueData(h: number): { hs_color: [number, number] } {
+  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), 100] };
+}
+
+/** Which white channel a light has: `rgbww` (cool and warm), else `rgbw`, else
+ *  none — a white slider on any other light is drawn disabled. */
+export function whiteMode(st: StateLike | undefined): 'rgbw' | 'rgbww' | undefined {
+  const m = modesOf(st);
+  return m.includes('rgbww') ? 'rgbww' : m.includes('rgbw') ? 'rgbw' : undefined;
+}
+
+const channel = (v: unknown): number => {
+  const n = finite(v);
+  return n === undefined ? 0 : Math.max(0, Math.min(255, Math.round(n)));
+};
+
+/** The white channel, 0–100, of a light that is on: an RGBW light's fourth
+ *  value, an RGBWW light's larger of cool and warm; 0 when off or none. */
+export function whitePct(st: StateLike | undefined): number {
+  const mode = whiteMode(st);
+  if (!mode || st?.state !== 'on') return 0;
+  const c: unknown = st.attributes?.[`${mode}_color`];
+  if (!Array.isArray(c)) return 0;
+  const w = mode === 'rgbw' ? channel(c[3]) : Math.max(channel(c[3]), channel(c[4]));
+  return Math.round((w / 255) * 100);
+}
+
+/**
+ * What a white slider sends at `pct` (0–100): the light's colour kept and its
+ * white set to W = round(pct × 2.55). An RGBW light gets `rgbw_color: [r, g,
+ * b, W]`, its colour from `rgbw_color`, else `rgb_color`, else black. An RGBWW
+ * light gets `rgbww_color: [r, g, b, cw, ww]` with cool and warm scaled so the
+ * larger is W and their ratio kept; with both at 0 there is no ratio to keep,
+ * and both are W. Undefined for a light with no white channel.
+ */
+export function whiteData(st: StateLike | undefined, pct: number): { rgbw_color: number[] } | { rgbww_color: number[] } | undefined {
+  const mode = whiteMode(st);
+  if (!mode) return undefined;
+  const a = st!.attributes ?? {};
+  const W = Math.round((Math.max(0, Math.min(100, pct)) * 255) / 100);
+  const own: unknown = a[`${mode}_color`];
+  const rgbSrc: unknown = Array.isArray(own) ? own : a.rgb_color;
+  const rgb = [0, 1, 2].map(i => (Array.isArray(rgbSrc) ? channel(rgbSrc[i]) : 0));
+  if (mode === 'rgbw') return { rgbw_color: [...rgb, W] };
+  const cw = Array.isArray(own) ? channel(own[3]) : 0;
+  const ww = Array.isArray(own) ? channel(own[4]) : 0;
+  const top = Math.max(cw, ww);
+  return { rgbww_color: top === 0 ? [...rgb, W, W] : [...rgb, Math.round((cw * W) / top), Math.round((ww * W) / top)] };
+}
+
+/** A fan's speed step, percent: its `percentage_step`, 1 when it names none. */
+export function fanStep(st: StateLike | undefined): number {
+  const s = finite(st?.attributes?.percentage_step);
+  return s !== undefined && s > 0 ? s : 1;
+}
+
+/** A speed slider's stops: 0 and every step to 100, as whole percents. With n =
+ *  round(100 / step) speeds (at least 1, at most 100) stop i is round(i × 100 /
+ *  n), so a fan of three speeds (step 33.33…) is 0, 33, 67, 100 and never sends
+ *  99.99. The slider's value is the stop's index, as the warm–cool one's. */
+export function fanStops(step: number): number[] {
+  const n = Math.max(1, Math.min(100, Math.round(100 / (step > 0 ? step : 1))));
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) out.push(i === n ? 100 : Math.round((i * 100) / n));
+  return out;
+}
+
+/** A fan's speed 0–100: 0 when off, its `percentage` when on (100 when it
+ *  gives none). */
+export function fanPct(st: StateLike | undefined): number {
+  if (!st || st.state !== 'on') return 0;
+  const p = finite(st.attributes?.percentage);
+  return p === undefined ? 100 : Math.max(0, Math.min(100, Math.round(p)));
+}
+
+/** A cycle button steps a fan through at most this many speeds; a fan with
+ *  more (a step of 1, say) steps 25, 50, 75 and 100. */
+export const MAX_CYCLE_SPEEDS = 6;
+
+/** The speeds a cycle button steps through, above Off: the fan's own stops
+ *  (`fanStops`, 0 left out; 33.33 → 33, 67, 100), or 25, 50, 75, 100 when it
+ *  has more than `MAX_CYCLE_SPEEDS`. */
+export function cycleStops(step: number): number[] {
+  const all = fanStops(step).slice(1);
+  return all.length > MAX_CYCLE_SPEEDS ? [25, 50, 75, 100] : all;
+}
+
+/** Where a fan is among its cycle speeds: 0 for Off (off, or at 0 whatever
+ *  its percentage says), else 1 + the nearest stop's index. */
+export function cycleIndex(st: StateLike | undefined, stops: readonly number[]): number {
+  const p = fanPct(st);
+  if (p <= 0) return 0;
+  let best = 0;
+  for (let i = 1; i < stops.length; i++) if (Math.abs(stops[i] - p) < Math.abs(stops[best] - p)) best = i;
+  return best + 1;
+}
+
+/** A cycle button's press: the next speed (`fan.set_percentage`), or from
+ *  the top one `fan.turn_off`. `percentage` is what the press leaves it at,
+ *  for the host's pending value. Read from the states with the pending
+ *  overlay, so quick presses step on from the speed already asked for. */
+export function cycleCall(entityId: string, st: StateLike | undefined):
+  { domain: 'fan'; service: string; data: Record<string, unknown>; percentage: number } | null {
+  if (domainOf(entityId) !== 'fan' || buttonGone(entityId, st)) return null;
+  const stops = cycleStops(fanStep(st));
+  const i = cycleIndex(st, stops);
+  if (i >= stops.length) return { domain: 'fan', service: 'turn_off', data: { entity_id: entityId }, percentage: 0 };
+  return { domain: 'fan', service: 'set_percentage', data: { entity_id: entityId, percentage: stops[i] }, percentage: stops[i] };
+}
+
+/** A cycle button's word: with three speeds Off / Low / Mid / High (`words`),
+ *  with any other number Off or the percentage ("67%"). */
+export function cycleWord(st: StateLike | undefined, words: { off: string; low: string; mid: string; high: string }): string {
+  const stops = cycleStops(fanStep(st));
+  const i = cycleIndex(st, stops);
+  if (i === 0) return words.off;
+  if (stops.length === 3) return [words.low, words.mid, words.high][i - 1];
+  return `${fanPct(st)}%`;
+}
+
+/** The call a speed slider makes: `fan.set_percentage`, 0 turning it off. */
+export function speedCall(entityId: string, pct: number): { domain: string; service: string; data: { entity_id: string; percentage: number } } {
+  return { domain: 'fan', service: 'set_percentage', data: { entity_id: entityId, percentage: pct } };
 }
 
 /** The states with every pending value laid over its entity, as the engine
@@ -208,6 +377,12 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
     if (p.brightness !== undefined) { state = 'on'; attributes.brightness = Math.round((p.brightness / 100) * 255); }
     if (p.kelvin !== undefined) { state = 'on'; attributes.color_temp_kelvin = p.kelvin; attributes.color_mode = 'color_temp'; }
     if (p.temperature !== undefined) attributes.temperature = p.temperature;
+    if (p.hue !== undefined) { state = 'on'; attributes.hs_color = [p.hue, 100]; attributes.color_mode = 'hs'; }
+    if (p.white !== undefined) {
+      const d = whiteData(st, p.white) as Record<string, number[]> | undefined;
+      if (d) { state = 'on'; Object.assign(attributes, d); attributes.color_mode = whiteMode(st); }
+    }
+    if (p.percentage !== undefined) { state = p.percentage > 0 ? 'on' : 'off'; attributes.percentage = p.percentage; }
     out ??= { ...states };
     out[id] = { ...st, state, attributes };
   }
@@ -218,8 +393,10 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
  *  host can drop it before `PENDING_MS`: the entity gone, its on / off (and
  *  brightness within 1 %) as asked, its kelvin nearer than half a stop,
  *  `KELVIN_STEP / 2` (a bridge stores mireds, so what comes back is near, not
- *  equal, and the stop beside it is not an answer), or its setpoint. A held
- *  look alone is never answered by a state. */
+ *  equal, and the stop beside it is not an answer), its setpoint, its hue
+ *  within 1° round the wheel (the light on), its white within 1 (on), a fan's
+ *  percentage within 1 (0: off, or at 0). A held look alone is never answered
+ *  by a state. */
 export function pendingSettled(entityId: string, p: Pending, st: StateLike | undefined): boolean {
   if (!hasValues(p)) return false;
   if (!st) return true;
@@ -234,25 +411,34 @@ export function pendingSettled(entityId: string, p: Pending, st: StateLike | und
     if (st.state !== 'on' || k === undefined || Math.abs(k - p.kelvin) >= KELVIN_STEP / 2) return false;
   }
   if (p.temperature !== undefined && finite(a.temperature) !== p.temperature) return false;
+  if (p.hue !== undefined) {
+    const hs: unknown = a.hs_color;
+    const h = Array.isArray(hs) ? finite(hs[0]) : undefined;
+    const d = h === undefined ? Infinity : Math.abs((((h - p.hue) % 360) + 540) % 360 - 180);
+    if (st.state !== 'on' || d > 1) return false;
+  }
+  if (p.white !== undefined && !(st.state === 'on' && Math.abs(whitePct(st) - p.white) <= 1)) return false;
+  if (p.percentage !== undefined) {
+    const v = finite(a.percentage);
+    if (p.percentage === 0 ? !(st.state === 'off' || v === 0) : !(st.state === 'on' && v !== undefined && Math.abs(v - p.percentage) <= 1)) return false;
+  }
   return true;
 }
 
-const hasValues = (p: Pending | undefined): boolean =>
-  !!p && (p.on !== undefined || p.brightness !== undefined || p.kelvin !== undefined || p.temperature !== undefined);
+const hasValues = (p: Pending | undefined): boolean => !!p && VALUE_KEYS.some(k => p[k] !== undefined);
 
 /** An entry with only what is left of it, or undefined when nothing is. */
 function entryOf(values: PendingValues | undefined, at: number | undefined, heldAt: number | undefined): Pending | undefined {
   const e: Pending = {};
   if (values && hasValues(values)) {
-    for (const k of ['on', 'brightness', 'kelvin', 'temperature'] as const) if (values[k] !== undefined) (e as Record<string, unknown>)[k] = values[k];
+    for (const k of VALUE_KEYS) if (values[k] !== undefined) (e as Record<string, unknown>)[k] = values[k];
     if (at !== undefined) e.at = at;
   }
   if (heldAt !== undefined) { e.held = true; e.heldAt = heldAt; }
   return Object.keys(e).length ? e : undefined;
 }
 
-const sameValues = (a: Pending | undefined, b: PendingValues): boolean =>
-  !!a && a.on === b.on && a.brightness === b.brightness && a.kelvin === b.kelvin && a.temperature === b.temperature;
+const sameValues = (a: Pending | undefined, b: PendingValues): boolean => !!a && VALUE_KEYS.every(k => a[k] === b[k]);
 
 function withEntry(map: PendingMap, id: string, e: Pending | undefined): PendingMap {
   const out: Record<string, Pending | undefined> = { ...map };

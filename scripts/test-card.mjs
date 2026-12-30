@@ -3540,7 +3540,7 @@ try {
       dv.BLANK_KINDS, dv.MAX_BLANKS, dv.BLANK_NAME.source, dv.ITEM_BLANK, dv.SCREEN_MIN, dv.SCREEN_MAX, dv.BUTTON_DOMAINS, dv.MAX_LABEL_LENGTH,
     ], [
       ['light', 'switch', 'heating', 'climate', 'sensor', 'scene', 'text'], 40, '^[a-z][a-z0-9_]*$', 'item', 200, 4000,
-      ['light', 'switch', 'input_boolean', 'fan', 'scene', 'climate'], 60,
+      ['light', 'switch', 'input_boolean', 'fan', 'scene', 'climate', 'script'], 60,
     ]);
     eq('panelRows: round(12 × height / width), clamped 4–48 (10 on the 4" display, 9 under the header)', [
       dv.panelRows({ width: 464, height: 404 }), dv.panelRows({ width: 464, height: 348 }), dv.panelRows({ width: 200, height: 4000 }),
@@ -3598,7 +3598,7 @@ try {
       'root.children[3]: a panel cannot hold an icon: an icon reads a device\'s roles',
       'root.children[3].role: icon on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
       'root.children[4].info: info is not on a panel: house info counts the main card\'s devices, and the panel card discovers none',
-      'root.children[5]: a slider on a panel needs of: brightness or color_temp, what it sets',
+      'root.children[5]: a slider on a panel needs of: brightness, color_temp, hue, white or speed, what it sets',
       'root.children[5].role: slider on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
     ]);
     eq('…a part needs something to read, in a panel\'s words', errs(P([
@@ -3764,14 +3764,14 @@ try {
     eq('a button presses only its domains; a stepper sets a climate; a slider with of drives a light', errs({ free: true, root: row(
       { type: 'button', entity: 'cover.stofa_gardina' }, { type: 'button', entity: 'input_boolean.gestir' }, { type: 'button', entity: 'fan.badherbergi_vifta' },
       { type: 'stepper', entity: 'sensor.stofa_hiti' }, { type: 'slider', of: 'brightness', entity: 'switch.stofa_ljos' },
-      { type: 'slider', of: 'color_temp', entity: 'fan.badherbergi_vifta' }, { type: 'slider', of: 'hue', entity: 'light.stofa_loft' },
+      { type: 'slider', of: 'color_temp', entity: 'fan.badherbergi_vifta' }, { type: 'slider', of: 'mettun', entity: 'light.stofa_loft' },
       { type: 'button', entity: 'stofa' },
     ) }), [
-      'root.children[0].entity: a button cannot press "cover" entities; it can press light, switch, input_boolean, fan, scene, climate',
+      'root.children[0].entity: a button cannot press "cover" entities; it can press light, switch, input_boolean, fan, scene, climate, script',
       'root.children[3].entity: a stepper sets a thermostat, so it reads a climate entity, not "sensor"',
       'root.children[4].entity: a slider sets a light\'s brightness, so it cannot drive "switch" entities',
       'root.children[5].entity: a slider sets a light\'s colour temperature, so it cannot drive "fan" entities',
-      'root.children[6].of: of must be brightness or color_temp: what the slider sets',
+      'root.children[6].of: of must be brightness, color_temp, hue, white or speed: what the slider sets',
       'root.children[7].entity: entity must be an entity id such as sensor.stofa_hiti',
     ]);
     eq('…a button\'s icon is an icon name and its name a capped string; look heat; dim a boolean; a value keeps a boolean icon', errs({ free: true, root: row(
@@ -3809,8 +3809,8 @@ try {
     ]);
     ok('…a panel\'s own messages list the panel vocabulary', (() => {
       const m = errs(P([{ type: 'flís', at: at(1, 1, 1, 1) }, { type: 'value', entity: 'sensor.stofa_hiti', bogus: 1, at: at(2, 1, 1, 1) }], { pannel: 1 }));
-      return m.length === 3 && m[0].endsWith('free, root, states, tile, panel, screen, blanks') && m[1].endsWith('slider, spacer, button, stepper')
-        && m[2].endsWith('info, area, show, alert, blank, sum, digits, dim, look, name');
+      return m.length === 3 && m[0].endsWith('free, root, states, tile, panel, screen, blanks, pages') && m[1].endsWith('slider, spacer, button, stepper')
+        && m[2].endsWith('info, area, show, alert, blank, sum, digits, dim, look, name, go, more, effect, data, cycle');
     })(), JSON.stringify(errs(P([{ type: 'flís', at: at(1, 1, 1, 1) }], { pannel: 1 }))));
 
     // compile
@@ -3930,6 +3930,195 @@ try {
         }
       }
       ok('odd values in a panel\'s screen, blanks and new keys end in errors, never a throw', bad.length === 0, bad.join('; '));
+    }
+    {
+      // pages: a second screen of the same panel, a More box and a go button
+      const PG = (pages, children = [], extra = {}) => P(children, { pages, ...extra });
+      const back = { type: 'button', go: 'back', at: at(1, 1, 3, 2) };
+      const eldhus = PG({
+        meira: { title: 'Eldhús meira', root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', name: 'Kaffi', at: at(1, 1, 4, 3) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi', at: at(5, 1, 4, 3) },
+          { type: 'slider', of: 'hue', entity: 'light.eldhus_rond', at: at(1, 4, 12, 1) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_rond', at: at(1, 5, 12, 1) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(1, 6, 12, 1) },
+          { ...back, at: at(1, 9, 3, 2) },
+        ] } },
+      }, [
+        { type: 'button', entity: 'light.eldhus_rond', more: 'meira', at: at(1, 1, 4, 3) },
+        { type: 'each', of: 'lights', at: at(5, 1, 8, 3), children: [{ type: 'button', blank: 'item', dim: true, more: 'meira' }] },
+        { type: 'button', go: 'meira', at: at(1, 9, 3, 2) },
+      ]);
+      eq('the page vocabulary: at most 12 pages, back, script a button domain', [dv.MAX_PANEL_PAGES, dv.PAGE_BACK, dv.BUTTON_DOMAINS.includes('script')], [12, 'back', true]);
+      {
+        const v = dv.validateDesign(eldhus);
+        ok('a panel with a page: script, effect, hue, white and speed parts, a More box on a button and on a list block\'s button, go and back, validates as given',
+          v.ok === true && v.design === eldhus, JSON.stringify(v.errors));
+      }
+      eq('pages: an object, names as blanks\' names, never back, at most 12; a page an object of title and root', [
+        errs(PG([])), errs(PG({ Meira: { root: { type: 'canvas', children: [] } }, back: { root: { type: 'canvas', children: [] } },
+          constructor: { root: { type: 'canvas', children: [] } }, ['p'.repeat(33)]: { root: { type: 'canvas', children: [] } } })),
+        errs(PG(Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`s${i}`, { root: { type: 'canvas', children: [] } }])))),
+        errs(PG({ a: 7, b: { title: 4, root: { type: 'canvas', children: [] } }, c: { title: 'x'.repeat(61), root: { type: 'canvas', children: [] } },
+          d: {}, e: { root: { type: 'row', children: [{ type: 'spacer' }] } }, f: { root: { type: 'canvas', children: [] }, haus: 1 } })),
+      ], [
+        ['pages: pages must be an object: each page\'s name, then its root'],
+        ['pages.Meira: a page\'s name is a lower-case word: a letter, then letters, digits or _',
+          'pages.back: a page cannot be called back: go: back returns to the main page',
+          'pages.constructor: a page cannot be called constructor: that name is reserved',
+          `pages.${'p'.repeat(33)}: a page's name is at most 32 characters`],
+        ['pages: at most 12 pages'],
+        ['pages.a: a page must be an object with a root',
+          'pages.b.title: title must be a string',
+          'pages.c.title: title is at most 60 characters',
+          'pages.d.root: a page needs a root: a canvas, the whole screen',
+          'pages.e.root: a page\'s root must be a canvas: the whole screen',
+          'pages.f.haus: unknown key "haus" on a page; expected one of title, root'],
+      ]);
+      eq('a page\'s root is walked as the main one: its parts, its rows, its overlaps', errs(PG({ meira: { root: { type: 'canvas', children: [
+        { type: 'value', role: 'power', at: at(1, 1, 2, 1) }, { type: 'button', entity: 'light.eldhus_rond', at: at(1, 9, 3, 3) },
+        { type: 'text', text: 'Eldhús', at: at(2, 1, 2, 1) }, { type: 'value', blank: 'raki', at: at(5, 1, 1, 1) },
+      ] } } })), [
+        'pages.meira.root.children[2].at: shares a cell with pages.meira.root.children[0]; two parts on a canvas cannot overlap',
+        'pages.meira.root.children[0].role: value on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
+        'pages.meira.root.children[1].at: button reaches row 11; a 464 × 404 screen has 10 rows',
+        'pages.meira.root.children[3].blank: "raki" is not under blanks; declare it there first',
+      ]);
+      {
+        const many = (n) => ({ type: 'canvas', children: Array.from({ length: n }, (_, i) => ({ type: 'text', text: 'x', at: at(1 + (i % 12), 1 + Math.floor(i / 12) % 10, 1, 1) })) });
+        // 1 root + 99 parts + 1 page root + 99 parts = 200: fits; one more is the 201st.
+        ok('the node cap counts the pages: 200 nodes over the root and a page fit', dv.validateDesign(PG({ a: { root: many(99) } }, many(99).children)).ok);
+        eq('…the 201st, on the page, is refused there', errs(PG({ a: { root: many(100) } }, many(99).children)), ['pages.a.root.children[99]: more than 200 nodes']);
+      }
+      eq('pages on a tile and on a free tile are refused by name; so are go and more', [
+        errs({ free: true, pages: { a: { root: { type: 'canvas', children: [] } } }, root: row({ type: 'button', entity: 'light.stofa_loft', more: 'a' }, { type: 'button', go: 'back' }) }),
+        errs({ pages: {}, root: row({ type: 'spacer' }) }),
+      ], [
+        ['pages: pages apply only to a panel (panel: true)',
+          'root.children[0].more: more is for panels: it opens another page of the panel',
+          'root.children[1].go: go is for panels: it turns the panel to another of its pages',
+          'root.children[1]: button on a free tile needs an entity to press'],
+        ['pages: pages apply only to a panel (panel: true)'],
+      ]);
+      eq('go: a page or back, alone; more: a page, on a button that fills its box', errs(PG({ meira: { root: { type: 'canvas', children: [] } } }, [
+        { type: 'button', go: 'kjallari', at: at(1, 1, 1, 1) }, { type: 'button', go: 7, at: at(2, 1, 1, 1) },
+        { type: 'button', go: 'meira', entity: 'light.eldhus_rond', at: at(3, 1, 1, 1) }, { type: 'button', go: 'back', blank: 'temperature', at: at(4, 1, 1, 1) },
+        { type: 'button', go: 'back', dim: true, look: 'heat', effect: 'Regnbogi', more: 'meira', at: at(5, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', more: 'kjallari' + 'x'.repeat(50), at: at(6, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', more: 4, at: at(7, 1, 1, 1) },
+        { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', more: 'meira' }, { type: 'text', text: 'x' }] },
+        { type: 'value', entity: 'sensor.eldhus_hiti', more: 'meira', go: 'back', at: at(8, 1, 1, 1) },
+      ])), [
+        'root.children[0].go: "kjallari" is not under pages; declare the page there first',
+        'root.children[1].go: go must be the name of a page, or back',
+        'root.children[2].go: use either entity or go, not both',
+        'root.children[3].go: use either blank or go, not both',
+        'root.children[4].dim: a button with go turns the page, so it has no dim',
+        'root.children[4].look: a button with go turns the page, so it has no look',
+        'root.children[4].effect: a button with go turns the page, so it has no effect',
+        'root.children[4].more: a button with go turns the page, so it has no more',
+        `root.children[5].more: ${JSON.stringify(('kjallari' + 'x'.repeat(50)).slice(0, 40))} is not under pages; declare the page there first`,
+        'root.children[6].more: more must be the name of a page',
+        'root.children[7].children[0].more: more goes on a button that fills its box: a part placed on the canvas, or the only part of an each',
+        'root.children[8].more: value has no more',
+        'root.children[8].go: value has no go',
+      ]);
+      eq('effect: a capped string, on a light, not with dim; script presses', errs(P([
+        { type: 'button', entity: 'light.eldhus_rond', effect: 3, at: at(1, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', effect: '', at: at(2, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', effect: 'x'.repeat(61), at: at(3, 1, 1, 1) },
+        { type: 'button', entity: 'switch.eldhus_kaffivel', effect: 'Regnbogi', at: at(4, 1, 1, 1) },
+        { type: 'button', blank: 'temperature', effect: 'Regnbogi', at: at(5, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi', dim: true, at: at(6, 1, 1, 1) },
+        { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', effect: 'Regnbogi' }] },
+        { type: 'button', entity: 'script.eldhus_kaffi', at: at(7, 1, 1, 1) },
+        { type: 'toggle', entity: 'light.eldhus_rond', effect: 'Regnbogi', at: at(8, 1, 1, 1) },
+      ])), [
+        'root.children[0].effect: effect must be the name of one of the light\'s effects, at most 60 characters',
+        'root.children[1].effect: effect must be the name of one of the light\'s effects, at most 60 characters',
+        'root.children[2].effect: effect must be the name of one of the light\'s effects, at most 60 characters',
+        'root.children[3].entity: an effect button sets a light\'s effect, so it cannot drive "switch" entities',
+        'root.children[4].blank: an effect button sets a light\'s effect; temperature is a sensor blank',
+        'root.children[5].dim: a button with an effect sets that effect, so it has no dim',
+        'root.children[8].effect: toggle has no effect',
+      ]);
+      eq('data: a script button\'s own values, a flat map of at most 8 named texts, numbers and booleans; refused by name and path, and on a fixed entity that is not a script', errs(P([
+        { type: 'button', entity: 'script.eldhus_timi', data: { hours: '1', n: 4, quiet: true, _a1: '' }, at: at(1, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', data: { hours: '1' }, at: at(2, 1, 1, 1) },
+        { type: 'button', entity: 'script.eldhus_timi', data: ['1'], at: at(3, 1, 1, 1) },
+        { type: 'button', entity: 'script.eldhus_timi', data: Object.fromEntries(Array.from({ length: 9 }, (_, i) => ['k' + i, i])), at: at(4, 1, 1, 1) },
+        { type: 'button', entity: 'script.eldhus_timi', data: { Hours: '1', ['x'.repeat(33)]: 1, '1a': 2 }, at: at(5, 1, 1, 1) },
+        { type: 'button', entity: 'script.eldhus_timi', data: { a: null, b: { c: 1 }, d: [1], e: Infinity, f: 'x'.repeat(101), g: 'x'.repeat(100) }, at: at(6, 1, 1, 1) },
+        { type: 'button', go: 'back', data: { hours: '1' }, at: at(7, 1, 1, 1) },
+        { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', data: { hours: '4' } }] },
+        { type: 'toggle', entity: 'script.eldhus_timi', data: { hours: '1' }, at: at(8, 1, 1, 1) },
+      ])), [
+        'root.children[1].data: button has no data here: data is what a script is given, so it goes on a button on a script',
+        'root.children[2].data: data must be a map of names to values: what the script is given',
+        'root.children[3].data: data holds at most 8 values',
+        'root.children[4].data: "Hours" is not a name a script takes: lower-case letters, digits and _, at most 32 characters',
+        `root.children[4].data: ${JSON.stringify('x'.repeat(33))} is not a name a script takes: lower-case letters, digits and _, at most 32 characters`,
+        'root.children[4].data: "1a" is not a name a script takes: lower-case letters, digits and _, at most 32 characters',
+        'root.children[5].data.a: a value in data must be text (at most 100 characters), a number or true / false',
+        'root.children[5].data.b: a value in data must be text (at most 100 characters), a number or true / false',
+        'root.children[5].data.d: a value in data must be text (at most 100 characters), a number or true / false',
+        'root.children[5].data.e: a value in data must be text (at most 100 characters), a number or true / false',
+        'root.children[5].data.f: a value in data must be text (at most 100 characters), a number or true / false',
+        'root.children[6].data: button has no data here: data is what a script is given, so it goes on a button on a script',
+        'root.children[8].data: toggle has no data',
+        'root.children[8].entity: a toggle cannot switch "script" entities; it can switch light, switch, fan, input_boolean, valve',
+      ]);
+      eq('…a free tile takes a script button with data', errs({ free: true, root: row({ type: 'button', entity: 'script.eldhus_timi', data: { hours: '4' } }) }), []);
+      eq('cycle: true on a fan button; refused on another fixed domain, not a boolean, with dim, effect, data or go; a blank allowed', errs(P([
+        { type: 'button', entity: 'fan.eldhus_vifta', cycle: true, at: at(1, 1, 1, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', cycle: true, at: at(2, 1, 1, 1) },
+        { type: 'button', entity: 'fan.eldhus_vifta', cycle: 'yes', at: at(3, 1, 1, 1) },
+        { type: 'button', entity: 'fan.eldhus_vifta', cycle: true, dim: true, data: { a: 1 }, at: at(4, 1, 1, 1) },
+        { type: 'button', go: 'back', cycle: true, at: at(5, 1, 1, 1) },
+        { type: 'button', entity: 'fan.eldhus_vifta', cycle: false, at: at(6, 1, 1, 1) },
+        { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', cycle: true }] },
+        { type: 'toggle', entity: 'fan.eldhus_vifta', cycle: true, at: at(7, 1, 1, 1) },
+      ])), [
+        'root.children[1].entity: a button with cycle steps a fan\'s speed, so it cannot drive "light" entities',
+        'root.children[2].cycle: cycle must be true or false: true steps the fan\'s speed with each press',
+        'root.children[3].dim: a button with cycle steps the fan\'s speed, so it has no dim',
+        'root.children[3].data: a button with cycle steps the fan\'s speed, so it has no data',
+        'root.children[4].cycle: a button with go turns the page, so it has no cycle',
+        'root.children[7].cycle: toggle has no cycle',
+      ]);
+      eq('…a free tile takes a fan cycle button', errs({ free: true, root: row({ type: 'button', entity: 'fan.eldhus_vifta', cycle: true }) }), []);
+      eq('…a free tile takes a script button, an effect button and the new sliders on fixed entities', errs({ free: true, root: row(
+        { type: 'button', entity: 'script.eldhus_kaffi' }, { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi' },
+        { type: 'slider', of: 'hue', entity: 'light.eldhus_rond' }, { type: 'slider', of: 'white', entity: 'light.eldhus_rond' },
+        { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta' },
+      ) }), []);
+      eq('the new sliders: hue and white drive a light, speed a fan, none takes min or max', errs({ free: true, root: row(
+        { type: 'slider', of: 'hue', entity: 'fan.eldhus_vifta' }, { type: 'slider', of: 'white', entity: 'switch.eldhus_kaffivel' },
+        { type: 'slider', of: 'speed', entity: 'light.eldhus_rond' }, { type: 'slider', of: 'hue', entity: 'light.eldhus_rond', min: 10 },
+        { type: 'slider', of: 'white', entity: 'light.eldhus_rond', max: 50 }, { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', min: 20, max: 80 },
+      ) }), [
+        'root.children[0].entity: a slider sets a light\'s colour, so it cannot drive "fan" entities',
+        'root.children[1].entity: a slider sets a light\'s white channel, so it cannot drive "switch" entities',
+        'root.children[2].entity: a slider sets a fan\'s speed, so it cannot drive "light" entities',
+        'root.children[3].min: a colour slider runs round the whole colour wheel, so it has no min',
+        'root.children[4].max: a white slider runs from 0 to 100 %, so it has no max',
+        'root.children[5].min: a speed slider runs over the fan\'s own steps, so it has no min',
+        'root.children[5].max: a speed slider runs over the fan\'s own steps, so it has no max',
+      ]);
+      eq('…namedEntities reads the main root; a page\'s entities are read off its own root', [
+        dc.namedEntities(eldhus), dc.namedEntities({ root: eldhus.pages.meira.root }),
+      ], [['light.eldhus_rond'], ['script.eldhus_kaffi', 'light.eldhus_rond', 'fan.eldhus_vifta']]);
+      {
+        const odd = [null, 7, 'x', [], [1], {}, () => 1, true, { root: null }, { root: { type: 'canvas', children: null } }];
+        const bad = [];
+        for (const v of odd) {
+          for (const d of [PG(v), PG({ a: v }), PG({ a: { title: v, root: v } }),
+            P([{ type: 'button', entity: 'light.eldhus_rond', go: v, more: v, effect: v, at: at(1, 1, 1, 1) }], { pages: { a: { root: { type: 'canvas', children: [] } } } })]) {
+            try { const r = dv.validateDesign(d); dc.compileDesign(d); if (r.ok === undefined) bad.push('shape'); } catch (e) { bad.push(String(e)); }
+          }
+        }
+        ok('odd values in pages, go, more and effect end in errors, never a throw', bad.length === 0, bad.join('; '));
+      }
     }
   }
 
@@ -9040,7 +9229,7 @@ try {
       if (typeof v === 'object') return '';
       return String(v);
     };
-    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {} };
+    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {}, go() {}, effect() {}, hue() {}, white() {}, speed() {} };
     const draw = (x) => flat(drn.renderDesign(x, NOOP, 'special:0'));
 
     eq('press.ts: #89\'s numbers', [pr.HOLD_MS, pr.SLOP_PX, pr.SEND_MS, pr.PENDING_MS, pr.KELVIN_STEP, pr.SETPOINT_STEP, pr.DIM_KEY_STEP], [400, 14, 200, 4000, 50, 0.5, 10]);
@@ -9165,6 +9354,126 @@ try {
         pr.pendingSettled('light.engin', { on: true }, undefined),
         pr.pendingSettled('switch.herbergi_golfhiti', { held: true }, S0['switch.herbergi_golfhiti']),
       ], [true, true, false, false, false, false, true, true, true, false]);
+    }
+
+    // Pages' new controls: a script, an effect, the hue, white and speed sliders.
+    {
+      const RGBW = { state: 'on', attributes: { supported_color_modes: ['rgbw'], color_mode: 'rgbw', rgbw_color: [255, 0, 0, 0], rgb_color: [255, 0, 0], hs_color: [0, 100], brightness: 200 } };
+      const RGBWW = { state: 'on', attributes: { supported_color_modes: ['rgbww'], color_mode: 'rgbww', rgbww_color: [0, 0, 255, 200, 100], hs_color: [240.4, 100] } };
+      const RGBWW0 = { state: 'on', attributes: { supported_color_modes: ['rgbww'], rgbww_color: [10, 20, 30, 0, 0] } };
+      const HS = { state: 'on', attributes: { supported_color_modes: ['hs', 'color_temp'], color_mode: 'color_temp', color_temp_kelvin: 3000 } };
+      const CT = { state: 'on', attributes: { supported_color_modes: ['color_temp'] } };
+      const FAN = { state: 'on', attributes: { percentage: 67, percentage_step: 33.333333333333336 } };
+      eq('buttonCall: a script is turned on, unknown and off alike, with no on (so no confirm_off and no pending)', [
+        pr.buttonCall('script.eldhus_kaffi', { state: 'off', attributes: {} }), pr.buttonCall('script.eldhus_kaffi', { state: 'unknown', attributes: {} }),
+        pr.buttonCall('script.eldhus_kaffi', { state: 'unavailable', attributes: {} }),
+        pr.buttonOn('script.eldhus_kaffi', { state: 'on', attributes: {} }), pr.buttonGone('script.eldhus_kaffi', { state: 'unknown', attributes: {} }),
+      ], [
+        { domain: 'script', service: 'turn_on', data: { entity_id: 'script.eldhus_kaffi' } },
+        { domain: 'script', service: 'turn_on', data: { entity_id: 'script.eldhus_kaffi' } },
+        null, false, false,
+      ]);
+      eq('buttonCall with data: a script is called by its object id with the data as its variables (a copy), as Home Assistant\'s dashboards do; another domain ignores data', (() => {
+        const d = { hours: '1' };
+        const c = pr.buttonCall('script.artika_timi', { state: 'off', attributes: {} }, d);
+        return [c, c.data !== d, pr.buttonCall('script.artika_timi', { state: 'off', attributes: {} }, { hours: '4', quiet: true, n: 2 }),
+          pr.buttonCall('script.artika_timi', { state: 'unavailable', attributes: {} }, d),
+          pr.buttonCall('light.eldhus_rond', { state: 'off', attributes: {} }, d)];
+      })(), [
+        { domain: 'script', service: 'artika_timi', data: { hours: '1' } }, true,
+        { domain: 'script', service: 'artika_timi', data: { hours: '4', quiet: true, n: 2 } },
+        null,
+        { domain: 'homeassistant', service: 'turn_on', data: { entity_id: 'light.eldhus_rond' }, on: true },
+      ]);
+      {
+        const F = (state, percentage, step) => ({ state, attributes: { ...(percentage !== undefined ? { percentage } : {}), ...(step !== undefined ? { percentage_step: step } : {}) } });
+        const next = (st) => { const c = pr.cycleCall('fan.eldhus_vifta', st); return c && (c.service === 'turn_off' ? 'off' : c.data.percentage); };
+        const W = { off: 'Off', low: 'Low', mid: 'Mid', high: 'High' };
+        eq('cycleStops: the fan\'s speeds above off; more than MAX_CYCLE_SPEEDS (6) speeds step 25, 50, 75, 100', [
+          pr.MAX_CYCLE_SPEEDS, pr.cycleStops(100 / 3), pr.cycleStops(25), pr.cycleStops(50), pr.cycleStops(1), pr.cycleStops(100 / 6), pr.cycleStops(100 / 7),
+        ], [6, [33, 67, 100], [25, 50, 75, 100], [50, 100], [25, 50, 75, 100], [17, 33, 50, 67, 83, 100], [25, 50, 75, 100]]);
+        eq('cycleCall: the next speed from each, wrapping to fan.turn_off from the top; off or at 0 is Off whatever percentage says (steps 33.33, 25, 50, 1)', [
+          [F('off', 67, 100 / 3), F('on', 0, 100 / 3), F('on', 33, 100 / 3), F('on', 67, 100 / 3), F('on', 100, 100 / 3), F('on', 40, 100 / 3)].map(next),
+          [F('off', 50, 25), F('on', 25, 25), F('on', 50, 25), F('on', 75, 25), F('on', 100, 25)].map(next),
+          [F('off', undefined, 50), F('on', 50, 50), F('on', 100, 50)].map(next),
+          [F('off', 3, 1), F('on', 3, 1), F('on', 25, 1), F('on', 60, 1), F('on', 100, 1)].map(next),
+          [F('on', 50)].map(next), next({ state: 'unavailable', attributes: {} }), pr.cycleCall('light.eldhus_rond', F('on', 50)),
+        ], [
+          [33, 33, 67, 100, 'off', 67],
+          [25, 50, 75, 100, 'off'],
+          [50, 100, 'off'],
+          [25, 50, 50, 75, 'off'],
+          [75], null, null,
+        ]);
+        eq('…quick presses step on from the pending speed: twice from Off is 33 then 67', (() => {
+          const S = { 'fan.eldhus_vifta': F('off', 0, 100 / 3) };
+          const a = pr.cycleCall('fan.eldhus_vifta', pr.overlayPending(S, {})['fan.eldhus_vifta']);
+          const P1 = pr.pendingAsk({}, 'fan.eldhus_vifta', { percentage: a.percentage }, 0);
+          const b = pr.cycleCall('fan.eldhus_vifta', pr.overlayPending(S, P1)['fan.eldhus_vifta']);
+          return [a.data.percentage, b.data.percentage];
+        })(), [33, 67]);
+        eq('cycleWord: three speeds Off / Low / Mid / High; any other number Off or the percentage', [
+          [F('off', 67, 100 / 3), F('on', 33, 100 / 3), F('on', 67, 100 / 3), F('on', 100, 100 / 3)].map(st => pr.cycleWord(st, W)),
+          [F('off', 50, 25), F('on', 75, 25), F('on', 50, 50), F('on', 42, 1)].map(st => pr.cycleWord(st, W)),
+        ], [['Off', 'Low', 'Mid', 'High'], ['Off', '75%', '50%', '42%']]);
+      }
+      eq('effectOn: the light on and its effect the name; effectCall turns the light on with it', [
+        pr.effectOn({ state: 'on', attributes: { effect: 'Regnbogi' } }, 'Regnbogi'), pr.effectOn({ state: 'off', attributes: { effect: 'Regnbogi' } }, 'Regnbogi'),
+        pr.effectOn({ state: 'on', attributes: { effect: 'Kerti' } }, 'Regnbogi'), pr.effectOn(undefined, 'Regnbogi'),
+        pr.effectCall('light.eldhus_rond', 'Regnbogi'),
+      ], [true, false, false, false, { domain: 'light', service: 'turn_on', data: { entity_id: 'light.eldhus_rond', effect: 'Regnbogi' } }]);
+      eq('hue: a colour light has one; its hue off hs_color rounded, 0 when none is set, 0–359', [
+        pr.hasHue(RGBW), pr.hasHue(HS), pr.hasHue(CT), pr.hasHue(undefined),
+        pr.hueOf(RGBWW), pr.hueOf(HS), pr.hueOf({ state: 'on', attributes: { hs_color: [359.7, 50] } }), pr.hueOf(undefined),
+        pr.hueData(120), pr.hueData(400), pr.hueData(-20.4),
+      ], [true, true, false, false, 240, 0, 0, 0, { hs_color: [120, 100] }, { hs_color: [359, 100] }, { hs_color: [0, 100] }]);
+      eq('white: rgbw or rgbww, else none; its value 0–100 off the white channel (rgbww the larger of cool and warm)', [
+        pr.whiteMode(RGBW), pr.whiteMode(RGBWW), pr.whiteMode(HS), pr.whiteMode({ state: 'on', attributes: { supported_color_modes: ['rgbw', 'rgbww'] } }),
+        pr.whitePct(RGBW), pr.whitePct(RGBWW), pr.whitePct({ ...RGBW, state: 'off' }), pr.whitePct(HS),
+      ], ['rgbw', 'rgbww', undefined, 'rgbww', 0, 78, 0, 0]);
+      eq('whiteData: the colour kept, the white set (255 × %); rgbww keeps its cool / warm ratio, both alike from none', [
+        pr.whiteData(RGBW, 50), pr.whiteData(RGBW, 100), pr.whiteData({ state: 'on', attributes: { supported_color_modes: ['rgbw'], rgb_color: [1, 2, 3] } }, 10),
+        pr.whiteData({ state: 'on', attributes: { supported_color_modes: ['rgbw'] } }, 20),
+        pr.whiteData(RGBWW, 50), pr.whiteData(RGBWW0, 40), pr.whiteData(HS, 50),
+      ], [
+        { rgbw_color: [255, 0, 0, 128] }, { rgbw_color: [255, 0, 0, 255] }, { rgbw_color: [1, 2, 3, 26] }, { rgbw_color: [0, 0, 0, 51] },
+        { rgbww_color: [0, 0, 255, 128, 64] }, { rgbww_color: [10, 20, 30, 102, 102] }, undefined,
+      ]);
+      eq('speed: the fan\'s step (1 when it names none); stops on it, the last 100, whole numbers; its percentage, 0 when off', [
+        pr.fanStep(FAN), pr.fanStep({ state: 'on', attributes: {} }), pr.fanStep({ state: 'on', attributes: { percentage_step: 0 } }),
+        pr.fanStops(33.333333333333336), pr.fanStops(25), pr.fanStops(1).length, pr.fanStops(1)[1], pr.fanStops(30), pr.fanStops(200),
+        pr.fanPct(FAN), pr.fanPct({ ...FAN, state: 'off' }), pr.fanPct({ state: 'on', attributes: {} }), pr.fanPct(undefined),
+        pr.speedCall('fan.eldhus_vifta', 33), pr.speedCall('fan.eldhus_vifta', 0),
+      ], [
+        33.333333333333336, 1, 1, [0, 33, 67, 100], [0, 25, 50, 75, 100], 101, 1, [0, 33, 67, 100], [0, 100],
+        67, 0, 100, 0,
+        { domain: 'fan', service: 'set_percentage', data: { entity_id: 'fan.eldhus_vifta', percentage: 33 } },
+        { domain: 'fan', service: 'set_percentage', data: { entity_id: 'fan.eldhus_vifta', percentage: 0 } },
+      ]);
+      const S = { 'light.rgbw': RGBW, 'light.rgbww': RGBWW, 'fan.v': FAN, 'light.hs': HS };
+      const o = pr.overlayPending(S, { 'light.hs': { hue: 120 }, 'light.rgbw': { white: 50 }, 'light.rgbww': { white: 0 }, 'fan.v': { percentage: 0 } });
+      eq('overlayPending: a hue as hs_color (the light on, in hs); a white as the colour array with the colour kept; a percentage, 0 off', [
+        o['light.hs'].state, o['light.hs'].attributes.hs_color, o['light.hs'].attributes.color_mode,
+        o['light.rgbw'].attributes.rgbw_color, o['light.rgbww'].attributes.rgbww_color, o['fan.v'].state, o['fan.v'].attributes.percentage,
+        pr.overlayPending(S, { 'fan.v': { percentage: 33 } })['fan.v'].state, RGBW.attributes.rgbw_color,
+      ], ['on', [120, 100], 'hs', [255, 0, 0, 128], [0, 0, 255, 0, 0], 'off', 0, 'on', [255, 0, 0, 0]]);
+      eq('pendingSettled: each new field by its own reading — hue within 1° round the wheel, white within 1, a percentage within 1 (0: off)', [
+        pr.pendingSettled('light.rgbww', { hue: 240 }, RGBWW), pr.pendingSettled('light.rgbww', { hue: 242 }, RGBWW),
+        pr.pendingSettled('light.x', { hue: 0 }, { state: 'on', attributes: { hs_color: [359.4, 100] } }), pr.pendingSettled('light.x', { hue: 10 }, { state: 'off', attributes: { hs_color: [10, 100] } }),
+        pr.pendingSettled('light.rgbww', { white: 78 }, RGBWW), pr.pendingSettled('light.rgbww', { white: 50 }, RGBWW),
+        pr.pendingSettled('fan.v', { percentage: 67 }, FAN), pr.pendingSettled('fan.v', { percentage: 33 }, FAN),
+        pr.pendingSettled('fan.v', { percentage: 0 }, { state: 'off', attributes: { percentage: 0 } }), pr.pendingSettled('fan.v', { percentage: 0 }, FAN),
+      ], [true, false, true, false, true, false, true, false, true, false]);
+      const m1 = pr.pendingAsk({}, 'light.hs', { hue: 120 }, 1000);
+      eq('pendingAsk keeps the new fields; the same values are the same map; pendingSettle drops each by its own answer or by time', [
+        m1, pr.pendingAsk(m1, 'light.hs', { hue: 120 }, 2000) === m1, pr.pendingAsk(m1, 'light.hs', { hue: 121 }, 2000)['light.hs'],
+        pr.pendingAsk({}, 'fan.v', { percentage: 0 }, 5), pr.pendingAsk({}, 'light.rgbw', { white: 30 }, 5),
+        pr.pendingSettle(m1, { 'light.hs': { state: 'on', attributes: { hs_color: [120.3, 100] } } }, 1100),
+        pr.pendingSettle(m1, { 'light.hs': HS }, 1100) === m1, pr.pendingSettle(m1, { 'light.hs': HS }, 5000), pr.pendingNextExpiry(m1),
+      ], [
+        { 'light.hs': { hue: 120, at: 1000 } }, true, { hue: 121, at: 2000 }, { 'fan.v': { percentage: 0, at: 5 } }, { 'light.rgbw': { white: 30, at: 5 } },
+        {}, true, {}, 5000,
+      ]);
     }
 
     // expandFree on a panel: fill, blanks, the list block, sum, digits, the fit canvas.
@@ -9320,7 +9629,7 @@ try {
         && html.includes('grid-template-columns:repeat(2, minmax(0, 1fr))') && (html.match(/class=dz-cv-cell/g) ?? []).length === 4 + 2 + 2, html.match(/dz-cv-list[^>]*>/)?.[0]);
       const b = q({ root: btn(0), bound: 0, tileStyle: {} });
       ok('…a dimming button is a <button> with dz-button dz-btn dz-on dz-dim, aria-pressed true, its fill as --dz-fill, icon, name and word',
-        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true aria-description=Arrow keys change the brightness. ?disabled=false')
+        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true aria-description=Arrow keys change the brightness. aria-label= ?disabled=false')
         && b.includes('.icon=mdi:lightbulb') && b.includes('<span class=dz-btn-name>Ljós</span>') && b.includes('<span class=dz-btn-word>50%</span>'), b);
       const g = q({ root: btn(3), bound: 0, tileStyle: {} });
       ok('…a gone one is dz-unavailable and disabled', g.includes('dz-unavailable') && g.includes('?disabled=true'), g);
@@ -9444,6 +9753,115 @@ try {
         k2.includes(' colour temperature aria-valuetext') && k2.includes('min=0 max=86 step=1') && k2.includes('.value=16') && k2.includes('aria-valuetext=3000 K')
         && b2.includes('aria-description=Arrow keys change the brightness.') && st2.includes('<span class=dz-step-val aria-live=polite>21.0°</span>'), [k2, b2, st2].join('\n'));
       ok('…on a 2202–6535 K light at 6535 K the slider is at its last stop, 87, and says 6535 K', ko.includes('min=0 max=87 step=1') && ko.includes('.value=87') && ko.includes('aria-valuetext=6535 K'), ko);
+    }
+    {
+      // Pages: a second screen drawn in place of the main one; the More box; go; the new controls.
+      const SP = {
+        'light.eldhus_rond': { state: 'on', attributes: { friendly_name: 'Eldhús rönd', supported_color_modes: ['rgbw'], color_mode: 'rgbw', rgbw_color: [255, 0, 0, 51],
+          hs_color: [0, 100], brightness: 128, effect: 'Regnbogi', effect_list: ['Regnbogi', 'Kerti'] } },
+        'light.eldhus_loft': { state: 'on', attributes: { friendly_name: 'Eldhús loft', supported_color_modes: ['color_temp'], brightness: 255 } },
+        'script.eldhus_kaffi': { state: 'off', attributes: { friendly_name: 'Eldhús kaffi' } },
+        'fan.eldhus_vifta': { state: 'on', attributes: { friendly_name: 'Eldhús vifta', percentage: 67, percentage_step: 33.333333333333336 } },
+      };
+      const PD = { name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, blanks: { lights: { kind: 'light', list: true } },
+        pages: { meira: { title: 'Meira', root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', name: 'Kaffi', at: at(1, 1, 4, 3) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi', at: at(5, 1, 4, 3) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Kerti', name: 'Kertaljós', at: at(9, 1, 4, 3) },
+          { type: 'slider', of: 'hue', entity: 'light.eldhus_rond', at: at(1, 4, 12, 1) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_rond', at: at(1, 5, 12, 1) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_loft', at: at(1, 6, 12, 1) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(1, 7, 12, 1) },
+          { type: 'slider', of: 'hue', entity: 'light.eldhus_loft', at: at(1, 8, 12, 1) },
+          { type: 'button', go: 'back', at: at(1, 9, 3, 2) },
+        ] } } },
+        root: { type: 'canvas', children: [
+          { type: 'button', entity: 'light.eldhus_rond', more: 'meira', at: at(1, 1, 4, 3) },
+          { type: 'each', of: 'lights', at: at(5, 1, 8, 3), children: [{ type: 'button', blank: 'item' }] },
+          { type: 'button', go: 'meira', at: at(1, 9, 3, 2) },
+        ] } };
+      const cpd = dc.compileDesign(PD);
+      ok('the pages panel validates', cpd.ok, JSON.stringify(cpd.errors));
+      const LBL = { ...rl.ENGLISH_ROLE_LABELS, more: 'More', back: 'Back', hue: 'colour', white: 'white', speed: 'speed' };
+      const NAME = (id) => SP[id]?.attributes.friendly_name;
+      const FILLP = { lights: [{ entity: 'light.eldhus_loft', more: 'meira' }, { entity: 'light.eldhus_rond', more: 'kjallari' }] };
+      const main = xp.expandFree(cpd, SP, { fill: FILLP, labels: LBL, entityName: NAME });
+      const page = xp.expandFree(cpd, SP, { fill: FILLP, labels: LBL, entityName: NAME, page: 'meira' });
+      const nopage = xp.expandFree(cpd, SP, { fill: FILLP, labels: LBL, entityName: NAME, page: 'kjallari' });
+      eq('expandFree with page: the page\'s root drawn as the panel\'s screen, its paths pages.<name>.root…; an unknown page or none is the main one', [
+        main.root.path, main.root.fit, main.root.rows, page.root.path, page.root.fit, page.root.rows, page.root.children.map(c => c.path).slice(0, 3),
+        nopage.root.path, xp.expandFree(cpd, SP, { fill: FILLP, page: 'back' }).root.path, xp.expandFree(cpd, SP, { fill: FILLP, page: 'constructor' }).root.path,
+      ], ['root', true, 10, 'pages.meira.root', true, 10, ['pages.meira.root.children.0', 'pages.meira.root.children.1', 'pages.meira.root.children.2'], 'root', 'root', 'root']);
+      const [rond, list, more] = main.root.children;
+      eq('the More box: on a button with more (its own, or its fill item\'s), named "More: <name>"; a fill item naming no page has none; a go button turns the page', [
+        rond.more, list.children.map(c => c.children[0].more), more.go, more.name, more.iconName, more.word, more.reading, more.entityId,
+      ], [{ page: 'meira', label: 'More: Eldhús rönd' }, [{ page: 'meira', label: 'More: Eldhús loft' }, undefined], 'meira', 'More', 'mdi:dots-horizontal', undefined,
+        { text: '', available: true }, undefined]);
+      const [kaffi, regnbogi, kerti, hue, white, whiteNone, speed, hueNone, back] = page.root.children;
+      eq('a script button: no word, no on, a script icon, momentary; an effect button: its name, on while the light runs that effect; Back', [
+        [kaffi.word, kaffi.reading.on, kaffi.reading.available, kaffi.iconName, kaffi.momentary],
+        [regnbogi.name, regnbogi.effect, regnbogi.reading.on, regnbogi.word, regnbogi.iconName], [kerti.name, kerti.reading.on],
+        [back.go, back.name, back.iconName],
+      ], [[undefined, undefined, true, 'mdi:script-text-outline', true], ['Regnbogi', 'Regnbogi', true, undefined, 'mdi:creation'], ['Kertaljós', false], ['back', 'Back', 'mdi:arrow-left']]);
+      eq('the new sliders: hue off hs_color, white off the white channel (disabled on a light with none), speed a stop on the fan\'s step', [
+        [hue.of, hue.reading.value, hue.reading.available, hue.label, hue.min, hue.max],
+        [white.of, white.reading.value, white.reading.available, white.label], [whiteNone.reading.available, hueNone.reading.available],
+        [speed.of, speed.reading.value, speed.reading.text, speed.step, speed.label],
+      ], [['hue', 0, true, 'Eldhús rönd colour', undefined, undefined], ['white', 20, true, 'Eldhús rönd white'], [false, false],
+        ['speed', 67, '67%', 33.333333333333336, 'Eldhús vifta speed']]);
+      const pen = xp.expandFree(cpd, SP, { fill: FILLP, labels: LBL, entityName: NAME, page: 'meira', pending: { 'light.eldhus_rond': { hue: 200, white: 80 }, 'fan.eldhus_vifta': { percentage: 0 } } });
+      eq('…pending: the hue, the white and the speed asked for are drawn', [pen.root.children[3].reading.value, pen.root.children[4].reading.value, pen.root.children[6].reading.value], [200, 80, 0]);
+      const q = (x) => draw(x).replace(/"/g, '');
+      const one = (n) => q({ root: n, bound: 0, tileStyle: {} });
+      const placed = (n) => q({ root: { type: 'canvas', children: [n], style: {}, path: 'root', rows: 10, fit: true }, bound: 0, tileStyle: {} });
+      const mb = placed(rond);
+      ok('render: a button with more is the button (dz-has-more) and after it a <button class=dz-more> named More: …, three dots, offset by the item\'s padding',
+        mb.includes('dz-btn dz-on dz-has-more') && /<\/button><button class=dz-more [^>]*aria-label=More: Eldhús rönd/.test(mb) && mb.includes('.icon=mdi:dots-horizontal')
+        && mb.includes('margin:calc(8% / 4)'), mb);
+      const lc = q({ root: list, bound: 0, tileStyle: {} });
+      ok('…in a list cell, no offset', lc.includes('class=dz-more ') && lc.includes('aria-label=More: Eldhús loft') && !lc.includes('margin:calc'), lc);
+      ok('…a button without more draws as before (no dz-has-more, no dz-more)', !one(list.children[1].children[0]).includes('dz-more') && !one(list.children[1].children[0]).includes('dz-has-more'));
+      const gb = one(back), sb = one(kaffi), eb = one(regnbogi);
+      ok('…a go button: no pressed state, no word; a script button: no pressed state, dz-script; an effect button: aria-pressed and dz-on while on',
+        !/aria-pressed=(true|false)/.test(gb) && !gb.includes('dz-btn-word') && gb.includes('dz-go') && gb.includes('<span class=dz-btn-name>Back</span>')
+        && !/aria-pressed=(true|false)/.test(sb) && sb.includes('dz-script') && !sb.includes('dz-btn-word')
+        && eb.includes('aria-pressed=true') && eb.includes('dz-on'), [gb, sb, eb].join('\n'));
+      const hs = one(hue), ws = one(white), wn = one(whiteNone), ss = one(speed);
+      ok('…the strips: a hue strip 0–359 named "<light> colour", a white strip 0–100 (disabled on a light with none), a speed strip over the stops (0–3, at 2: 67%)',
+        hs.includes('class=dz-slider dz-kelvin dz-hue ') && hs.includes('min=0 max=359 step=1') && hs.includes('.value=0') && hs.includes('aria-label=Eldhús rönd colour') && hs.includes('aria-valuetext=0°')
+        && ws.includes('dz-kelvin dz-white') && ws.includes('min=0 max=100 step=1') && ws.includes('.value=20') && ws.includes('aria-valuetext=20%') && !ws.includes(' disabled')
+        && wn.includes(' disabled') && ss.includes('dz-kelvin dz-speed') && ss.includes('min=0 max=3 step=1') && ss.includes('.value=2') && ss.includes('aria-valuetext=67%'), [hs, ws, wn, ss].join('\n'));
+      ok('…placed on a canvas, a strip fills its box as the warm–cool one does', placed(hue).includes('dz-cv-slider dz-cv-kelvin') && placed(speed).includes('dz-cv-slider dz-cv-kelvin'), placed(hue));
+      {
+        const DD = dc.compileDesign({ name: 'Tími', panel: true, screen: { width: 464, height: 404 }, blanks: { lights: { kind: 'light', list: true } }, root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_timi', name: '1 klst', data: { hours: 'HOURS-ONE' }, at: at(1, 1, 4, 3) },
+          { type: 'each', of: 'lights', at: at(5, 1, 8, 3), children: [{ type: 'button', blank: 'item', data: { hours: 'HOURS-FOUR' } }] },
+        ] } });
+        const SD = { ...SP, 'script.eldhus_timi': { state: 'off', attributes: { friendly_name: 'Eldhús tími' } } };
+        const dx = xp.expandFree(DD, SD, { fill: { lights: ['script.eldhus_timi', 'light.eldhus_loft'] }, labels: LBL, entityName: NAME });
+        const [tb, tl] = dx.root.children;
+        const markup = q(dx);
+        eq('a script button keeps its data for the call (a frozen copy), a blank filled with a script too, one filled with a light none', [
+          tb.scriptData, Object.isFrozen(tb.scriptData), tl.children[0].children[0].scriptData, tl.children[1].children[0].scriptData,
+        ], [{ hours: 'HOURS-ONE' }, true, { hours: 'HOURS-FOUR' }, undefined]);
+        ok('…and its data is never drawn: not in the markup, no style, no attribute', !markup.includes('HOURS') && !markup.includes('hours'), markup);
+        const CD = dc.compileDesign({ name: 'Vifta', panel: true, screen: { width: 464, height: 404 }, blanks: { lights: { kind: 'light', list: true } }, root: { type: 'canvas', children: [
+          { type: 'button', entity: 'fan.eldhus_vifta', cycle: true, at: at(1, 1, 4, 3) },
+          { type: 'button', entity: 'fan.eldhus_vifta', at: at(5, 1, 4, 3) },
+          { type: 'each', of: 'lights', at: at(1, 4, 12, 3), children: [{ type: 'button', blank: 'item', cycle: true }] },
+        ] } });
+        const LC = { ...LBL, low: 'Low', mid: 'Mid', high: 'High' };
+        const cx = (st) => xp.expandFree(CD, { ...SP, 'fan.eldhus_vifta': st }, { fill: { lights: ['light.eldhus_loft'] }, labels: LC, entityName: NAME });
+        const c67 = cx(SP['fan.eldhus_vifta']), cOff = cx({ state: 'off', attributes: { friendly_name: 'Eldhús vifta', percentage: 67, percentage_step: 100 / 3 } });
+        const cGone = cx({ state: 'unavailable', attributes: { friendly_name: 'Eldhús vifta' } });
+        const [cb, plain, cl] = c67.root.children;
+        eq('a cycle button: its speed as the word (Mid at 67 of three speeds, Off when off), on while the fan runs, Offline when gone; a plain fan button toggles as before; a blank filled with a light ignores cycle', [
+          cb.cycle, cb.word, cb.reading.on, cOff.root.children[0].word, cOff.root.children[0].reading.on, cGone.root.children[0].word, cGone.root.children[0].reading.available,
+          plain.cycle, cl.children[0].children[0].cycle,
+        ], [true, 'Mid', true, 'Off', false, 'Offline', false, undefined, undefined]);
+        const cm = one(cb);
+        ok('…drawn with the on look, named "<name>, <word>"', cm.includes('dz-btn dz-on') && cm.includes('aria-label=Eldhús vifta, Mid'), cm);
+      }
     }
     eq('the main card redraws on a pending value at once (_designPending is local state)', up.LOCAL_RENDER_KEYS.includes('_designPending'), true);
   }
@@ -9587,13 +10005,13 @@ try {
       const pq = req(join(process.cwd(), OUT, 'designer', 'press.js'));
       const x = xp.expandFree(dc.compiledFor(g.design), S, { fill: g.fill });
       const btns = x.root.children[0].children.map(c => c.children[0]);
-      eq('lights and heating of any domain are kept: a light, switch, input_boolean, fan, scene or climate presses, anything else is drawn offline with its name and no word', [valid(g.design),
+      eq('lights and heating of any domain are kept: a light, switch, input_boolean, fan, scene, climate or script presses (a script with no word), anything else is drawn offline with its name and no word', [valid(g.design),
         g.fill.lights, [g.fill.heating_1, g.fill.heating_2, g.fill.heating_3], g.design.root.children.map(c => c.type),
         btns.map(b => [b.name, b.reading.available, b.word ?? null]), [x.root.children[1].name, x.root.children[1].reading.available, x.root.children[1].word ?? null, x.root.children[1].look],
         pq.buttonCall('cover.stofa_gardina', S['cover.stofa_gardina']), pq.buttonCall('group.stofa_ljos', S['group.stofa_ljos'])],
       [true, ['group.stofa_ljos', 'cover.stofa_gardina', 'light.stofa_loft', { entity: 'script.stofa', name: 'Kvöldið' }], ['water_heater.stofa', 'climate.stofa_ofn', 'group.stofa_hiti'],
         ['each', 'button', 'stepper', 'button'],
-        [['Stofa ljós', false, null], ['Stofa gardína', false, null], ['light.stofa_loft', true, 'Off'], ['Kvöldið', false, null]],
+        [['Stofa ljós', false, null], ['Stofa gardína', false, null], ['light.stofa_loft', true, 'Off'], ['Kvöldið', true, null]],
         ['Hitakútur', false, null, 'heat'], null, null]);
     }
 
@@ -9670,6 +10088,32 @@ try {
         'climate.stofa_ofn', 'light.stofa_lampi', 'light.stofa_loft', 'light.stofa_veggljos', 'scene.stofa_kvold', 'scene.stofa_lestur',
         'sensor.stofa_golfhiti_afl', 'sensor.stofa_hiti', 'sensor.stofa_loft_afl', 'sensor.stofa_raki', 'switch.stofa_golfhiti', 'switch.stofa_seria']);
       eq('…a text blank\'s words are not an entity', rp.watchedIds(D, { title: 'stofa.loft' }), []);
+      {
+        // Pages on the panel card: which page shows, what it watches, and #89's config with pages.
+        const MEIRA = { title: 'Meira', root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 4, 4) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(1, 5, 12, 3) },
+          { type: 'button', go: 'back', at: at(1, 26, 3, 4) },
+        ] } };
+        const PD = { ...D, pages: { meira: MEIRA }, root: { type: 'canvas', children: [{ type: 'text', blank: 'title', at: at(1, 1, 12, 1) },
+          { type: 'button', entity: 'light.eldhus_rond', more: 'meira', at: at(1, 2, 4, 4) }] } };
+        eq('the page rule: PAGE_IDLE_MS 60 s; goPage turns to a declared page, back or anything else is the main one (\'\')', [
+          rp.PAGE_IDLE_MS, rp.goPage(PD, 'meira'), rp.goPage(PD, 'back'), rp.goPage(PD, 'kjallari'), rp.goPage(PD, 'constructor'), rp.goPage(D, 'meira'), rp.goPage(null, 'meira'),
+        ], [60000, 'meira', '', '', '', '', '']);
+        eq('watchedIds of a page: the shown page\'s entities and the fill\'s; a page not shown is not watched', [
+          rp.watchedIds(PD, { title: 'Eldhús' }), rp.watchedIds(PD, { title: 'Eldhús' }, 'meira'), rp.watchedIds(PD, { title: 'Eldhús' }, 'kjallari'),
+        ], [['light.eldhus_rond'], ['script.eldhus_kaffi', 'fan.eldhus_vifta'], ['light.eldhus_rond']]);
+        const old = rp.legacyToDesign({ title: 'Eldhús', lights: [{ entity: 'light.eldhus_rond', name: 'Rönd', more: 'meira' }, { entity: 'light.eldhus_loft', more: 'kjallari' }, 'light.eldhus_lampi'],
+          pages: { meira: MEIRA } });
+        eq('#89\'s config takes pages: and a light\'s more: the pages passed through, a more to a page in the fill, one to no page dropped; valid', [
+          old.design.pages, old.fill.lights, valid(old.design), dv.panelRows(old.design.screen),
+        ], [{ meira: MEIRA }, [{ entity: 'light.eldhus_rond', name: 'Rönd', more: 'meira' }, 'light.eldhus_loft', 'light.eldhus_lampi'], true, 30]);
+        const bad = rp.legacyToDesign({ lights: ['light.eldhus_rond'], pages: { meira: { root: { type: 'row', children: [] } } } });
+        eq('…pages that are not valid make the design invalid, with its first message in words; pages: with nothing after it is none', [
+          dv.validateDesign(bad.design).errors?.[0]?.message, rp.legacyToDesign({ lights: ['light.a'], pages: null }).design.pages,
+          rp.legacyToDesign({ lights: [{ entity: 'light.a', more: 'meira' }], pages: null }).fill.lights,
+        ], ['a page\'s root must be a canvas: the whole screen', undefined, ['light.a']]);
+      }
       eq('panelHeight: the config\'s height (a number, or its text with or without px), else the window below the card, at least 240', [
         rp.panelHeight(348, 900, 0), rp.panelHeight('404', 900, 0), rp.panelHeight('350px', 900, 0), rp.panelHeight(' 320.6 PX ', 900, 0), rp.panelHeight('350 em', 600, 0),
         rp.panelHeight(undefined, 404, 0), rp.panelHeight(undefined, 404, 56), rp.panelHeight(-3, 300, 100), rp.panelHeight('x', 1000, 10.4),
@@ -9722,7 +10166,13 @@ try {
       const oldSrc = rp.panelSource(old);
       eq('README: the panel design example validates, its fill names every blank, and #89\'s example converts to a valid panel with its lights, scenes and heating', [
         blocks.length, valid(ex.design), Object.keys(ex.design.blanks).every(k => k in ex.fill), src.legacy, oldSrc.legacy, valid(oldSrc.design),
-        oldSrc.design.root.children.map(c => c.type)], [2, true, true, false, true, true, ['row', 'each', 'each', 'slider', 'button', 'stepper']]);
+        oldSrc.design.root.children.map(c => c.type)], [3, true, true, false, true, true, ['row', 'each', 'each', 'slider', 'button', 'stepper']]);
+      const pagesSrc = rp.panelSource(blocks[2]);
+      eq('README: the pages example converts to a valid panel with its page, a More box on Rönd, two timer buttons on one script with their own data, a fan cycle button and Back', [
+        pagesSrc.legacy, valid(pagesSrc.design), Object.keys(pagesSrc.design.pages), pagesSrc.fill.lights?.[0]?.more ?? pagesSrc.design.root.children.flatMap(c => c.children ?? []).length,
+        pagesSrc.design.pages.vifta.root.children.filter(c => c.data).map(c => [c.entity, c.data.hours]),
+        pagesSrc.design.pages.vifta.root.children.map(c => c.cycle ?? c.go ?? c.of ?? null),
+      ], [true, true, ['vifta'], 'vifta', [['script.eldhus_vifta_timi', '1'], ['script.eldhus_vifta_timi', '4']], [null, null, null, null, true, 'speed', 'back']]);
     }
 
     // #89's helpers the panel's parts draw with, now read from press.ts alone.

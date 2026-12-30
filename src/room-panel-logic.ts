@@ -8,7 +8,7 @@
 import type { BlankDef, DesignNode, TileDesign } from './types';
 import type { FillItem, PanelFill } from './designer/expand';
 import { namedEntities } from './designer/compile';
-import { MAX_BLANKS } from './designer/validate';
+import { MAX_BLANKS, PAGE_BACK } from './designer/validate';
 import { panelColumns } from './designer/press';
 
 /** One light, switch or heating entity in #89's config. */
@@ -18,6 +18,8 @@ export interface RoomPanelItem {
   icon?: string;
   /** The power sensor(s) that count towards the room's watts. */
   power?: string | string[];
+  /** A page of `pages` its More box opens; a page there is not is dropped. */
+  more?: string;
   /** Scenes for this light, as a row of buttons under the tiles. */
   scenes?: (string | RoomPanelScene)[];
   /** A warm–cool slider for this light under the tiles. */
@@ -38,6 +40,10 @@ export interface RoomPanelConfig {
   humidity?: string;
   lights?: (string | RoomPanelItem)[];
   heating?: (string | RoomPanelItem)[];
+  /** Pages for #89's config, in a panel design's shape (`pages` of
+   *  `TileDesign`), each laid out on the generated screen: 12 columns and
+   *  `LEGACY_ROWS` rows, more when the lights and their rows needed them. */
+  pages?: unknown;
   /** `en` or `is`; Home Assistant's own language when unset. */
   language?: string;
   /** Pixels, or unset to fill the window from where the card starts. */
@@ -99,7 +105,7 @@ function words(x: unknown): string | undefined {
   return typeof x === 'string' && x.trim() ? x : undefined;
 }
 
-interface Item { entity: string; name?: string; icon?: string; raw: unknown }
+interface Item { entity: string; name?: string; icon?: string; more?: string; raw: unknown }
 
 /** One row of a list: a bare id, or an object with an `entity`. */
 function itemOf(x: unknown, domainOk: (d: string) => boolean): Item | null {
@@ -117,10 +123,10 @@ function itemOf(x: unknown, domainOk: (d: string) => boolean): Item | null {
   } catch { return null; }
 }
 
-/** A fill item: the bare id, or the id with the name and icon the config gave. */
+/** A fill item: the bare id, or the id with the name, icon and More page the config gave. */
 function fillItem(i: Item): FillItem {
-  if (!i.name && !i.icon) return i.entity;
-  return { entity: i.entity, ...(i.name ? { name: i.name } : {}), ...(i.icon ? { icon: i.icon } : {}) };
+  if (!i.name && !i.icon && !i.more) return i.entity;
+  return { entity: i.entity, ...(i.name ? { name: i.name } : {}), ...(i.icon ? { icon: i.icon } : {}), ...(i.more ? { more: i.more } : {}) };
 }
 
 /** The columns a scene row draws its buttons in: up to four in one row, more in
@@ -180,6 +186,14 @@ function build(config: unknown): { design: TileDesign; fill: PanelFill } {
     .filter((x): x is Item => !!x).slice(0, LEGACY_MAX_ITEMS);
   const heating = asList(read(config, 'heating')).map(x => itemOf(x, () => true))
     .filter((x): x is Item => !!x).slice(0, LEGACY_MAX_ITEMS);
+  // Pages pass through as written (the validator judges them); a light's
+  // `more` reaches its fill item only when it names one of them.
+  const pages = read(config, 'pages');
+  const hasPages = pages !== undefined && pages !== null;
+  for (const l of lights) {
+    const m = read(l.raw, 'more');
+    if (hasPages && typeof m === 'string' && m !== PAGE_BACK && isObj(pages) && Object.prototype.hasOwnProperty.call(pages, m) && isObj(pages[m])) l.more = m;
+  }
 
   const power: string[] = [];
   for (const i of [...lights, ...heating]) {
@@ -295,7 +309,8 @@ function build(config: unknown): { design: TileDesign; fill: PanelFill } {
   if (lightsNode) children.push({ ...lightsNode, at: { x: 1, y: headerRows + 1, w: COLS, h: lightH } } as DesignNode);
   for (const p of placed) children.push({ ...p.node, at: p.at } as DesignNode);
 
-  const design = { name: (title ?? 'Room panel').slice(0, 60), panel: true, screen: screenOf(rows), blanks, root: { type: 'canvas', children } } as TileDesign;
+  const design = { name: (title ?? 'Room panel').slice(0, 60), panel: true, screen: screenOf(rows), blanks, root: { type: 'canvas', children },
+    ...(hasPages ? { pages } : {}) } as TileDesign;
   return { design, fill };
 }
 
@@ -331,12 +346,29 @@ function fillIds(design: unknown, fill: PanelFill): string[] {
   return out;
 }
 
-/** Every entity the panel reads — the design's fixed ones and the fill's —
- *  once each, so a push that changes none of them draws nothing. */
-export function watchedIds(design: unknown, fill: PanelFill): string[] {
+/** Every entity the panel reads on the page it shows (`page`, the main one
+ *  when absent or not declared) — that page's fixed entities and the fill's —
+ *  once each, so a push that changes none of them draws nothing. A page not
+ *  shown is not watched: it cannot show the change, and turning to it draws it
+ *  from the states of that moment. */
+export function watchedIds(design: unknown, fill: PanelFill, page?: string): string[] {
   let named: string[] = [];
-  try { named = namedEntities(design); } catch { /* an odd design names none */ }
+  const shown = page !== undefined ? goPage(design, page) : '';
+  try { named = namedEntities(shown ? { root: read(read(read(design, 'pages'), shown), 'root') } : design); } catch { /* an odd design names none */ }
   return [...new Set([...named, ...fillIds(design, fill)])];
+}
+
+/** A page shown with no pointer or key on the card this long turns back to
+ *  the main one: a wall display is left as it is found. */
+export const PAGE_IDLE_MS = 60000;
+
+/** The page a `go` (or a More box) turns to: a page the design declares, by
+ *  name; `back`, or anything the design does not declare, is the main page,
+ *  `''`. There is no history: back is always the main page. */
+export function goPage(design: unknown, to: string): string {
+  if (typeof to !== 'string' || to === PAGE_BACK || !to) return '';
+  const pages = read(design, 'pages');
+  return isObj(pages) && Object.prototype.hasOwnProperty.call(pages, to) && isObj(pages[to]) ? to : '';
 }
 
 /** The names a fill gives its entities (`{ entity, name }` items), for the parts

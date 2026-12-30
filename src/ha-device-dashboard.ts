@@ -59,7 +59,8 @@ import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type Owne
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import {
-  buttonCall, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, type PendingMap, type PendingValues,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
+  type PendingMap, type PendingValues,
 } from './designer/press';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
@@ -3632,6 +3633,9 @@ export class HADeviceDashboard extends LitElement {
         upToDate: t('design.up_to_date'), update: t('design.update'),
         lower: t('design.lower'), raise: t('design.raise'),
         colourTemp: t('design.colour_temp'), dimHint: t('design.dim_hint'),
+        more: t('design.more'), back: t('design.back'),
+        hue: t('design.hue'), white: t('design.white'), speed: t('design.speed'),
+        low: t('design.low'), mid: t('design.mid'), high: t('design.high'),
       } };
     }
     return this._designLabelCache.labels;
@@ -3748,10 +3752,10 @@ export class HADeviceDashboard extends LitElement {
     // call through `_call`, what it asks for laid over the states until Home
     // Assistant answers. An inert card asks and calls nothing; ending a held
     // look is never blocked.
-    tap: (entityId) => {
+    tap: (entityId, data) => {
       if (this.inert) return;
       const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
-      const call = buttonCall(entityId, st);
+      const call = buttonCall(entityId, st, data);
       if (!call) return;
       const go = () => {
         if (call.on !== undefined) this._ask(entityId, { on: call.on });
@@ -3787,6 +3791,41 @@ export class HADeviceDashboard extends LitElement {
       if (this.inert) return;
       this._ask(entityId, { temperature });
       if (send) void this._call('climate', 'set_temperature', { entity_id: entityId, temperature });
+    },
+    cycle: (entityId) => {
+      if (this.inert) return;
+      const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
+      const c = cycleCall(entityId, st);
+      if (!c) return;
+      this._ask(entityId, { percentage: c.percentage });
+      void this._call(c.domain, c.service, c.data);
+    },
+    // Pages are a panel's: a tile on the dashboard has none to turn to.
+    go: () => {},
+    // An effect, a colour, a white channel or a fan's speed, from a free
+    // tile's part. confirm_off is for switching a device off, so none of
+    // these asks; a fan's 0 % is its own off.
+    effect: (entityId, effect) => {
+      if (this.inert) return;
+      const c = effectCall(entityId, effect);
+      void this._call(c.domain, c.service, c.data);
+    },
+    hue: (entityId, hue, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { on: true, hue });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...hueData(hue) });
+    },
+    white: (entityId, white, send) => {
+      if (this.inert) return;
+      const data = whiteData(this.hass.states[entityId] as any, white);
+      if (!data) return;
+      this._ask(entityId, { on: true, white });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
+    },
+    speed: (entityId, percentage, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { percentage });
+      if (send) { const c = speedCall(entityId, percentage); void this._call(c.domain, c.service, c.data); }
     },
     toggle: (entityId) => {
       const st = this.hass?.states[entityId];

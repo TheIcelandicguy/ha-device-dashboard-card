@@ -5,6 +5,21 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Pages on a room panel, and the controls they are for
+
+A room panel's design can have `pages`: more screens of the same panel. A
+button with `more: <page>` gets a More box in its top corner (44 px, or about a
+third of a smaller tile's shorter side) that opens the page, while the tile
+itself still toggles and dims; a button with `go: <page>` or `go: back` turns
+pages. The main page comes back after a minute with no touch, when the config
+changes and when the card is shown again. A panel set up before panel designs
+takes `pages:` and a light's `more:` too. New controls for those pages, and
+for free tiles: a script button (with `data`, the script is called with those
+values, so one script can serve a 1 hour and a 4 hour button), a light effect
+button, a fan cycle button (Off → Low → Mid → High → Off on a fan of three
+speeds), and sliders for a light's colour, its white channel and a fan's
+speed.
+
 ### A wide dimming button dims left to right
 
 A dimming button (`dim: true`) on a canvas that is at least twice as wide as it

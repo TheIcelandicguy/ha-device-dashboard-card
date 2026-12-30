@@ -232,8 +232,28 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   panel design with a fill — its 10 rows sharing the box inside its 4 px
   padding at both heights, 1 / 4 / 7 lights in 1 / 2 / 4 columns, an empty
   list's box, an unfilled blank's hole, the heat colours and a wide cell's
-  button laid along it. `--panel-shot <name{v}.png>` saves #89's config at
-  464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`).
+  button laid along it; then pages (fleet `/fake-pages.json`: the panel fleet
+  and an invented Eldhús with an RGBW light in an effect, an RGBWW one, four
+  scripts and fans in thirds): the More box measured (square, at least 36 px,
+  at most 34 % of the tile's shorter side, in its top inline-end corner; 37 px
+  on a 108 × 110 tile), a tap and Enter on it turning the page with no call,
+  `designRects` naming the page's paths, Back, the idle return (timeouts of a
+  minute or more kept and run by hand, a press re-arming the one timer), a new
+  config and a reconnect returning to the main page, the tile beside the box
+  toggling once and a hold-and-drag over the box dimming, the effect, hue
+  (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips, a script
+  (`script.turn_on`) and two buttons on one script with `data` (the service by
+  its object id, `hours` 1 then 4), the speed strip in 33.33 % steps (67, 33,
+  0 and the fan off), a cycle button on a fan of three speeds (four presses:
+  33, 67, 100, `fan.turn_off`, the words Low / Mid / High / Off; Enter), an
+  unrelated push and one for an entity only the hidden page names drawing
+  nothing (a page not shown is not watched) and the page then drawn as things
+  are, inert turning no page and calling nothing, #89's config with `pages:`
+  and a light's `more:` (one naming no page dropped) and invalid pages' error
+  line. `--panel-shot <name{v}.png>` saves #89's config at
+  464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`); `--pages-shot
+  <dir>` the pages panel's main page and fan page as `pages-main.png` and
+  `pages-more.png` there.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -745,8 +765,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
     `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
     with `of: brightness | color_temp` (a `light.*` entity; no `min` / `max` for
-    `color_temp`) are valid with a fixed `entity`; a button's entity must be in
-    `BUTTON_DOMAINS` (light, switch, input_boolean, fan, scene, climate). A device
+    `color_temp`, and `of: hue | white` (a light) or `speed` (a fan), none
+    taking `min` / `max`) are valid with a fixed `entity`; a button's entity
+    must be in `BUTTON_DOMAINS` (light, switch, input_boolean, fan, scene,
+    climate, script). A button may also carry `effect` (a light's effect, a
+    string of at most 60, with an entity or blank, never with `dim`), `data` on
+    a script (a flat map of at most `MAX_SCRIPT_DATA` 8: names of lower-case
+    letters, digits and `_`, at most 32, and text of at most 100, a finite number
+    or a boolean; on a fixed entity that is not a script, or a button with
+    neither entity nor blank, "button has no data here"; never drawn) and
+    `cycle: true` on a fan (not with `dim`, `effect` or `data`). On a panel
+    only: `pages` (a map of at most `MAX_PANEL_PAGES` 12, names under the blank
+    rules and never `PAGE_BACK` `back`, each `{ title?, root }` with a canvas
+    root checked as the main one; the node and depth caps count over the whole
+    design; an unknown page named, cut to 40), a button's `go` (a page or
+    `back`; alone: not with `entity`, `blank`, `dim`, `look`, `effect`, `more`
+    or `cycle`) and `more` (a page, on a button that fills its box: placed on
+    the canvas or the only part of an `each`). Messages on a page's parts carry
+    `pages.<name>.root.children[N]`. A device
     design refuses all three by name. **Panels:** `panel: true` implies `free` and
     follows every free rule in its own words ("a panel cannot…"), plus `screen`
     (required; each side a whole `SCREEN_MIN` 200 – `SCREEN_MAX` 4000), `blanks`
@@ -916,9 +952,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     whose entity is of a kind it cannot press (`BUTTON_DOMAINS`) is drawn
     with its name in the offline look and does nothing.
     `DesignActions` — what a host gives `renderDesign` — is `toggle`,
-    `setValue`, `press`, and for these parts `tap(entityId)`, `hold(entityId,
-    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)` and
-    `setTemperature(entityId, temperature, send?)`; with `send` false only show it.
+    `setValue`, `press`, and for these parts `tap(entityId, data?)` (a script
+    button's `data`, from the draw node's `scriptData`, never drawn), `hold(entityId,
+    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
+    `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
+    effect)`, `cycle(entityId)`, `hue` / `white` / `speed(entityId, value, send)`;
+    with `send` false only show it. A button with `more` is followed by a
+    `<button class="dz-more">` (a separate template, so a button without it
+    draws as before; the tile gets `dz-has-more`), named "<more>: <name>", a
+    square `min(44px, 34cqmin)` of its box in the top inline-end corner (on a
+    canvas part offset by `margin: calc(8% / w)`, the item's padding); its press
+    is the button machinery's with `act`, so a tap on it never reaches the tile
+    and a drag that began on the tile still dims over it. A go button (`dz-go`)
+    has no `aria-pressed` and no word, a script button (`dz-script`) neither, a
+    cycle button the word of its speed and `aria-label` "<name>, <word>". The
+    hue, white and speed sliders are range inputs (`dz-kelvin dz-hue|white|speed`,
+    0–359, 0–100, the index of `fanStops(step)`), disabled when off.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
@@ -937,11 +986,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
     every `SEND_MS`, with the wait for the trailing send), `pressFlush` (a held
     drag resting on a value not sent yet),
-    `nextSetpoint`, `buttonCall(entityId, state)` (light, switch,
-    input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene
-    `scene.turn_on`, a climate `climate.turn_on` / `turn_off`; nothing for a
-    gone entity), `buttonGone` / `buttonOn`, the pending shape (`Pending`: `on`,
-    `brightness`, `kelvin`, `temperature`, `held`; `PendingMap`),
+    `nextSetpoint`, `buttonCall(entityId, state, data?)` (light, switch,
+    input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene or a
+    script `turn_on` — a script with `data` by its object id, the data as its
+    variables —, a climate `climate.turn_on` / `turn_off`; nothing for a
+    gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
+    colour (`hasHue`, `hueOf`, `hueData`: `hs_color` [h, 100]), the white channel
+    (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
+    light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
+    — both W when both are 0 —, read back as the larger), the fan (`fanStep`,
+    `fanStops(step)` — round(100 / step) stops, 33.33 → 0, 33, 67, 100 —,
+    `fanPct`, `speedCall`: `fan.set_percentage`, 0 its off) and the cycle
+    button (`MAX_CYCLE_SPEEDS` 6, `cycleStops` — the fan's stops above 0, or 25,
+    50, 75, 100 past six —, `cycleIndex`, `cycleCall` — the next stop, or
+    `fan.turn_off` from the top, read from the states with the pending overlay
+    so quick presses step on —, `cycleWord`: Off / Low / Mid / High with three
+    speeds, else Off or the percentage), the pending shape (`Pending`: `on`,
+    `brightness`, `kelvin`, `temperature`, `hue`, `white`, `percentage`, `held`; `PendingMap`),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
@@ -1239,8 +1300,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   #89's palette as `--sc-*` variables. `getStubConfig(hass)` is `stubConfig`,
   the card picker entry is `pickerEntry(tag)`, and the element is defined under
   `ROOM_TAG_DEFAULT` unless the build set `__ROOM_TAG__` (`ROOM_TAG`, above);
-  `designRects()` as the main card's. The measuring frame and timer are
-  cancelled on disconnect.
+  `designRects()` as the main card's (the shown page's parts, paths
+  `pages.<name>.root.children.N`). The measuring frame and timer are
+  cancelled on disconnect. The page shown (`_page`, `''` the main one) is
+  local state: a go button or More box turns it (never on an inert card, and
+  calling nothing), and it returns to the main page on `setConfig`, on
+  disconnect and reconnect, and after `PAGE_IDLE_MS` with no pointer or key on
+  the card (one timer, re-armed by capture listeners, cleared on disconnect).
 - `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
   test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that
   is not an object is `{}`; the old keys alone are converted; neither is
@@ -1266,7 +1332,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   strip and heating rows step down to 5 / 4 / 5, 5 / 4 / 4, then 4 / 3 / 4
   (`STEPS`); past that the screen gets more rows, up to 48;
   past that the parts under the lights go 2, 3 or 4 a row, 3 rows high, the last
-  left out), `watchedIds(design, fill)`, `fillNames(fill)`,
+  left out; a config's `pages` passed through as written and a light's `more`
+  kept only for a page it has), `watchedIds(design, fill, page?)` (the page
+  shown — the main one when absent or undeclared — and the fill; a page not
+  shown is not watched), `goPage(design, to)` (a declared page, else `''`, the
+  main one), `PAGE_IDLE_MS` 60000, `fillNames(fill)`,
   `panelHeight` (a number or a string of px, `"350px"`; `PANEL_MIN_HEIGHT` 240
   when measured), `panelSource` (a `design` of `null` is no design),
   `ROOM_TAG_DEFAULT`, `pickerEntry(tag)` and `stubConfig(states, tag)`.

@@ -59,27 +59,36 @@
  * copied. Every device rung
  * skips a free design (`skippedBeforeRoles`), valid or not.
  *
+ * A panel's pages: `opts.page` names one of `design.pages`, whose root is drawn
+ * in place of the main one, as the same screen (`fit`, the panel's rows), its
+ * paths `pages.<name>.root…`. Any other value, `back` included, is the main
+ * page. A button that fills its box (placed on the canvas, or a list block's
+ * only part) and names a page in `more` (or its fill item does) carries
+ * `more`, the page and the More box's name; a `more` naming no page is
+ * dropped. A button with `go` turns the page: no entity, no word.
+ *
  * Pure: no DOM, no Lit. Never mutates the compiled design (`compiledFor` hands
  * the same object to every tile), the roles or the states. A style with nothing
  * merged into it is the design's own object, or a frozen empty one.
  */
 import type {
   ChannelRole, DesignAt, DesignNode, DesignNodeType, DesignRole, DesignState, DesignStyle,
-  DeviceProfile, DeviceRole, HADevice, ResolvedRoles, RoleBinding, RoleReading,
+  DeviceProfile, DeviceRole, HADevice, PanelPage, ResolvedRoles, RoleBinding, RoleReading, SliderOf,
 } from '../types';
 import type { States } from '../channels';
 import type { CompiledDesign } from './compile';
-import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK } from './validate';
+import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK, PAGE_BACK } from './validate';
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 import {
-  brightnessPct, buttonGone, buttonOn, hasColorTemp, isDimmable, kelvinRange, overlayPending, panelColumns, sumPower,
-  SETPOINT_STEP, type PendingMap,
+  brightnessPct, buttonGone, buttonOn, cycleWord, effectOn, fanPct, fanStep, hasColorTemp, hasHue, hueOf, isDimmable, kelvinRange, overlayPending,
+  panelColumns, sumPower, whiteMode, whitePct, SETPOINT_STEP, type PendingMap,
 } from './press';
 
 /** One item of a panel's fill: an entity id (or, for a `text` blank, the
  *  words), or an entity with the name and icon this display gives it, which
- *  win over the part's and the entity's own. */
-export type FillItem = string | { entity: string; name?: string; icon?: string };
+ *  win over the part's and the entity's own, and the page its More box opens
+ *  (`more`, drawn only where the part's button fills its box). */
+export type FillItem = string | { entity: string; name?: string; icon?: string; more?: string };
 /** What a blank is filled with: one item, or for a list blank a list of them. */
 export type FillValue = FillItem | readonly FillItem[];
 /** A display's fill: per blank name, what it reads. */
@@ -101,6 +110,8 @@ export interface ExpandOptions {
   /** What the host laid over the states until Home Assistant answers (a press,
    *  a drag): read as the states themselves (`overlayPending`). */
   pending?: PendingMap;
+  /** A panel's page to draw (`design.pages`); anything else is the main page. */
+  page?: string;
 }
 
 export interface DrawNode {
@@ -140,9 +151,21 @@ export interface DrawNode {
   /** button: held by the host's press (the dimming look). */
   held?: true;
   /** slider: what it sets, for a slider with `of` (a free tile's or a panel's). */
-  of?: 'brightness' | 'color_temp';
-  /** stepper: the thermostat's step. */
+  of?: SliderOf;
+  /** stepper: the thermostat's step; a speed slider: the fan's. */
   step?: number;
+  /** button: the page a `go` turns to (a page's name, or `back`). */
+  go?: string;
+  /** button: the More box beside it — the page it opens and its accessible name. */
+  more?: { page: string; label: string };
+  /** button: the light effect it sets. */
+  effect?: string;
+  /** button: a script — a short pressed look, no state. */
+  momentary?: true;
+  /** button on a fan with `cycle`: each press steps its speed. */
+  cycle?: true;
+  /** button on a script: the `data` it is called with. Never drawn. */
+  scriptData?: Readonly<Record<string, string | number | boolean>>;
   /** stepper: the accessible names of its − and + buttons. */
   stepLabels?: [lower: string, raise: string];
   /** A dimming button's description (`aria-description`): arrow keys dim it. */
@@ -203,6 +226,8 @@ interface Ctx {
   pending?: PendingMap;
   item?: FillItem;
   itemKind?: string;
+  /** A panel's pages, for a `more` to name. */
+  pages?: Record<string, PanelPage>;
   bound: number;
 }
 
@@ -271,7 +296,7 @@ function listItems(fill: PanelFill | undefined, name: string): FillItem[] {
   return out;
 }
 
-interface Ref { entityId?: string; words?: string; name?: string; icon?: string }
+interface Ref { entityId?: string; words?: string; name?: string; icon?: string; more?: string }
 
 /** What a part reads: its fixed `entity`, or its blank filled in (`item`
  *  inside a list block). A `text` blank's fill is its words; any other's an
@@ -288,11 +313,12 @@ function refOf(node: DesignNode, ctx: Ctx): Ref | null {
     return FILL_ENTITY.test(raw) ? { entityId: raw } : null;
   }
   if (kind === 'text' || typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-  const o = raw as { entity?: unknown; name?: unknown; icon?: unknown };
+  const o = raw as { entity?: unknown; name?: unknown; icon?: unknown; more?: unknown };
   if (typeof o.entity !== 'string' || !FILL_ENTITY.test(o.entity)) return null;
   const ref: Ref = { entityId: o.entity };
   if (typeof o.name === 'string' && o.name) ref.name = o.name;
   if (typeof o.icon === 'string' && o.icon) ref.icon = o.icon;
+  if (typeof o.more === 'string' && o.more) ref.more = o.more;
   return ref;
 }
 
@@ -323,27 +349,55 @@ function partName(ref: Ref, node: DesignNode, ctx: Ctx, id: string): string {
 
 /** The icon a button shows when neither the fill item nor the part names one
  *  and the entity has none of its own. */
-function defaultIcon(id: string, heat: boolean): string {
+function defaultIcon(id: string, heat: boolean, effect = false): string {
   const d = domainOf(id);
   if (d === 'scene') return 'mdi:palette';
+  if (d === 'script') return 'mdi:script-text-outline';
+  if (effect) return 'mdi:creation';
   if (d === 'climate') return 'mdi:radiator';
   if (heat) return 'mdi:heating-coil';
   return d === 'fan' ? 'mdi:fan' : 'mdi:lightbulb';
 }
 
 function partIcon(ref: Ref, node: DesignNode, ctx: Ctx, id: string, heat: boolean): string {
-  const own = ctx.states[id]?.attributes?.icon;
+  // An effect button is about the effect, not the light: the light's own icon is not its.
+  const own = node.effect === undefined ? ctx.states[id]?.attributes?.icon : undefined;
   return ref.icon ?? (typeof node.icon === 'string' ? node.icon : undefined)
-    ?? (typeof own === 'string' && own ? own : undefined) ?? defaultIcon(id, heat);
+    ?? (typeof own === 'string' && own ? own : undefined) ?? defaultIcon(id, heat, node.effect !== undefined);
+}
+
+/** A page this panel declares. */
+const isPage = (ctx: Ctx, name: unknown): name is string =>
+  typeof name === 'string' && name !== PAGE_BACK && own(ctx.pages, name) && ctx.pages![name] !== undefined;
+
+/** A button that turns the page: its name (the More or Back word unless it
+ *  names its own) and an icon for which way it goes. No entity, no word. */
+function goNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
+  const back = node.go === PAGE_BACK;
+  if (!back && !isPage(ctx, node.go)) return null;
+  return {
+    type: 'button', style: node.style ?? EMPTY, path, go: node.go!, reading: { text: '', available: true },
+    name: str(node.name) ?? (back ? ctx.labels.back ?? 'Back' : ctx.labels.more ?? 'More'),
+    iconName: typeof node.icon === 'string' ? node.icon : back ? 'mdi:arrow-left' : 'mdi:dots-horizontal',
+  };
 }
 
 /** A button: its entity pressed. Grey and Offline while the entity is gone; a
  *  dimmable light that is on reads its percentage, anything else On / Off, a
  *  scene no word. Unfilled, or with no entity, it is not drawn. */
-function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
+function buttonNode(node: DesignNode, ctx: Ctx, path: string, fills: boolean): DrawNode | null {
+  if (node.go !== undefined) return goNode(node, ctx, path);
   const ref = refOf(node, ctx);
   if (!ref?.entityId) return null;
   const id = ref.entityId;
+  const d = pressNode(node, ctx, path, ref, id);
+  // The More box: only where the button fills its box, and only to a page there is.
+  const page = ref.more ?? node.more;
+  if (d && fills && isPage(ctx, page)) d.more = { page, label: `${ctx.labels.more ?? 'More'}: ${d.name}` };
+  return d;
+}
+
+function pressNode(node: DesignNode, ctx: Ctx, path: string, ref: Ref, id: string): DrawNode | null {
   // A kind a button cannot press is still drawn, with its name, in the
   // offline look; pressing it asks for nothing (`buttonCall` has no call).
   if (!BUTTON_DOMAINS.includes(domainOf(id))) {
@@ -355,7 +409,29 @@ function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   }
   const st = ctx.states[id];
   const gone = buttonGone(id, st);
-  const scene = domainOf(id) === 'scene';
+  if (node.effect !== undefined) {
+    // A light effect: on while the light runs it; a fill may name anything, and only a light has effects.
+    if (domainOf(id) !== 'light') return null;
+    const lit = !gone && effectOn(st, node.effect);
+    return {
+      type: 'button', style: node.style ?? EMPTY, path, entityId: id, effect: node.effect,
+      reading: { text: '', available: !gone, on: lit },
+      name: ref.name ?? str(node.name) ?? node.effect, iconName: partIcon(ref, node, ctx, id, false),
+      ...(gone ? { word: ctx.labels.offline } : {}),
+    };
+  }
+  if (node.cycle === true && domainOf(id) === 'fan') {
+    // A fan's speed, stepped: on while it runs, the word its speed.
+    const on = !gone && st?.state === 'on';
+    const word = gone ? ctx.labels.offline : cycleWord(st, { off: ctx.labels.off, low: ctx.labels.low ?? 'Low', mid: ctx.labels.mid ?? 'Mid', high: ctx.labels.high ?? 'High' });
+    return {
+      type: 'button', style: node.style ?? EMPTY, path, entityId: id, cycle: true, word,
+      reading: { text: word, available: !gone, on },
+      name: partName(ref, node, ctx, id), iconName: partIcon(ref, node, ctx, id, false),
+    };
+  }
+  // A scene and a script run and are done: no on, no word.
+  const scene = domainOf(id) === 'scene' || domainOf(id) === 'script';
   const on = buttonOn(id, st);
   const dimmable = domainOf(id) === 'light' && isDimmable(st);
   const pct = on && dimmable ? brightnessPct(st) : 0;
@@ -368,6 +444,10 @@ function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   if (word !== undefined) d.word = word;
   if (node.dim === true && dimmable) { d.dim = true; d.hint = ctx.labels.dimHint ?? 'Arrow keys change the brightness.'; }
   if (node.look === 'heat') d.look = 'heat';
+  if (domainOf(id) === 'script') {
+    d.momentary = true;
+    if (node.data && typeof node.data === 'object') d.scriptData = Object.freeze({ ...node.data });
+  }
   if (ctx.pending?.[id]?.held === true) d.held = true;
   return d;
 }
@@ -411,14 +491,29 @@ function stepperNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null 
  *  drawn at all on a light with no white scale. */
 function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const ref = refOf(node, ctx);
-  // Brightness and the white scale are a light's alone.
-  if (!ref?.entityId || domainOf(ref.entityId) !== 'light') return null;
+  // A speed is a fan's; brightness, colour and the white scale a light's.
+  if (!ref?.entityId || domainOf(ref.entityId) !== (node.of === 'speed' ? 'fan' : 'light')) return null;
   const id = ref.entityId;
   const st = ctx.states[id];
   const gone = !st || st.state === 'unavailable' || st.state === 'unknown';
   const label = ref.name ?? str(ctx.entityName?.(id)) ?? id;
-  const d: DrawNode = { type: 'slider', style: node.style ?? EMPTY, path, entityId: id, label, of: node.of as 'brightness' | 'color_temp' };
-  if (node.of === 'brightness') {
+  const d: DrawNode = { type: 'slider', style: node.style ?? EMPTY, path, entityId: id, label, of: node.of as SliderOf };
+  const lit = !gone && st!.state === 'on';
+  if (node.of === 'hue') {
+    // The knob at the light's hue, at the start when none is set; disabled on a light with no colour.
+    const h = hueOf(st);
+    d.label = `${label} ${ctx.labels.hue ?? 'colour'}`;
+    d.reading = { text: `${h}°`, value: h, available: !gone && hasHue(st), on: lit };
+  } else if (node.of === 'white') {
+    const w = whitePct(st);
+    d.label = `${label} ${ctx.labels.white ?? 'white'}`;
+    d.reading = { text: `${w}%`, value: w, available: !gone && whiteMode(st) !== undefined, on: lit };
+  } else if (node.of === 'speed') {
+    const v = fanPct(st);
+    d.label = `${label} ${ctx.labels.speed ?? 'speed'}`;
+    d.step = fanStep(st);
+    d.reading = { text: `${v}%`, value: v, available: !gone, on: lit };
+  } else if (node.of === 'brightness') {
     const value = gone ? 0 : brightnessPct(st);
     d.role = 'brightness';
     d.reading = gone ? { text: '—', available: false } : { text: `${value}%`, value, unit: '%', on: st!.state === 'on', available: true };
@@ -450,14 +545,16 @@ function sumNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   return { type: 'value', style: node.style ?? EMPTY, path, reading, split };
 }
 
-function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined, path: string): void {
+/** `fills`: the node fills its box — a part placed straight on a canvas, or a
+ *  list block's only part — where a button may carry a More box. */
+function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined, path: string, fills = false): void {
   const sub = path + '.children.';
   if (node.type === 'canvas') {
     const kids: DrawNode[] = [];
     (node.children ?? []).forEach((c, i) => {
       const placed: DrawNode[] = [];
       const list = c.type === 'each' && isListEach(c, ctx);
-      expandInto(c, ctx, placed, eachChannel, sub + i);
+      expandInto(c, ctx, placed, eachChannel, sub + i, true);
       if ((!placed.length && !list) || !c.at) return;
       const at = { x: c.at.x, y: c.at.y, w: c.at.w, h: c.at.h };
       // An each yields a group per channel; on a canvas they share one box. An
@@ -486,7 +583,8 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
       for (const item of listItems(ctx.fill, node.of!)) {
         const kids: DrawNode[] = [];
         const inner: Ctx = { ...ctx, item, itemKind: kind };
-        (node.children ?? []).forEach((c, i) => expandInto(c, inner, kids, eachChannel, sub + i));
+        const alone = (node.children ?? []).length === 1;
+        (node.children ?? []).forEach((c, i) => expandInto(c, inner, kids, eachChannel, sub + i, alone));
         ctx.bound += inner.bound;
         // An item whose parts all drop keeps its cell, so the grid stays even.
         out.push({ type: 'column', children: kids, style, path });
@@ -512,9 +610,9 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   }
 
   // A leaf.
-  if (node.type === 'button') { const d = buttonNode(node, ctx, path); if (d) out.push(d); return; }
+  if (node.type === 'button') { const d = buttonNode(node, ctx, path, fills); if (d) out.push(d); return; }
   if (node.type === 'stepper') { const d = stepperNode(node, ctx, path); if (d) out.push(d); return; }
-  if (node.type === 'slider' && (node.of === 'color_temp' || node.of === 'brightness')) {
+  if (node.type === 'slider' && node.of !== undefined) {
     const d = ofSliderNode(node, ctx, path); if (d) out.push(d); return;
   }
   if (node.type === 'value' && node.sum !== undefined) { const d = sumNode(node, ctx, path); if (d) out.push(d); return; }
@@ -655,10 +753,14 @@ export function expandFree(compiled: CompiledDesign, states: States, opts: Expan
     roles: NO_ROLES, states: opts.pending ? overlayPending(states, opts.pending) : states, designStates: [],
     labels: opts.labels ?? ENGLISH_ROLE_LABELS, entityName: opts.entityName, info: opts.info, bound: 0,
     ...(compiled.panel ? { fill: opts.fill, blanks: compiled.blanks } : {}),
+    ...(compiled.panel && design.pages ? { pages: design.pages } : {}),
     ...(opts.pending ? { pending: opts.pending } : {}),
   };
+  // A page is drawn in place of the main one, its paths under its own name.
+  const page = isPage(ctx, opts.page) ? opts.page : undefined;
   const out: DrawNode[] = [];
-  expandInto(design.root, ctx, out, undefined, 'root');
+  if (page) expandInto(ctx.pages![page].root, ctx, out, undefined, `pages.${page}.root`);
+  else expandInto(design.root, ctx, out, undefined, 'root');
   const root = out[0] ?? null;
   // A panel's canvas is its screen: a fixed number of rows that fill the box.
   if (root && compiled.panel && root.type === 'canvas') { root.fit = true; root.rows = compiled.rows; }

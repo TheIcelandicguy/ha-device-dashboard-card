@@ -43,8 +43,10 @@ function shapeOf(el: HTMLElement): { axis: DimAxis; rtl: boolean } {
   return { axis: fills ? dimAxis(b.width, b.height) : 'y', rtl: getComputedStyle(el).direction === 'rtl' };
 }
 
-/** What a button's handlers need from its drawn node. */
-export interface ButtonInfo { entityId: string; dim: boolean; on: boolean; pct: number }
+/** What a button's handlers need from its drawn node. `act`, when given, is
+ *  what a press does in place of `actions.tap` (a go button, the More box, an
+ *  effect button). */
+export interface ButtonInfo { entityId: string; dim: boolean; on: boolean; pct: number; act?: () => void }
 
 interface Live { pointerId: number; press: Press; info: ButtonInfo; a: DesignActions; timer?: ReturnType<typeof setTimeout>; trail?: ReturnType<typeof setTimeout> }
 
@@ -155,7 +157,7 @@ export function buttonUp(e: PointerEvent): void {
   suppressed.add(el);
   if (r.send !== undefined) l.a.dim(l.info.entityId, r.send, true);
   finish(el, l);
-  if (r.tap) l.a.tap(l.info.entityId);
+  if (r.tap) { if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId); }
 }
 
 /** A cancelled press (the page scrolled, the capture was lost): no click
@@ -191,14 +193,14 @@ export const noMenu = (e: Event): void => e.preventDefault();
  *  that ends a pointer press is not one, since its release already acted (or
  *  was held or wandered); a pointer click with no press seen here (a browser
  *  that sent none) still is. */
-export function buttonClick(e: MouseEvent, entityId: string, a: DesignActions): void {
+export function buttonClick(e: MouseEvent, entityId: string, a: DesignActions, act?: () => void): void {
   e.stopPropagation();
   const el = e.currentTarget as Element | null;
   if (el && suppressed.has(el)) {
     suppressed.delete(el);
     if (e.detail !== 0) return;
   }
-  a.tap(entityId);
+  if (act) act(); else a.tap(entityId);
 }
 
 /** Arrow keys on a dimming button change its brightness: shown at once, sent
@@ -222,6 +224,21 @@ export function kelvinInput(e: Event, entityId: string, range: [number, number],
   if (!Number.isFinite(i)) return;
   const k = stops[Math.max(0, Math.min(stops.length - 1, i))];
   rated(el, k, final, (v, send) => a.kelvin(entityId, v, send));
+}
+
+/** The colour, white and speed strips' `input` and `change`: the value is
+ *  degrees (0–359), a percent (0–100), or a speed stop's index over `stops`;
+ *  sent at most every `SEND_MS`, the last always. */
+export function stripInput(e: Event, entityId: string, kind: 'hue' | 'white' | 'speed', stops: readonly number[] | undefined, a: DesignActions, final: boolean): void {
+  const el = e.target as HTMLInputElement;
+  const i = Math.round(Number(el.value));
+  if (!Number.isFinite(i)) return;
+  const v = stops ? stops[Math.max(0, Math.min(stops.length - 1, i))] : Math.max(0, Math.min(kind === 'hue' ? 359 : 100, i));
+  rated(el, v, final, (x, send) => {
+    if (kind === 'hue') a.hue(entityId, x, send);
+    else if (kind === 'white') a.white(entityId, x, send);
+    else a.speed(entityId, x, send);
+  });
 }
 
 /** The stepper's − and + by arrow keys too: up or right raises, down or left

@@ -1161,8 +1161,10 @@ export type DesignNodeType = 'row' | 'column' | 'grid' | 'each' | 'canvas'
   | 'button' | 'stepper';
 
 /** What a slider on a free tile or a panel sets, with `of`: a light's
- *  brightness, or its colour temperature over the light's own kelvin range. */
-export type SliderOf = 'brightness' | 'color_temp';
+ *  brightness, its colour temperature over the light's own kelvin range, its
+ *  hue (`hue`, the rainbow), the white channel of an RGBW / RGBWW light
+ *  (`white`, the colour kept), or a fan's speed (`speed`, on its own step). */
+export type SliderOf = 'brightness' | 'color_temp' | 'hue' | 'white' | 'speed';
 
 /** Where a part sits on a canvas, in cells: `x` and `y` are the 1-based column
  *  and row of its top left cell, `w` and `h` its width and height. Whole numbers;
@@ -1275,7 +1277,42 @@ export interface DesignNode {
   /** button: the name shown in place of the entity's own; at most
    *  `MAX_LABEL_LENGTH` characters, plain text. */
   name?: string;
+  /** button, on a panel only: switch to one of the design's `pages`, or
+   *  `back` to the main page, in place of an `entity` or a `blank`. It calls
+   *  nothing; it takes `name` and `icon`, never `dim`, `look`, `effect` or
+   *  `more`. */
+  go?: string;
+  /** button with an entity or a blank, on a panel only: a small corner box
+   *  (the More box) that switches to this page of the design's `pages`. The
+   *  rest of the button presses and dims as before. */
+  more?: string;
+  /** button on a light (a fixed entity or a blank): turn the light on with
+   *  this effect; drawn on while the light is on with that effect. Plain
+   *  text, at most `MAX_LABEL_LENGTH` characters; never with `dim`. */
+  effect?: string;
+  /** button on a script: what the script is given when pressed — the script
+   *  is called by name (`script.<object id>`) with these as its variables, as
+   *  Home Assistant's own dashboards do. At most `MAX_SCRIPT_DATA` entries,
+   *  each a name (`[a-z_][a-z0-9_]*`, at most 32 characters) and text (at most
+   *  100 characters), a number or a boolean. Never drawn. On a blank it is
+   *  used only when the blank is filled with a script. */
+  data?: Record<string, string | number | boolean>;
+  /** button on a fan: each press steps its speed, Off → the fan's speeds in
+   *  turn → Off (`cycleStops`; a fan of more than `MAX_CYCLE_SPEEDS` speeds
+   *  steps 25, 50, 75, 100), and the word says the speed. Never with `dim`,
+   *  `effect`, `go` or `data`. On a blank it is used only when the blank is
+   *  filled with a fan. */
+  cycle?: boolean;
   style?: DesignStyle;
+}
+
+/** One of a panel's `pages`: a second screen of the same panel, laid out on
+ *  the same rows, reached by a button's `go` or `more`. */
+export interface PanelPage {
+  /** Kept for the designer; the panel card does not draw it. */
+  title?: string;
+  /** A canvas, validated as the design's own `root`. */
+  root: DesignNode;
 }
 
 /** What a panel's blank is filled with: a light, a switch, a heating switch or
@@ -1366,6 +1403,9 @@ export interface TileDesign {
   screen?: PanelScreen;
   /** A panel's blanks, by name (`BLANK_NAME`, not `item`), at most `MAX_BLANKS`. */
   blanks?: Record<string, BlankDef>;
+  /** A panel's other pages, by name (as a blank's name, not `back`), at most
+   *  `MAX_PANEL_PAGES`. The design's `root` is the main page. */
+  pages?: Record<string, PanelPage>;
   root: DesignNode;
   states?: DesignState[];
   /** The tile's own look and width. */

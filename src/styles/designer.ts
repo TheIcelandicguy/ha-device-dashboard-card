@@ -81,6 +81,19 @@ import { css } from 'lit';
  *   smaller rather than cutting it. .dz-cv-fit is a panel's canvas: its rows share the height it
  *   is given (render.ts), so the canvas and its root are 100 % high.
  * - .dz-cv-list: a list block, an even grid of cells; each cell is a size container.
+ *
+ * Pages and the controls a page holds (render.ts: drawMore, drawStrip), the last rules:
+ * - .dz-more: a panel tile's More box, a <button> of its own after the tile's button, in the top
+ *   inline-end corner of the same box (made its containing block: a size container is not one). A square min(44px, 34cqmin) of that box: 36 px or more
+ *   on any box 106 px or more on its shorter side (37 px on a 108 x 110 cell), never over a third
+ *   of the shorter side, so the tile keeps most of its face to press. On a canvas part its
+ *   margin (render.ts) is the item's padding, so it sits on the tile's own corner. Its corner
+ *   radius follows the tile's. touch-action:none: a finger on it never scrolls or zooms.
+ * - .dz-has-more: a tile beside a More box; side by side (a box three times as wide as high) its
+ *   name stops short of the box.
+ * - .dz-hue, .dz-white, .dz-speed: the strips (a .dz-kelvin each) with their own tracks: the
+ *   colour wheel laid flat, dark to white, and dark to teal. Off, they are faded.
+ * - .dz-go and .dz-script have no on look; a press shows as a lighter ground while held.
  */
 export const designerStyles = css`
 .dz-root { display:flex; flex-direction:column; min-width:0; width:100%; box-sizing:border-box; color:var(--sc-text-primary); }
@@ -218,4 +231,14 @@ export const designerStyles = css`
 .dz-cv-fit .dz-cv-item>.dz-btn.dz-scene,.dz-cv-fit .dz-cv-cell>.dz-btn.dz-scene{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.15em;font-size:clamp(13px,26cqh,16px);padding:.3em .4em}
 .dz-cv-fit .dz-btn.dz-scene>.dz-btn-icon{margin:0;color:#f5a623;--mdc-icon-size:min(max(22px,1.5em),45cqh)}
 .dz-cv-fit .dz-btn.dz-scene>.dz-btn-name{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;flex:none}
+.dz-cv-item:has(>.dz-more),.dz-cv-cell:has(>.dz-more){position:relative}
+.dz-more{appearance:none;position:absolute;top:0;inset-inline-end:0;z-index:1;box-sizing:border-box;width:min(44px,34cqmin);height:min(44px,34cqmin);display:flex;align-items:center;justify-content:center;margin:0;padding:0;font:inherit;color:var(--sc-text-primary);background:rgba(13,15,18,.55);border:1px solid var(--sc-tile-border);border-start-end-radius:6px;border-end-start-radius:6px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.dz-more>ha-icon{--mdc-icon-size:min(26px,24cqmin);pointer-events:none}
+.dz-more:focus-visible{outline:2px solid var(--sc-focus-ring);outline-offset:-2px}
+@container (min-aspect-ratio:3/1){.dz-has-more{padding-inline-end:calc(min(44px,34cqmin) + .3em)}}
+.dz-kelvin.dz-hue{background:linear-gradient(90deg,#f00,#ff0 17%,#0f0 33%,#0ff 50%,#00f 67%,#f0f 83%,#f00)}
+.dz-kelvin.dz-white{background:linear-gradient(90deg,#2a2d33,#fff)}
+.dz-kelvin.dz-speed{background:linear-gradient(90deg,#2a2d33,#38d9c0)}
+.dz-hue:disabled,.dz-white:disabled,.dz-speed:disabled{opacity:.4}
+.dz-btn.dz-go:active,.dz-btn.dz-script:active{background:rgba(232,236,239,.14)}
 `;

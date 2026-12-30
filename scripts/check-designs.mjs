@@ -302,6 +302,25 @@ function shapeFleet() {
   return { states, language: 'is' };
 }
 
+/** The panel fleet and a kitchen for pages: an RGBW light in an effect, an
+ *  RGBWW one, plain lights, four scripts and a fan in thirds. Invented names. */
+function pagesFleet() {
+  const f = panelFleet();
+  const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; };
+  add('light.eldhus_rond', 'on', { friendly_name: 'Eldhús rönd', brightness: 200, supported_color_modes: ['rgbw'], color_mode: 'rgbw',
+    rgbw_color: [255, 128, 0, 50], hs_color: [30, 100], effect_list: ['Regnbogi', 'Kertaljós'], effect: 'Regnbogi' });
+  add('light.eldhus_bord', 'on', { friendly_name: 'Eldhús borð', brightness: 150, supported_color_modes: ['rgbww'], color_mode: 'rgbww',
+    rgbww_color: [0, 0, 255, 100, 50], hs_color: [240, 100] });
+  add('light.eldhus_lampi', 'off', { friendly_name: 'Eldhús lampi', supported_color_modes: ['brightness'] });
+  add('light.eldhus_loft', 'on', { friendly_name: 'Eldhús loft', brightness: 120, supported_color_modes: ['brightness'] });
+  add('light.eldhus_vegg', 'off', { friendly_name: 'Eldhús veggljós', supported_color_modes: ['onoff'] });
+  add('light.eldhus_hilla', 'off', { friendly_name: 'Eldhús hilla', supported_color_modes: ['onoff'] });
+  for (const [id, n] of [['kaffi', 'Kaffi'], ['timi', 'Vifta tími'], ['bless', 'Bless']]) add(`script.eldhus_${id}`, 'off', { friendly_name: n });
+  add('fan.eldhus_vifta', 'on', { friendly_name: 'Eldhús vifta', percentage: 33, percentage_step: 100 / 3 });
+  add('fan.eldhus_hetta', 'off', { friendly_name: 'Eldhús hetta', percentage: 0, percentage_step: 100 / 3 });
+  return f;
+}
+
 const ROOM = 'custom:hdd-room-panel';
 const SHAPE_HEAD = (title) => ({ type: ROOM, title, temperature: 'sensor.rymi_hiti', humidity: 'sensor.rymi_raki', language: 'is' });
 const SHAPE_ICONS = ['mdi:ceiling-light', 'mdi:lamp', 'mdi:wall-sconce', 'mdi:desk-lamp', 'mdi:window-closed', 'mdi:bookshelf'];
@@ -2233,6 +2252,13 @@ async function runOn(b, port) {
       const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
       writeFileSync(name.replace('{v}', v), Buffer.from(data, 'base64'));
     };
+    // --pages-shot <dir>: the pages section's two screens, saved there.
+    const shot2 = async (p, file) => {
+      const dir = opt('--pages-shot');
+      if (!dir) return;
+      const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(dir, file), Buffer.from(data, 'base64'));
+    };
     const fits = (g) => Math.abs(g.box.h - g.vh) < 1 && !g.outside.length && g.scroll.every(s => s <= 1) && !g.cut.length;
 
     // #89's config, unchanged, at both screen heights.
@@ -2714,6 +2740,301 @@ async function runOn(b, port) {
       }
       await p.close();
     }
+
+    // Pages: a More box on a tile opens another page of the panel, a go button
+    // turns back. Kitchen lights, four scripts and a fan, all invented. A page
+    // not shown is not watched: a push for an entity only it names draws
+    // nothing, and turning to it draws it from the states of that moment.
+    {
+      const PD = { name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'text', text: 'Eldhús', at: at(1, 1, 12, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', dim: true, more: 'litur', at: at(1, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_bord', dim: true, more: 'vifta', at: at(5, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_lampi', dim: true, at: at(9, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_loft', dim: true, at: at(1, 6, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_vegg', at: at(5, 6, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_hilla', at: at(9, 6, 4, 4) },
+      ] }, pages: {
+        litur: { title: 'Litur', root: { type: 'canvas', children: [
+          { type: 'slider', of: 'hue', entity: 'light.eldhus_rond', at: at(1, 1, 12, 2) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_rond', at: at(1, 3, 12, 2) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_lampi', at: at(1, 5, 12, 2) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi', at: at(1, 7, 4, 3) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Kertaljós', at: at(5, 7, 4, 3) },
+          { type: 'button', go: 'back', at: at(9, 7, 4, 3) },
+        ] } },
+        vifta: { title: 'Vifta', root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_timi', name: '1 klst', data: { hours: '1' }, at: at(4, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_timi', name: '4 klst', data: { hours: '4' }, at: at(7, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_bless', at: at(10, 1, 3, 3) },
+          { type: 'button', entity: 'fan.eldhus_vifta', at: at(1, 4, 4, 3) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(5, 4, 8, 3) },
+          { type: 'button', go: 'back', at: at(1, 7, 12, 3) },
+        ] } },
+      } };
+      const CFG = { type: 'custom:hdd-room-panel', design: PD };
+      const RO = 'root.children.1', BO = 'root.children.2', LA = 'root.children.3';
+      const L = 'pages.litur.root.children.', V = 'pages.vifta.root.children.';
+      // The idle timer is driven by hand: every timeout of a minute or more is kept, not run.
+      const LONG = `(() => { window.__long = []; const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+        window.setTimeout = (f, d, ...x) => d >= 60000 ? (window.__long.push({ f, d }), -window.__long.length) : st(f, d, ...x);
+        window.clearTimeout = (id) => id < 0 ? (window.__long[-id - 1] = null) : ct(id);
+        window.__liveLong = () => window.__long.filter(Boolean).map(t => t.d);
+        window.__fireLong = async () => { const fs = window.__long.filter(Boolean); window.__long = []; fs.forEach(t => t.f()); await window.__card.updateComplete; };
+        return 1; })()`;
+      const page = (p) => J(p, `window.__card._page`);
+      const shown = (p) => J(p, `[...window.__card.shadowRoot.querySelectorAll('[data-p]')].map(e => e.dataset.p).filter(x => /^(root|pages\\.\\w+\\.root)\\.children\\.\\d+$/.test(x))`);
+      const p = await panelPage(CFG, { fleet: '/fake-pages.json', icons: true });
+      await p.evaluate(LONG);
+      const more = (path) => `window.__part('${path}').parentElement.querySelector('.dz-more')`;
+      const g = await J(p, `(() => { const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const one = (path) => { const t = window.__part(path), m = t.parentElement.querySelector('.dz-more');
+          return m && { tile: R(t), box: R(m), tag: m.tagName, label: m.getAttribute('aria-label'), icon: m.querySelector('ha-icon')?.icon, cls: t.className }; };
+        return { ro: one('${RO}'), bo: one('${BO}'), la: window.__part('${LA}').parentElement.querySelector('.dz-more'), n: window.__card.shadowRoot.querySelectorAll('.dz-more').length }; })()`);
+      const sized = (m) => m && m.box.w === m.box.h && m.box.w >= 36 && m.box.w <= Math.min(m.tile.w, m.tile.h) * 0.34 + 0.5
+        && Math.abs(m.box.t - m.tile.t) <= 1 && Math.abs(m.box.r - m.tile.r) <= 1 && m.box.l >= m.tile.l && m.box.b <= m.tile.b;
+      check('Panel pages: two tiles with more: have a More box, a <button> in the top inline-end corner of the tile, square, at least 36 px and at most 34 % (about a third) of the shorter side, named "More: <name>" with three dots; a tile without more has none',
+        sized(g.ro) && sized(g.bo) && g.ro.tag === 'BUTTON' && g.ro.label === 'More: Eldhús rönd' && g.bo.label === 'More: Eldhús borð' && g.ro.icon === 'mdi:dots-horizontal'
+        && /dz-has-more/.test(g.ro.cls) && g.la === null && g.n === 2, JSON.stringify(g));
+      await shot2(p, 'pages-main.png');
+      // A tap on the box: the page, no call.
+      await clear(p);
+      await click(p, await J(p, `window.__center(${more(RO)})`));
+      await sleep(200);
+      const toLitur = { page: await page(p), parts: await shown(p), calls: await svc(p), long: await J(p, `window.__liveLong()`) };
+      check('…a tap on the More box shows that page (its parts by pages.<name>.root.children.N) and calls nothing; the idle timer runs (60 s)',
+        toLitur.page === 'litur' && toLitur.parts.length === 6 && toLitur.parts.every(x => x.startsWith(L)) && toLitur.calls.length === 0
+        && JSON.stringify(toLitur.long) === '[60000]', JSON.stringify(toLitur));
+      const rects = await J(p, `window.__card.designRects().map(r => r.path)`);
+      check('…designRects names the shown page\'s parts only, by the same paths', rects.length > 0 && rects.every(x => x.startsWith('pages.litur.root')), JSON.stringify(rects));
+      const looks = await J(p, `(() => { const q = (path) => window.__part(path); const s = (path) => { const e = q(path); return e && { cls: e.className, min: e.min, max: e.max, value: e.value, label: e.getAttribute('aria-label'), text: e.getAttribute('aria-valuetext'), disabled: e.disabled }; };
+        return { hue: s('${L}0'), white: s('${L}1'), plain: s('${L}2'), rain: q('${L}3').className, candle: q('${L}4').className, back: [q('${L}5').className, q('${L}5').textContent.trim()],
+          title: window.__card.shadowRoot.textContent.includes('Litur') }; })()`);
+      check('…the page: a hue strip at the light\'s hue (0 to 359), a white strip at its white (50 of 255: 20 %), a white strip on a light with no white channel disabled; the Regnbogi effect button on (the light is on in it), Kertaljós not; Back with no on look; the page\'s title not drawn',
+        /dz-hue/.test(looks.hue.cls) && looks.hue.min === '0' && looks.hue.max === '359' && looks.hue.value === '30' && looks.hue.label === 'Eldhús rönd colour'
+        && /dz-white/.test(looks.white.cls) && looks.white.value === '20' && !looks.white.disabled && looks.plain.disabled
+        && /dz-on/.test(looks.rain) && !/dz-on/.test(looks.candle) && /dz-go/.test(looks.back[0]) && !/dz-on/.test(looks.back[0]) && looks.back[1] === 'Back' && !looks.title, JSON.stringify(looks));
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${L}4'))`));
+      await sleep(200);
+      const eff = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${L}0').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(200);
+      const hue = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${L}1').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(200);
+      const white = await svc(p);
+      check('…Kertaljós sends light.turn_on effect; the hue strip by arrow key light.turn_on hs_color [31, 100]; the white strip light.turn_on rgbw_color with the colour kept (21 %: 54)',
+        JSON.stringify(eff) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', effect: 'Kertaljós' }]])
+        && JSON.stringify(hue) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', hs_color: [31, 100] }]])
+        && JSON.stringify(white) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', rgbw_color: [255, 128, 0, 54] }]]), JSON.stringify({ eff, hue, white }));
+      // Back.
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(200);
+      const back = { page: await page(p), parts: (await shown(p)).length, calls: await svc(p), long: await J(p, `window.__liveLong()`) };
+      check('…Back returns to the main page, calls nothing, and stops the idle timer', back.page === '' && back.parts === 7 && back.calls.length === 0 && back.long.length === 0, JSON.stringify(back));
+      // The tile itself still toggles once, and a hold-and-drag over the box still dims.
+      await sleep(4500);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${RO}'))`));
+      await sleep(300);
+      const tap = { calls: await svc(p), page: await page(p) };
+      await sleep(4500);
+      await clear(p);
+      const tr = await J(p, `(() => { const r = window.__part('${RO}').getBoundingClientRect(), m = ${more(RO)}.getBoundingClientRect();
+        return { x: r.left + r.width * 0.4, y: r.bottom - r.height * 0.2, mx: m.left + m.width / 2, my: m.top + m.height / 2 }; })()`);
+      await mouseP(p, 'mousePressed', { x: tr.x, y: tr.y }, 1);
+      await sleep(520);
+      for (let i = 1; i <= 12; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: tr.x + (tr.mx - tr.x) * i / 12, y: tr.y + (tr.my - tr.y) * i / 12 }, 1); }
+      await mouseP(p, 'mouseReleased', { x: tr.mx, y: tr.my }, 0);
+      await sleep(300);
+      const drag = { calls: await svc(p), page: await page(p) };
+      check('…a tap on the tile with a More box toggles it once and turns no page; held and dragged up over the box it dims (light.turn_on brightness_pct only) and turns no page',
+        JSON.stringify(tap.calls) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'light.eldhus_rond' }]]) && tap.page === ''
+        && drag.calls.length >= 1 && drag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.eldhus_rond' && Number.isInteger(c[2].brightness_pct))
+        && drag.calls.at(-1)[2].brightness_pct > 78 && drag.page === '', JSON.stringify({ tap, drag }));
+      // Idle: a minute with no pointer or key returns; a press re-arms it.
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(${more(BO)}.focus(), 1)`);
+      await p.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(200);
+      const byKey = await page(p);
+      const armed = await J(p, `window.__long.length`);
+      await p.evaluate(`(window.__card.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), 1)`);
+      await sleep(100);
+      const rearmed = { all: await J(p, `window.__long.length`), live: await J(p, `window.__liveLong()`) };
+      await p.evaluate(`window.__fireLong()`);
+      await sleep(100);
+      const idle = { page: await page(p), parts: (await shown(p)).length, calls: await svc(p) };
+      check('…Enter on the other More box opens its page; a press on the card re-arms the one idle timer; when it runs out the main page is back, nothing called',
+        byKey === 'vifta' && rearmed.all > armed && rearmed.live.length === 1 && idle.page === '' && idle.parts === 7 && idle.calls.length === 0, JSON.stringify({ byKey, armed, rearmed, idle }));
+      // The fan page: scripts, the fan, its speed.
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      await shot2(p, 'pages-more.png');
+      const fanLook = await J(p, `(() => { const s = window.__part('${V}5'); const k = window.__part('${V}0');
+        return { max: s.max, value: s.value, text: s.getAttribute('aria-valuetext'), label: s.getAttribute('aria-label'), cls: s.className, script: k.className, word: k.querySelector('.dz-btn-word')?.textContent ?? null }; })()`);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${V}0'))`));
+      await sleep(300);
+      const script = await svc(p);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${V}1'))`));
+      await sleep(300);
+      await click(p, await J(p, `window.__center(window.__part('${V}2'))`));
+      await sleep(300);
+      const timers = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${V}5').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(300);
+      const up = await svc(p);
+      await clear(p);
+      await keyP(p, 'ArrowLeft'); await sleep(300);
+      await keyP(p, 'ArrowLeft'); await sleep(300);
+      const down = await svc(p);
+      const fanOff = await J(p, `({ on: window.__part('${V}4').classList.contains('dz-on'), value: window.__part('${V}5').value })`);
+      check('…the fan page: a script button with no on look and no word, the speed strip in 33.33 % steps (4 stops, at 33 %)',
+        /dz-script/.test(fanLook.script) && !/dz-on/.test(fanLook.script) && !fanLook.word && /dz-speed/.test(fanLook.cls) && fanLook.max === '3' && fanLook.value === '1' && fanLook.text === '33%' && fanLook.label === 'Eldhús vifta speed', JSON.stringify(fanLook));
+      check('…a script runs by script.turn_on once; two buttons on one script with data call it by name with their own (hours 1, then 4); the speed strip sends fan.set_percentage 67, then 33 and 0, and at 0 the fan shows off',
+        JSON.stringify(script) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]])
+        && JSON.stringify(timers) === JSON.stringify([['script', 'eldhus_timi', { hours: '1' }], ['script', 'eldhus_timi', { hours: '4' }]])
+        && JSON.stringify(up) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 67 }]])
+        && JSON.stringify(down) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 0 }]])
+        && !fanOff.on && fanOff.value === '0', JSON.stringify({ script, timers, up, down, fanOff }));
+      // Redraws: the shown page's entities only.
+      await sleep(4500);
+      let n0 = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'light.eldhus_hilla': { state: 'on' } })`);
+      const hidMain = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'fan.eldhus_vifta': { state: 'on', attributes: { percentage: 100 } } })`);
+      const fanPush = { n: await J(p, `window.__card.__renders`), v: await J(p, `window.__part('${V}5').value`) };
+      check('…on the fan page, a push for a light only the main page shows draws nothing; one for the fan draws it',
+        hidMain === n0 && fanPush.n === n0 + 1 && fanPush.v === '3', JSON.stringify({ n0, hidMain, fanPush }));
+      await click(p, await J(p, `window.__center(window.__part('${V}6'))`));
+      await sleep(200);
+      n0 = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'sensor.stofa_ovidkomandi': { state: '9' } })`);
+      const unrel = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'fan.eldhus_vifta': { state: 'on', attributes: { percentage: 67 } }, 'script.eldhus_kaffi': { state: 'on' } })`);
+      const hidden = await J(p, `window.__card.__renders`);
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      const fresh = await J(p, `window.__part('${V}5').value`);
+      check('…on the main page an unrelated push draws nothing, nor does one for entities only the hidden fan page names; turning to it draws the fan as it is now (67 %)',
+        unrel === n0 && hidden === n0 && fresh === '2', JSON.stringify({ n0, unrel, hidden, fresh }));
+      // A config change returns to the main page.
+      await p.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
+      const cfgPage = { page: await page(p), parts: (await shown(p)).length, long: await J(p, `window.__liveLong()`) };
+      check('…a new config shows the main page, with no idle timer', cfgPage.page === '' && cfgPage.parts === 7 && cfgPage.long.length === 0, JSON.stringify(cfgPage));
+      // Off the page and back: the main page.
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      const before = await page(p);
+      await p.evaluate(`(async () => { const c = window.__card, h = c.parentElement; h.removeChild(c); const gone = window.__liveLong().length; h.appendChild(c); await c.updateComplete; window.__gone = gone; return 1; })()`);
+      const reconnect = { before, page: await page(p), gone: await J(p, `window.__gone`) };
+      check('…taken off the page and put back, the panel shows its main page (the idle timer cleared on the way)', reconnect.before === 'vifta' && reconnect.page === '' && reconnect.gone === 0, JSON.stringify(reconnect));
+      // Inert: no page turns, nothing called.
+      await click(p, await J(p, `window.__center(${more(RO)})`));
+      await sleep(200);
+      await p.evaluate(`(window.__card.inert = true, 1)`);
+      await sleep(100);
+      await clear(p);
+      await p.evaluate(`(() => { window.__part('${L}5').click(); window.__part('${L}3').click();
+        const h = window.__part('${L}0'); h.value = '200'; h.dispatchEvent(new Event('input', { bubbles: true })); h.dispatchEvent(new Event('change', { bubbles: true }));
+        const w = window.__part('${L}1'); w.value = '80'; w.dispatchEvent(new Event('input', { bubbles: true })); w.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(300);
+      const inertOn = { page: await page(p), calls: await svc(p) };
+      await p.evaluate(`(window.__card.inert = false, 1)`);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(200);
+      await p.evaluate(`(window.__card.inert = true, 1)`);
+      await p.evaluate(`(${more(RO)}.click(), 1)`);
+      await sleep(200);
+      const inertMain = { page: await page(p), calls: await svc(p) };
+      check('…an inert panel turns no page (Back, a More box) and calls nothing (an effect, the hue and white strips)',
+        inertOn.page === 'litur' && inertOn.calls.length === 0 && inertMain.page === '' && inertMain.calls.length === 0, JSON.stringify({ inertOn, inertMain }));
+      await p.close();
+
+      // The More box on a 108 × 110 tile.
+      const SMALL = { type: 'custom:hdd-room-panel', design: { name: 'Lítið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'light.eldhus_rond', more: 'litur', at: at(1, 1, 3, 3) },
+        { type: 'text', text: 'Eldhús', at: at(4, 4, 9, 1) },
+      ] }, pages: { litur: { root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: at(1, 1, 4, 1) }] } } } } };
+      const ps = await panelPage(SMALL, { h: 396, fleet: '/fake-pages.json' });
+      const sm = await J(ps, `(() => { const t = window.__part('root.children.0'), m = t.parentElement.querySelector('.dz-more'); const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        return { tile: R(t), box: R(m) }; })()`);
+      check('…on a 108 × 110 tile the More box is about 37 px (34 % of the shorter side, capped at 44 px), inside the tile in its top inline-end corner',
+        Math.abs(sm.tile.w - 108) <= 2 && Math.abs(sm.tile.h - 110) <= 4 && sm.box.w >= 36 && sm.box.w <= 38 && sized(sm), JSON.stringify(sm));
+      await ps.close();
+
+      // A cycle button on a fan of three speeds: each press the next, the word its speed.
+      const CYC = { type: 'custom:hdd-room-panel', design: { name: 'Hetta', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'fan.eldhus_hetta', cycle: true, at: at(1, 1, 4, 4) },
+      ] } } };
+      const pc = await panelPage(CYC, { fleet: '/fake-pages.json' });
+      const cyc = [];
+      const cword = () => J(pc, `(() => { const b = window.__part('root.children.0'); return [b.querySelector('.dz-btn-word')?.textContent ?? null, b.classList.contains('dz-on'), b.getAttribute('aria-label')]; })()`);
+      const cbtn = await J(pc, `window.__center(window.__part('root.children.0'))`);
+      for (let i = 0; i < 4; i++) { await click(pc, cbtn); await sleep(250); cyc.push(await cword()); }
+      const cycCalls = await svc(pc);
+      await sleep(4500);
+      await clear(pc);
+      await pc.evaluate(`(window.__part('root.children.0').focus(), 1)`);
+      await pc.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await pc.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(250);
+      const cycKey = await svc(pc);
+      check('…a cycle button on a fan of three speeds: four quick presses from Off send fan.set_percentage 33, 67, 100, then fan.turn_off, the word Low, Mid, High, Off and the on look while it runs, named "<name>, <word>"; Enter steps it',
+        JSON.stringify(cycCalls) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 67 }],
+          ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 100 }], ['fan', 'turn_off', { entity_id: 'fan.eldhus_hetta' }]])
+        && JSON.stringify(cyc) === JSON.stringify([['Low', true, 'Eldhús hetta, Low'], ['Mid', true, 'Eldhús hetta, Mid'], ['High', true, 'Eldhús hetta, High'], ['Off', false, 'Eldhús hetta, Off']])
+        && JSON.stringify(cycKey) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }]]), JSON.stringify({ cycCalls, cyc, cycKey }));
+      await pc.evaluate(`(window.__card.inert = true, window.__calls.length = 0, window.__part('root.children.0').click(), 1)`);
+      await sleep(200);
+      check('…an inert panel\'s cycle button calls nothing', (await svc(pc)).length === 0, JSON.stringify(await svc(pc)));
+      await pc.close();
+
+      // #89's config: a light's more: and pages:.
+      const OLD = { type: 'custom:hdd-room-panel', title: 'Eldhús', temperature: 'sensor.stofa_hiti',
+        lights: [{ entity: 'light.eldhus_rond', name: 'Rönd', more: 'vifta' }, 'light.eldhus_lampi', { entity: 'light.eldhus_loft', more: 'enginn' }],
+        pages: { vifta: { root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 6, 10) },
+          { type: 'button', entity: 'script.eldhus_bless', at: at(7, 1, 6, 10) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(1, 11, 12, 8) },
+          { type: 'button', go: 'back', at: at(1, 19, 12, 8) },
+        ] } } } };
+      const po = await panelPage(OLD, { fleet: '/fake-pages.json' });
+      const om = await J(po, `(() => { const ms = [...window.__card.shadowRoot.querySelectorAll('.dz-more')]; return { n: ms.length, label: ms[0]?.getAttribute('aria-label') ?? null }; })()`);
+      await clear(po);
+      await click(po, await J(po, `window.__center(window.__card.shadowRoot.querySelector('.dz-more'))`));
+      await sleep(200);
+      const oPage = { page: await page(po), parts: await shown(po), calls: await svc(po) };
+      await click(po, await J(po, `window.__center(window.__part('pages.vifta.root.children.0'))`));
+      await sleep(200);
+      const oScript = await svc(po);
+      await click(po, await J(po, `window.__center(window.__part('pages.vifta.root.children.3'))`));
+      await sleep(200);
+      const oBack = await page(po);
+      check('…#89\'s config with pages: and a light\'s more: one More box (the more naming no page dropped, no error), its page by a tap with no call, a script on it, Back',
+        !po.threw && om.n === 1 && om.label === 'More: Rönd' && oPage.page === 'vifta' && oPage.parts.length === 4 && oPage.calls.length === 0
+        && JSON.stringify(oScript) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]]) && oBack === '', JSON.stringify({ om, oPage, oScript, oBack }));
+      await po.close();
+      const BAD = { ...OLD, pages: { vifta: { root: { type: 'row', children: [] } } } };
+      const pb = await panelPage(BAD, { fleet: '/fake-pages.json' });
+      const bad = await J(pb, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+      check('…pages that are not valid draw the error tile with the first message in words', !!bad && bad.includes("a page's root must be a canvas: the whole screen") && !bad.includes('pages.'), JSON.stringify(bad));
+      await pb.close();
+    }
   }
 
   // A registry change with the same states: a device renamed in Home Assistant,
@@ -2776,6 +3097,7 @@ const srv = await serve(PORT, {
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-info.json': JSON.stringify(infoFleet()),
   '/fake-panel.json': JSON.stringify(panelFleet()),
+  '/fake-pages.json': JSON.stringify(pagesFleet()),
   '/fake-shapes.json': JSON.stringify(shapeFleet()),
   '/fake-act.json': JSON.stringify(actFleet()),
   // The dimmer's effect list as one string, as a broken integration might send it.
