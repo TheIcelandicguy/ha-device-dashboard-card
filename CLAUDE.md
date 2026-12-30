@@ -901,7 +901,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `aria-valuetext` "3000 K"); the setpoint is `aria-live="polite"`. Their listeners are `gestures.ts`'s; render
     itself calls nothing, and a design with none of them draws as before. On a
     canvas a button or stepper fills its box; a cell three times as wide as
-    high lays a button out along it (`@container (min-aspect-ratio: 3/1)`).
+    high lays a button out along it (`@container (min-aspect-ratio: 3/1)`),
+    and a dimming button in a box or cell at least twice as wide as high
+    draws its fill from the inline start, full height, `--dz-fill` wide
+    (`@container (min-aspect-ratio: 2/1)` on that box's `::before`; the
+    markup is the same), where `gestures.ts` drags it sideways.
     On a panel only (`.dz-cv-fit`; a free tile is unchanged): a container's
     text is sized against its box and capped at #89's sizes (`m` 17 px, `l` 22,
     `xl` 26), a panel value's `split` unit drawn in `.dz-unit-sm` (.62 em), a
@@ -917,11 +921,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `setTemperature(entityId, temperature, send?)`; with `send` false only show it.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
-    `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5;
-    the press machine (`pressBegin`, `pressHold`, `pressMove` — the hold
-    decided from where the press was before the move, so a late timer still
-    dims —, `pressEnd`: a tap, or a dim with its last value), `sendDue`,
-    `dimKey`, `dragPct`, `nearestKelvin` / `kelvinRange`,
+    `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
+    `DIM_SIDEWAYS_RATIO` 2;
+    the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
+    hold fixes the drag's axis —, `pressMove` — the hold decided from where
+    the press was before the move, so a late timer still dims —, `pressEnd`:
+    a tap, or a dim with its last value), `sendDue`, `dimKey` (Up and Right
+    brighter on either shape), `dragPct`, `dimAxis(width, height)` (`x` from
+    `DIM_SIDEWAYS_RATIO` times as wide as high, else `y`), `dimDragPct(axis,
+    startPct, d, size, rtl)` (up the height on `y`; toward the inline end over
+    the width on `x`, the other axis counting for nothing; a short one as
+    60 px), `nearestKelvin` / `kelvinRange`,
     `kelvinStops(range)` (the range's ends and every multiple of 50 between:
     the slider's stops, so a 2202–6535 K light steps 2202, 2250 … 6500, 6535)
     and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
@@ -945,7 +955,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     move / up / cancel (pointer capture, the hold timer, `navigator.vibrate`),
     a non-passive `touchmove` that stops the page scrolling once a hold has
     fired (before it a finger scrolls; the button is `touch-action: pan-y`, on a
-    panel `none`), a tap acting on its release (`pointerup`), however long it
+    panel `none`) and, held, keeps the touch and pointer moves from the page's
+    own swipe handlers (`stopPropagation`), the drag's axis taken when the
+    hold fires (`shapeOf`: `dimAxis` over the button's rectangle when it fills
+    a `.dz-cv-item` or `.dz-cv-cell` — where the fill's container query can
+    follow —, else `y`; the page's `direction` for `rtl`), a tap acting on its release (`pointerup`), however long it
     was held — Android sends no click after a long touch — and the click after
     any pointer press suppressed (a keyboard click, `detail` 0, always
     presses), so nothing acts twice; arrow keys dimming, the

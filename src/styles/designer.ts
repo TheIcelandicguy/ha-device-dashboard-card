@@ -67,7 +67,10 @@ import { css } from 'lit';
  *   heating colours, blue off (#3d8bfd / #5aa0ff), red on (#f04438 / #ff5a4d), grey offline. They
  *   are fixed colours, not theme tokens: the colour is the reading. A node's own color and
  *   background are inline and win. .dz-dim draws the brightness as a fill from the foot
- *   (--dz-fill, render.ts), .dz-held the hold's ring and a larger word.
+ *   (--dz-fill, render.ts), .dz-held the hold's ring and a larger word. A dimming button that
+ *   fills a canvas box or a list cell at least twice as wide as high (min-aspect-ratio:2/1 on
+ *   that size container, press.ts's DIM_SIDEWAYS_RATIO) fills from the inline start instead,
+ *   since gestures.ts drags it sideways there.
  * - touch-action: pan-y, so a swipe over a button still scrolls the dashboard; gestures.ts stops
  *   the scroll once a hold has fired. On a panel's canvas (.dz-cv-fit), which never scrolls, none.
  * - .dz-stepper: icon, name, the temperature now, then − setpoint +, in the heating colours (red
@@ -190,6 +193,7 @@ export const designerStyles = css`
 .dz-cv-item>.dz-btn,.dz-cv-cell>.dz-btn{font-size:clamp(10px,12cqh,16px)}
 .dz-cv-item>.dz-stepper,.dz-cv-cell>.dz-stepper{font-size:clamp(10px,30cqh,18px)}
 .dz-cv-stepper>.dz-stepper>.dz-step-btn{min-height:0;height:80%}
+@container (min-aspect-ratio:2/1){.dz-cv-item>.dz-btn.dz-dim::before,.dz-cv-cell>.dz-btn.dz-dim::before{inset-block:0;inset-inline:0 auto;width:var(--dz-fill,0%);height:auto}}
 @container (min-aspect-ratio:3/1){.dz-cv-item>.dz-btn,.dz-cv-cell>.dz-btn{flex-direction:row;align-items:center;justify-content:flex-start;gap:.6em;font-size:clamp(10px,36cqh,16px)}.dz-cv-item>.dz-btn>.dz-btn-icon,.dz-cv-cell>.dz-btn>.dz-btn-icon{margin:0}.dz-cv-item>.dz-btn>.dz-btn-name,.dz-cv-cell>.dz-btn>.dz-btn-name{flex:1 1 auto;min-width:0}}
 .dz-cv-kelvin>.dz-ctl{width:100%;height:100%}
 .dz-cv-kelvin>.dz-ctl>.dz-kelvin{width:100%;height:100%;min-width:0;font-size:min(40cqh,20px)}

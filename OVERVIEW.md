@@ -660,7 +660,9 @@ src/
                         stepper and warm–cool slider, a panel's fit canvas and
                         its list blocks; calls nothing itself.
   designer/press.ts     The numbers and timing of a press, pure: the hold
-                        (400 ms, 14 px), the send rate while dragging (200 ms),
+                        (400 ms, 14 px), which way a held drag dims (sideways
+                        on a button twice as wide as high, else up and down),
+                        the send rate while dragging (200 ms),
                         how long an asked-for state shows (4 s), which call a
                         button makes, kelvin in 50s (the range's ends kept),
                         setpoint steps, the throttle for keys and drags, and

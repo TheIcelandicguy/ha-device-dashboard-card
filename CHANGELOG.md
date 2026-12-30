@@ -5,6 +5,17 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### A wide dimming button dims left to right
+
+A dimming button (`dim: true`) on a canvas that is at least twice as wide as it
+is high — a lone light across a wall panel, or the four light tiles of a panel
+set up before panel designs — is now held and dragged left
+to right (right to left on a right-to-left page), and its brightness fill grows
+from the left to match. Up and down had too little room on such a button. A
+square or tall button still dims up and down, arrow keys work on either shape,
+and once the hold has fired a sideways drag neither scrolls the page nor reaches
+a swipe handler on it.
+
 ### A room panel for small wall displays
 
 A second card in the bundle, `custom:hdd-room-panel`: one room on one small

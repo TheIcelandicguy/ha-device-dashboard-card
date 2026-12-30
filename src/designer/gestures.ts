@@ -12,12 +12,17 @@
  * pointer behind it (`detail` 0: Enter, Space, a script) is the press itself.
  * A press that was held to dim or wandered past the slop is no tap. A dimming button (`dim: true` on a dimmable light)
  * held `HOLD_MS` then dragged up or down sets brightness through
- * `actions.dim`; the held look comes and goes through `actions.hold`.
+ * `actions.dim`; the held look comes and goes through `actions.hold`. When the
+ * hold fires, a button that fills a canvas box or a list cell and is at least
+ * `DIM_SIDEWAYS_RATIO` times as wide as high (`dimAxis` over its rectangle) is
+ * dragged sideways instead, toward the inline end brighter: the way its fill
+ * grows, which the CSS decides from the same ratio. Anywhere else, up and down.
  *
  * Touch: a button's `touch-action` is `pan-y` on a page that scrolls (the main
  * card), so a quick swipe over it still scrolls the dashboard; once the hold
  * has fired, a non-passive `touchmove` listener stops the scroll, so the drag
- * dims instead. On a panel's screen-sized canvas (`dz-cv-fit`) the CSS makes it
+ * dims instead, and neither it nor the pointer moves reach a swipe handler on
+ * the page. On a panel's screen-sized canvas (`dz-cv-fit`) the CSS makes it
  * `none`: that screen never scrolls.
  *
  * Reads no state and imports nothing from a host: what a part shows comes from
@@ -25,9 +30,18 @@
  */
 import type { DesignActions } from './render';
 import {
-  HOLD_MS, SEND_MS, dimKey, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
-  type Press, type Throttle,
+  HOLD_MS, SEND_MS, dimAxis, dimKey, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
+  type DimAxis, type Press, type Throttle,
 } from './press';
+
+/** The axis a hold firing now takes, from the button's drawn box: sideways only
+ *  where the fill can follow it, a button that fills a canvas box or a list
+ *  cell (the size containers the fill's CSS queries), else up and down. */
+function shapeOf(el: HTMLElement): { axis: DimAxis; rtl: boolean } {
+  const fills = el.parentElement?.matches('.dz-cv-item, .dz-cv-cell') === true;
+  const b = el.getBoundingClientRect();
+  return { axis: fills ? dimAxis(b.width, b.height) : 'y', rtl: getComputedStyle(el).direction === 'rtl' };
+}
 
 /** What a button's handlers need from its drawn node. */
 export interface ButtonInfo { entityId: string; dim: boolean; on: boolean; pct: number }
@@ -95,7 +109,8 @@ export function buttonDown(e: PointerEvent, info: ButtonInfo, a: DesignActions):
     l.timer = setTimeout(() => {
       l.timer = undefined;
       if (!stillPressed(el, l)) { if (live.get(el) === l) finish(el, l); return; }
-      const h = pressHold(l.press, now() + 1);
+      const s = shapeOf(el);
+      const h = pressHold(l.press, now() + 1, s.axis, s.rtl);
       l.press = h.press;
       if (h.heldNow) held(l);
     }, HOLD_MS);
@@ -111,9 +126,13 @@ export function buttonMove(e: PointerEvent): void {
   const el = e.currentTarget as HTMLElement | null;
   const l = el && live.get(el);
   if (!el || !l || l.pointerId !== e.pointerId) return;
-  const r = pressMove(l.press, { x: e.clientX, y: e.clientY, now: now(), height: el.clientHeight });
+  // Measured only while the hold may still fire here (a late timer); held, the axis is fixed.
+  const s = l.press.held || !l.press.dim ? undefined : shapeOf(el);
+  const r = pressMove(l.press, { x: e.clientX, y: e.clientY, now: now(), height: el.clientHeight, width: el.clientWidth, ...s });
   l.press = r.press;
   if (r.heldNow) held(l);
+  // Held, the drag is the button's: a swipe handler on the page does not see it.
+  if (l.press.held) e.stopPropagation();
   if (r.show === undefined) return;
   l.a.dim(l.info.entityId, r.show, r.send === true);
   // A finger that rests on a value not sent yet: send it SEND_MS after the last.
@@ -152,11 +171,15 @@ export function buttonCancel(e: PointerEvent): void {
   finish(el, l);
 }
 
-/** Not passive: once a dimming press is held, the page must not scroll under it. */
+/** Not passive: once a dimming press is held, the page must not scroll under it
+ *  either way, nor a swipe handler above the card see the drag (a sideways one
+ *  could read as a swipe between views). */
 export const buttonTouchMove = {
   handleEvent(e: TouchEvent): void {
     const l = e.currentTarget ? live.get(e.currentTarget as Element) : undefined;
-    if (l?.press.held && e.cancelable) e.preventDefault();
+    if (!l?.press.held) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
   },
   passive: false,
 };

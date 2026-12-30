@@ -1836,7 +1836,8 @@ async function runOn(b, port) {
       { type: 'button', entity: 'input_boolean.gestir', name: 'Gestir', at: at(9, 1, 4, 3) },
       { type: 'stepper', entity: 'climate.herbergi_ofn', at: at(1, 4, 12, 2) },
       { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', at: at(1, 6, 12, 1) },
-      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 7, 6, 3) },
+      // Five columns, not six: a box twice as wide as high would be dimmed sideways.
+      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 7, 5, 3) },
       { type: 'slider', of: 'color_temp', entity: 'light.stofa_rond', at: at(7, 7, 6, 1) },
       { type: 'button', entity: 'switch.eldhus_relay_switch_0', at: at(7, 8, 6, 2) },
     ] } };
@@ -2110,6 +2111,40 @@ async function runOn(b, port) {
     check('…by touch: a quick swipe over a dimming button scrolls the page and calls nothing', swipe.y > 0 && swipe.calls === 0, JSON.stringify(swipe));
     check('…by touch: held, then dragged up 50 px, it dims (light.turn_on brightness_pct only) and the page stays put',
       holdDrag.y === 0 && holdDrag.calls.length >= 1 && holdDrag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1), JSON.stringify(holdDrag));
+
+    // A wide dimming button on a free tile, on a page that scrolls both ways: a
+    // quick swipe still scrolls; held, a sideways drag dims, the page stays put
+    // and no touchmove reaches the page.
+    const WIDE_FREE = { type: 'custom:ha-device-dashboard', special_tiles: [{ design: 'breidur' }], designs: { breidur: { name: 'Stofa', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 1, 12, 2) }] } } } };
+    const pw = await mount(WIDE_FREE, '/fake-act.json');
+    await pw.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await pw.evaluate(`(() => { const s = document.createElement('div'); s.style.cssText = 'height:3000px;width:3000px'; document.body.appendChild(s); window.scrollTo(0, 0);
+      window.__wb = window.__card.shadowRoot.querySelector('.special-grid [data-p="root.children.0"]'); window.__seen = 0;
+      window.addEventListener('touchmove', () => { window.__seen++; }, { passive: true }); return 1; })()`);
+    const wtouch = async (type, pts) => pw.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(p => ({ x: p.x, y: p.y })) });
+    const wb = await J(pw, `(() => { const r = window.__wb.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
+    const wc = { x: wb.l + wb.w * 0.25, y: wb.t + wb.h / 2 };
+    await wtouch('touchStart', [wc]);
+    for (let i = 1; i <= 8; i++) { await sleep(16); await wtouch('touchMove', [{ x: wc.x, y: wc.y - i * 15 }]); }
+    await wtouch('touchEnd', []);
+    await sleep(500);
+    const wSwipe = await J(pw, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').length })`);
+    await pw.evaluate(`(window.scrollTo(0, 0), window.__calls.length = 0, 1)`);
+    await sleep(300);
+    const wc2 = await J(pw, `(() => { const r = window.__wb.getBoundingClientRect(); return { x: r.left + r.width * 0.25, y: r.top + r.height / 2 }; })()`);
+    await wtouch('touchStart', [wc2]);
+    await sleep(550);
+    await pw.evaluate(`(window.__seen = 0, 1)`);
+    for (let i = 1; i <= 10; i++) { await sleep(40); await wtouch('touchMove', [{ x: wc2.x + i * 8, y: wc2.y + (i % 2 ? 3 : -3) }]); }
+    await wtouch('touchEnd', []);
+    await sleep(400);
+    const wHeld = await J(pw, `({ x: window.scrollX, y: window.scrollY, seen: window.__seen, calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data.brightness_pct ?? null]) })`);
+    await pw.close();
+    check('…a wide dimming button on a free tile: a quick swipe over it still scrolls the page and calls nothing', wSwipe.y > 0 && wSwipe.calls === 0, JSON.stringify(wSwipe));
+    check('…held, then dragged 80 px sideways, it dims (light.turn_on brightness_pct only); the page scrolls neither way and sees no touchmove',
+      wb.w >= 2 * wb.h && wHeld.x === 0 && wHeld.y === 0 && wHeld.seen === 0 && wHeld.calls.length >= 1 && wHeld.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1),
+      JSON.stringify({ wb, wHeld }));
   }
 
   // ── The panel card (custom:hdd-room-panel): a panel design on a wall display ──
@@ -2225,10 +2260,12 @@ async function runOn(b, port) {
       const tapWord = await J(p, `window.__cell('${LIGHTS}', 1).querySelector('.dz-btn-word').textContent`);
       await clear(p);
       const lc = await J(p, `window.__center(window.__cell('${LIGHTS}', 0))`);
+      const lr = await J(p, `(() => { const r = window.__cell('${LIGHTS}', 0).getBoundingClientRect(); return [r.width, r.height]; })()`);
       await mouseP(p, 'mousePressed', lc, 1);
       await sleep(520);
-      for (let i = 1; i <= 10; i++) { await sleep(50); await mouseP(p, 'mouseMoved', { x: lc.x, y: lc.y - i * 4 }, 1); }
-      await mouseP(p, 'mouseReleased', { x: lc.x, y: lc.y - 40 }, 0);
+      // Four lights' cells are wide and short (about 222 × 47): dragged sideways.
+      for (let i = 1; i <= 10; i++) { await sleep(50); await mouseP(p, 'mouseMoved', { x: lc.x + i * 4, y: lc.y }, 1); }
+      await mouseP(p, 'mouseReleased', { x: lc.x + 40, y: lc.y }, 0);
       await sleep(300);
       const dim = await svc(p);
       await clear(p);
@@ -2250,7 +2287,7 @@ async function runOn(b, port) {
       await sleep(300);
       const step = await svc(p);
       check('Panel card, gestures: a tap on an unlit light is homeassistant.turn_on, shown at once', JSON.stringify(tap) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'light.stofa_lampi' }]]) && tapWord === 'On', JSON.stringify([tap, tapWord]));
-      check('…held and dragged up, a light dims (light.turn_on brightness_pct, no toggle)', dim.length >= 1 && dim.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.stofa_loft' && Number.isInteger(c[2].brightness_pct)), JSON.stringify(dim));
+      check('…held and dragged right (its cell is over twice as wide as high), a light dims (light.turn_on brightness_pct, no toggle)', lr[0] >= 2 * lr[1] && dim.length >= 1 && dim.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.stofa_loft' && Number.isInteger(c[2].brightness_pct)), JSON.stringify({ dim, lr }));
       check('…a scene button is scene.turn_on; the warm–cool strip sends light.turn_on color_temp_kelvin; a heating switch is homeassistant.turn_off',
         JSON.stringify(scene) === JSON.stringify([['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }]])
         && strip.length === 1 && strip[0][0] === 'light' && strip[0][2].entity_id === 'light.stofa_loft' && strip[0][2].color_temp_kelvin === 3050
@@ -2551,6 +2588,131 @@ async function runOn(b, port) {
       check('…heating buttons: red while heating, blue when off; a button in a cell three times as wide as high lies along it, the others stand; no touch scrolling on a panel',
         JSON.stringify(tall.heat) === JSON.stringify([{ on: true, border: 'rgb(240, 68, 56)' }, { on: false, border: 'rgb(61, 139, 253)' }])
         && tall.btns.some(x => x.wide) && tall.btns.some(x => !x.wide) && tall.btns.every(x => (x.dir === 'row') === x.wide) && tall.touch === 'none', JSON.stringify({ heat: tall.heat, btns: tall.btns, touch: tall.touch }));
+    }
+
+    // Hold to dim follows the button's shape: a lone light across the panel (wide
+    // and short) is dragged sideways and fills from the left; a squarish one is
+    // dragged up and fills from the foot, as before.
+    {
+      const DIMS = { type: 'custom:hdd-room-panel', design: { name: 'Stofa', panel: true, screen: { width: 464, height: 348 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'light.stofa_loft', dim: true, at: at(1, 1, 12, 1) },
+        { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 2, 4, 3) },
+        { type: 'text', text: 'Stofa', at: at(1, 6, 4, 1) },
+      ] } } };
+      const WIDE = 'root.children.0', SQUARE = 'root.children.1';
+      const p = await panelPage(DIMS, { h: 348 });
+      // Loft at 25 %, lampi at 50 %.
+      const start = () => p.evaluate(`window.__push({ 'light.stofa_loft': { state: 'on', attributes: { brightness: 64 } }, 'light.stofa_lampi': { state: 'on', attributes: { brightness: 128 } } }).then(() => 1)`);
+      await start();
+      const geom = (path) => J(p, `(() => { const b = window.__part(${JSON.stringify(path)}); const r = b.getBoundingClientRect(); const f = getComputedStyle(b, '::before');
+        return { l: r.left, t: r.top, w: r.width, h: r.height, cw: b.clientWidth, ch: b.clientHeight, fw: parseFloat(f.width), fh: parseFloat(f.height), fl: parseFloat(f.left), ft: parseFloat(f.top),
+          fill: b.style.getPropertyValue('--dz-fill'), held: b.classList.contains('dz-held') }; })()`);
+      const pcts = (calls, id) => calls.filter(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === id).map(c => c[2].brightness_pct);
+      const onlyDims = (calls, id) => calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === id && Number.isInteger(c[2].brightness_pct));
+      const near = (a, b, d) => Math.abs(a - b) <= d;
+      const wide0 = await geom(WIDE), sq0 = await geom(SQUARE);
+      // A held mouse drag along the wide button, 25 % to 75 % of its width.
+      await clear(p);
+      const y = wide0.t + wide0.h / 2, x25 = wide0.l + wide0.w * 0.25, x75 = wide0.l + wide0.w * 0.75;
+      await mouseP(p, 'mousePressed', { x: x25, y }, 1);
+      await sleep(520);
+      for (let i = 1; i <= 20; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: x25 + (x75 - x25) * i / 20, y }, 1); }
+      await sleep(60);
+      const midWide = await geom(WIDE);
+      await mouseP(p, 'mouseReleased', { x: x75, y }, 0);
+      await sleep(300);
+      const sideCalls = await svc(p);
+      const sidePcts = pcts(sideCalls, 'light.stofa_loft');
+      check('Panel card, hold to dim on a wide button (a lone light across the panel): held and dragged from 25 % to 75 % of its width, it sends light.turn_on brightness_pct from about 25 to about 75',
+        wide0.w >= 2 * wide0.h && sidePcts.length >= 2 && onlyDims(sideCalls, 'light.stofa_loft') && sidePcts[0] <= 31 && near(sidePcts.at(-1), 75, 2) && sidePcts.every((v, i, a) => i === 0 || v >= a[i - 1]),
+        JSON.stringify({ wide0, sideCalls }));
+      check('…its fill is drawn from the left, full height, as wide as the brightness (about 75 % of the button)',
+        midWide.held && near(midWide.fw / midWide.cw, 0.75, 0.03) && near(midWide.fh, midWide.ch, 1) && near(midWide.fl, 0, 1) && near(midWide.ft, 0, 1)
+        && near(wide0.fw / wide0.cw, 0.25, 0.02), JSON.stringify({ wide0, midWide }));
+      // Up and down on the same wide button, the same distance: next to nothing.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const cx = wide0.l + wide0.w / 2;
+      await mouseP(p, 'mousePressed', { x: cx, y }, 1);
+      await sleep(520);
+      const dy = wide0.w / 2;
+      for (let i = 1; i <= 20; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: cx, y: y + dy * i / 20 }, 1); }
+      await mouseP(p, 'mouseReleased', { x: cx, y: y + dy }, 0);
+      await sleep(300);
+      const vertCalls = await svc(p);
+      check('…a held drag of the same distance down it changes little (no call, or within 3 % of 25)',
+        pcts(vertCalls, 'light.stofa_loft').every(v => near(v, 25, 3)) && onlyDims(vertCalls, 'light.stofa_loft'), JSON.stringify(vertCalls));
+      // The squarish button still dims up and down, its fill rising from the foot.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const sc = { x: sq0.l + sq0.w / 2, y: sq0.t + sq0.h / 2 };
+      await mouseP(p, 'mousePressed', sc, 1);
+      await sleep(520);
+      for (let i = 1; i <= 10; i++) { await sleep(40); await mouseP(p, 'mouseMoved', { x: sc.x, y: sc.y - i * 4 }, 1); }
+      await sleep(60);
+      const midSq = await geom(SQUARE);
+      await mouseP(p, 'mouseReleased', { x: sc.x, y: sc.y - 40 }, 0);
+      await sleep(300);
+      const upCalls = await svc(p);
+      const want = Math.round(50 + 40 / Math.max(60, sq0.ch) * 100);
+      await sleep(4300);
+      await start();
+      await clear(p);
+      await mouseP(p, 'mousePressed', sc, 1);
+      await sleep(520);
+      for (let i = 1; i <= 10; i++) { await sleep(40); await mouseP(p, 'mouseMoved', { x: sc.x + i * 4, y: sc.y }, 1); }
+      await mouseP(p, 'mouseReleased', { x: sc.x + 40, y: sc.y }, 0);
+      await sleep(300);
+      const sideSq = await svc(p);
+      check('…a squarish dimming button is still dragged up (40 px up: brightness_pct from 50 to its height\'s share), and a sideways drag on it calls nothing',
+        sq0.w < 2 * sq0.h && pcts(upCalls, 'light.stofa_lampi').length >= 1 && onlyDims(upCalls, 'light.stofa_lampi') && pcts(upCalls, 'light.stofa_lampi').at(-1) === want && sideSq.length === 0,
+        JSON.stringify({ sq0, upCalls, want, sideSq }));
+      check('…and its fill still rises from the foot: full width, as high as the brightness',
+        near(sq0.fw, sq0.cw, 1) && near(sq0.fh / sq0.ch, 0.5, 0.02) && near(midSq.fw, midSq.cw, 1) && near(midSq.fh / midSq.ch, want / 100, 0.03) && near(midSq.ft + midSq.fh, midSq.ch, 1),
+        JSON.stringify({ sq0, midSq, want }));
+      // Arrow keys on either shape: Right and Up brighter, Left and Down dimmer.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const keyed = [];
+      for (const path of [WIDE, SQUARE]) {
+        await p.evaluate(`(window.__part(${JSON.stringify(path)}).focus(), 1)`);
+        for (const k of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown']) { await keyP(p, k); await sleep(120); }
+      }
+      await sleep(300);
+      keyed.push(...pcts(await svc(p), 'light.stofa_loft'), '|', ...pcts(await svc(p), 'light.stofa_lampi'));
+      check('…arrow keys on either: Right and Up brighter, Left and Down dimmer, 10 a press',
+        JSON.stringify(keyed) === JSON.stringify([35, 45, 35, 25, '|', 60, 70, 60, 50]), JSON.stringify(keyed));
+      // The wide button by touch, and the shot halfway.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      await p.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      const touchP = (type, pts) => p.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(q => ({ x: q.x, y: q.y })) });
+      await touchP('touchStart', [{ x: x25, y }]);
+      await sleep(550);
+      for (let i = 1; i <= 20; i++) { await sleep(30); await touchP('touchMove', [{ x: x25 + (x75 - x25) * i / 20, y }]); }
+      await touchP('touchEnd', []);
+      await sleep(300);
+      const touchCalls = await svc(p);
+      check('…the wide button by touch: held and dragged from 25 % to 75 % of its width, it dims to about 75',
+        pcts(touchCalls, 'light.stofa_loft').length >= 1 && onlyDims(touchCalls, 'light.stofa_loft') && near(pcts(touchCalls, 'light.stofa_loft').at(-1), 75, 2), JSON.stringify(touchCalls));
+      const dimShot = opt('--dim-shot');
+      if (dimShot) {
+        await sleep(4300);
+        await start();
+        const x50 = wide0.l + wide0.w * 0.5;
+        await touchP('touchStart', [{ x: x25, y }]);
+        await sleep(550);
+        for (let i = 1; i <= 10; i++) { await sleep(30); await touchP('touchMove', [{ x: x25 + (x50 - x25) * i / 10, y }]); }
+        await sleep(300);
+        const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(dimShot, Buffer.from(data, 'base64'));
+        await touchP('touchEnd', []);
+      }
+      await p.close();
     }
   }
 

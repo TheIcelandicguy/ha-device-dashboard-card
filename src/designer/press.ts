@@ -27,6 +27,10 @@ export const KELVIN_STEP = 50;
 export const DIM_KEY_STEP = 10;
 /** A thermostat's step when it reports none. */
 export const SETPOINT_STEP = 0.5;
+/** A dimming button at least this many times as wide as it is high dims by a
+ *  drag sideways; any other, up and down. The fill's CSS uses the same ratio
+ *  (`min-aspect-ratio:2/1` in `src/styles/designer.ts`). */
+export const DIM_SIDEWAYS_RATIO = 2;
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Readonly<Record<string, StateLike | undefined>>;
@@ -88,6 +92,21 @@ export function brightnessPct(st: StateLike | undefined): number {
 export function dragPct(startPct: number, dyUp: number, height: number): number {
   const pct = startPct + (dyUp / Math.max(60, height)) * 100;
   return Math.max(1, Math.min(100, Math.round(pct)));
+}
+
+/** Which way a dimming button is dragged: `x` (sideways) when its drawn box is
+ *  at least `DIM_SIDEWAYS_RATIO` times as wide as it is high, else `y`. */
+export type DimAxis = 'x' | 'y';
+export function dimAxis(width: number, height: number): DimAxis {
+  return height > 0 && width >= DIM_SIDEWAYS_RATIO * height ? 'x' : 'y';
+}
+
+/** A drag's brightness along its axis, from where it started (`d` is the
+ *  pointer's move): on `y` up the height; on `x` toward the inline end over
+ *  the width — right, or left on a right-to-left page (`rtl`). The other axis
+ *  counts for nothing. */
+export function dimDragPct(axis: DimAxis, startPct: number, d: { dx: number; dy: number }, size: { width: number; height: number }, rtl = false): number {
+  return axis === 'x' ? dragPct(startPct, rtl ? -d.dx : d.dx, size.width) : dragPct(startPct, -d.dy, size.height);
 }
 
 /** Whether the light can be set along the white scale at all. */
@@ -302,6 +321,9 @@ export interface Press {
   x: number; y: number; t0: number;
   dim: boolean; startPct: number;
   held: boolean; moved: boolean;
+  /** The drag's axis and the page's direction, fixed when the hold fires
+   *  (`y` and false until then). */
+  axis: DimAxis; rtl: boolean;
   /** The brightness the drag is at, once it has moved it. */
   pct?: number;
   /** The last brightness sent (-1: none yet) and when. */
@@ -309,33 +331,37 @@ export interface Press {
 }
 
 export function pressBegin(p: { x: number; y: number; now: number; dim: boolean; on: boolean; pct: number }): Press {
-  return { x: p.x, y: p.y, t0: p.now, dim: p.dim, startPct: p.on ? Math.max(1, p.pct) : 1, held: false, moved: false, sent: -1, sentAt: 0 };
+  return { x: p.x, y: p.y, t0: p.now, dim: p.dim, startPct: p.on ? Math.max(1, p.pct) : 1, held: false, moved: false, axis: 'y', rtl: false, sent: -1, sentAt: 0 };
 }
 
 /** The hold, when its time has come: a dimming press that has not wandered is
- *  held from `HOLD_MS` on. `heldNow` when this call made it so. */
-export function pressHold(press: Press, now: number): { press: Press; heldNow?: true } {
+ *  held from `HOLD_MS` on, its drag along `axis` (`dimAxis` of the button's
+ *  drawn box, which the host measures then) in a page that is `rtl` or not.
+ *  `heldNow` when this call made it so. */
+export function pressHold(press: Press, now: number, axis: DimAxis = 'y', rtl = false): { press: Press; heldNow?: true } {
   if (press.held || !press.dim || press.moved || now - press.t0 < HOLD_MS) return { press };
-  return { press: { ...press, held: true }, heldNow: true };
+  return { press: { ...press, held: true, axis, rtl }, heldNow: true };
 }
 
 /**
  * One pointer move. The hold is decided from the time before this move counts,
  * so a hold whose timer is late (a busy page) still dims rather than reading as
- * a wander. Before the hold, a move past `SLOP_PX` makes it no tap. After it,
- * the drag's brightness over the button's `height` is `show`n, and `send` is
- * true when it differs from the last sent and `SEND_MS` has passed. The hold
- * alone changes nothing: until the drag leaves `startPct` nothing is shown.
+ * a wander; `axis` and `rtl` are what that hold takes (ignored once held).
+ * Before the hold, a move past `SLOP_PX` makes it no tap. After it, the drag's
+ * brightness along the press's axis (`dimDragPct`: up the button's `height`,
+ * or sideways over its `width`) is `show`n, and `send` is true when it differs
+ * from the last sent and `SEND_MS` has passed. The hold alone changes nothing:
+ * until the drag leaves `startPct` nothing is shown.
  */
-export function pressMove(press: Press, m: { x: number; y: number; now: number; height: number }):
+export function pressMove(press: Press, m: { x: number; y: number; now: number; height: number; width?: number; axis?: DimAxis; rtl?: boolean }):
   { press: Press; heldNow?: true; show?: number; send?: boolean } {
-  const h = pressHold(press, m.now);
+  const h = pressHold(press, m.now, m.axis, m.rtl);
   let p = h.press;
   if (!p.held) {
     if (!p.moved && Math.hypot(m.x - p.x, m.y - p.y) > SLOP_PX) p = { ...p, moved: true };
     return { press: p, ...(h.heldNow ? { heldNow: true as const } : {}) };
   }
-  const pct = dragPct(p.startPct, p.y - m.y, m.height);
+  const pct = dimDragPct(p.axis, p.startPct, { dx: m.x - p.x, dy: m.y - p.y }, { width: m.width ?? 0, height: m.height }, p.rtl);
   if (p.sent < 0 && pct === p.startPct && p.pct === undefined) return { press: p, ...(h.heldNow ? { heldNow: true as const } : {}) };
   const send = pct !== p.sent && m.now - p.sentAt >= SEND_MS;
   p = { ...p, pct, ...(send ? { sent: pct, sentAt: m.now } : {}) };
@@ -377,7 +403,8 @@ export function sendDue(value: number, sent: number | undefined, sentAt: number,
   return value !== sent && (final || sent === undefined || now - sentAt >= SEND_MS);
 }
 
-/** Arrow keys on a dimming button: the brightness one `DIM_KEY_STEP` up or down
+/** Arrow keys on a dimming button, whichever way it is dragged (Up and Right
+ *  brighter, Down and Left dimmer): the brightness one `DIM_KEY_STEP` up or down
  *  from what it shows (an unlit light from 0), 1–100; undefined for any other key. */
 export function dimKey(key: string, on: boolean, pct: number): number | undefined {
   const d = key === 'ArrowUp' || key === 'ArrowRight' ? 1 : key === 'ArrowDown' || key === 'ArrowLeft' ? -1 : 0;

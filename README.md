@@ -1522,8 +1522,11 @@ designs:
   name, an icon and On / Off, or a dimmable light's brightness, amber while on;
   `look: heat` draws it blue, red while heating. `name` and `icon` override the
   entity's. With `dim: true` on a dimmable light, press and hold (0.4 s), then
-  drag up or down to dim; a quick swipe still scrolls the page. Arrow keys dim
-  it too, Enter and Space press it. An unavailable one reads Offline and cannot
+  drag up or down to dim; a quick swipe still scrolls the page. On a canvas, a
+  button at least twice as wide as it is high (a lone light across a panel) is
+  dragged left to right instead, and its fill grows from the left (from the
+  right on a right-to-left page). Arrow keys dim it too, on either shape (Right
+  and Up brighter), Enter and Space press it. An unavailable one reads Offline and cannot
   be pressed. A button that would turn off something on a device with
   `confirm_off` asks first, as the device's tile does.
 - **`slider` with `of: color_temp`** — a light's warm–cool scale, in steps of
@@ -1784,7 +1787,7 @@ fill:
 - **The parts** are a free tile's: `text`, `value` (`digits` for the decimals,
   `sum: <list blank>` for the watts of every power sensor in it, kW counted as
   1000 W), `badge`, `button` (a tap toggles; `dim: true` dims by press, hold
-  and drag; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
+  and drag, sideways on a button at least twice as wide as high; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
   light), `stepper` (a thermostat's − and +), and rows and columns, each
   placed with `at`. The design's `tile` may set `background` and `padding`.
 - `height` (pixels, `350` or `"350px"`) sets the box's height instead of filling the window;
@@ -1853,6 +1856,10 @@ What looks different from the card before panel designs:
   row where the strip would be (the layout is made before the light's modes are
   known); remove the key on such a light.
 - A scene with an icon of its own shows that icon when its row names none.
+- A light tile at least twice as wide as it is high (one light across the
+  screen, or four lights in two columns) dims by holding and dragging left to
+  right, and its brightness fill grows from the left; a squarer one still dims
+  up and down.
 
 A design that is not a panel, or a config with neither a design nor lights and
 heating, shows a line saying so instead.

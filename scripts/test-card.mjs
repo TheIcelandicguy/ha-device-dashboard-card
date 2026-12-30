@@ -9115,6 +9115,26 @@ try {
         pr.sendDue(3050, 3000, 900, 1100, false), pr.sendDue(3050, 3000, 900, 950, true),
         pr.dimKey('ArrowUp', true, 50), pr.dimKey('ArrowLeft', true, 5), pr.dimKey('ArrowRight', false, 70), pr.dimKey('Enter', true, 50), pr.dimKey('ArrowDown', true, 100)],
         [true, false, false, true, true, 60, 1, 10, undefined, 90]);
+      eq('dimAxis: sideways from twice as wide as high (DIM_SIDEWAYS_RATIO 2), else up and down; nothing drawn is up and down', [
+        pr.DIM_SIDEWAYS_RATIO, pr.dimAxis(440, 60), pr.dimAxis(120, 60), pr.dimAxis(119, 60), pr.dimAxis(60, 60), pr.dimAxis(60, 120), pr.dimAxis(0, 0), pr.dimAxis(100, 0)],
+        [2, 'x', 'x', 'y', 'y', 'y', 'y', 'y']);
+      eq('dimDragPct: up the height on y; toward the inline end over the width on x (right, or left right to left); a short one counts as 60 px', [
+        pr.dimDragPct('y', 50, { dx: 300, dy: -50 }, { width: 400, height: 100 }), pr.dimDragPct('x', 25, { dx: 200, dy: -50 }, { width: 400, height: 60 }),
+        pr.dimDragPct('x', 25, { dx: 200, dy: 0 }, { width: 400, height: 60 }, true), pr.dimDragPct('x', 25, { dx: -200, dy: 0 }, { width: 400, height: 60 }, true),
+        pr.dimDragPct('x', 50, { dx: 0, dy: -300 }, { width: 400, height: 60 }), pr.dimDragPct('x', 1, { dx: 30, dy: 0 }, { width: 20, height: 10 })],
+        [100, 75, 1, 75, 50, 51]);
+      // The axis is fixed when the hold fires, from the shape the host passes; a drag then reads only that axis.
+      const bx = pr.pressBegin({ x: 100, y: 30, now: 0, dim: true, on: true, pct: 25 });
+      const hx = pr.pressHold(bx, 400, 'x').press;
+      const lx = pr.pressMove(bx, { x: 300, y: 30, now: 500, height: 60, width: 400, axis: 'x' });
+      const rtl = pr.pressMove(pr.pressHold(bx, 400, 'x', true).press, { x: 0, y: 30, now: 500, height: 60, width: 400 });
+      eq('…a press held sideways: begun up and down, the hold sets the axis; 200 px right on 400 is +50; vertical moves do nothing; right to left, left is brighter', [
+        bx.axis, pr.pressHold(bx, 400).press.axis, hx.axis, hx.rtl,
+        pr.pressMove(hx, { x: 300, y: 30, now: 500, height: 60, width: 400 }).show,
+        pr.pressMove(hx, { x: 100, y: -200, now: 500, height: 60, width: 400 }).show,
+        lx.heldNow, lx.press.axis, lx.show, rtl.show,
+        pr.pressMove(hx, { x: 300, y: 30, now: 500, height: 60, width: 400, axis: 'y' }).show],
+        ['y', 'y', 'x', false, 75, undefined, true, 'x', 75, 50, 75]);
     }
     eq('kelvin to the nearest 50 inside the light\'s range; a setpoint on the thermostat\'s step (0.5 without one) inside its range', [
       pr.nearestKelvin(3024, [2200, 6500]), pr.nearestKelvin(1000, [2200, 6500]), pr.kelvinRange(S0['light.stofa_loft']),
