@@ -60,6 +60,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 ## Commands
 
 - `npm run build` — production bundle (also auto-deploys to `Z:\www\community\ha-device-dashboard\` on Windows when `Z:\configuration.yaml` exists; anywhere else the deploy is skipped and nothing is created).
+- `npm run build:local` — the same bundles with no copy to `Z:` and no resource bump, for work that is not ready for the live dashboard.
 - `npm run watch` — rebuild + auto-deploy on change.
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — ESLint over `src`.

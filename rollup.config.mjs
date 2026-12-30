@@ -14,8 +14,10 @@ const HA_DIR = 'Z:/www/community/ha-device-dashboard';
 // (the shared deploy tool's own precondition). Anywhere else `Z:/…` is a
 // relative path, and the mkdir this used to do created a literal `Z:` folder
 // in the checkout on Linux, macOS and CI.
+// `HDD_NO_DEPLOY=1` builds without copying or bumping, for work that is not
+// ready for the live dashboard (`npm run build:local`).
 const canDeploy = () =>
-  process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
+  !process.env.HDD_NO_DEPLOY && process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
 
 /** Set when any copy to Z: failed in this run. The bump then does not run: a
  *  new `?v=` in front of an old file would tell the browser it has a build it

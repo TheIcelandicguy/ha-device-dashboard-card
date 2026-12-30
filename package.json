@@ -16,6 +16,7 @@
   "scripts": {
     "build": "rollup -c rollup.config.mjs",
     "build:room": "rollup -c rollup.config.mjs --environment ROOM_ONLY:1",
+    "build:local": "rollup -c rollup.config.mjs --environment HDD_NO_DEPLOY:1",
     "watch": "rollup -c rollup.config.mjs --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
