@@ -46,7 +46,7 @@ To hand control back to the global default, use that scope's reset — `↺ Defa
 
 Most chip and graph settings are keyed by Home Assistant's **device class** — `temperature`, `power`, `battery`. That works for hardware that reports one. Plenty does not: CPU load, memory use, free disk and most figures from a PC, NAS, router, Proxmox or VM host arrive with no device class at all, so no class key can name them.
 
-Wherever the card asks *which sensors*, you can give a specific **entity id** instead of a class, in the same list. `sensors: [temperature, sensor.davidpc_cpuload]` means "the temperature chip, and that exact reading". The card tells the two apart by the dot — every entity id has one, no device class does.
+Wherever the card asks *which sensors*, you can give a specific **entity id** instead of a class, in the same list. `sensors: [temperature, sensor.bordtolva_cpu_load]` means "the temperature chip, and that exact reading". The card tells the two apart by the dot — every entity id has one, no device class does.
 
 A named entity only ever appears on the device that owns it. That is what lets one list configure a whole fleet at once: name your PC's CPU sensor and your router's CPU sensor in the same card-wide list, and each tile picks up only its own.
 

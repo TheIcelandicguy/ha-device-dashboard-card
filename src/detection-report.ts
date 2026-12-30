@@ -50,7 +50,7 @@ import type { DiscoveryStats } from './helpers';
  * survives: it identifies a build, not a device.
  *
  * The edges are "not a letter or digit" rather than `\b`. An underscore is a
- * word character, so `\b` never fires inside `shellydw2_483fda81eb54_ping` —
+ * word character, so `\b` never fires inside `shellydw2_aabbccddeeff_ping` —
  * and an entity id is exactly where a MAC sits between underscores. With `\b`
  * those came through whole.
  */

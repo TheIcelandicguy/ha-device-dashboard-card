@@ -62,7 +62,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: single_push
   actions:
@@ -75,7 +75,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: double_push
   actions:
@@ -88,7 +88,7 @@ In the Shelly web UI:
     - trigger: event
       event_type: shelly.click
       event_data:
-        device: shellyplus1-441793ce3f08
+        device: shellyplus1-aabbccddeeff
         channel: 1
         click_type: long_push
   actions:
@@ -473,7 +473,7 @@ The result is much more accurate room temperature regulation. Several community 
 
 ### Pattern 8C: Better Thermostat Integration (Multi-TRV per Room)
 
-If you have multiple radiators in one room, use the **Better Thermostat** custom integration (HACS) to group them into one virtual climate entity. Set the target on the virtual thermostat, and Better Thermostat distributes the command to all the underlying BLU TRV entities.
+If you have multiple radiators in one room, use the **Better Thermostat** custom integration (from the Marketplace) to group them into one virtual climate entity. Set the target on the virtual thermostat, and Better Thermostat distributes the command to all the underlying BLU TRV entities.
 
 **Known issue:** when you set a target temperature on the Better Thermostat group, it sometimes shows different temperatures on the individual TRV entities due to timing of state synchronization. This is a known UI quirk; the actual control is correct.
 
@@ -705,7 +705,7 @@ If you have a Gecko spa with the in.touch module (matching your existing setup),
 
 ### Integration Stack
 
-- **Custom integration** for the Gecko in.touch (HACS package `gecko_home_assistant`)
+- **Custom integration** for the Gecko in.touch (Marketplace package `gecko_home_assistant`)
 - **Shelly Plus 1PM** measuring the spa's power draw separately (so you can see actual heating cycles)
 - HA automations to coordinate them
 

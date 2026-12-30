@@ -3,7 +3,7 @@
 ![HA Device Dashboard — the fleet header, needs-attention summary, and device tiles grouped by room](docs/images/screenshots/01-hero.png)
 
 
-[![HACS](https://img.shields.io/badge/HACS-Custom-orange)](https://github.com/hacs/integration)
+[![Marketplace](https://img.shields.io/badge/Marketplace-Custom-orange)](https://github.com/hacs/integration)
 [![Release](https://img.shields.io/github/v/release/TheIcelandicguy/ha-device-dashboard-card)](https://github.com/TheIcelandicguy/ha-device-dashboard-card/releases)
 [![Downloads](https://img.shields.io/github/downloads/TheIcelandicguy/ha-device-dashboard-card/total?color=brightgreen)](https://github.com/TheIcelandicguy/ha-device-dashboard-card/releases)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -108,9 +108,11 @@ version, please say which version in the issue.
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card` — category **Dashboard**
 3. Install **HA Device Dashboard**, then hard-refresh the browser
 
-The Marketplace registers the resource for you. If you need it by hand, it is:
+The Marketplace adds the resource itself. If you ever need to add it by hand,
+it is:
 
-- URL `/local/community/ha-device-dashboard/ha-device-dashboard.js`
+- URL `/hacsfiles/ha-device-dashboard-card/ha-device-dashboard.js` (the folder is
+  named after the repository)
 - Type **JavaScript Module**
 
 JavaScript Module is the type to use. A resource added as a plain JavaScript
@@ -119,10 +121,13 @@ file (`type: js`) loads the card too, the tile designer included.
 ### Manual
 
 1. Download `dist/ha-device-dashboard.js` and `dist/ha-device-dashboard-designer.js`
-2. Copy both to `/config/www/community/ha-device-dashboard/`. The second is the
-   tile designer, which the editor loads from the card's folder when you press
-   **Design tiles**; only the first is a resource
-3. **Settings → Dashboards → Resources → Add**, using the URL and type above
+2. Copy **both** into one folder under `/config/www/`, e.g.
+   `/config/www/ha-device-dashboard/`. The second is the tile designer, which the
+   editor loads from the card's own folder when you press **Design tiles**, so
+   the two must sit side by side; only the first is a resource
+3. **Settings → Dashboards → Resources → Add**: URL `/local/` followed by the
+   folder you copied to, e.g. `/local/ha-device-dashboard/ha-device-dashboard.js`,
+   type **JavaScript Module**
 4. Hard-refresh
 
 The bundle prints a build tag to the browser console on load — use it to confirm
@@ -323,8 +328,8 @@ device class:
 graph_sensors:
   - power                          # keep the defaults you still want —
   - temperature                    #   setting this key replaces them
-  - sensor.davidpc_cpuload         # plots only on the device that owns it
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load      # plots only on the device that owns it
+  - sensor.bordtolva_memory_use
 ```
 
 Note the comment: `graph_sensors` is card-wide and setting it replaces the
@@ -369,8 +374,8 @@ device_styles:
   a1b2c3d4e5f6:                     # the device id
     tile_style: sensor-card
     sensors:
-      - sensor.davidpc_cpuload      # named entities lead, in this order
-      - sensor.davidpc_memoryusage
+      - sensor.bordtolva_cpu_load   # named entities lead, in this order
+      - sensor.bordtolva_memory_use
       - temperature                 # class keys still work alongside them
 ```
 
@@ -696,6 +701,7 @@ area_styles:
 | `tile_layout` | block[] | Block order/visibility for adaptive tiles in this room |
 | `tile_size` | `sm` \| `md` \| `lg` | Tile size for this room |
 | `bgColor` | string | Room block background |
+| `bgOpacity` | number | Room block background opacity, 0–100 (default 100) — of `bgColor`, or of the room theme's card background when that is unset, so the room can sit translucently over the card's backdrop |
 | `bg_image` | string | Room backdrop photo (URL, `/local/…` or data URL) |
 | `bg_image_size` | `cover` \| `contain` \| `stretch` | How it fits |
 | `bg_image_mode` | `sharp` \| `ambient` | `ambient` blurs and darkens it so tiles stay readable |
@@ -738,6 +744,7 @@ sit in a **Room chrome — this room only** block beneath them.
 | `energy_period`, `energy_entity` | Energy window / stand-in meter for this device |
 | `extra_sensors` | Sensor entities from other devices shown on this tile as its own — see below |
 | `input_actions` | What tapping an input channel runs — see below |
+| `confirm_off` | `true` asks before switching this device off (never before switching it on) — for a freezer, a server, the router. Device-only. Covers every tile style, the relay rows and the detail sheet, not a native control drawn by `delegate_controls` |
 
 #### `extra_sensors` — borrow a reading from another device
 
@@ -810,7 +817,7 @@ tap replays a single push; `hold_action: { action: press }` replays a long push
 and `double_tap_action: { action: press }` a double push.
 
 ```yaml
-      event.shellyplusi4_083af2009ec0_input_3:
+      event.shellyplusi4_aabbccddeeff_input_3:
         action: press
         hold_action: { action: press }
 ```
@@ -832,7 +839,7 @@ entity's options — for whatever a third gesture used to do at the wall, since 
 tile row only has tap and hold:
 
 ```yaml
-      event.shellyplusi4_083af2009ec0_input_3:
+      event.shellyplusi4_aabbccddeeff_input_3:
         action: toggle
         entity: [light.wled_segment_1, light.wled]
         label: TV Room
@@ -1350,7 +1357,12 @@ designs:
       padding: 16             # inner padding, 0–32 (px)
       min_height: 120         # minimum height, 0–400 (px)
       span: 2                 # grid cells wide, 1–4
-    root: …
+    root:                     # what the tile shows: see the nodes above
+      type: row
+      style: { gap: 12, align: center }
+      children:
+        - { type: text, source: name, style: { grow: 1 } }
+        - { type: toggle, role: state }
 ```
 
 `background` and `accent` take the same colours as Style above. A 6-digit hex

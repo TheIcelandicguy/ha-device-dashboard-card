@@ -20,7 +20,7 @@
  *
  *   - MAC addresses in entity ids and names → a stable fake per real MAC, so
  *     two entities of one device still share a suffix and channel pairing still
- *     resolves. `shellyplus1pm_b0b21c1aefe4` → `shellyplus1pm_aabbcc000007`.
+ *     resolves. `shellyplus1pm_a1b2c3d4e5f6` → `shellyplus1pm_aabbcc000007`.
  *   - IP addresses → `10.0.0.N`, same stability.
  *   - `configuration_url`, `identifiers`, `connections`, `serial_number` →
  *     dropped entirely. Detection never reads them; they are pure serial-number

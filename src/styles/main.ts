@@ -6,7 +6,7 @@ import { css } from 'lit';
  *
  * Nothing is restyled by hand and no card-mod is involved: the palette is mapped
  * onto the Home Assistant theme variables every Lovelace card already reads, and
- * custom properties inherit through shadow roots, so it reaches HACS cards too.
+ * custom properties inherit through shadow roots, so it reaches custom cards too.
  * A card that hard-codes its own colours still wins, as it should.
  *
  * Its own stylesheet rather than a block inside `mainCss` because the EDITOR's

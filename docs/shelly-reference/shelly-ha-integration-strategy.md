@@ -581,7 +581,7 @@ views:
 
 ### Decluttering Card for Room Repetition
 
-Install `custom:decluttering-card` via HACS to avoid repeating the same card definition for every room:
+Install `custom:decluttering-card` from the Marketplace to avoid repeating the same card definition for every room:
 
 ```yaml
 # lovelace/decluttering_templates.yaml

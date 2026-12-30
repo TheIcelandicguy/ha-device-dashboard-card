@@ -4829,7 +4829,7 @@ export class HADeviceDashboard extends LitElement {
       </div>`;
   }
 
-  /** Embed the user's own Lovelace cards (built-in or HACS) across the dashboard. */
+  /** Embed the user's own Lovelace cards (built-in or custom) across the dashboard. */
   private _renderExtraCards(cards?: LovelaceCardConfig[]): TemplateResult {
     if (!cards?.length) return html``;
     const preview = this.preview || this.hasAttribute('data-edit-preview');

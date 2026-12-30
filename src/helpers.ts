@@ -1932,7 +1932,7 @@ export function shellyInputChannel(entityId: string, gen: DeviceGen, uniqueId?: 
   return gen === 1 ? n : n + 1;
 }
 
-/** The device's Shelly hostname (`shellyplusi4-083af2009ec0`), which the
+/** The device's Shelly hostname (`shellyplusi4-aabbccddeeff`), which the
  *  integration puts in a click event's `device` field, read off any un-renamed
  *  entity id on the device. Best effort — device triggers match on device_id;
  *  this only serves hand-written event triggers keyed on the hostname. */
