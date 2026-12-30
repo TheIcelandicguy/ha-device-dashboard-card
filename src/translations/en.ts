@@ -66,6 +66,7 @@ export const EN: Translations = {
   'state.offline': 'Offline',
   'room.no_design': 'This panel has nothing to draw. Give it a design (a panel design and its fill), or the lights and heating to show.',
   'room.not_panel': 'This design is not a panel. A panel design has panel: true and a screen.',
+  'room.invalid': 'This panel\'s design cannot be drawn:',
 
   // ── Cover / valve motion ──
   'state.opening': 'Opening…',

@@ -125,17 +125,6 @@ export function nearestKelvin(k: number, [lo, hi]: [number, number]): number {
   return Math.max(lo, Math.min(hi, Math.round(k / KELVIN_STEP) * KELVIN_STEP));
 }
 
-/** A place along the slider (0 warm – 1 cool) as kelvin, to the nearest 50. */
-export function kelvinAt(frac: number, range: [number, number]): number {
-  return nearestKelvin(range[0] + Math.max(0, Math.min(1, frac)) * (range[1] - range[0]), range);
-}
-
-/** The next setpoint, `delta` away, inside the thermostat's range (5–35 when it
- *  names none), to a tenth. */
-export function stepTemp(target: number, delta: number, min = 5, max = 35): number {
-  return Math.max(min, Math.min(max, Math.round((target + delta) * 10) / 10));
-}
-
 /** One step up (`dir` 1) or down (-1) on the thermostat's own step
  *  (`SETPOINT_STEP` when it reports none) inside its range. */
 export function nextSetpoint(target: number, dir: 1 | -1, r: { min?: number; max?: number; step?: number } = {}): number {

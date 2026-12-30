@@ -167,6 +167,10 @@ export interface DrawNode {
   /** A house info part with `alert: true`: `warn` while its number is above
    *  zero, `clear` at zero; absent when the reading has no number. */
   tone?: 'warn' | 'clear';
+  /** A panel's value (`digits` or `sum`): its number and unit apart, so the
+   *  unit can be drawn smaller. `°` and `%` sit against the number at its size;
+   *  any other unit has a space before it and `small`. */
+  split?: { num: string; unit: string; small: boolean };
   /** Node style with every matching `states` style applied over it. */
   style: DesignStyle;
 }
@@ -292,8 +296,13 @@ function refOf(node: DesignNode, ctx: Ctx): Ref | null {
   return ref;
 }
 
-/** A number and its unit, as a value prints it. */
-const withUnit = (num: string, unit: string | undefined): string => (unit ? `${num} ${unit}` : num);
+/** A panel's number and its unit: `°` and `%` against the number ("21.4°",
+ *  "45%"), as #89's panel wrote them; any other unit after a space, drawn
+ *  smaller ("1213 W", "21.4 °C"). */
+function panelSplit(num: string, unit: string | undefined): { num: string; unit: string; small: boolean } {
+  if (!unit) return { num, unit: '', small: false };
+  return unit === '°' || unit === '%' ? { num, unit, small: false } : { num, unit: ` ${unit}`, small: true };
+}
 
 const domainOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('.')));
 const attrNum = (v: unknown): number | undefined => {
@@ -333,8 +342,17 @@ function partIcon(ref: Ref, node: DesignNode, ctx: Ctx, id: string, heat: boolea
  *  scene no word. Unfilled, or with no entity, it is not drawn. */
 function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const ref = refOf(node, ctx);
-  if (!ref?.entityId || !BUTTON_DOMAINS.includes(domainOf(ref.entityId))) return null;
+  if (!ref?.entityId) return null;
   const id = ref.entityId;
+  // A kind a button cannot press is still drawn, with its name, in the
+  // offline look; pressing it asks for nothing (`buttonCall` has no call).
+  if (!BUTTON_DOMAINS.includes(domainOf(id))) {
+    return {
+      type: 'button', style: node.style ?? EMPTY, path, entityId: id, reading: { text: '', available: false },
+      name: partName(ref, node, ctx, id), iconName: partIcon(ref, node, ctx, id, node.look === 'heat'),
+      ...(node.look === 'heat' ? { look: 'heat' as const } : {}),
+    };
+  }
   const st = ctx.states[id];
   const gone = buttonGone(id, st);
   const scene = domainOf(id) === 'scene';
@@ -427,8 +445,9 @@ function sumNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const w = sumPower(ctx.states, ids);
   if (w === null) return null;
   const num = node.digits !== undefined ? w.toFixed(node.digits) : String(w < 10 ? Number(w.toFixed(1)) : Math.round(w));
-  const reading: RoleReading = { text: withUnit(num, node.unit ?? 'W'), value: w, unit: node.unit ?? 'W', available: true };
-  return { type: 'value', style: node.style ?? EMPTY, path, reading };
+  const split = panelSplit(num, node.unit ?? 'W');
+  const reading: RoleReading = { text: split.num + split.unit, value: w, unit: node.unit ?? 'W', available: true };
+  return { type: 'value', style: node.style ?? EMPTY, path, reading, split };
 }
 
 function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: number | undefined, path: string): void {
@@ -551,9 +570,11 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     text = words ?? node.text ?? reading?.text;
     if (text === undefined) return;
   }
-  // A value's decimals (`digits`, a panel's): the unit written after them here.
+  // A value's decimals (`digits`, a panel's): the unit written with them here.
+  let split: DrawNode['split'];
   if (node.digits !== undefined && node.type === 'value' && reading?.available && reading.value !== undefined) {
-    reading = { ...reading, text: withUnit(reading.value.toFixed(node.digits), node.unit ?? reading.unit) };
+    split = panelSplit(reading.value.toFixed(node.digits), node.unit ?? reading.unit);
+    reading = { ...reading, text: split.num + split.unit };
   }
 
   const d: DrawNode = { type: node.type, style, path };
@@ -561,6 +582,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   if (node.role !== undefined) d.role = node.role;
   if (reading !== undefined) d.reading = reading;
   if (text !== undefined) d.text = text;
+  if (split !== undefined) d.split = split;
   if (node.unit !== undefined && node.digits === undefined) d.unit = node.unit;
   if (node.icon === true && node.type === 'value' && node.role !== undefined) d.icon = true;
   if (node.shape !== undefined && node.type === 'toggle') {

@@ -16,9 +16,11 @@ by the same engine as tile designs, so a tap toggles, a dimmable light dims by
 press, hold and drag, a scene runs, a light's warm–cool slider and a
 thermostat's − and + work as on a free tile. A config without a design — `title`,
 `temperature`, `humidity`, `lights` (with `scenes` and `color_temp: true`) and
-`heating` — keeps working unchanged: it is turned into a panel design when the
-card loads, the same parts in the same order, smaller rather than cut when they
-do not fit. YAML only for now; see "Room panel" in the README.
+`heating` — still draws and presses as before: it is turned into a panel design
+when the card loads, the same parts in the same order at the same text sizes,
+smaller rather than cut when they do not fit; the README's "Room panel" lists
+what looks different. `ROOM_TAG` builds the panel file under another card type,
+to try it beside the one a display runs. YAML only for now.
 
 ### Buttons, a warm–cool slider and a stepper on a free tile
 
@@ -28,7 +30,9 @@ dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
 the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
 color_temp`, in steps of 50 K over the light's own range) and a thermostat's
 `stepper` (− and + by its own step). They are real buttons: Enter and Space
-press them and arrow keys dim, step and slide. A button that would turn off
+press them and arrow keys dim, step and slide; a press acts when the finger or
+mouse lets go, so a slow press works on a touch screen too, and a swipe still
+does nothing. A button that would turn off
 something on a device with `confirm_off` asks first. What a press asked for shows at
 once and stays for 4 s or until Home Assistant reports it. YAML only for now;
 see "Buttons, a warm–cool slider and a stepper on a free tile" in the README. A

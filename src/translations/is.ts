@@ -64,6 +64,7 @@ export const IS: Translations = {
   'state.offline': 'Ótengt',
   'room.no_design': 'Þessi skjár hefur ekkert að sýna. Gefðu honum hönnun (skjáhönnun og útfyllingu hennar), eða ljósin og hitann sem á að sýna.',
   'room.not_panel': 'Þessi hönnun er ekki skjáhönnun. Skjáhönnun hefur panel: true og screen.',
+  'room.invalid': 'Ekki er hægt að teikna hönnun skjásins:',
 
   // ── Hreyfing hlera og loka ──
   'state.opening': 'Opnast…',

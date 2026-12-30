@@ -642,9 +642,9 @@ src/
                         a typed TileDesign or a capped list of path-tagged
                         errors, with depth and node limits. Also the panel
                         format (`panel: true`: a screen, blanks, an each over a
-                        list blank, `sum`, buttons and steppers), which nothing
-                        draws yet: Special tiles skips a panel and the designer
-                        leaves panels out. Pure.
+                        list blank, `sum`, buttons and steppers), which only
+                        the room panel card draws: Special tiles skips a panel
+                        and the designer leaves panels out. Pure.
   designer/compile.ts   compiledFor() — validates a tile design once and caches the
                         result (by object identity, then by the design's JSON,
                         64 entries) so the render path never re-validates. Pure.
@@ -792,9 +792,13 @@ does not grow with the fleet.
 (the config's design and fill, or the old config converted, or an error),
 `legacyToDesign` (the config of before panel designs — title, readings, lights
 with scenes and warm–cool, heating — as a panel design and its fill, laid out in
-the 10 rows of a 464 × 404 screen and shrunk in a fixed order when it does not
-fit), `watchedIds`, `fillNames`, `panelHeight` and `stubConfig`.
-`npm run build:room` builds it alone into `.tmp-room/`.
+30 rows on the proportions of a 464 × 404 screen, at the original's heights for
+the header, scene rows, strip and heating rows, and shrunk in a fixed order when
+it does not fit), `watchedIds`, `fillNames`, `panelHeight`, `pickerEntry` and
+`stubConfig`. `npm run build:room` builds it alone into `.tmp-room/`, and
+the environment variable `ROOM_TAG`, set to a tag, builds it under another element and card type, so a new panel
+can be tried beside the one a display runs (`npm run build:room:local` never
+copies it anywhere).
 
 ### Detail view — `src/detail/detail-sheet.ts`
 

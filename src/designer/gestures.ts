@@ -5,9 +5,12 @@
  * hold, the slop, the drag's brightness, the send rate) is `press.ts`'s; this
  * file only reads events and keeps the press in progress, per element.
  *
- * A tap is the button's own `click`, so Enter and Space press it as they press
- * any button, and a press that was held or wandered past the slop suppresses
- * the click that follows. A dimming button (`dim: true` on a dimmable light)
+ * A pointer tap acts on its release (`pointerup`), however long it was held:
+ * Android sends no `click` after a long touch, so a slow press on a button
+ * that does not dim would otherwise do nothing. The click that follows a
+ * pointer press is then suppressed, so nothing acts twice; a click with no
+ * pointer behind it (`detail` 0: Enter, Space, a script) is the press itself.
+ * A press that was held to dim or wandered past the slop is no tap. A dimming button (`dim: true` on a dimmable light)
  * held `HOLD_MS` then dragged up or down sets brightness through
  * `actions.dim`; the held look comes and goes through `actions.hold`.
  *
@@ -129,9 +132,11 @@ export function buttonUp(e: PointerEvent): void {
   const l = el && live.get(el);
   if (!el || !l || l.pointerId !== e.pointerId) return;
   const r = pressEnd(l.press);
-  if (!r.tap) suppressed.add(el);
+  // The click after this release, if one comes, is this press's: not again.
+  suppressed.add(el);
   if (r.send !== undefined) l.a.dim(l.info.entityId, r.send, true);
   finish(el, l);
+  if (r.tap) l.a.tap(l.info.entityId);
 }
 
 /** A cancelled press (the page scrolled, the capture was lost): no click
@@ -159,9 +164,10 @@ export const buttonTouchMove = {
 /** A long press opens no menu on a dimming button. */
 export const noMenu = (e: Event): void => e.preventDefault();
 
-/** The press itself: a click, a tap, Enter or Space. A click that ends a held
- *  or wandering pointer press is not one; a click with no pointer behind it
- *  (`detail` 0: a key or a script) always is. */
+/** A click: Enter, Space or a script (`detail` 0) press the button; a click
+ *  that ends a pointer press is not one, since its release already acted (or
+ *  was held or wandered); a pointer click with no press seen here (a browser
+ *  that sent none) still is. */
 export function buttonClick(e: MouseEvent, entityId: string, a: DesignActions): void {
   e.stopPropagation();
   const el = e.currentTarget as Element | null;

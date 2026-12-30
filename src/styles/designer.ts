@@ -199,4 +199,19 @@ export const designerStyles = css`
 .dz-cv-item .dz-btn:focus-visible,.dz-cv-item .dz-step-btn:focus-visible,.dz-cv-item .dz-kelvin:focus-visible{outline-offset:-2px}
 .dz-root.dz-fit,.dz-cv-fit{height:100%}.dz-cv-fit>.dz-cv-grid{height:100%}
 .dz-cv-fit .dz-btn,.dz-cv-fit .dz-kelvin{touch-action:none}
+.dz-unit-sm{font-size:.62em;font-weight:400}
+.dz-cv-fit .dz-cv-box{padding-block:0}
+.dz-cv-fit .dz-cv-box .dz-text,.dz-cv-fit .dz-cv-box .dz-value,.dz-cv-fit .dz-cv-box .dz-badge{font-size:min(17px,50cqh);line-height:1.2;white-space:nowrap}
+.dz-cv-fit .dz-cv-box .dz-text{overflow:hidden;text-overflow:ellipsis}.dz-cv-fit .dz-cv-box .dz-value{flex:none}
+.dz-cv-fit .dz-cv-box .dz-xs{font-size:min(12px,35cqh)}.dz-cv-fit .dz-cv-box .dz-s{font-size:min(14px,41cqh)}.dz-cv-fit .dz-cv-box .dz-m{font-size:min(17px,50cqh)}
+.dz-cv-fit .dz-cv-box .dz-l{font-size:min(22px,66cqh)}.dz-cv-fit .dz-cv-box .dz-xl{font-size:min(26px,78cqh)}
+.dz-cv-fit .dz-cv-item>.dz-btn,.dz-cv-fit .dz-cv-cell>.dz-btn{font-size:clamp(12px,19cqh,16px);padding:.4em .5em}
+.dz-cv-fit .dz-btn-name{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-height:1.15}
+@container (max-height:125px){.dz-cv-fit .dz-cv-cell>.dz-btn>.dz-btn-icon,.dz-cv-fit .dz-cv-item>.dz-btn>.dz-btn-icon{--mdc-icon-size:1.5em}}
+@container (min-aspect-ratio:3/1){.dz-cv-fit .dz-cv-item>.dz-btn,.dz-cv-fit .dz-cv-cell>.dz-btn{font-size:clamp(12px,36cqh,16px)}}
+.dz-cv-fit .dz-cv-stepper>.dz-stepper>.dz-step-btn{height:100%}
+.dz-cv-fit .dz-cv-item>.dz-stepper{font-size:clamp(12px,32cqh,18px)}
+.dz-cv-fit .dz-cv-item>.dz-btn.dz-scene,.dz-cv-fit .dz-cv-cell>.dz-btn.dz-scene{flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.15em;font-size:clamp(13px,26cqh,16px);padding:.3em .4em}
+.dz-cv-fit .dz-btn.dz-scene>.dz-btn-icon{margin:0;color:#f5a623;--mdc-icon-size:min(max(22px,1.5em),45cqh)}
+.dz-cv-fit .dz-btn.dz-scene>.dz-btn-name{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;flex:none}
 `;

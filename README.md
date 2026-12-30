@@ -1787,14 +1787,17 @@ fill:
   and drag; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
   light), `stepper` (a thermostat's − and +), and rows and columns, each
   placed with `at`. The design's `tile` may set `background` and `padding`.
-- `height` (pixels) sets the box's height instead of filling the window;
+- `height` (pixels, `350` or `"350px"`) sets the box's height instead of filling the window;
   `language: is` or `en` sets the panel's own words (Home Assistant's language
   when unset).
 
-**A panel set up before panel designs keeps working unchanged.** A config with
-no `design` but `title`, `temperature`, `humidity`, `lights` and `heating` is
-turned into a panel design and its fill when the card loads, and draws the same
-parts in the same order on a 464 × 404 screen:
+**A panel set up before panel designs still draws and presses as before.** A
+config with no `design` (or `design: null`) but `title`, `temperature`,
+`humidity`, `lights` and `heating` is turned into a panel design and its fill
+when the card loads, and draws the same parts in the same order, at the same
+text sizes, with the header, scene rows and warm–cool strip at the same heights
+on a 464 × 404 screen (shorter in proportion on a 464 × 348 one) and heating
+rows at least as tall on both:
 
 ```yaml
 type: custom:hdd-room-panel
@@ -1822,9 +1825,34 @@ The header (the title, the temperature, the humidity and the watts of every
 light's `scenes` as a row of buttons and its warm–cool slider
 (`color_temp: true`), then a row per heating entity: a switch is a heating
 button, a `climate` a stepper. When it all does not fit, the heating rows get
-shorter first, then everything is drawn smaller, never cut or scrolled. A row
-the card cannot use (no entity, a domain a button cannot press) is left out.
-`icon` and `name` work on any row.
+shorter first, then everything is drawn smaller, never cut or scrolled. `icon`
+and `name` work on any row, and a row's `power` may be one sensor or a list.
+
+A button works for a `light`, `switch`, `input_boolean`, `fan`, `scene` or
+`climate` (light, switch, climate and scene are the ones in real use). A light
+or heating row of another kind (a `cover`, a `group`, a `script`) is still
+drawn, with its name, greyed out as if offline, and pressing it does nothing; a
+row with no entity is left out.
+
+What looks different from the card before panel designs:
+
+- The header's readings sit at the right of one line with the title, and a
+  title too long for its room ends in "…" rather than pushing them off.
+- Light tiles share the space evenly in a grid; a long name wraps at its soft
+  hyphens onto up to three lines and ends in "…" past that.
+- Six or more scenes on one light are two rows of buttons rather than one, so
+  no name is cut.
+- A heating button is taller on a 464 × 404 screen (about 73 px), so that it
+  keeps the original's 60 px on a 464 × 348 one; scene rows and the warm–cool
+  strip are shorter in proportion there.
+- On a screen that cannot fit everything at the original heights, the heating
+  rows, then the scene rows and strip, get shorter before anything is cut.
+- A slow press on a light or heating button now switches it on a touch screen
+  too (it acts when the finger lifts).
+- `color_temp: true` on a light that has no warm–cool scale leaves an empty
+  row where the strip would be (the layout is made before the light's modes are
+  known); remove the key on such a light.
+- A scene with an icon of its own shows that icon when its row names none.
 
 A design that is not a panel, or a config with neither a design nor lights and
 heating, shows a line saying so instead.

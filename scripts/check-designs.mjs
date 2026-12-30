@@ -22,7 +22,10 @@
  *                        ({ states, entities, devices, areas }); local only —
  *                        never commit one, it is your household
  *   --panel-shot <name{v}.png>  save the panel card with #89's config at
- *                        464 × 404 ({v} -464x404) and 464 × 348 (-464x348), dpr 2
+ *                        464 × 404 ({v} -464x404) and 464 × 348 (-464x348), and
+ *                        each of the six shapes ({v} -a-404 … -f-348), dpr 2
+ *   --room-next <file>   the panel file built under another tag (ROOM_TAG,
+ *                        `npm run build:room:local`), loaded beside the card
  *   CHROME=<path>        Chrome's path, when it is not in the default place
  *   CHROME_NO_SANDBOX=1  add --no-sandbox --disable-dev-shm-usage (CI on Linux)
  *
@@ -95,6 +98,12 @@ const bundles = {
     ? (opt('--reference') ? readFileSync(opt('--reference'))
       : execFileSync('git', ['show', 'master:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20 }))
     : Buffer.from(''),
+  // The room panel as #89 shipped it, for the "same calls" comparison; absent
+  // from a clone without that history, which then says so and skips it.
+  original: (() => { try { return execFileSync('git', ['show', '55e9927:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } })(),
+  // `--room-next <file>`: the stand-alone panel built under another tag
+  // (`ROOM_TAG=hdd-room-panel-next npm run build:room:local`), loaded beside the card.
+  next: opt('--room-next') ? readFileSync(opt('--room-next')) : null,
 };
 const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
 const BASELINE_FILE = join('scripts', 'fixtures', 'designs-on-baseline.json');
@@ -264,6 +273,62 @@ function panelFleet() {
   return { states, language: 'en' };
 }
 
+/** Six rooms of #89 configs, a–f: lights by name and icon, power on some, a
+ *  heating switch with three power sensors, a light with six scenes, switches
+ *  as lights, names with soft hyphens, a thermostat. Invented Icelandic names. */
+function shapeFleet() {
+  const states = {};
+  const add = (id, state, attributes) => { states[id] = { ...st(state, attributes), entity_id: id }; };
+  const dim = (b) => ({ brightness: b, supported_color_modes: ['brightness'] });
+  add('sensor.rymi_hiti', '21.36', { unit_of_measurement: '°C', device_class: 'temperature' });
+  add('sensor.rymi_raki', '45.2', { unit_of_measurement: '%', device_class: 'humidity' });
+  for (let i = 1; i <= 10; i++) add(`sensor.rymi_afl_${i}`, String(5 + i * 7.25), { unit_of_measurement: 'W', device_class: 'power' });
+  add('sensor.rymi_afl_kw', '1.2', { unit_of_measurement: 'kW', device_class: 'power' });
+  ['Loftljós', 'Lampi', 'Veggljós', 'Borðljós', 'Gluggi', 'Hilla'].forEach((n, i) => add(`light.stofa_${i + 1}`, i % 2 ? 'off' : 'on', { friendly_name: `Stofa ${n}`, ...dim(60 + i * 30) }));
+  add('switch.stofa_golfhiti', 'on', { friendly_name: 'Stofa gólfhiti' });
+  ['Loft', 'Lampi', 'Spegill'].forEach((n, i) => add(`light.bad_${i + 1}`, i ? 'off' : 'on', { friendly_name: `Bað ${n}`, ...dim(180) }));
+  add('light.eldhus_loft', 'on', { friendly_name: 'Eldhús loft', ...dim(200) });
+  add('switch.eldhus_bekkur', 'off', { friendly_name: 'Eldhús bekkur' });
+  add('switch.eldhus_golfhiti', 'off', { friendly_name: 'Eldhús gólfhiti' });
+  add('light.forstofa_loft', 'off', { friendly_name: 'Forstofa loft', ...dim(100) });
+  add('switch.forstofa_hiti', 'on', { friendly_name: 'Forstofa hiti' });
+  add('light.herbergi_loft', 'on', { friendly_name: 'Herbergi loft', brightness: 150, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3000, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  ['Morgunn', 'Lestur', 'Kvöldstemning', 'Bíó', 'Næturljós', 'Hreingerning'].forEach((n, i) => add(`scene.herbergi_${i + 1}`, 'unknown', { friendly_name: `Herbergi ${n}` }));
+  add('switch.herbergi_hiti', 'off', { friendly_name: 'Herbergi hiti' });
+  for (let i = 1; i <= 3; i++) add(`light.hus_${i}`, i === 2 ? 'off' : 'on', { friendly_name: `Hús ljós ${i}`, ...dim(90 + i * 40) });
+  for (let i = 1; i <= 4; i++) add(`switch.hus_${i}`, i % 2 ? 'on' : 'off', { friendly_name: `Hús rofi ${i}` });
+  add('climate.hus_ofn', 'heat', { friendly_name: 'Hús ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating', min_temp: 5, max_temp: 30, target_temp_step: 0.5 });
+  return { states, language: 'is' };
+}
+
+const ROOM = 'custom:hdd-room-panel';
+const SHAPE_HEAD = (title) => ({ type: ROOM, title, temperature: 'sensor.rymi_hiti', humidity: 'sensor.rymi_raki', language: 'is' });
+const SHAPE_ICONS = ['mdi:ceiling-light', 'mdi:lamp', 'mdi:wall-sconce', 'mdi:desk-lamp', 'mdi:window-closed', 'mdi:bookshelf'];
+/** #89 configs of six shapes, each at 464 × 404 and 464 × 348. */
+const PANEL_SHAPES = {
+  a: { ...SHAPE_HEAD('Stofa'),
+    lights: ['Loftljós', 'Lampi', 'Veggljós', 'Borðljós', 'Gluggi', 'Hilla'].map((n, i) => ({ entity: `light.stofa_${i + 1}`, name: n, icon: SHAPE_ICONS[i], ...(i < 3 ? { power: `sensor.rymi_afl_${i + 1}` } : {}) })),
+    heating: [{ entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', icon: 'mdi:heating-coil', power: ['sensor.rymi_afl_4', 'sensor.rymi_afl_5', 'sensor.rymi_afl_kw'] }] },
+  b: { ...SHAPE_HEAD('Baðherbergi'), lights: [1, 2, 3].map(i => ({ entity: `light.bad_${i}`, power: `sensor.rymi_afl_${i}` })) },
+  c: { ...SHAPE_HEAD('Eldhús'), lights: ['light.eldhus_loft', 'switch.eldhus_bekkur'], heating: ['switch.eldhus_golfhiti'] },
+  d: { ...SHAPE_HEAD('Forstofa'), lights: ['light.forstofa_loft'], heating: ['switch.forstofa_hiti'] },
+  e: { ...SHAPE_HEAD('Herbergi'),
+    lights: [{ entity: 'light.herbergi_loft', color_temp: true, scenes: [['Morgunn', 'mdi:weather-sunny'], ['Lestur', 'mdi:book-open'], ['Kvöldstemning', 'mdi:weather-night'],
+      ['Bíó', 'mdi:movie'], ['Næturljós', 'mdi:lightbulb-night'], ['Hreingerning', 'mdi:broom']].map(([name, icon], i) => ({ entity: `scene.herbergi_${i + 1}`, name, icon })) }],
+    heating: ['switch.herbergi_hiti'] },
+  f: { ...SHAPE_HEAD('Hús'),
+    lights: [
+      { entity: 'light.hus_1', name: 'Barna\u00ADherbergis\u00ADljós', power: 'sensor.rymi_afl_1' },
+      { entity: 'light.hus_2', name: 'Herbergi + stofa', power: 'sensor.rymi_afl_2' },
+      { entity: 'light.hus_3', name: 'Gangur', power: 'sensor.rymi_afl_3' },
+      { entity: 'switch.hus_1', name: 'Baðherbergis\u00ADspegill', power: 'sensor.rymi_afl_4' },
+      { entity: 'switch.hus_2', name: 'Sería', power: 'sensor.rymi_afl_5' },
+      { entity: 'switch.hus_3', name: 'Útiljós', power: 'sensor.rymi_afl_6' },
+      { entity: 'switch.hus_4', name: 'Pallur', power: 'sensor.rymi_afl_7' }],
+    heating: [{ entity: 'climate.hus_ofn', name: 'Ofn' }] },
+};
+
 /** The free fleet, two people and Home Assistant's version: what house info
  *  reads beyond the card's devices. */
 function infoFleet() {
@@ -357,13 +422,14 @@ async function launch(port) {
 function serve(port, extra) {
   const srv = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    const b = u.pathname.match(/^\/(reference|branch)\.js$/);
-    if (b) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(bundles[b[1]]); }
+    const b = u.pathname.match(/^\/(reference|branch|original|next)\.js$/);
+    if (b && bundles[b[1]]) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(bundles[b[1]]); }
     if (extra[u.pathname]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(extra[u.pathname]); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;font-family:sans-serif}
       #host{width:1180px;padding:10px}</style></head><body><div id="host"></div>
-      <script type="module" src="/${u.searchParams.get('b')}.js"></script></body></html>`);
+      <script type="module" src="/${u.searchParams.get('b')}.js"></script>${
+  u.searchParams.get('also') ? `<script src="/${u.searchParams.get('also')}.js"></script>` : ''}</body></html>`);
   });
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
@@ -2030,7 +2096,17 @@ async function runOn(b, port) {
     await touch('touchEnd', []);
     await sleep(400);
     const holdDrag = await J(pt, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data.brightness_pct ?? null]) })`);
+    // A slow touch press on a button that does not dim, with no click after it
+    // (Android sends none after a long press): pressed once, when the finger lifts.
+    await reset(pt);
+    await pt.evaluate(`(async () => { const b = window.__part('${GEST}'); const c = window.__center(b);
+      const ev = (t) => b.dispatchEvent(new PointerEvent(t, { pointerId: 42, pointerType: 'touch', isPrimary: true, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true }));
+      ev('pointerdown'); await new Promise(r => setTimeout(r, 900)); ev('pointerup'); return 1; })()`);
+    await sleep(200);
+    const slowFree = await svc(pt);
     await pt.close();
+    check('…by touch: a 900 ms press on a free tile\'s helper button with no click after it switches it once',
+      JSON.stringify(slowFree) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'input_boolean.gestir' }]]), JSON.stringify(slowFree));
     check('…by touch: a quick swipe over a dimming button scrolls the page and calls nothing', swipe.y > 0 && swipe.calls === 0, JSON.stringify(swipe));
     check('…by touch: held, then dragged up 50 px, it dims (light.turn_on brightness_pct only) and the page stays put',
       holdDrag.y === 0 && holdDrag.calls.length >= 1 && holdDrag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1), JSON.stringify(holdDrag));
@@ -2075,11 +2151,16 @@ async function runOn(b, port) {
       window.__center = (el) => { const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
       return threw;
     })()`;
-    const panelPage = async (config, { w = 464, h = 404, fleet = '/fake-panel.json' } = {}) => {
+    // `icons`: a stand-in ha-icon, a square of --mdc-icon-size in its colour, so an
+    // icon's size and colour can be measured (the page has no Home Assistant).
+    const ICON_STAND_IN = `customElements.define('ha-icon', class extends HTMLElement {
+      connectedCallback() { Object.assign(this.style, { display: 'inline-block', width: 'var(--mdc-icon-size, 24px)', height: 'var(--mdc-icon-size, 24px)',
+        background: 'currentColor', borderRadius: '30%', flex: 'none' }); } });`;
+    const panelPage = async (config, { w = 464, h = 404, fleet = '/fake-panel.json', bundle = 'branch', also = '', icons = false } = {}) => {
       const p = await b.page();
-      await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
+      await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT + (icons ? ';\n' + ICON_STAND_IN : '') });
       await p.S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false });
-      await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=branch` });
+      await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=${bundle}${also ? `&also=${also}` : ''}` });
       await sleep(800);
       p.threw = await p.evaluate(PANEL_MOUNT(config, fleet));
       return p;
@@ -2120,26 +2201,25 @@ async function runOn(b, port) {
     const fits = (g) => Math.abs(g.box.h - g.vh) < 1 && !g.outside.length && g.scroll.every(s => s <= 1) && !g.cut.length;
 
     // #89's config, unchanged, at both screen heights.
-    const ORDER = ['root.children.0', 'root.children.1', 'root.children.2', 'root.children.3', 'root.children.4',
-      'root.children.5', 'root.children.6', 'root.children.7', 'root.children.8'];
+    const ORDER = ['root.children.0', 'root.children.1', 'root.children.2', 'root.children.3', 'root.children.4', 'root.children.5'];
     for (const h of [404, 348]) {
       const p = await panelPage(PANEL_TYP, { h });
       const g = await geometry(p);
       await shot(p, `-464x${h}`);
       const tops = g.parts.map(q => q[1]);
       const ordered = JSON.stringify(g.parts.map(q => q[0])) === JSON.stringify(ORDER)
-        && tops.slice(0, 4).every(t => t === tops[0]) && tops.slice(3).every((t, i, a) => i === 0 || t > a[i - 1]);
+        && tops.every((t, i, a) => i === 0 || t > a[i - 1]);
       check(`Panel card, #89's config at 464 × ${h}: the box is the window's height, every part inside it, nothing scrolls or is cut, in #89's order (header, lights, scenes, warm–cool, heating)`,
         !p.threw && fits(g) && ordered, JSON.stringify({ threw: p.threw, box: g.box, vh: g.vh, scroll: g.scroll, outside: g.outside, parts: g.parts, cut: g.cut.slice(0, 4) }));
-      check(`…at ${h}: the title, 21.4 °C, 45 %, 1213 W (12.5 W and 1.2 kW), the lights by their names, both scenes, the heating rows`,
-        ['Stofa', '21.4 °C', '45 %', '1213 W', 'Loft', 'Stofa lampi', 'Veggljós', 'Stofa sería', 'Kvöld', 'Stofa lestur', 'Gólfhiti', 'Stofa ofn'].every(s => g.text.includes(s)), g.text);
+      check(`…at ${h}: the title, 21.4°, 45%, 1213 W (12.5 W and 1.2 kW) as #89 wrote them, the lights by their names, both scenes, the heating rows`,
+        ['Stofa', '21.4°', '45%', '1213 W', 'Loft', 'Stofa lampi', 'Veggljós', 'Stofa sería', 'Kvöld', 'Stofa lestur', 'Gólfhiti', 'Stofa ofn'].every(s => g.text.includes(s)), g.text);
       await p.close();
     }
 
     // The same gestures make the same calls as #89.
     {
       const p = await panelPage(PANEL_TYP);
-      const LIGHTS = 'root.children.4', SCENES = 'root.children.5', STRIP = 'root.children.6', HEAT = 'root.children.7', OFN = 'root.children.8';
+      const LIGHTS = 'root.children.1', SCENES = 'root.children.2', STRIP = 'root.children.3', HEAT = 'root.children.4', OFN = 'root.children.5';
       await click(p, await J(p, `window.__center(window.__cell('${LIGHTS}', 1))`));
       const tap = await svc(p);
       const tapWord = await J(p, `window.__cell('${LIGHTS}', 1).querySelector('.dz-btn-word').textContent`);
@@ -2177,13 +2257,39 @@ async function runOn(b, port) {
         && JSON.stringify(heat) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.stofa_golfhiti' }]]), JSON.stringify([scene, strip, heat]));
       check('…a thermostat\'s + then − set 21.5 then 21', JSON.stringify(step.map(c => [c[0], c[1], c[2].temperature])) === JSON.stringify([['climate', 'set_temperature', 21.5], ['climate', 'set_temperature', 21]]), JSON.stringify(step));
 
+      // A slow press on a button that does not dim acts when the finger lifts, as
+      // #89 did: Android sends no click after a long press. The click that may
+      // follow is not a second press, and Enter presses it once.
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(async () => { const b = window.__part('${HEAT}'); const c = window.__center(b);
+        const ev = (t) => b.dispatchEvent(new PointerEvent(t, { pointerId: 41, pointerType: 'touch', isPrimary: true, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true }));
+        ev('pointerdown'); await new Promise(r => setTimeout(r, 900)); ev('pointerup'); return 1; })()`);
+      await sleep(200);
+      const slow = await svc(p);
+      await sleep(4500);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${HEAT}'))`));
+      await sleep(300);
+      const once = await svc(p);
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(window.__part('${HEAT}').focus(), 1)`);
+      await p.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(300);
+      const enter = await svc(p);
+      const OFF = JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.stofa_golfhiti' }]]);
+      check('…a 900 ms touch press on the heating switch with no click after it (as Android sends none) switches it once; a mouse click once, not twice; Enter once',
+        JSON.stringify(slow) === OFF && JSON.stringify(once) === OFF && JSON.stringify(enter) === OFF, JSON.stringify({ slow, once, enter }));
+
       // Redraws: only for what it shows (once what the presses asked for has expired).
       await sleep(4500);
       const before = await J(p, `window.__card.__renders`);
       await p.evaluate(`window.__push({ 'sensor.stofa_ovidkomandi': { state: '7' } })`);
       const unrelated = await J(p, `window.__card.__renders`);
       await p.evaluate(`window.__push({ 'sensor.stofa_hiti': { state: '22.04' } })`);
-      const related = await J(p, `({ n: window.__card.__renders, t: window.__card.shadowRoot.textContent.includes('22.0 °C') })`);
+      const related = await J(p, `({ n: window.__card.__renders, t: window.__card.shadowRoot.textContent.includes('22.0°') })`);
       check('…a push changing nothing it shows draws nothing; one changing its temperature draws it at once', unrelated === before && related.n === before + 1 && related.t, JSON.stringify({ before, unrelated, related }));
 
       // Inert: nothing calls, nothing kept.
@@ -2247,10 +2353,118 @@ async function runOn(b, port) {
     // Icelandic.
     {
       const p = await panelPage({ ...PANEL_TYP, language: 'is' });
-      const w = await J(p, `({ words: [...window.__card.shadowRoot.querySelectorAll('.dz-btn-word')].map(e => e.textContent), strip: window.__part('root.children.6').getAttribute('aria-label') })`);
+      const w = await J(p, `({ words: [...window.__card.shadowRoot.querySelectorAll('.dz-btn-word')].map(e => e.textContent), strip: window.__part('root.children.3').getAttribute('aria-label') })`);
       await p.close();
       check('Panel card in Icelandic: Kveikt / Slökkt, and the strip is Loft litahiti', w.words.includes('Kveikt') && w.words.includes('Slökkt') && !w.words.includes('On') && w.strip === 'Loft litahiti', JSON.stringify(w));
     }
+
+    // Six shapes of #89 config: nothing harder to read or press than #89 drew it.
+    // #89 drew light names and words at 16 px (a long name wrapped at its soft hyphens, onto three lines at four tiles a row), scene
+    // rows 58 px of 404 with a 24 px amber icon over a 13 px name, the warm–cool
+    // strip 44 px, a heating row 60 px (at both heights), the header's title 22 px, temperature and
+    // humidity 17 px ("21.4°  45%") and the watts 26 px teal with a 16 px W, all
+    // at the right. Scene rows and the strip scale with the screen (×348 / 404);
+    // type does not shrink.
+    {
+      const SHAPE_M = `(() => { const r = window.__card.shadowRoot; const panel = r.querySelector('.panel');
+        const R = (el) => el.getBoundingClientRect(); const fs = (el) => parseFloat(getComputedStyle(el).fontSize);
+        const pb = R(panel);
+        const btns = [...r.querySelectorAll('.dz-btn')].map(b => { const n = b.querySelector('.dz-btn-name'), w = b.querySelector('.dz-btn-word'), i = b.querySelector('.dz-btn-icon');
+          const bb = R(b), nb = R(n), ib = R(i), lh = parseFloat(getComputedStyle(n).lineHeight);
+          const out = (e) => { const x = R(e); return x.top < bb.top - .5 || x.bottom > bb.bottom + .5 || x.left < bb.left - .5 || x.right > bb.right + .5; };
+          return { scene: b.classList.contains('dz-scene'), heat: b.classList.contains('dz-heat'), name: n.textContent, word: w?.textContent ?? null, nfs: fs(n), wfs: w ? fs(w) : null,
+            cut: n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1 || out(n) || (w ? out(w) : false) || out(i) || ib.width < 1,
+            lines: Math.round(nb.height / lh), h: Math.round(bb.height * 10) / 10, icon: i.icon, iconPx: Math.round(ib.width), iconColour: getComputedStyle(i).color }; });
+        const head = [...r.querySelectorAll('[data-p^="root.children.0.children."]')].map(e => { const b = R(e); const u = e.querySelector('.dz-unit-sm');
+          return { t: e.textContent, fs: fs(e), l: b.left - pb.left, r: pb.right - b.right, w: b.width, colour: getComputedStyle(e).color, unit: u ? fs(u) : null }; });
+        const strip = r.querySelector('input.dz-kelvin'); const stepper = r.querySelector('.dz-stepper');
+        return { btns, head, strip: strip && R(strip).height, stepper: stepper && R(stepper).height,
+          steps: [...r.querySelectorAll('.dz-step-btn')].map(e => Math.min(R(e).width, R(e).height)) }; })()`;
+      const bad = [];
+      for (const [name, c] of Object.entries(PANEL_SHAPES)) {
+        for (const h of [404, 348]) {
+          const p = await panelPage(c, { h, fleet: '/fake-shapes.json', icons: true });
+          const drawn = await J(p, `!!window.__card?.shadowRoot?.querySelector('.panel')`);
+          if (p.threw || !drawn) { bad.push([name, h, 'not drawn', p.threw]); await p.close(); continue; }
+          const g = await geometry(p);
+          const m = await J(p, SHAPE_M);
+          await shot(p, `-${name}-${h}`);
+          await p.close();
+          const k = h / 404;
+          const why = [];
+          if (p.threw || !fits(g)) why.push(['fits', p.threw, g.outside, g.scroll, g.cut.slice(0, 2)]);
+          const lights = m.btns.filter(x => !x.scene && !x.heat);
+          if (lights.some(x => x.nfs < 16 || (x.wfs !== null && x.wfs < 16))) why.push(['light text under 16 px', lights.map(x => [x.name, x.nfs, x.wfs])]);
+          if (m.btns.some(x => x.cut)) why.push(['cut', m.btns.filter(x => x.cut).map(x => x.name)]);
+          if (lights.some(x => x.iconPx < 24)) why.push(['light icon', lights.map(x => x.iconPx)]);
+          const heat = m.btns.filter(x => x.heat);
+          if (heat.some(x => x.h < 59)) why.push(['heating row', heat.map(x => x.h)]);
+          if (m.steps.some(x => x < 48)) why.push(['stepper buttons', m.steps]);
+          const [title, ...reads] = m.head;
+          const watts = reads.find(x => /W$/.test(x.t));
+          if (!title || title.fs < 22 || title.l > 14) why.push(['title', title]);
+          if (reads.length < 2 || reads[0].t !== '21.4°' || reads[1].t !== '45%' || reads.slice(0, 2).some(x => x.fs < 17 || x.colour !== 'rgb(180, 188, 196)')) why.push(['readings', reads]);
+          if (!reads.length) why.push(['no readings', m.head]);
+          else if (reads.at(-1).r > 14 || reads.some((x, i) => i && reads[i - 1].r - x.r - x.w > 14)) why.push(['not packed at the right', reads.map(x => [x.t, Math.round(x.l), Math.round(x.r)])]);
+          if (c.lights.some(l => l.power) || c.heating?.some(l => l.power)) {
+            if (!watts || watts.fs < 26 || watts.colour !== 'rgb(56, 217, 192)' || Math.abs(watts.unit - 16) > 0.6) why.push(['watts', watts]);
+          }
+          if (name === 'a') {
+            if (JSON.stringify(lights.map(x => x.icon)) !== JSON.stringify(SHAPE_ICONS) || heat[0]?.icon !== 'mdi:heating-coil' || watts?.t !== '1334 W'
+              || lights.some((x, i) => (i % 2 === 0) !== /%$/.test(x.word))) why.push(['a: icons, percentages, watts', lights.map(x => [x.icon, x.word]), heat[0]?.icon, watts?.t]);
+          }
+          if (name === 'e') {
+            const sc = m.btns.filter(x => x.scene);
+            if (sc.length !== 6 || sc.some(x => x.nfs < 13 || x.lines !== 1 || x.h < 58 * k - 1 || x.iconColour !== 'rgb(245, 166, 35)' || x.iconPx < 22)) why.push(['scenes', sc]);
+            if (!(m.strip >= 44 * k - 1)) why.push(['strip', m.strip]);
+          }
+          if (name === 'f') {
+            const two = lights.filter(x => /\u00AD/.test(x.name));
+            if (two.length !== 2 || two.some(x => x.lines < 2 || x.lines > 3) || !lights.some(x => x.name === 'Herbergi + stofa')) why.push(['soft hyphens', two]);
+          }
+          if (why.length) bad.push([name, h, why]);
+        }
+      }
+      check('Panel card, six shapes of #89 config at 464 × 404 and 464 × 348: light names and words at 16 px or more (a long name wrapping at its soft hyphens onto two or three lines, as #89 did), nothing cut, every icon; scene rows and the strip at #89\'s heights (scaled), six scene names whole, icons amber; heating buttons 60 px and a thermostat\'s − and + 48 px at both heights, as #89 drew them; the header 22 / 17 / 26 px, "21.4°" and "45%", packed at the right, the watts teal with a 16 px W',
+        bad.length === 0, JSON.stringify(bad));
+    }
+
+    // Under another tag (ROOM_TAG), the stand-alone file loads beside the card's own panel, each its own element.
+    if (bundles.next) {
+      const p = await panelPage({ ...PANEL_TYP }, { also: 'next' });
+      const two = await J(p, `(async () => { await customElements.whenDefined('hdd-room-panel-next');
+        const a = customElements.get('hdd-room-panel'), n = customElements.get('hdd-room-panel-next');
+        const c = document.createElement('hdd-room-panel-next'); c.setConfig({ ...${JSON.stringify(PANEL_TYP)}, type: 'custom:hdd-room-panel-next', height: 200 });
+        c.hass = window.__hass; document.body.appendChild(c); await c.updateComplete; await new Promise(r => setTimeout(r, 300));
+        return { distinct: !!a && !!n && a !== n, both: [window.__card, c].map(x => x.shadowRoot.querySelectorAll('.dz-btn').length),
+          types: (window.customCards || []).map(x => x.type).filter(t => /room-panel/.test(t)) }; })()`);
+      await p.close();
+      check('ROOM_TAG: the stand-alone file built as hdd-room-panel-next defines that element beside the card\'s hdd-room-panel on one page; both draw; the card picker lists both',
+        two.distinct && two.both.every(n => n > 5) && JSON.stringify([...two.types].sort()) === JSON.stringify(['hdd-room-panel', 'hdd-room-panel-next']), JSON.stringify(two));
+    } else console.log('  NOTE: no --room-next file, so the panel under another tag was not loaded');
+
+    // The same presses as #89 itself makes them: #89's own bundle on the same config.
+    if (bundles.original) {
+      const SEL = { original: { light: '.tile', scene: '.scenes button', step: '.thermo button' }, branch: { light: '.dz-btn', scene: '.dz-btn.dz-scene', step: '.dz-step-btn' } };
+      const calls = {};
+      for (const bundle of ['original', 'branch']) {
+        const p = await panelPage(PANEL_TYP, { bundle });
+        const at = (sel, text, i = 0) => J(p, `(() => { const els = [...window.__card.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].filter(e => !${JSON.stringify(text)} || e.textContent.includes(${JSON.stringify(text)}));
+          return window.__center(els[${i}]); })()`);
+        const s = SEL[bundle];
+        const out = [];
+        for (const [sel, text, i] of [[s.light, 'Stofa lampi'], [s.light, 'Loft'], [s.scene, 'Kvöld'], [s.scene, 'lestur'], [s.light, 'Gólfhiti'], [s.step, '', 1], [s.step, '', 0]]) {
+          await click(p, await at(sel, text, i));
+          await sleep(300);
+          out.push(await svc(p));
+          await clear(p);
+        }
+        calls[bundle] = out;
+        await p.close();
+      }
+      check('…and the same taps make the same calls as #89\'s own bundle (55e9927): two lights, two scenes, the heating switch, the thermostat\'s + and −',
+        JSON.stringify(calls.original) === JSON.stringify(calls.branch) && calls.branch.every(c => c.length === 1), JSON.stringify(calls));
+    } else console.log('  NOTE: #89\'s bundle (55e9927) is not in this clone, so the calls were not compared with it');
 
     // Errors, in words, never a blank screen or a throw.
     {
@@ -2264,12 +2478,21 @@ async function runOn(b, port) {
       const p2 = await panelPage({ type: 'custom:hdd-room-panel', design: { name: 'Flís', free: true, root: { type: 'canvas', children: [] } } });
       const e2 = await J(p2, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
       await p2.close();
-      const p3 = await panelPage({ type: 'custom:hdd-room-panel', design: { name: 'Brotið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [{ type: 'bogus', at: at(1, 1, 2, 2) }] } } });
+      const p3 = await panelPage({ type: 'custom:hdd-room-panel', design: { name: 'Brotið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'bogus', at: at(1, 1, 2, 2) }, { type: 'text', text: 'Stofa', at: at(1, 1, 30, 1) }] } } });
       const e3 = await J(p3, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
       await p3.close();
-      check('Panel card errors: no design and no lights says so; a design that is not a panel says so; an invalid panel shows its errors; setConfig throws only for a config that is not an object',
-        /nothing to draw/.test(e1 ?? '') && /not a panel/.test(e2 ?? '') && /Brotið/.test(e3 ?? '') && /bogus/.test(e3 ?? '')
+      const p4 = await panelPage({ ...PANEL_TYP, language: 5 });
+      const e4 = await J(p4, `({ err: !!window.__card.shadowRoot.querySelector('.dz-error'), btns: window.__card.shadowRoot.querySelectorAll('.dz-btn').length })`);
+      await p4.close();
+      const p5 = await panelPage({ ...PANEL_TYP, design: null, height: '300px' });
+      const e5 = await J(p5, `({ btns: window.__card.shadowRoot.querySelectorAll('.dz-btn').length, h: window.__card.shadowRoot.querySelector('.panel').getBoundingClientRect().height })`);
+      await p5.close();
+      check('Panel card errors: no design and no lights says so; a design that is not a panel says so; an invalid panel names itself and its first error in words, no path; setConfig throws only for a config that is not an object',
+        /nothing to draw/.test(e1 ?? '') && /not a panel/.test(e2 ?? '') && /Brotið/.test(e3 ?? '') && /bogus/.test(e3 ?? '') && !/root\./.test(e3 ?? '') && !/whole number/.test(e3 ?? '')
         && JSON.stringify(thrown) === JSON.stringify(['threw', 'threw', 'threw', 'threw', 'ok']), JSON.stringify({ e1, e2, e3, thrown }));
+      check('…a language that is not text is Home Assistant\'s; an empty design: beside the old keys draws the old keys; height: "300px" is read',
+        !e4.err && e4.btns > 5 && e5.btns > 5 && Math.abs(e5.h - 300) < 1, JSON.stringify({ e4, e5 }));
     }
 
     // A panel design written in YAML, with a fill: the fit canvas, list blocks, holes and the heat look.
@@ -2391,6 +2614,7 @@ const srv = await serve(PORT, {
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-info.json': JSON.stringify(infoFleet()),
   '/fake-panel.json': JSON.stringify(panelFleet()),
+  '/fake-shapes.json': JSON.stringify(shapeFleet()),
   '/fake-act.json': JSON.stringify(actFleet()),
   // The dimmer's effect list as one string, as a broken integration might send it.
   '/fake-throw.json': JSON.stringify({ ...fleet, states: { ...fleet.states, 'light.herbergi_dimmer_light_0': {

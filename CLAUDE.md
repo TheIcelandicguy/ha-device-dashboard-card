@@ -65,7 +65,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `npm run build:room` — the panel card (`src/room-panel.ts`) alone, into
   `.tmp-room/ddc-room-panel.js`, for a Home Assistant whose card does not have
   it yet. Not part of a release and not deployed; the card's own bundle
-  carries the panel, and its define guard lets both load.
+  carries the panel, and its define guard lets both load. The environment
+  variable `ROOM_TAG`, a tag (`scripts/room-tag.mjs`: two or more lower-case
+  words joined by `-`), builds it under another element and card type — set
+  to `hdd-room-panel-next` it gives `custom:hdd-room-panel-next` in
+  `.tmp-room/ddc-room-panel-next.js`, named so in the card picker — to try a
+  new panel beside the one a display runs; unset, everything is as before
+  (`test:card` checks both).
+- `npm run build:room:local` — the same panel file, never copied anywhere
+  (`HDD_NO_DEPLOY`), `ROOM_TAG` honoured. `check:designs -- on --room-next
+  <file>` loads that file beside the card on one page and checks both draw.
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — ESLint over `src`.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
@@ -893,6 +902,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     itself calls nothing, and a design with none of them draws as before. On a
     canvas a button or stepper fills its box; a cell three times as wide as
     high lays a button out along it (`@container (min-aspect-ratio: 3/1)`).
+    On a panel only (`.dz-cv-fit`; a free tile is unchanged): a container's
+    text is sized against its box and capped at #89's sizes (`m` 17 px, `l` 22,
+    `xl` 26), a panel value's `split` unit drawn in `.dz-unit-sm` (.62 em), a
+    button's text `clamp(12px, 19cqh, 16px)` with its name on up to three
+    lines (soft hyphens honoured), the icon 1.5 em in a cell under 125 px
+    high, a scene button (`dz-scene`) a centred column with an amber icon and
+    its name on one line, and a stepper's − and + its box's height. A button
+    whose entity is of a kind it cannot press (`BUTTON_DOMAINS`) is drawn
+    with its name in the offline look and does nothing.
     `DesignActions` — what a host gives `renderDesign` — is `toggle`,
     `setValue`, `press`, and for these parts `tap(entityId)`, `hold(entityId,
     held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)` and
@@ -903,13 +921,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     the press machine (`pressBegin`, `pressHold`, `pressMove` — the hold
     decided from where the press was before the move, so a late timer still
     dims —, `pressEnd`: a tap, or a dim with its last value), `sendDue`,
-    `dimKey`, `dragPct`, `nearestKelvin` / `kelvinAt` / `kelvinRange`,
+    `dimKey`, `dragPct`, `nearestKelvin` / `kelvinRange`,
     `kelvinStops(range)` (the range's ends and every multiple of 50 between:
     the slider's stops, so a 2202–6535 K light steps 2202, 2250 … 6500, 6535)
     and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
     every `SEND_MS`, with the wait for the trailing send), `pressFlush` (a held
     drag resting on a value not sent yet),
-    `nextSetpoint` / `stepTemp`, `buttonCall(entityId, state)` (light, switch,
+    `nextSetpoint`, `buttonCall(entityId, state)` (light, switch,
     input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene
     `scene.turn_on`, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, the pending shape (`Pending`: `on`,
@@ -927,8 +945,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     move / up / cancel (pointer capture, the hold timer, `navigator.vibrate`),
     a non-passive `touchmove` that stops the page scrolling once a hold has
     fired (before it a finger scrolls; the button is `touch-action: pan-y`, on a
-    panel `none`), the click after a held or wandered press suppressed (a
-    keyboard click, `detail` 0, always presses), arrow keys dimming, the
+    panel `none`), a tap acting on its release (`pointerup`), however long it
+    was held — Android sends no click after a long touch — and the click after
+    any pointer press suppressed (a keyboard click, `detail` 0, always
+    presses), so nothing acts twice; arrow keys dimming, the
     kelvin input mapped to its stop; a held drag, the kelvin input and the arrow
     keys of a button and a stepper sent at most every `SEND_MS` through
     `throttleStep`, with a trailing send of the last value; a cancelled press
@@ -1189,9 +1209,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   for a config that is not an object; `panelSource` gives the design and fill
   (or the old config converted), `compiledFor` checks it, and render is
   `expandFree(compiled, states, { fill, pending, labels, entityName })` and
-  `renderDesign(…, actions, 'panel')`, or `renderDesignError` in words (no
-  design: `room.no_design`; not a panel: `room.not_panel`; an invalid panel: its
-  errors; a throw). Its `DesignActions` are the main card's free-tile ones
+  `renderDesign(…, actions, 'panel')`, or an error tile in words, never a path
+  (no design: `room.no_design`; not a panel: `room.not_panel`; an invalid
+  panel: its name, `room.invalid` and its first error; a throw). A `language`
+  that is not a string is Home Assistant's. Its `DesignActions` are the main card's free-tile ones
   without `confirm_off` (#89 had none): every call through `_call`, nothing
   while `inert`, a refused call dropping its pending value; pending kept with
   `pendingAsk` / `pendingHold` / `pendingSettle` and one timer at
@@ -1202,28 +1223,39 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   resize, orientation change, a frame and 600 ms after it is attached; the
   design's `tile.background` and `padding` (4 px when unset) go on it, with
   #89's palette as `--sc-*` variables. `getStubConfig(hass)` is `stubConfig`,
-  the card picker entry and the define guard are #89's; `designRects()` as the
-  main card's.
+  the card picker entry is `pickerEntry(tag)`, and the element is defined under
+  `ROOM_TAG_DEFAULT` unless the build set `__ROOM_TAG__` (`ROOM_TAG`, above);
+  `designRects()` as the main card's. The measuring frame and timer are
+  cancelled on disconnect.
 - `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
   test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that
   is not an object is `{}`; the old keys alone are converted; neither is
   `{ error: 'none' }`), `legacyToDesign(config)` → `{ design, fill }` (never
-  throws, always valid: the header as a `text` blank and right-aligned values —
-  temperature 3 wide `digits: 1`, humidity 2 `digits: 0`, the watts 3 `sum` over
-  a `power` list blank of every row's `power`, once each —, the lights an
-  `each` over a `lights` list blank of dimming buttons in `panelColumns`
-  columns, per light a `scenes_<n>` scene list as an `each` and a warm–cool
-  `slider` on the fixed light, then per heating row a `heating_<n>` blank, a
-  climate a stepper and a switch / input_boolean / light / fan a button with
-  `look: heat`; names and icons in the fill; lists of one row read as lists, at
-  most `LEGACY_MAX_ITEMS` (40) each, rows a button cannot press dropped, 40
-  blanks served heating first. Rows in the `LEGACY_ROWS` (10) of
-  `LEGACY_SCREEN` (464 × 404): header 1, lights their grid's rows, a scene row 1
-  (2 past six scenes), a strip 1, a heating row 2, the lights taking what is
-  left; past 10, each heating row 1, then each scene row 1 on as many rows as
-  needed (a taller screen), then the parts under the lights 2, 3 or 4 a row,
-  then the last left out), `watchedIds(design, fill)`, `fillNames(fill)`,
-  `panelHeight` (`PANEL_MIN_HEIGHT` 240 when measured) and `stubConfig(states)`.
+  throws, always valid: the header as one `row` part 3 rows high — the title
+  blank growing (`size: l`), so the readings sit at the right: temperature
+  `digits: 1` `unit: '°'` and humidity `digits: 0`, grey `#b4bcc4` at `size: m`,
+  and the watts, teal `#38d9c0` at `size: xl`, a `sum` over a `power` list blank
+  of every row's `power` (a list too), once each —, the lights an `each` over a
+  `lights` list blank of dimming buttons in `panelColumns` columns, per light a
+  `scenes_<n>` scene list as an `each` (`sceneColumns`: up to four in a row,
+  more as two rows, six as three columns) and a warm–cool `slider` on the fixed
+  light, then per heating row a `heating_<n>` blank, a climate a stepper and
+  anything else a button with `look: heat`; names and icons in the fill; lists
+  of one row read as lists, at most `LEGACY_MAX_ITEMS` (40) each; a light or
+  heating row of a kind a button cannot press is kept (the expander draws it
+  offline); 40 blanks served heating first. Rows in the `LEGACY_ROWS` (30) of
+  a screen 464 wide and 30 square cells high (`LEGACY_SCREEN` 464 × 404 gives
+  the proportions; a row is about 13.5 px of 404): header 3 (#89's 40 px), a
+  scene line 5 (its 58 px button), the strip 4 (44 px), a heating button's row
+  6 (its 60 px still at 348 px high) and a thermostat's 5, the lights taking what is left; while a line of
+  lights would get less than 4 rows (two columns or fewer) or 6, the scene,
+  strip and heating rows step down to 5 / 4 / 5, 5 / 4 / 4, then 4 / 3 / 4
+  (`STEPS`); past that the screen gets more rows, up to 48;
+  past that the parts under the lights go 2, 3 or 4 a row, 3 rows high, the last
+  left out), `watchedIds(design, fill)`, `fillNames(fill)`,
+  `panelHeight` (a number or a string of px, `"350px"`; `PANEL_MIN_HEIGHT` 240
+  when measured), `panelSource` (a `design` of `null` is no design),
+  `ROOM_TAG_DEFAULT`, `pickerEntry(tag)` and `stubConfig(states, tag)`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,

@@ -4,8 +4,9 @@
  * same engine that draws the dashboard's tile designs.
  *
  * A panel set up before panel designs — `title`, `temperature`, `humidity`,
- * `lights`, `heating` — keeps working unchanged: `legacyToDesign` turns it into
- * a design and its fill, part for part and in the same order.
+ * `lights`, `heating` — still draws and presses as before: `legacyToDesign`
+ * turns it into a design and its fill, part for part and in the same order
+ * (the README lists what looks different).
  *
  * The box is the config's `height`, else the window's height below where the
  * card starts; the design's rows share it, so it never scrolls. It reads only
@@ -19,7 +20,7 @@ import { LitElement, html, css, PropertyValues, TemplateResult } from 'lit';
 import { translate } from './localize';
 import { compiledFor, type CompiledDesign } from './designer/compile';
 import { expandFree, type PanelFill } from './designer/expand';
-import { renderDesign, renderDesignError, colorValue, type DesignActions } from './designer/render';
+import { renderDesign, colorValue, type DesignActions } from './designer/render';
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
@@ -29,8 +30,14 @@ import {
 import { TILE_NUMBERS } from './designer/validate';
 import { designerStyles } from './styles/designer';
 import {
-  fillNames, panelHeight, panelSource, stubConfig, watchedIds, type RoomPanelConfig, type StatesLike,
+  fillNames, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, ROOM_TAG_DEFAULT,
+  type RoomPanelConfig, type StatesLike,
 } from './room-panel-logic';
+
+/** The element's tag: `ROOM_TAG` at build time (a second panel beside the
+ *  first, under its own type), else `hdd-room-panel`. */
+declare const __ROOM_TAG__: string | undefined;
+const TAG = typeof __ROOM_TAG__ === 'string' ? __ROOM_TAG__ : ROOM_TAG_DEFAULT;
 
 interface PanelHass {
   states: StatesLike;
@@ -61,6 +68,8 @@ export class HddRoomPanel extends LitElement {
   private _timer: number | null = null;
   private _inertWatch: MutationObserver | null = null;
   private _labelCache?: { lang: string; labels: RoleLabels };
+  private _frame: number | null = null;
+  private _settle: number | null = null;
 
   constructor() {
     super();
@@ -68,7 +77,7 @@ export class HddRoomPanel extends LitElement {
     this._height = 0;
   }
 
-  static getStubConfig(hass?: PanelHass) { return stubConfig(hass?.states); }
+  static getStubConfig(hass?: PanelHass) { return stubConfig(hass?.states, TAG); }
   getCardSize(): number { return 8; }
 
   setConfig(config: RoomPanelConfig): void {
@@ -89,7 +98,8 @@ export class HddRoomPanel extends LitElement {
       if (!compiled.panel) return { kind: 'error', title: '', message: 'room.not_panel' };
       const raw = src.design as { name?: unknown };
       const title = typeof raw?.name === 'string' ? raw.name : '';
-      if (!compiled.ok) return { kind: 'error', title, message: '', errors: compiled.errors };
+      // The first error, in words: a person at the wall reads one line.
+      if (!compiled.ok) return { kind: 'error', title, message: 'room.invalid', errors: compiled.errors.slice(0, 1) };
       // The design's tile block: a panel takes only its background and padding.
       const tile = compiled.design?.tile;
       const bg = colorValue(tile?.background);
@@ -107,8 +117,8 @@ export class HddRoomPanel extends LitElement {
     window.addEventListener('resize', this._measure);
     window.addEventListener('orientationchange', this._measure);
     // The view settles its own padding and header after the card is attached.
-    requestAnimationFrame(this._measure);
-    window.setTimeout(this._measure, 600);
+    this._frame = requestAnimationFrame(() => { this._frame = null; this._measure(); });
+    this._settle = window.setTimeout(() => { this._settle = null; this._measure(); }, 600);
     // Turned inert (a preview, say): nothing it asked for is kept.
     if (typeof MutationObserver !== 'undefined') {
       this._inertWatch ??= new MutationObserver(() => { if (this.inert) this._clearPending(); });
@@ -121,6 +131,8 @@ export class HddRoomPanel extends LitElement {
     window.removeEventListener('resize', this._measure);
     window.removeEventListener('orientationchange', this._measure);
     this._inertWatch?.disconnect();
+    if (this._frame != null) { cancelAnimationFrame(this._frame); this._frame = null; }
+    if (this._settle != null) { clearTimeout(this._settle); this._settle = null; }
     this._clearPending();
   }
 
@@ -131,7 +143,12 @@ export class HddRoomPanel extends LitElement {
     if (h !== this._height) this._height = h;
   };
 
-  private _lang(): string | undefined { return this._config?.language ?? this.hass?.language; }
+  /** The config's `language` when it is a string, else Home Assistant's. */
+  private _lang(): string | undefined {
+    const own = this._config?.language;
+    if (typeof own === 'string' && own) return own;
+    return typeof this.hass?.language === 'string' ? this.hass.language : undefined;
+  }
   private _t(key: string): string { return translate(this._lang(), key); }
 
   protected shouldUpdate(ch: PropertyValues): boolean {
@@ -264,8 +281,11 @@ export class HddRoomPanel extends LitElement {
 
   // ── render ─────────────────────────────────────────────────────────────────
 
-  private _error(title: string, errors: CompiledDesign['errors']): TemplateResult {
-    return html`<div class="panel err" style="height:${this._box()}">${renderDesignError(title, errors)}</div>`;
+  /** The error tile: the design's name, then one line in words — never a
+   *  path into the design, which a person at the wall cannot use. */
+  private _error(title: string, message: string, lead = ''): TemplateResult {
+    return html`<div class="panel err" style="height:${this._box()}"><div class="dz-error" role="alert"><strong>${title}</strong>
+      ${lead ? html`<div>${lead}</div>` : ''}<div>${message}</div></div></div>`;
   }
 
   private _box(): string { return this._height ? `${this._height}px` : '100vh'; }
@@ -273,7 +293,11 @@ export class HddRoomPanel extends LitElement {
   protected render() {
     const d = this._drawn;
     if (!d) return html``;
-    if (d.kind === 'error') return this._error(d.title, d.errors ?? [{ path: 'design', message: this._t(d.message) }]);
+    if (d.kind === 'error') {
+      return d.errors?.length
+        ? this._error(d.title, d.errors[0].message, this._t(d.message))
+        : this._error(d.title, this._t(d.message));
+    }
     if (!this.hass) return html`<div class="panel" style="height:${this._box()};${d.style}"></div>`;
     try {
       const states = this.hass.states as unknown as States;
@@ -285,7 +309,7 @@ export class HddRoomPanel extends LitElement {
       });
       return html`<div class="panel" style="height:${this._box()};${d.style}">${renderDesign(x, this._actions, 'panel')}</div>`;
     } catch (err) {
-      return this._error('', [{ path: 'design', message: String((err as Error)?.message ?? err).slice(0, 200) }]);
+      return this._error('', String((err as Error)?.message ?? err).slice(0, 200));
     }
   }
 
@@ -306,15 +330,9 @@ export class HddRoomPanel extends LitElement {
 }
 
 // Guarded: the panel is also built as a file of its own (`npm run build:room`),
-// and a dashboard may load both.
-if (!customElements.get('hdd-room-panel')) {
-  customElements.define('hdd-room-panel', HddRoomPanel);
+// and a dashboard may load both — or two of these under different tags.
+if (!customElements.get(TAG)) {
+  customElements.define(TAG, HddRoomPanel);
   window.customCards = window.customCards || [];
-  window.customCards.push({
-    type: 'hdd-room-panel',
-    name: 'HA Device Dashboard: Room panel',
-    description: 'One room on one small wall display, drawn from a panel design: lights, heating and watts. Hold a light to dim.',
-    preview: false,
-    documentationURL: 'https://github.com/TheIcelandicguy/ha-device-dashboard-card',
-  });
+  window.customCards.push(pickerEntry(TAG));
 }

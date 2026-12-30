@@ -290,7 +290,7 @@ function drawButton(n: DrawNode, a: DesignActions): TemplateResult {
   const on = !off && n.reading?.on === true;
   const info: ButtonInfo = { entityId: id, dim: n.dim === true, on, pct: n.reading?.value ?? 0 };
   const cls = classes(n, 'dz-btn' + (n.look === 'heat' ? ' dz-heat' : '') + (on ? ' dz-on' : '')
-    + (n.dim ? ' dz-dim' : '') + (n.held ? ' dz-held' : ''));
+    + (n.dim ? ' dz-dim' : '') + (n.held ? ' dz-held' : '') + (id.startsWith('scene.') ? ' dz-scene' : ''));
   const fill: Record<string, string> = n.dim ? { '--dz-fill': `${on ? clamp(n.reading?.value, 0, 100, 0) : 0}%` } : {};
   return html`<button class=${cls} style=${boxStyle(n.style, n, fill)} data-p=${n.path}
     aria-pressed=${n.reading?.on === undefined ? nothing : on ? 'true' : 'false'} aria-description=${n.hint ?? nothing} ?disabled=${off}
@@ -390,6 +390,8 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
       return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)} data-p=${n.path}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
     case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
     case 'value': if (n.icon) return drawValueWithIcon(n);
+      // A panel's number: a unit after a space drawn smaller ("1213 W").
+      if (n.split?.small) return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.split.num}<span class="dz-unit-sm">${n.split.unit}</span></span>`;
       return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${valueText(n)}</span>`;
     case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
     case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)} data-p=${n.path}></span>`;
