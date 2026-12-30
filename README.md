@@ -1475,8 +1475,9 @@ designs:
 - **What it may hold**: rows, columns, grids or a canvas, spaces, `text` with its
   own `text`, and `value`, `bar`, `toggle` (light, switch, fan, input_boolean,
   valve) and `badge` with a fixed `entity` — a badge may have its own `text`
-  instead. Anything that reads a device is refused by name: a `role`, a `channel`,
-  a text's `source`, a `slider`, an `icon`, an `each`, `states`, `applies_to` and
+  instead; and the `button`, `stepper` and `slider` with `of` below. Anything
+  that reads a device is refused by name: a `role`, a `channel`, a text's
+  `source`, any other `slider`, an `icon`, an `each`, `states`, `applies_to` and
   `own_only`.
 - **Where it shows**: on a card without views, always; in a view only when that
   view has `show_special: true` (the Views tab's **Show Special tiles section**
@@ -1495,6 +1496,44 @@ designs:
   `special_tiles` that is not a list draws nothing, and the Conflicts panel says
   how to write it — as it does when the card has views and none of them shows
   Special tiles.
+
+#### Buttons, a warm–cool slider and a stepper on a free tile
+
+Three parts made for a wall: big buttons, the white scale of a light and a
+thermostat's setpoint. YAML only for now.
+
+```yaml
+designs:
+  stofa:
+    name: Stofa
+    free: true
+    root:
+      type: canvas
+      children:
+        - { type: button, entity: light.stofa_loft, dim: true, at: { x: 1, y: 1, w: 4, h: 3 } }
+        - { type: button, entity: scene.stofa_kvold, name: Kvöld, icon: mdi:weather-night, at: { x: 5, y: 1, w: 4, h: 3 } }
+        - { type: button, entity: switch.herbergi_golfhiti, look: heat, at: { x: 9, y: 1, w: 4, h: 3 } }
+        - { type: slider, of: color_temp, entity: light.stofa_loft, at: { x: 1, y: 4, w: 12, h: 1 } }
+        - { type: stepper, entity: climate.herbergi_ofn, at: { x: 1, y: 5, w: 12, h: 2 } }
+```
+
+- **`button`** — a light, switch, input_boolean, fan, scene or climate. A tap
+  turns it on or off (a scene: turns it on; a climate: on or off). It shows its
+  name, an icon and On / Off, or a dimmable light's brightness, amber while on;
+  `look: heat` draws it blue, red while heating. `name` and `icon` override the
+  entity's. With `dim: true` on a dimmable light, press and hold (0.4 s), then
+  drag up or down to dim; a quick swipe still scrolls the page. Arrow keys dim
+  it too, Enter and Space press it. An unavailable one reads Offline and cannot
+  be pressed.
+- **`slider` with `of: color_temp`** — a light's warm–cool scale, in steps of
+  50 K over the light's own range; not drawn on a light without one. `of:
+  brightness` is its brightness.
+- **`stepper`** — a thermostat: − and + by its own step (0.5° when it names
+  none), the setpoint between them and the temperature now beside it.
+
+What a press asked for shows at once and stays for 4 s, or until Home Assistant
+reports it. Nothing is called from the tile designer's previews unless Live
+controls is on.
 
 #### House info on a free tile
 

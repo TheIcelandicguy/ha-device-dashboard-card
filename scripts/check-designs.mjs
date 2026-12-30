@@ -215,6 +215,20 @@ function freeFleet() {
   return f;
 }
 
+/** The free fleet and what a free tile's buttons, warm–cool slider and stepper
+ *  act on, all on no device: two lights (one with a white scale), a scene and a
+ *  thermostat. */
+function actFleet() {
+  const f = freeFleet();
+  const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; f.entities[id] = { entity_id: id, platform: 'template' }; };
+  add('light.stofa_loft', 'on', { friendly_name: 'Stofa loft', brightness: 128, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3000, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  add('light.stofa_lampi', 'off', { friendly_name: 'Stofa lampi', supported_color_modes: ['brightness'] });
+  add('scene.stofa_kvold', 'unknown', { friendly_name: 'Stofa kvöld' });
+  add('climate.herbergi_ofn', 'heat', { friendly_name: 'Herbergi ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating', min_temp: 7, max_temp: 26 });
+  return f;
+}
+
 /** The free fleet, two people and Home Assistant's version: what house info
  *  reads beyond the card's devices. */
 function infoFleet() {
@@ -1711,6 +1725,279 @@ async function runOn(b, port) {
     c0.clock === c0.want && c0.date === c0.wantDate && c0.second >= 50 && c1.clock === c1.want && c1.clock !== c0.clock && c0.timer, JSON.stringify([c0, c1]));
   check('…the minute timer stops when the card leaves the page', gone === false, String(gone));
 
+  // ── A free tile's buttons, warm–cool slider and stepper: what a press does ──
+  // On entities on no device (the card discovers none of them): a dimmable light
+  // with a white scale, a second light, a scene, a helper and a thermostat.
+  {
+    const ACT = { name: 'Stofa', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'light.stofa_loft', dim: true, at: at(1, 1, 4, 3) },
+      { type: 'button', entity: 'scene.stofa_kvold', at: at(5, 1, 4, 3) },
+      { type: 'button', entity: 'input_boolean.gestir', name: 'Gestir', at: at(9, 1, 4, 3) },
+      { type: 'stepper', entity: 'climate.herbergi_ofn', at: at(1, 4, 12, 2) },
+      { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', at: at(1, 6, 12, 1) },
+      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 7, 6, 3) },
+    ] } };
+    const ACT_CONFIG = { type: 'custom:ha-device-dashboard', designs: { stofa: ACT }, special_tiles: [{ design: 'stofa' }] };
+    const actMount = async () => {
+      const pp = await mount(ACT_CONFIG, '/fake-act.json');
+      await pp.evaluate(`(() => { const r = window.__card.shadowRoot;
+        window.__part = (path) => r.querySelector('.special-grid [data-p="' + path + '"]');
+        window.__btn = (path) => { const el = window.__part(path); return el && { cls: el.className, word: el.querySelector('.dz-btn-word')?.textContent ?? null,
+          pressed: el.getAttribute('aria-pressed'), fill: el.style.getPropertyValue('--dz-fill') }; };
+        return 1; })()`);
+      return pp;
+    };
+    const svc = (pp) => J(pp, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const centre = (pp, path) => J(pp, `window.__center(window.__part(${JSON.stringify(path)}))`);
+    const mouse = (pp, type, xy, buttons) => pp.S('Input.dispatchMouseEvent', { type, x: xy.x, y: xy.y, button: 'left', buttons, clickCount: 1 });
+    const LOFT = 'root.children.0', SCENE = 'root.children.1', GEST = 'root.children.2', STEP = 'root.children.3', KEL = 'root.children.4', LAMPI = 'root.children.5';
+
+    const pa = await actMount();
+    const drawn = await J(pa, `(() => { const s = window.__part('${STEP}');
+      return { loft: window.__btn('${LOFT}'), scene: window.__btn('${SCENE}'), gest: window.__btn('${GEST}'), tag: window.__part('${LOFT}').tagName,
+        stepper: s && { role: s.getAttribute('role'), label: s.getAttribute('aria-label'), buttons: [...s.querySelectorAll('button')].map(b => b.getAttribute('aria-label')), val: s.querySelector('.dz-step-val')?.textContent },
+        kel: (() => { const k = window.__part('${KEL}'); return k && { min: k.min, max: k.max, step: k.step, value: k.value, text: k.getAttribute('aria-valuetext') }; })() }; })()`);
+    check('A free tile\'s buttons are <button>s with pressed states (none on a scene), the stepper a named group, the warm–cool slider at the light\'s kelvin',
+      drawn.tag === 'BUTTON' && drawn.loft?.pressed === 'true' && drawn.loft.word === '50%' && drawn.loft.fill === '50%' && /\bdz-dim\b/.test(drawn.loft.cls)
+      && drawn.scene?.pressed === null && drawn.gest?.pressed === 'false' && drawn.gest.word === 'Off'
+      && drawn.stepper?.role === 'group' && drawn.stepper.label === 'Herbergi ofn' && JSON.stringify(drawn.stepper.buttons) === '["Lower Herbergi ofn","Raise Herbergi ofn"]' && drawn.stepper.val === '21.0°'
+      && drawn.kel?.min === '2200' && drawn.kel.max === '6500' && drawn.kel.step === '50' && drawn.kel.value === '3000' && drawn.kel.text === '3000 K', JSON.stringify(drawn));
+    await click(pa, await centre(pa, LOFT));
+    const tap1 = await svc(pa);
+    const shown1 = await J(pa, `window.__btn('${LOFT}')`);
+    check('…a tap on the light is one homeassistant.turn_off, and the button shows Off at once, before any state comes back',
+      JSON.stringify(tap1) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'light.stofa_loft' }]]) && shown1.word === 'Off' && shown1.pressed === 'false', JSON.stringify([tap1, shown1]));
+    await sleep(4300);
+    const back = await J(pa, `window.__card.updateComplete.then(() => window.__btn('${LOFT}'))`);
+    check('…with no state coming back, the button returns to what Home Assistant says after 4 s', back.word === '50%' && back.pressed === 'true', JSON.stringify(back));
+    await reset(pa);
+    await click(pa, await centre(pa, SCENE));
+    await click(pa, await centre(pa, GEST));
+    const tap2 = await svc(pa);
+    check('…a scene button is scene.turn_on; a helper\'s is homeassistant.turn_on', JSON.stringify(tap2) === JSON.stringify([
+      ['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }], ['homeassistant', 'turn_on', { entity_id: 'input_boolean.gestir' }]]), JSON.stringify(tap2));
+    // The state comes back: the pending value is dropped at once, not after 4 s.
+    await pa.evaluate(`window.__push({ 'input_boolean.gestir': { state: 'on' } })`);
+    const settled = await J(pa, `({ p: window.__card._designPending['input_boolean.gestir'] ?? null, b: window.__btn('${GEST}') })`);
+    check('…when Home Assistant reports the new state, the pending value goes', settled.p === null && settled.b.word === 'On', JSON.stringify(settled));
+    // A press that wanders before the hold is neither a tap nor a dim.
+    await reset(pa);
+    const lc = await centre(pa, LAMPI);
+    await mouse(pa, 'mousePressed', lc, 1);
+    for (let i = 1; i <= 4; i++) { await sleep(20); await mouse(pa, 'mouseMoved', { x: lc.x + i * 8, y: lc.y }, 1); }
+    await mouse(pa, 'mouseReleased', { x: lc.x + 32, y: lc.y }, 0);
+    await sleep(200);
+    check('…a press that slides 32 px before 400 ms calls nothing', (await svc(pa)).length === 0, JSON.stringify(await svc(pa)));
+    // Hold and drag up: light.turn_on with brightness_pct, a few at most, never a toggle.
+    await reset(pa);
+    await mouse(pa, 'mousePressed', lc, 1);
+    await sleep(520);
+    const heldLook = await J(pa, `window.__btn('${LAMPI}').cls`);
+    const ys = [];
+    for (let i = 1; i <= 12; i++) { await sleep(50); ys.push(lc.y - i * 4); await mouse(pa, 'mouseMoved', { x: lc.x, y: lc.y - i * 4 }, 1); }
+    const during = await J(pa, `window.__btn('${LAMPI}')`);
+    await mouse(pa, 'mouseReleased', { x: lc.x, y: lc.y - 48 }, 0);
+    await sleep(300);
+    const dimCalls = await svc(pa);
+    const after = await J(pa, `window.__btn('${LAMPI}')`);
+    const h = await J(pa, `window.__part('${LAMPI}').clientHeight`);
+    const want = Math.max(1, Math.min(100, Math.round(1 + 48 / Math.max(60, h) * 100)));
+    check('…held 400 ms the lamp turns held; dragged 48 px up it sends light.turn_on brightness_pct a few times (200 ms apart), ending at the drag\'s value, no toggle',
+      /\bdz-held\b/.test(heldLook) && dimCalls.length >= 2 && dimCalls.length <= 5 && dimCalls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.stofa_lampi' && Number.isInteger(c[2].brightness_pct))
+      && dimCalls.at(-1)[2].brightness_pct === want && during.word === `${want}%` && !/\bdz-held\b/.test(after.cls) && after.word === `${want}%`,
+      JSON.stringify({ heldLook, dimCalls, during, after, want, h }));
+    // Keyboard: Enter and Space on a button, arrows on a dimming one, the stepper, the slider.
+    await reset(pa);
+    const keys = async (path, ...ks) => {
+      await pa.evaluate(`(window.__part(${JSON.stringify(path)}).focus(), 1)`);
+      for (const k of ks) {
+        const def = { Enter: ['Enter', 13, '\r'], ' ': ['Space', 32, ' '], ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], ArrowLeft: ['ArrowLeft', 37] }[k];
+        await pa.S('Input.dispatchKeyEvent', { type: def[2] ? 'keyDown' : 'rawKeyDown', key: k, code: def[0], windowsVirtualKeyCode: def[1], ...(def[2] ? { text: def[2] } : {}) });
+        await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: def[0], windowsVirtualKeyCode: def[1] });
+        await sleep(120);
+      }
+    };
+    await keys(SCENE, 'Enter', ' ');
+    const kb1 = await svc(pa);
+    await reset(pa);
+    await keys(LOFT, 'ArrowUp');
+    const kb2 = await svc(pa);
+    await reset(pa);
+    await pa.evaluate(`(window.__part('${STEP}').querySelectorAll('button')[1].focus(), 1)`);
+    await click(pa, await J(pa, `window.__center(window.__part('${STEP}').querySelectorAll('button')[1])`));
+    const st1 = await svc(pa);
+    const stVal = await J(pa, `window.__part('${STEP}').querySelector('.dz-step-val').textContent`);
+    await reset(pa);
+    await pa.evaluate(`(window.__part('${STEP}').querySelectorAll('button')[0].focus(), 1)`);
+    for (const k of ['ArrowDown', 'ArrowDown']) {
+      await pa.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: 40 });
+      await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: 40 });
+      await sleep(150);
+    }
+    const st2 = await svc(pa);
+    check('…by keyboard: Enter and Space press a button (one call each); an arrow dims a dimming button by 10',
+      JSON.stringify(kb1) === JSON.stringify([['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }], ['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }]])
+      && JSON.stringify(kb2) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.stofa_loft', brightness_pct: 60 }]]), JSON.stringify([kb1, kb2]));
+    check('…the stepper: + is one climate.set_temperature half a degree up, shown at once; arrow keys step from what it shows',
+      JSON.stringify(st1) === JSON.stringify([['climate', 'set_temperature', { entity_id: 'climate.herbergi_ofn', temperature: 21.5 }]]) && stVal === '21.5°'
+      && JSON.stringify(st2.map(c => c[2].temperature)) === '[21,20.5]', JSON.stringify([st1, stVal, st2]));
+    await reset(pa);
+    await keys(KEL, 'ArrowRight', 'ArrowRight');
+    const kk = await svc(pa);
+    await reset(pa);
+    // A mouse drag along the slider: kelvin in steps of 50, sent at most every 200 ms, the last one sent.
+    const kr = await J(pa, `(() => { const r = window.__part('${KEL}').getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; })()`);
+    await mouse(pa, 'mousePressed', { x: kr.x + kr.w * 0.2, y: kr.y }, 1);
+    for (let i = 1; i <= 15; i++) { await sleep(30); await mouse(pa, 'mouseMoved', { x: kr.x + kr.w * (0.2 + i * 0.04), y: kr.y }, 1); }
+    await mouse(pa, 'mouseReleased', { x: kr.x + kr.w * 0.8, y: kr.y }, 0);
+    await sleep(300);
+    const kd = await svc(pa);
+    const kv = await J(pa, `Number(window.__part('${KEL}').value)`);
+    check('…the warm–cool slider: arrow keys send light.turn_on color_temp_kelvin 50 at a time; a drag sends a few, each a multiple of 50, the last the slider\'s',
+      JSON.stringify(kk.map(c => [c[0], c[1], c[2].color_temp_kelvin])) === JSON.stringify([['light', 'turn_on', 3050], ['light', 'turn_on', 3100]])
+      && kd.length >= 2 && kd.length < 15 && kd.every(c => c[0] === 'light' && c[2].color_temp_kelvin % 50 === 0 && c[2].color_temp_kelvin >= 2200 && c[2].color_temp_kelvin <= 6500)
+      && kd.at(-1)[2].color_temp_kelvin === kv, JSON.stringify([kk, kd, kv]));
+    // Inert: real and scripted presses call nothing (once what was asked above has run out).
+    await sleep(4500);
+    await reset(pa);
+    await pa.evaluate(`(window.__card.inert = true, 1)`);
+    await click(pa, await centre(pa, GEST));
+    await pa.evaluate(`(() => { window.__part('${GEST}').click(); window.__part('${STEP}').querySelectorAll('button')[1].click();
+      const k = window.__part('${KEL}'); k.value = '4000'; k.dispatchEvent(new Event('input', { bubbles: true })); k.dispatchEvent(new Event('change', { bubbles: true }));
+      const b = window.__part('${LAMPI}'); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); return 1; })()`);
+    await sleep(600);
+    const inertCalls = await J(pa, `({ calls: window.__calls.filter(c => c.kind === 'service'), pending: Object.keys(window.__card._designPending) })`);
+    check('…an inert card calls nothing and shows nothing pending, from real or scripted presses, keys and slider changes',
+      inertCalls.calls.length === 0 && inertCalls.pending.length === 0, JSON.stringify(inertCalls));
+    await pa.close();
+
+    // Touch: a quick swipe over a button scrolls the page and presses nothing; a
+    // hold then a drag dims, and the page does not move.
+    const pt = await actMount();
+    await pt.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await pt.evaluate(`(() => { const s = document.createElement('div'); s.style.height = '3000px'; document.body.appendChild(s); window.scrollTo(0, 0); return 1; })()`);
+    const touch = async (type, pts) => pt.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(p => ({ x: p.x, y: p.y })) });
+    const tc = await J(pt, `window.__center(window.__part('${LAMPI}'))`);
+    await touch('touchStart', [tc]);
+    for (let i = 1; i <= 8; i++) { await sleep(16); await touch('touchMove', [{ x: tc.x, y: tc.y - i * 15 }]); }
+    await touch('touchEnd', []);
+    await sleep(500);
+    const swipe = await J(pt, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').length })`);
+    await pt.evaluate(`(window.scrollTo(0, 0), 1)`);
+    await sleep(200);
+    await reset(pt);
+    const tc2 = await J(pt, `window.__center(window.__part('${LAMPI}'))`);
+    await touch('touchStart', [tc2]);
+    await sleep(550);
+    for (let i = 1; i <= 10; i++) { await sleep(40); await touch('touchMove', [{ x: tc2.x, y: tc2.y - i * 5 }]); }
+    await touch('touchEnd', []);
+    await sleep(400);
+    const holdDrag = await J(pt, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data.brightness_pct ?? null]) })`);
+    await pt.close();
+    check('…by touch: a quick swipe over a dimming button scrolls the page and calls nothing', swipe.y > 0 && swipe.calls === 0, JSON.stringify(swipe));
+    check('…by touch: held, then dragged up 50 px, it dims (light.turn_on brightness_pct only) and the page stays put',
+      holdDrag.y === 0 && holdDrag.calls.length >= 1 && holdDrag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1), JSON.stringify(holdDrag));
+  }
+
+  // ── A panel drawn by the design engine alone ──
+  // The card never draws a panel (its host is the panel card), so this page
+  // bundles the engine — compiledFor, expandFree, renderDesign and the design
+  // CSS — from src at check time and draws a filled panel into a box of the
+  // screen's size: the fit canvas, list blocks, holes and the heat look, measured.
+  {
+    const { rollup } = await import('rollup');
+    const { default: nodeResolve } = await import('@rollup/plugin-node-resolve');
+    const { default: typescript } = await import('@rollup/plugin-typescript');
+    const ENGINE_DIR = '.tmp-engine';
+    mkdirSync(ENGINE_DIR, { recursive: true });
+    writeFileSync(join(ENGINE_DIR, 'entry.js'), [
+      "import { compiledFor } from '../src/designer/compile.ts';",
+      "import { expandFree } from '../src/designer/expand.ts';",
+      "import { renderDesign } from '../src/designer/render.ts';",
+      "import { designerStyles } from '../src/styles/designer.ts';",
+      "import { render } from 'lit';",
+      'window.__engine = { compiledFor, expandFree, renderDesign, render, css: designerStyles.cssText };', ''].join('\n'));
+    const eb = await rollup({ input: join(ENGINE_DIR, 'entry.js'), onwarn: () => {},
+      plugins: [nodeResolve({ browser: true }), typescript({ tsconfig: './tsconfig.json', sourceMap: false, outDir: undefined })] });
+    const engine = (await eb.generate({ format: 'iife' })).output[0].code;
+    await eb.close();
+    rmSync(ENGINE_DIR, { recursive: true, force: true });
+
+    const BL = { title: { kind: 'text' }, temperature: { kind: 'sensor' }, lights: { kind: 'light', list: true },
+      heating: { kind: 'heating', list: true }, scenes: { kind: 'scene', list: true }, ofn: { kind: 'climate' }, raki: { kind: 'sensor' } };
+    const panel = (height) => ({ name: 'Herbergi', panel: true, screen: { width: 464, height }, blanks: BL, root: { type: 'canvas', children: [
+      { type: 'text', blank: 'title', text: 'Herbergi', at: at(1, 1, 6, 1) },
+      { type: 'value', blank: 'temperature', digits: 1, at: at(7, 1, 3, 1) },
+      { type: 'value', blank: 'raki', at: at(10, 1, 3, 1) },
+      { type: 'each', of: 'lights', at: at(1, 2, 8, 4), children: [{ type: 'button', blank: 'item', dim: true }] },
+      { type: 'each', of: 'heating', at: at(1, 6, 12, 1), children: [{ type: 'button', blank: 'item', look: 'heat' }] },
+      { type: 'each', of: 'scenes', at: at(1, 7, 12, 1), children: [{ type: 'button', blank: 'item' }] },
+      { type: 'stepper', blank: 'ofn', at: at(1, 8, 12, 1) },
+    ] } });
+    const S = {
+      'sensor.herbergi_hiti': { state: '21.36', attributes: { unit_of_measurement: '°C' } },
+      'climate.herbergi_ofn': { state: 'heat', attributes: { friendly_name: 'Herbergi ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating' } },
+      'switch.herbergi_golfhiti': { state: 'off', attributes: { friendly_name: 'Herbergi gólfhiti' } },
+    };
+    const lights = [];
+    for (let i = 1; i <= 7; i++) {
+      const id = `light.herbergi_ljos_${i}`;
+      lights.push(id);
+      S[id] = { state: i % 2 ? 'on' : 'off', attributes: { friendly_name: `Herbergi ljós ${i}`, brightness: 128, supported_color_modes: ['brightness'] } };
+    }
+    const fillOf = (n) => ({ title: 'Herbergi', temperature: 'sensor.herbergi_hiti', lights: lights.slice(0, n), heating: ['climate.herbergi_ofn', 'switch.herbergi_golfhiti'], scenes: [], ofn: 'climate.herbergi_ofn' });
+    const pg = await b.page();
+    await pg.S('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await pg.S('Page.navigate', { url: 'about:blank' });
+    await sleep(300);
+    await pg.evaluate(engine + '\n;1');
+    const measure = (height, n) => J(pg, `(() => { const E = window.__engine;
+      document.body.innerHTML = ''; document.body.style.margin = '0';
+      const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:20px;top:20px;width:464px;height:${height}px;box-sizing:border-box';
+      document.body.appendChild(host); const root = host.attachShadow({ mode: 'open' });
+      const css = document.createElement('style'); css.textContent = E.css + ':host{display:block}'; root.appendChild(css);
+      const box = document.createElement('div'); box.style.cssText = 'width:100%;height:100%'; root.appendChild(box);
+      const d = E.compiledFor(${JSON.stringify(panel(height))});
+      const x = E.expandFree(d, ${JSON.stringify(S)}, { fill: ${JSON.stringify(fillOf(n))} });
+      const noop = () => {}; E.render(E.renderDesign(x, { toggle: noop, setValue: noop, press: noop, tap: noop, hold: noop, dim: noop, kelvin: noop, setTemperature: noop }, 'panel'), box);
+      const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+      const hr = R(host); const grid = root.querySelector('.dz-cv-grid');
+      const parts = [...root.querySelectorAll('[data-p]')].map(el => ({ p: el.dataset.p, ...R(el) }));
+      const list = (p) => { const el = root.querySelector('.dz-cv-list[data-p="' + p + '"]'); if (!el) return null;
+        const cells = [...el.querySelectorAll(':scope > .dz-cv-cell')].map(R);
+        return { box: R(el), cells: cells.length, cols: new Set(cells.map(c => Math.round(c.l))).size,
+          inside: cells.every(c => c.l >= R(el).l - .5 && c.r <= R(el).r + .5 && c.t >= R(el).t - .5 && c.b <= R(el).b + .5),
+          even: new Set(cells.map(c => Math.round(c.w))).size <= 1 }; };
+      const heat = [...root.querySelectorAll('.dz-btn.dz-heat')].map(el => ({ on: el.classList.contains('dz-on'), border: getComputedStyle(el).borderTopColor }));
+      const btns = [...root.querySelectorAll('.dz-cv-cell > .dz-btn')].map(el => { const c = R(el.parentElement); return { wide: c.w / c.h >= 3, dir: getComputedStyle(el).flexDirection }; });
+      const btn = root.querySelector('.dz-cv-list .dz-btn');
+      return { root: root.querySelector('.dz-root')?.className, canvas: root.querySelector('.dz-canvas')?.className, host: hr, grid: grid && R(grid),
+        rows: grid && getComputedStyle(grid).gridTemplateRows.split(' ').map(Number.parseFloat),
+        outside: parts.filter(q => q.l < hr.l - .5 || q.r > hr.r + .5 || q.t < hr.t - .5 || q.b > hr.b + .5).map(q => q.p),
+        paths: parts.map(q => q.p), lights: list('root.children.3'), heating: list('root.children.4'), scenes: list('root.children.5'), heat,
+        btns,
+        touch: btn && getComputedStyle(btn).touchAction }; })()`);
+    const tall = await measure(404, 4);
+    const short = await measure(348, 4);
+    const counts = [];
+    for (const n of [1, 4, 7]) { const m = await measure(404, n); counts.push([m.lights?.cells, m.lights?.cols, m.lights?.inside, m.lights?.even]); }
+    await pg.close();
+    const fills = (m) => m.grid && Math.abs(m.grid.b - m.host.b) < 1 && Math.abs(m.grid.t - m.host.t) < 1 + 30 && m.rows.length === (m.host.h === 404 ? 10 : 9)
+      && new Set(m.rows.map(r => Math.round(r))).size === 1;
+    check('A panel drawn by the engine: dz-fit / dz-cv-fit, its rows (10 at 464 × 404, 9 at 464 × 348) sharing the whole height, every part inside the screen',
+      /\bdz-fit\b/.test(tall.root) && /\bdz-cv-fit\b/.test(tall.canvas) && fills(tall) && fills(short) && !tall.outside.length && !short.outside.length,
+      JSON.stringify({ tall: { root: tall.root, canvas: tall.canvas, host: tall.host, grid: tall.grid, rows: tall.rows, outside: tall.outside },
+        short: { grid: short.grid, rows: short.rows, outside: short.outside } }));
+    check('…a list block is an even grid: 1, 4 and 7 lights take 1, 2 and 4 columns, every cell inside the block',
+      JSON.stringify(counts) === JSON.stringify([[1, 1, true, true], [4, 2, true, true], [7, 4, true, true]]), JSON.stringify(counts));
+    check('…an empty list is an empty box in its place; an unfilled blank leaves its cells empty (no element)',
+      tall.scenes?.cells === 0 && tall.scenes.box.w > 50 && tall.paths.includes('root.children.5') && !tall.paths.includes('root.children.2') && tall.paths.includes('root.children.1'),
+      JSON.stringify({ scenes: tall.scenes, paths: tall.paths }));
+    check('…heating buttons: blue when off, red while heating; a button in a cell three times as wide as high lies along it, the others stand; no touch scrolling on a panel',
+      JSON.stringify(tall.heat) === JSON.stringify([{ on: true, border: 'rgb(240, 68, 56)' }, { on: false, border: 'rgb(61, 139, 253)' }])
+      && tall.btns.some(x => x.wide) && tall.btns.some(x => !x.wide) && tall.btns.every(x => (x.dir === 'row') === x.wide) && tall.touch === 'none', JSON.stringify({ heat: tall.heat, btns: tall.btns, touch: tall.touch }));
+  }
+
   // A registry change with the same states: a device renamed in Home Assistant,
   // then a room renamed. Home Assistant hands over new devices / areas objects
   // and nothing else changes, so no state push would ever redraw the card.
@@ -1770,6 +2057,7 @@ const srv = await serve(PORT, {
   '/fake-free.json': JSON.stringify(freeFleet()),
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-info.json': JSON.stringify(infoFleet()),
+  '/fake-act.json': JSON.stringify(actFleet()),
   // The dimmer's effect list as one string, as a broken integration might send it.
   '/fake-throw.json': JSON.stringify({ ...fleet, states: { ...fleet.states, 'light.herbergi_dimmer_light_0': {
     ...fleet.states['light.herbergi_dimmer_light_0'], attributes: { ...fleet.states['light.herbergi_dimmer_light_0'].attributes, effect_list: 'Regnbogi' } } } }),

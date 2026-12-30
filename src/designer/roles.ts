@@ -33,6 +33,10 @@ export interface RoleLabels {
   upToDate: string;
   /** An update role that is on but names no version. */
   update: string;
+  /** A stepper's − and + buttons are named "<lower> <name>", "<raise> <name>";
+   *  'Lower' / 'Raise' when absent. */
+  lower?: string;
+  raise?: string;
 }
 
 export const ENGLISH_ROLE_LABELS: RoleLabels = Object.freeze({

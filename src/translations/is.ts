@@ -279,6 +279,8 @@ export const IS: Translations = {
   'design.open': 'Opið',
   'design.closed': 'Lokað',
   'design.online': 'Tengt',
+  'design.lower': 'Lækka',
+  'design.raise': 'Hækka',
   'design.offline': 'Ótengt',
   'design.up_to_date': 'Nýjasta útgáfa',
   'design.update': 'Uppfærsla',

@@ -15,6 +15,19 @@ drag up or down, to dim. A light can also have a row of scene buttons
 (`scenes`) and a warm–cool slider (`color_temp: true`). A thermostat gets − and + instead. YAML only for now;
 see "Room panel" in the README.
 
+### Buttons, a warm–cool slider and a stepper on a free tile
+
+A free tile can now hold big `button`s (a light, switch, input_boolean, fan,
+scene or climate: a tap turns it on or off, a scene on; `dim: true` on a
+dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
+the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
+color_temp`, in steps of 50 K over the light's own range) and a thermostat's
+`stepper` (− and + by its own step). They are real buttons: Enter and Space
+press them and arrow keys dim, step and slide. What a press asked for shows at
+once and stays for 4 s or until Home Assistant reports it. YAML only for now;
+see "Buttons, a warm–cool slider and a stepper on a free tile" in the README. A
+free tile without them draws as before.
+
 ### House info on a free tile
 
 A value or a Label on a free tile can show a fact about the house instead of an

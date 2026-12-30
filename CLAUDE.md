@@ -182,7 +182,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   redrawn with its tone, a person coming home redrawn and a second change
   waiting out the 2 s window, Ekkert in Icelandic, and a clock and a date redrawn
   by the minute tick with the page's clock moved (`__clockShift`) to just before
-  the minute turns, the timer gone with the card.
+  the minute turns, the timer gone with the card; then a free tile's buttons,
+  stepper and warm–cool slider on entities on no device (`/fake-act.json`):
+  a tap one `homeassistant.turn_off` shown at once and back after 4 s, a scene
+  `scene.turn_on`, a pending value dropped when the state comes back, a 32 px
+  slide calling nothing, a 400 ms hold and a drag sending `brightness_pct` a
+  few times ending at the drag's value, Enter and Space, arrows dimming by 10,
+  the stepper by click and arrows, kelvin by arrows and by a drag (multiples of
+  50, the last the slider's), an inert card calling nothing from real or
+  scripted presses, and by touch (CDP touch events) a quick swipe scrolling the
+  page with no call and a hold-then-drag dimming with the page still; then a
+  panel drawn by the engine alone — `compiledFor`, `expandFree`,
+  `renderDesign` and the design CSS bundled from `src` by Rollup at check time
+  (into `.tmp-engine/`, removed after) — at 464 × 404 and 464 × 348: its rows
+  sharing the whole height, every part inside, 1 / 4 / 7 lights in 1 / 2 / 4
+  columns, an empty list's box, an unfilled blank's hole, the heat colours and
+  a wide cell's button laid along it.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -730,10 +745,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     rung that picks one ("…is a panel"), and the designer leaves panels out of
     both lists, offers them no device, and will not publish one, put one on a
     rung or in `special_tiles` (`PANEL_NOT_HERE` in `config-ops.ts`). `namedEntities` names fixed entities only, never a
-    blank. `expandFree` does not draw the new parts yet: a button or stepper
-    is a node `render.ts` draws as nothing (an empty box on a canvas), a slider
-    with `of` a disabled slider, a part reading only a blank or a `sum` a `—`
-    value or nothing, and an each over a list blank nothing.
+    blank.
     `usesRoles` counts the parts only: a role named in `states` alone does not
     make a design need one, so a design of text and states draws everywhere and
     its states apply where the role resolves.
@@ -760,7 +772,41 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     through `opts.info(node)` as an entity reading (no `entityId`), or `—`
     without it; `alert: true` with a number puts `tone` (`warn` above zero,
     `clear` at zero) on the drawn node, and its `max` (the list's length) is not
-    copied.
+    copied. `opts.pending` (a `PendingMap`, press.ts) is laid over the states
+    first (`overlayPending`; the same object when nothing is pending), so what a
+    press asked for shows before Home Assistant answers.
+    The new parts, on a free design or a panel: a `button` is a node with
+    `entityId`, `name` (a fill item's, then the part's, then a scene's `name`
+    attribute, the entity's name, its friendly name, the id), `iconName` (the
+    item's, the part's, the entity's, else by kind: scene `mdi:palette`, climate
+    `mdi:radiator`, `look: heat` `mdi:heating-coil`, fan `mdi:fan`, else
+    `mdi:lightbulb`), `word` (Offline, nothing on a scene, the percentage of a
+    dimmable light that is on, On / Off), `dim` only on a dimmable light,
+    `look`, `held` from pending, and a reading (`on`, never on a scene;
+    `available` false when the entity is missing or unavailable, or unknown
+    except on a scene). A `stepper` reads the setpoint (`21.0°`, `–` without
+    one), `word` the temperature now (or Offline), `on` while `hvac_action` is
+    heating, `step` (the thermostat's, else `SETPOINT_STEP` 0.5), `min` / `max`
+    (its own, else 5–35) and `stepLabels` (`labels.lower` / `raise` + name). A
+    slider `of: color_temp` is not drawn on a light without a white scale;
+    else `min` / `max` its kelvin range (2000–6500 without one) and the kelvin
+    while on; `of: brightness` reads as the brightness role. A value's `sum`
+    adds its list's power readings in watts (kW × 1000, an entity once; nothing
+    when none is a number): one decimal under 10, else whole, `unit` or W;
+    `digits` fixes the decimals of any number a value shows (its unit then in
+    the text). On a panel (`compiled.panel`): `opts.fill` (`PanelFill`, a blank
+    name to a `FillValue`: an entity id, `{ entity, name?, icon? }`, or for a
+    list a list of them — one item alone is a list of one; a text blank's fill
+    is its words; anything else, or an id that is not one, is unfilled) fills
+    the blanks. A part on an unfilled blank is not drawn (its cells stay empty),
+    except a text with its own `text`, which shows it; a filled text blank's
+    words win over `text`; a filled reading that is unavailable draws nothing
+    (a fixed entity still draws `—`). An each over a list blank on the canvas is
+    one `grid` with `list: true`, the block's `at` and `style`, `columns` its
+    own or `panelColumns(n)`, and a `column` cell per item (an item whose parts
+    all drop keeps its cell; no items, an empty box); `item` reads the item. A
+    panel's canvas root gets `fit: true` and `rows` the panel's (`panelRows`),
+    not the lowest row its parts reach.
     Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
@@ -799,7 +845,48 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `.dz-ctl` stays the switch's own size, centred — it stops pointer events, so a
     box-sized one would swallow the tile tap — and a slider's runs the box's length
     (`dz-cv-vert`: its height). Focus rings in a canvas are inset (`outline-offset:
-    -2px`), so the box's clip never cuts them.
+    -2px`), so the box's clip never cuts them. A `fit` canvas (a panel) is
+    `dz-cv-fit` with rows `repeat(rows, minmax(0, 1fr))` sharing its box's
+    height, inside `dz-root dz-fit` (both `height: 100%`: its host gives it a
+    height); a list block is `dz-cv-item dz-cv-list` (its `data-p`, an even
+    grid of `dz-cv-cell`s, each a size container). A `button` is a real
+    `<button class="dz-button dz-btn">` (`dz-on`, `dz-dim` with its fill as
+    `--dz-fill`, `dz-held`, `dz-heat`, `dz-unavailable` and `disabled`;
+    `aria-pressed` except on a scene; `ha-icon.dz-btn-icon`, `.dz-btn-name`,
+    `.dz-btn-word`), a `stepper` a `role="group"` named by its thermostat with
+    − and + `<button>`s named from `stepLabels` around `.dz-step-val`, and a
+    slider `of: color_temp` a range input (`dz-kelvin`, step 50,
+    `aria-valuetext` "3000 K"). Their listeners are `gestures.ts`'s; render
+    itself calls nothing, and a design with none of them draws as before. On a
+    canvas a button or stepper fills its box; a cell three times as wide as
+    high lays a button out along it (`@container (min-aspect-ratio: 3/1)`).
+    `DesignActions` — what a host gives `renderDesign` — is `toggle`,
+    `setValue`, `press`, and for these parts `tap(entityId)`, `hold(entityId,
+    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)` and
+    `setTemperature(entityId, temperature)`; with `send` false only show it.
+  - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
+    by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
+    `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5;
+    the press machine (`pressBegin`, `pressHold`, `pressMove` — the hold
+    decided from where the press was before the move, so a late timer still
+    dims —, `pressEnd`: a tap, or a dim with its last value), `sendDue`,
+    `dimKey`, `dragPct`, `nearestKelvin` / `kelvinAt` / `kelvinRange`,
+    `nextSetpoint` / `stepTemp`, `buttonCall(entityId, state)` (light, switch,
+    input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene
+    `scene.turn_on`, a climate `climate.turn_on` / `turn_off`; nothing for a
+    gone entity), `buttonGone` / `buttonOn`, the pending shape (`Pending`: `on`,
+    `brightness`, `kelvin`, `temperature`, `held`; `PendingMap`),
+    `overlayPending` and `pendingSettled`, and `panelColumns` / `sumPower`,
+    which `room-panel-logic.ts` re-exports.
+  - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
+    every host, so a host writes no pointer code: a button's pointer down /
+    move / up / cancel (pointer capture, the hold timer, `navigator.vibrate`),
+    a non-passive `touchmove` that stops the page scrolling once a hold has
+    fired (before it a finger scrolls; the button is `touch-action: pan-y`, on a
+    panel `none`), the click after a held or wandered press suppressed (a
+    keyboard click, `detail` 0, always presses), arrow keys dimming, the
+    kelvin input sent at most every `SEND_MS` (the last always), the stepper's
+    arrow keys.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
     element's style (`--sc-tile-bg`; `--sc-accent` + `--sc-graph-line`, and
     `--sc-accent-glow` for a 6-digit hex only; `--tile-radius`, `padding`,
@@ -2143,7 +2230,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   at each tick (never an interval, which keeps its own beat after a late tick),
   while a shown free tile has a clock or date, stopped on disconnect; back on
   the page the card renders at once. Without
-  either nothing changes: no reader, no timer. Nothing else in the card
+  either nothing changes: no reader, no timer. A free tile's buttons, stepper
+  and warm–cool slider act through `_designActions`' `tap` (`buttonCall` over
+  the states with pending laid on; no `confirm_off`), `dim` (`light.turn_on`
+  `brightness_pct`), `kelvin` (`color_temp_kelvin`) and `setTemperature`
+  (`climate.set_temperature`), each through `_call` and doing nothing at all
+  on an inert card. What each asked for is `_designPending` (in
+  `LOCAL_RENDER_KEYS`, so it draws at once), dropped per entity after
+  `PENDING_MS` or as soon as a `hass` arrives that `pendingSettled` says
+  shows it (`willUpdate`); a held look (`hold`) goes on release; timers stop
+  on disconnect. Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so

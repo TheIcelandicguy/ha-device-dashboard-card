@@ -34,6 +34,7 @@ export const LOCAL_RENDER_KEYS: readonly string[] = [
   '_dimFeedback',
   '_delegateNoticeDismissed',
   '_discoveryNoticeDismissed',
+  '_designPending',
   'preview',
 ];
 

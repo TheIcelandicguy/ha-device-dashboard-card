@@ -287,6 +287,8 @@ export const EN: Translations = {
   'design.open': 'Open',
   'design.closed': 'Closed',
   'design.online': 'Online',
+  'design.lower': 'Lower',
+  'design.raise': 'Raise',
   'design.offline': 'Offline',
   'design.up_to_date': 'Up to date',
   'design.update': 'Update',

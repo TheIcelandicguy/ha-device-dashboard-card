@@ -656,7 +656,17 @@ src/
                         that draws an expanded design. Fixed lookup tables only:
                         no design string reaches CSS or HTML unescaped. Each
                         node's element gets `data-p` (its path), the wrapper
-                        `data-d` (the device id).
+                        `data-d` (the device id). Draws a free tile's buttons,
+                        stepper and warm–cool slider, a panel's fit canvas and
+                        its list blocks; calls nothing itself.
+  designer/press.ts     The numbers and timing of a press, pure: the hold
+                        (400 ms, 14 px), the send rate while dragging (200 ms),
+                        how long an asked-for state shows (4 s), which call a
+                        button makes, kelvin in 50s, setpoint steps, and the
+                        pending values laid over the states.
+  designer/gestures.ts  The DOM listeners render.ts puts on those parts —
+                        pointer, touch, click and keys — so the card and the
+                        panel card share one press and write none of their own.
   designer/tile-look.ts tileLook() — a design's `tile` block as the tile's inline
                         style (background, accent, radius, padding, min-height;
                         colours through colorValue, numbers clamped again) and
@@ -768,7 +778,9 @@ Each tile style is a standalone render function called by the main card:
 `custom:hdd-room-panel`, a second, small card in the same bundle: one room on
 one small wall display, filling the screen. It names its entities in config and
 does no discovery, so its work does not grow with the fleet. `room-panel-logic.ts`
-is its pure half (rows, columns, the watts sum, the drag), covered by `test:card`.
+is its pure half (rows, columns, the watts sum, the drag), covered by `test:card`;
+the columns, the sum and the press numbers now come from `designer/press.ts`,
+which tile designs share.
 `npm run build:room` builds it alone into `.tmp-room/`.
 
 ### Detail view — `src/detail/detail-sheet.ts`
