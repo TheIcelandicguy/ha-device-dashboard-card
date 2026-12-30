@@ -39,6 +39,38 @@ on in Stofa value"). The workbench and Preview draw the real numbers: their
 cards now keep the dashboard's devices and card-wide filters for house info,
 while still showing only the one free tile.
 
+A `unit` goes only on a count shown as a number (the items with names, and
+`devices`): not with `show: list`, nor on `power_now` and `lowest_battery`,
+which print their own unit, nor on `ha_version`, `clock` and `date`, which are
+text and take no `alert` either. The validator names the reason, and the
+designer shows Unit only where it applies (and on a part that already has one,
+so it can be cleared); switching a part to List or to another item drops a unit
+it can no longer have in the same edit.
+
+### Tile designs are checked more closely
+
+- A key on a node type that does not read it is an error that names it — `row
+  has no entity`, `value has no min`, `toggle has no unit` — like a misspelt key.
+- An `entity` must be a whole entity id (`sensor.stofa_hiti`).
+- A bar's or slider's `min` given alone must be below 100, and a `max` given
+  alone above 0, the default other end (a climate slider's come from its
+  thermostat).
+- `own_only: true` needs a part that reads an entity. The designer drops it in
+  the edit that removes the last such part.
+- Lists have limits: 50 `states`, 20 words in one `when.is`, and an
+  `applies_to` no longer than the list of device types.
+- A design whose roles are named only in `states` draws on every device it is
+  picked for, as a design of text does; its states apply where the role exists.
+- The Conflicts panel names a `special_tiles` that is not a list, an entry
+  written as a bare id (with how to write it: `- design: <id>`) or without
+  `design`, and a card with views where none shows Special tiles. It does not
+  judge ids after a rung's `none`, nor call the card-wide design unused when a
+  view lists it before its `none`.
+- The editor's Design row stays while its scope sets a `design`, even with no
+  designs left, so a dangling one can be seen and undone. Its hint points to ◇
+  Design tiles and the dashboard's code editor. A later open of the designer
+  that works clears an earlier "could not be opened" line.
+
 ### Special tiles: free tiles that belong to no device
 
 A design can now be a **free tile** (`free: true`): a tile of its own, not a

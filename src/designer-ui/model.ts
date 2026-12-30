@@ -15,11 +15,15 @@
  * names the format) and no design — unless the design was already invalid:
  * then a result is taken when it has no error the input lacked
  * (`invalidEditRefusal`), so a design opened with errors can be repaired.
+ * An edit that takes away the last part reading an entity also takes away
+ * `own_only: true`, which the validator refuses with no entity to keep to; the
+ * shell's `withOwnOnly` would drop it in the same step anyway.
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignNode, DesignTile, TileDesign } from '../types';
 import { MAX_DESIGN_DEPTH, validateDesign } from '../designer/validate';
+import { namedEntities } from '../designer/compile';
 
 export type EditResult =
   | { ok: true; design: TileDesign; path?: string }
@@ -130,6 +134,10 @@ export function invalidEditRefusal(before: ReadonlyArray<{ message: string }>,
 /** `design`, validated. `before`, the design the edit started from: when it was
  *  already invalid, an invalid result is taken unless it adds an error. */
 export function finish(design: TileDesign, path?: string, before?: TileDesign): EditResult {
+  if (design.own_only === true && design.free !== true && !namedEntities(design).length) {
+    const { own_only: _drop, ...rest } = design;
+    design = rest as TileDesign;
+  }
   const v = validateDesign(design);
   if ('errors' in v) {
     const b = before === undefined ? undefined : validateDesign(before);

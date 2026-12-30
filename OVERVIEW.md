@@ -1066,10 +1066,17 @@ draws it, in `src/designer/`:
 
 1. **Validate and compile** — `validateDesign` takes untrusted, YAML-derived data
    and returns a typed `TileDesign` or a list of errors (path + message). It is
-   iterative, never throws, and stops at 12 levels / 200 nodes / 50 errors.
+   iterative, never throws, and stops at 12 levels / 200 nodes / 50 errors;
+   lists are capped too (`MAX_DESIGN_STATES` 50 states, `MAX_WHEN_IS` 20 words in
+   one `is`, `MAX_APPLIES_TO` one per device type). Each node type has its own
+   keys (`TYPE_KEYS`), so a key on the wrong type is refused by name ("row has no
+   entity"); an `entity` must look like an entity id; a lone `min` / `max` must
+   leave room for the other end's default; `own_only: true` needs a part with an
+   `entity`. A key set to `undefined` counts as absent.
    `compiledFor` runs it once per design object (a `WeakMap` by identity, then a
    64-entry cache keyed by the design's JSON) so the per-render cost of an
-   unchanged design is a lookup.
+   unchanged design is a lookup. Whether a design uses roles is decided by its
+   parts alone; a role named only in `states` does not make it skip a device.
 2. **Roles** — `resolveRoles` maps a device onto its roles, built on
    `deviceChannels` so channel order is the one the rest of the card uses;
    `update` and `battery` bind what Needs attention reads (no beta firmware
@@ -1366,7 +1373,12 @@ validator refuses `info` on a device design ("info is for free tiles"), on any
 other part, with an `entity`, or unknown (naming it); `area` (a room by name,
 `''` for no room) only on the device items, `INFO_AREA_KEYS`; `show: list` only
 on items with names, `INFO_LIST_KEYS`, with `max` (1–10) the names before "+N";
-`alert` a boolean; and `area`, `show` and `alert` without `info`. A bar's or
+`alert` a boolean, only on an item with a number (`INFO_NUMBER_KEYS`: not
+`ha_version`, `clock` or `date`); `unit` only on a count shown as a number
+(`INFO_COUNT_KEYS`, the list items and `devices`, not with `show: list`) — the
+designer shows Unit only there (`infoTakesUnit`, or while one is set, so it can
+be cleared) and drops it in the edit that makes it wrong; and `area`, `show`
+and `alert` without `info`. A bar's or
 slider's `max` is untouched. `expandFree` reads such a part through
 `ExpandOptions.info`, as an entity reading, and without it the part is `—`; with
 `alert: true` the drawn node carries `tone`, which `render.ts` turns into

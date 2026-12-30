@@ -875,8 +875,17 @@ try {
     // A view's design that does not fit a device falls through to the card's, so
     // only a view that stops the lookup with none hides the card-wide design.
     eq('every view stopping the lookup with none (null views skipped)',
-      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: ['a', 'none'] }, { id: 'w', design: 'none' }, null] }),
+      titles({ designs: { a: rows, b: rows }, design: 'a', views: [{ id: 'v', design: ['b', 'none'] }, { id: 'w', design: 'none' }, null] }),
       ['The card-wide tile design never shows']);
+    eq('…but a view that lists the card\'s own id before its none still draws it: no line',
+      titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: ['a', 'none'] }, { id: 'w', design: 'none' }, null] }), []);
+    eq('…and a card list names only the ids no view reaches',
+      ds.designConflicts({ designs: { a: rows, b: rows }, design: ['a', 'b'], views: [{ id: 'v', design: ['a', 'none'] }] }, opts).map(x => x.detail),
+      ['Every view\'s design holds none, which stops the lookup before the card\'s (b). Take none out of one view, or remove the card-wide design.']);
+    eq('ids after a none at a rung are never tried: no missing, free or applies_to line for them', titles({
+      designs: { a: rows, d: { ...rows, applies_to: ['dimmer'] }, uti: { free: true, root: { type: 'text', text: 'Úti' } } },
+      design: ['none', 'uti'], device_styles: { d_relay: { design: ['none', 'vantar', 'd'] } }, special_tiles: [{ design: 'uti' }],
+    }), []);
     eq('a view that sets a design without none still lets the card-wide one through',
       titles({ designs: { a: rows }, design: 'a', views: [{ id: 'v', design: 'a' }, { id: 'w', design: 'none' }] }), []);
     // own_only: a device that picks a design tied to another device's entities
@@ -907,6 +916,22 @@ try {
       designs: { uti: freeD, a: rows }, special_tiles: [{ design: 'uti' }, { design: 'uti' }, { design: 'vantar' }, { design: 'vantar' }, { design: 'a' }],
     }), ['Special tile not found: vantar', 'Special tile "a" is not a free tile']);
     eq('…with no designs map at all, the missing id is still said', titles({ special_tiles: [{ design: 'uti' }] }), ['Special tile not found: uti']);
+    eq('special_tiles written wrongly: a bare id, a list that is not one, an entry without design — each said, the bare id with how to write it', [
+      ds.designConflicts({ designs: { uti: freeD }, special_tiles: ['uti'] }, opts).map(x => [x.title, x.detail]),
+      titles({ designs: { uti: freeD }, special_tiles: { design: 'uti' } }),
+      titles({ designs: { uti: freeD }, special_tiles: 'uti' }),
+      titles({ designs: { uti: freeD }, special_tiles: [{ desing: 'uti' }, null, 7, { design: 'uti' }] }),
+    ], [
+      [['special_tiles lists uti as a bare id', 'Special tiles draws nothing for it. Write each entry as - design: uti (a design: key under the dash).']],
+      ['special_tiles is not a list'], ['special_tiles is not a list'],
+      ['A special_tiles entry has no design', 'A special_tiles entry has no design', 'A special_tiles entry has no design'],
+    ]);
+    eq('a card with views where none shows Special tiles, while something would draw there; a glance view does not count', [
+      titles({ designs: { uti: freeD }, special_tiles: [{ design: 'uti' }], views: [{ id: 'v' }, { id: 'g', layout: 'glance', show_special: true }] }),
+      titles({ designs: { uti: freeD }, special_tiles: [{ design: 'uti' }], views: [{ id: 'v' }, { id: 'w', show_special: true }] }),
+      titles({ designs: { uti: freeD }, special_tiles: [{ design: 'uti' }] }),
+      titles({ designs: { uti: freeD }, special_tiles: [{ design: 'vantar' }], views: [{ id: 'v' }] }),
+    ], [['No view shows Special tiles'], [], [], ['Special tile not found: vantar']]);
     eq('…the details say what the card does', ds.designConflicts({ designs: { a: rows }, special_tiles: [{ design: 'vantar' }, { design: 'a' }] }, opts).map(x => x.detail), [
       'special_tiles lists vantar, and there is no vantar under designs:, so Special tiles draws nothing for it. Add it, or remove it from special_tiles.',
       'special_tiles lists a, which is a device tile design (no free: true), so Special tiles draws nothing for it. A free tile is made with free: true and reads only fixed entities.',
@@ -3049,7 +3074,7 @@ try {
     accepts('accepts a toggle on input (a press)', design(row({ type: 'toggle', role: 'input' })));
     accepts('accepts own_only true', { own_only: true, root: row({ type: 'value', entity: 'sensor.x' }) });
     accepts('accepts own_only false', { own_only: false, root: row({ type: 'value', entity: 'sensor.x' }) });
-    accepts('accepts own_only on a design that names no entity', { own_only: true, root: row({ type: 'text', text: 'x' }) });
+    rejects('rejects own_only true on a design that names no entity', { own_only: true, root: row({ type: 'text', text: 'x' }) }, 'own_only');
     rejects('rejects own_only that is not a boolean', { own_only: 'yes', root: row({ type: 'spacer' }) }, 'own_only');
     rejects('rejects own_only written as 1', { own_only: 1, root: row({ type: 'spacer' }) }, 'own_only');
     accepts('accepts a toggle on input inside an each', design(row({ type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'input' }] })));
@@ -3371,9 +3396,9 @@ try {
     ok('usesRoles is false for a text-only design', dc.compileDesign(textOnly()).usesRoles === false);
     ok('usesRoles is true when a node binds a role',
       dc.compileDesign({ root: { type: 'row', children: [{ type: 'toggle', role: 'state' }] } }).usesRoles === true);
-    ok('usesRoles is true when only a state binds a role',
+    ok('usesRoles is false when only a state binds a role (such a design draws everywhere)',
       dc.compileDesign({ root: { type: 'row', children: [{ type: 'text', text: 'x' }] },
-        states: [{ when: { role: 'battery', below: 20 }, style: { color: 'warn' } }] }).usesRoles === true);
+        states: [{ when: { role: 'battery', below: 20 }, style: { color: 'warn' } }] }).usesRoles === false);
 
     // never throws on what JSON cannot carry
     dc.clearCompileCache();
@@ -3765,7 +3790,7 @@ try {
       ]);
       // info: a house info item, on a free design's value or Label only.
       eq('info: every item validates on a value and a Label; area on device items, show: list with max on items with names, alert', [
-        dv.INFO_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k }, { type: 'badge', info: k, alert: true }))).ok),
+        dv.INFO_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k }, { type: 'badge', info: k, alert: hip.infoHasNumber(k) ? true : undefined }))).ok),
         dv.INFO_AREA_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k, area: 'Stofa' }, { type: 'value', info: k, area: '' }))).ok),
         dv.INFO_LIST_KEYS.every(k => dv.validateDesign(F(row({ type: 'value', info: k, show: 'list', max: 10 }, { type: 'badge', info: k, show: 'count' }))).ok),
         dv.INFO_KEYS.length, dv.INFO_KEYS.includes('energy_today'),
@@ -3793,7 +3818,7 @@ try {
         `root.children[3].info: unknown info "${'x'.repeat(40)}"; expected one of ${dv.INFO_KEYS.join(', ')}`,
         `root.children[4].info: unknown info (not text); expected one of ${dv.INFO_KEYS.join(', ')}`,
         'root.children[5].entity: use either info or entity, not both',
-        'root.children[6].min: min does not apply to house info',
+        'root.children[6].min: value has no min',
       ]);
       eq('…area, show and alert without info, by name and path', errs(F(row(
         { type: 'value', entity: 'sensor.uti_hiti', area: 'Stofa', show: 'list', alert: true },
@@ -3817,9 +3842,9 @@ try {
         'root.children[4].max: max must be a whole number from 1 to 10: how many names are listed',
         'root.children[5].max: max applies to house info only with show: list',
       ]);
-      eq('…a bar and a slider keep their own max, and a device design its value, unchanged', [
+      eq('…a bar and a slider keep their own max, on a free design and a device design, unchanged', [
         dv.validateDesign(F(row({ type: 'bar', entity: 'sensor.uti_raki', min: 0, max: 250 }))).ok,
-        dv.validateDesign({ root: row({ type: 'slider', role: 'brightness', max: 80 }, { type: 'value', role: 'power', max: 3000 }) }).ok,
+        dv.validateDesign({ root: row({ type: 'slider', role: 'brightness', max: 80 }, { type: 'bar', role: 'power', max: 3000 }) }).ok,
       ], [true, true]);
       eq('a device design keeps its own-text part, its name part and a bare badge as before', [
         dv.validateDesign({ root: row({ type: 'text', text: 'Úti' }, { type: 'text', source: 'name' }, { type: 'badge', role: 'online' }) }).ok,
@@ -3862,7 +3887,7 @@ try {
       // A house info part reads through opts.info; without it, it is —.
       const infoTile = dc.compileDesign(F(row(
         { type: 'value', info: 'lights_on', alert: true }, { type: 'badge', info: 'offline', show: 'list', max: 2, alert: true },
-        { type: 'value', info: 'clock', alert: true }, { type: 'value', info: 'devices', unit: 'tæki' }, val,
+        { type: 'value', info: 'clock' }, { type: 'value', info: 'devices', unit: 'tæki' }, val,
       )));
       const asked = [];
       const info = (node) => { asked.push([node.info, node.area, node.show, node.max]);
@@ -3945,7 +3970,7 @@ try {
       const looseCounted = new Proxy(loose, { get: (t, k) => { keyReads++; return t[k]; } });
       xp.excludedByOwnOnly(looseCounted, owner, counting);
       eq('…and a design without the key costs one property read, the registry untouched', [keyReads, regReads], [1, 2]);
-      eq('an own_only design naming no entity is drawn anywhere',
+      eq('an own_only design naming no entity (refused by the validator) excludes no device',
         xp.excludedByOwnOnly(dc.compileDesign({ own_only: true, root: row({ type: 'text', text: 'x' }) }), pm), false);
       const grow = [E('switch.pc_wake')];
       const growing = { entities: grow };
@@ -4364,7 +4389,7 @@ try {
     const u2 = um.updateNode(u1.design, 'root.children.0', { style: undefined });
     ok('an undefined value in the patch removes the key', u2.ok && !('style' in u2.design.root.children[0]));
     const u3 = um.updateNode(d0, 'root.children.0', { type: 'row' });
-    ok('an update the validator refuses is refused', u3.ok === false && /children/.test(u3.reason));
+    ok('an update the validator refuses is refused', u3.ok === false && /children|row has no text/.test(u3.reason));
     const u4 = um.updateNode(d0, 'root', { style: { gap: 4 } });
     eq('the root can be updated', [u4.ok, u4.design.root.style, u4.design.root.children === d0.root.children], [true, { gap: 4 }, true]);
 
@@ -8324,6 +8349,154 @@ try {
     const start = { type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2, alert: true };
     ok('…every patch leaves a valid design', [hip.infoShowsPatch(start, 'people_home'), hip.infoShowsPatch(start, 'clock'), hip.infoShowsPatch(start, 'power_now'), hip.infoRoomPatch('none'), hip.infoAsPatch('count'), hip.infoNamesPatch('9'), hip.infoAlertPatch(false)]
       .every(p => dv.validateDesign(one(applied(start, p))).ok));
+    // A unit goes only on a plain count shown as a number.
+    eq('infoTakesUnit: a count item shown as a number, and devices; not a list, not an item that prints its own unit or is text', [
+      dv.INFO_KEYS.filter(k => hip.infoTakesUnit({ info: k })),
+      dv.INFO_KEYS.filter(k => hip.infoTakesUnit({ info: k, show: 'list' })),
+    ], [['lights_on', 'switches_on', 'covers_open', 'openings_open', 'locks_unlocked', 'alerts', 'offline', 'attention', 'low_battery', 'updates', 'devices', 'people_home'], []]);
+    const withUnit = { type: 'value', info: 'lights_on', unit: 'ljós' };
+    eq('…As → List drops the unit in the same patch; Number keeps it; a node with no unit gets no unit key', [
+      hip.infoAsPatch('list', withUnit), hip.infoAsPatch('count', withUnit), hip.infoAsPatch('list', { type: 'value', info: 'lights_on' })],
+    [{ show: 'list', unit: undefined }, { show: undefined, max: undefined }, { show: 'list' }]);
+    eq('…Shows → an item that takes no unit drops it; one that takes it keeps it; a list part keeps none', [
+      hip.infoShowsPatch(withUnit, 'power_now'), hip.infoShowsPatch(withUnit, 'clock'), hip.infoShowsPatch(withUnit, 'devices'), hip.infoShowsPatch(withUnit, 'offline')],
+    [{ info: 'power_now', unit: undefined }, { info: 'clock', unit: undefined }, { info: 'devices' }, { info: 'offline' }]);
+    ok('…and each of those leaves a valid design', [hip.infoAsPatch('list', withUnit), hip.infoShowsPatch(withUnit, 'power_now'), hip.infoShowsPatch(withUnit, 'clock'), hip.infoShowsPatch(withUnit, 'lowest_battery')]
+      .every(p => dv.validateDesign(one(applied(withUnit, p))).ok));
+    // A design saved with a unit the validator now refuses: Unit cleared is an
+    // edit with fewer errors, so the designer takes it.
+    const savedList = one({ type: 'value', info: 'openings_open', show: 'list', unit: 'opin' });
+    const cleared = um.updateNode(savedList, 'root.children.0', { unit: undefined });
+    eq('…a design saved with a unit on a list is invalid, and clearing Unit repairs it', [dv.validateDesign(savedList).ok, cleared.ok, cleared.ok && dv.validateDesign(cleared.design).ok],
+      [false, true, true]);
+  }
+
+  // ── the design format's engine: what is accepted is what draws ──
+  {
+    console.log('\ndesign format — what the validator accepts');
+    const F = (...kids) => ({ free: true, root: { type: 'column', children: kids } });
+    const D = (...kids) => ({ root: { type: 'row', children: kids } });
+    const errs = (d) => { const v = dv.validateDesign(d); return v.ok ? [] : v.errors.map(e => `${e.path}: ${e.message}`); };
+    // A unit on a house info part: only on a plain count shown as a number.
+    eq('unit on a house info list, power_now, lowest_battery, ha_version, clock and date is refused by name', errs(F(
+      { type: 'value', info: 'openings_open', show: 'list', unit: 'opin' }, { type: 'value', info: 'power_now', unit: 'kW' },
+      { type: 'value', info: 'lowest_battery', unit: '%' }, { type: 'value', info: 'ha_version', unit: 'v' },
+      { type: 'value', info: 'clock', unit: 'kl' }, { type: 'value', info: 'date', unit: 'd' },
+    )), [
+      'root.children[0].unit: unit is written after a number; with show: list the part prints names, so it has no unit',
+      'root.children[1].unit: power_now prints its own unit, so it has no unit of its own',
+      'root.children[2].unit: lowest_battery prints its own unit, so it has no unit of its own',
+      'root.children[3].unit: ha_version is text, not a number, so it has no unit',
+      'root.children[4].unit: clock is text, not a number, so it has no unit',
+      'root.children[5].unit: date is text, not a number, so it has no unit',
+    ]);
+    eq('…a count shown as a number, devices and people_home take one', errs(F(
+      { type: 'value', info: 'lights_on', area: 'Stofa', unit: 'í stofu' }, { type: 'value', info: 'devices', unit: 'tæki' },
+      { type: 'value', info: 'people_home', unit: 'heima' }, { type: 'value', info: 'offline', show: 'count', unit: 'tæki' },
+    )), []);
+    // alert on an item with no number.
+    eq('alert on ha_version, clock or date is refused; on a number it stays', errs(F(
+      { type: 'value', info: 'ha_version', alert: true }, { type: 'badge', info: 'clock', alert: false }, { type: 'value', info: 'date', alert: true },
+      { type: 'value', info: 'power_now', alert: true }, { type: 'value', info: 'offline', show: 'list', alert: true },
+    )), [
+      'root.children[0].alert: ha_version is text, not a number, so there is nothing for alert to highlight',
+      'root.children[1].alert: clock is text, not a number, so there is nothing for alert to highlight',
+      'root.children[2].alert: date is text, not a number, so there is nothing for alert to highlight',
+    ]);
+    // own_only with no entity.
+    eq('own_only: true on a design that reads no entity is refused; false stays allowed; with an entity it stays', [
+      errs({ own_only: true, root: { type: 'text', text: 'Hæ' } }),
+      errs({ own_only: false, root: { type: 'text', text: 'Hæ' } }),
+      errs({ own_only: true, root: D({ type: 'value', entity: 'sensor.bordtolva_cpu' }).root }),
+    ], [['own_only: own_only needs a part that reads an entity: with none there is no device for it to keep to'], [], []]);
+    // A key on a type that does not read it.
+    eq('a key the format has, on a type that does not read it, is refused by name', errs(D(
+      { type: 'row', entity: 'sensor.stofa_hiti', role: 'state', children: [{ type: 'text', text: 'a' }] },
+      { type: 'value', role: 'power', columns: 2, source: 'name', min: 0 },
+      { type: 'toggle', role: 'state', text: 'Á', orientation: 'vertical' },
+      { type: 'text', text: 'b', unit: 'W', min: 1, max: 2, entity: 'sensor.stofa_hiti' },
+      { type: 'spacer', role: 'state' },
+      { type: 'column', of: 'channels', children: [{ type: 'text', text: 'c' }] },
+    )), [
+      'root.children[0].entity: row has no entity',
+      'root.children[0].role: row has no role',
+      'root.children[1].columns: value has no columns',
+      'root.children[1].source: value has no source',
+      'root.children[1].min: value has no min',
+      'root.children[2].text: toggle has no text',
+      'root.children[2].orientation: toggle has no orientation',
+      'root.children[3].unit: text has no unit',
+      'root.children[3].min: text has no min',
+      'root.children[3].max: text has no max',
+      'root.children[3].entity: text has no entity',
+      'root.children[4].role: spacer has no role',
+      'root.children[5].of: column has no of',
+    ]);
+    eq('…every key each type reads still validates there', errs(D(
+      { type: 'grid', columns: 2, children: [{ type: 'text', source: 'name', role: 'state' }, { type: 'text', text: 'a' }] },
+      { type: 'each', of: 'channels', children: [{ type: 'toggle', role: 'state', shape: 'pill' }, { type: 'value', role: 'power', unit: 'W', icon: true }] },
+      { type: 'icon', role: 'battery' }, { type: 'icon', entity: 'sensor.stofa_hiti' }, { type: 'bar', role: 'power', min: 0, max: 3000, orientation: 'vertical' },
+      { type: 'badge', role: 'online' }, { type: 'badge', text: 'x', entity: 'sensor.stofa_hiti' }, { type: 'slider', role: 'brightness', min: 1, max: 80, thickness: 'l', orientation: 'vertical' },
+      { type: 'toggle', entity: 'switch.stofa' }, { type: 'spacer', style: { grow: 1 } },
+    )), []);
+    const ownRow = { own_only: true, root: { type: 'row', entity: 'sensor.annad', children: [{ type: 'value', entity: 'sensor.mitt' }] } };
+    ok('…so an entity on a container no longer reaches own_only (the design is refused)', dv.validateDesign(ownRow).ok === false);
+    // Lists have caps.
+    const st = (i) => ({ when: { role: 'state', is: 'on' }, style: { color: 'accent' } });
+    eq('caps: states, applies_to and when.is, exported', [dv.MAX_DESIGN_STATES, dv.MAX_APPLIES_TO, dv.MAX_WHEN_IS], [50, 15, 20]);
+    eq('…at the cap they validate; one past it is one error, by name', [
+      errs({ root: D({ type: 'toggle', role: 'state' }).root, states: Array.from({ length: 50 }, st) }),
+      errs({ root: D({ type: 'toggle', role: 'state' }).root, states: Array.from({ length: 200000 }, st) }),
+      errs({ applies_to: [...h.ALL_PROFILES, 'relay'], root: D({ type: 'toggle', role: 'state' }).root }),
+      errs({ root: D({ type: 'toggle', role: 'state' }).root, states: [{ when: { role: 'state', is: Array.from({ length: 21 }, (_, i) => 's' + i) }, style: { color: 'accent' } }] }),
+      errs({ root: D({ type: 'toggle', role: 'state' }).root, states: [{ when: { role: 'state', is: Array.from({ length: 20 }, (_, i) => 's' + i) }, style: { color: 'accent' } }] }),
+    ], [[], ['states: at most 50 states'], [`applies_to: at most ${h.ALL_PROFILES.length} device types`], ['states[0].when.is: is lists at most 20 states'], []]);
+    // Odd values.
+    eq('a lone min at or above the default max, a lone max at or below the default min, refused; a climate slider\'s is its own', errs(D(
+      { type: 'bar', role: 'power', min: 500 }, { type: 'bar', role: 'power', max: -5 }, { type: 'slider', role: 'brightness', min: 100 },
+      { type: 'slider', role: 'climate', min: 35 }, { type: 'bar', role: 'power', min: 20 }, { type: 'bar', role: 'power', max: 3000 },
+    )), [
+      'root.children[0].min: min (500) must be below max, which is 100 when max is not given',
+      'root.children[1].max: max (-5) must be above min, which is 0 when min is not given',
+      'root.children[2].min: min (100) must be below max, which is 100 when max is not given',
+    ]);
+    eq('an entity that is not an entity id is refused (empty, no dot); a toggle\'s domain is checked after', errs(D(
+      { type: 'toggle', entity: 'switch' }, { type: 'value', entity: '' }, { type: 'toggle', entity: 'sensor.stofa' }, { type: 'value', entity: 'sensor.stofa_hiti' },
+    )), [
+      'root.children[0].entity: entity must be an entity id such as sensor.stofa_hiti',
+      'root.children[1].entity: entity must be an entity id such as sensor.stofa_hiti',
+      `root.children[2].entity: a toggle cannot switch "sensor" entities; it can switch ${dv.TOGGLE_ENTITY_DOMAINS.join(', ')}`,
+    ]);
+    // compiledFor: one answer per design, whatever the key holds.
+    dc.clearCompileCache();
+    const good = { root: { type: 'text', text: 'a' } };
+    const withUndef = { root: { type: 'text', text: 'a' }, bogus: undefined };
+    eq('a key set to undefined is the key left out: the same verdict either way round', [
+      dc.compiledFor(good).ok, dc.compiledFor(withUndef).ok, (dc.clearCompileCache(), dc.compiledFor(withUndef).ok), dc.compiledFor(good).ok,
+      dv.validateDesign({ root: { type: 'text', text: 'a', unit: undefined } }).ok,
+    ], [true, true, true, true, true]);
+    dc.clearCompileCache();
+    const styleUndef = { root: { type: 'text', text: 'a', style: { color: undefined, bogus: undefined } } };
+    eq('…a style key set to undefined too', [dc.compiledFor(styleUndef).ok, dc.compiledFor(JSON.parse(JSON.stringify(styleUndef))).ok], [true, true]);
+    // The last part with an entity gone: own_only: true goes with it, false stays.
+    const tied = (own) => ({ name: 'T', applies_to: ['relay'], own_only: own, root: { type: 'column', children: [{ type: 'text', source: 'name' }, { type: 'value', entity: 'sensor.pc_cpu' }] } });
+    const gone = um.removeNode(tied(true), 'root.children.1'), kept = um.removeNode(tied(false), 'root.children.1');
+    const swapped = um.updateNode(tied(true), 'root.children.1', { entity: undefined, role: 'power' });
+    eq('removing or re-binding the last part with an entity drops own_only: true in the same edit, and keeps false',
+      [gone.ok, gone.ok && 'own_only' in gone.design, kept.ok && kept.design.own_only, swapped.ok, swapped.ok && 'own_only' in swapped.design],
+      [true, false, false, true, false]);
+    // States only: draws where the roles resolve, rather than never.
+    console.log('\ndesign format — a design whose roles are in states only');
+    const nameTile = { root: { type: 'text', source: 'name' }, states: [{ when: { role: 'state', is: 'on' }, style: { background: 'accent' } }] };
+    const c1 = dc.compileDesign(nameTile);
+    const dev = { device_id: 'd1', name: 'Eldhús rofi', area: 'Eldhús', entities: [{ entity_id: 'switch.eldhus', domain: 'switch' }] };
+    const roles1 = { device: {}, channels: [{ state: { entityId: 'switch.eldhus' } }] };
+    const on = xp.expandDesign(c1, dev, roles1, { 'switch.eldhus': { state: 'on' } });
+    const off = xp.expandDesign(c1, dev, roles1, { 'switch.eldhus': { state: 'off' } });
+    const none = xp.expandDesign(c1, dev, { device: {}, channels: [] }, {});
+    eq('…usesRoles counts parts only, so it draws on every device, the state where it resolves', [
+      c1.usesRoles, xp.shouldFallBack(c1, on, 'relay'), on.tileStyle, off.tileStyle, xp.shouldFallBack(c1, none, 'sensor')],
+    [false, false, { background: 'accent' }, {}, false]);
   }
 
 } finally {

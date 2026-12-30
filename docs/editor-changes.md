@@ -11,6 +11,39 @@ difference.
 
 ---
 
+## Unreleased — the Design row, and Unit on house info
+
+The Design row: `npm run check:designer -- --editor-only --editor-shot
+<name{v}.png>`, the editor's Design tab at Global scope on a 404 px wide page
+(fake `hass`, invented names), cropped from Tile style to the row after Design.
+`-dangling` is a card with `design: farin` and no `designs`; `-hint` a card
+with designs. The befores are the same command over the bundle before the
+change. Unit: `--free-only --free-shot`'s `-info-settings` at 1280 × 800, the
+before from the bundle before the change (its clock is the time each picture
+was taken).
+
+| Before | After |
+|---|---|
+| ![Before: design farin set with no designs, and no Design row at all](images/editor/unreleased-editor-design-row-dangling-before.png) | ![After: the Design row with farin — missing, set here, ↺ and the line that it is skipped](images/editor/unreleased-editor-design-row-dangling-after.png) |
+| ![Before: the hint says designs are written in YAML and links the YAML tab](images/editor/unreleased-editor-design-row-hint-before.png) | ![After: the hint names Design tiles, as a link, and the dashboard's code editor](images/editor/unreleased-editor-design-row-hint-after.png) |
+| ![Before: Lights on as a List, with a Unit field](images/editor/unreleased-house-info-unit-before.png) | ![After: Lights on as a List, no Unit field](images/editor/unreleased-house-info-settings-after.png) |
+
+**What to look at:**
+
+- **A design set with no designs.** Before: no Design row, so the dangling
+  `design: farin` could only be found in YAML. After: the row, *farin —
+  missing*, *set here* with ↺, and "There is no design called farin in designs —
+  it is skipped."
+- **The hint under the picker.** Before: "Designs are written in YAML for now —
+  open the YAML tab", a tab that only shows YAML. After: "Make designs with ◇
+  Design tiles at the top of this tab, or write them under designs: in the
+  dashboard's code editor", the first a link that opens the designer.
+- **Unit.** Before: Unit under Names shown on a part set to List, where a unit
+  replaced the names. After: no Unit there; it shows on a count shown as a
+  number (and on a part that already has one, so it can be cleared).
+
+---
+
 ## Unreleased — the tile designer: another card's design, and a design with errors
 
 `npm run check:designer -- --safety-only --safety-shot <name{v}.png>` at
@@ -63,8 +96,8 @@ repeated beside it. Its clock is the time the picture was taken.
   Devices offline is amber (one relay is unavailable) and Low batteries teal
   (none), the colours of Highlight when not zero. The selected Lights on part,
   set to List, draws the two lamps' names; Settings has **Shows**, **Room**,
-  **As**, **Names shown**, **Unit** and **Highlight when not zero** above Size
-  and the look. The numbers are the fake fleet's, on the workbench and in
+  **As**, **Names shown** and **Highlight when not zero** above Size and the
+  look (**Unit** too on a count shown as a number). The numbers are the fake fleet's, on the workbench and in
   Preview alike.
 - **On a phone.** The same group, its parts two to a line and 40 px tall, and
   the box 40 px tall.

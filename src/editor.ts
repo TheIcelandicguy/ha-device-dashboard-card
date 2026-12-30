@@ -4215,9 +4215,8 @@ export class HADeviceDashboardEditor extends LitElement {
       this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
       this.requestUpdate();
     } else if (!this._designerEl?.isConnected) {
-      // No message to clear: loadDesigner's result is cached, so a page that
-      // failed once keeps failing until it is reloaded. The reference goes when
-      // the designer closes, so a closed one is never closed again.
+      // The reference goes when the designer closes, so a closed one is never
+      // closed again. An open that works clears what an earlier failure said.
       try {
         const el: DesignerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
           hass: this.hass, config: this._config,
@@ -4226,6 +4225,7 @@ export class HADeviceDashboardEditor extends LitElement {
           onClose: () => { if (this._designerEl === el) this._designerEl = undefined; },
         });
         this._designerEl = el;
+        if (this._designerMsg !== undefined) { this._designerMsg = undefined; this.requestUpdate(); }
       } catch (e) {
         this._designerMsg = `The designer could not be opened (${(e as Error)?.message ?? e}).`;
         this.requestUpdate();
@@ -4382,17 +4382,21 @@ export class HADeviceDashboardEditor extends LitElement {
 
   /**
    * The tile `design` this scope draws with — a picker over the ids in
-   * `designs`, which are written in YAML for now. Renders nothing while there
-   * are no designs, so a card without them keeps the editor it had. Under the
-   * picker: the design's validation errors, or what it applies to.
+   * `designs`, made with ◇ Design tiles (or written in the dashboard's code
+   * editor). Renders nothing while there are no designs and this scope sets no
+   * `design`, so a card without them keeps the editor it had; a `design` set
+   * here keeps the row, `designs` or not, so it can be seen and undone. Under
+   * the picker: the design's validation errors, or what it applies to.
    *
    * A scope may hold a LIST of designs (tried in order). The picker writes one
    * id, so a list set here is shown read-only, its ids joined, with its own
    * notes; ↺ still drops it. A single value draws exactly as before.
    */
   private _renderDesignRow(): TemplateResult | typeof nothing {
-    const designs = this._config.designs;
-    if (!isPlainObject(designs)) return nothing;
+    const rawOwn = this._scopeValues()['design'];
+    const setHere = rawOwn !== undefined;
+    const designs: Record<string, unknown> = isPlainObject(this._config.designs) ? this._config.designs : {};
+    if (!setHere && !isPlainObject(this._config.designs)) return nothing;
     // `none` is the undo value, so a design keyed `none` could never be chosen;
     // a free design (Special tiles) is never a device's tile, so it is not offered.
     const isFree = (id: string) => compiledFor(designs[id]).free === true;
@@ -4400,7 +4404,6 @@ export class HADeviceDashboardEditor extends LitElement {
     const sc = this._designScope;
     const isGlobal = sc.kind === 'global';
     const str = (x: unknown) => (typeof x === 'string' && x !== '' ? x : undefined);
-    const rawOwn = this._scopeValues()['design'];
     // A list set here, even of one id: the picker cannot show it without losing it.
     const ownList = Array.isArray(rawOwn) ? designIdsAt(rawOwn) : undefined;
     const own = ownList ? undefined : str(rawOwn);
@@ -4416,7 +4419,7 @@ export class HADeviceDashboardEditor extends LitElement {
     const missingOwn = own !== undefined && own !== NO_DESIGN && !has(own);
     const freeOwn = own !== undefined && has(own) && isFree(own);
     // Only free designs: no row, unless one is picked here or above (so it can be undone).
-    if (!ids.length && !freeOwn && !(inherited !== undefined && has(inherited) && isFree(inherited))) return nothing;
+    if (!setHere && !ids.length && !freeOwn && !(inherited !== undefined && has(inherited) && isFree(inherited))) return nothing;
     const inheritLabel = isGlobal ? 'No design'
       : inheritedIds.length ? `Inherit — ${inheritedIds.map(describe).join(', ')}` : 'Inherit';
 
@@ -4462,8 +4465,9 @@ export class HADeviceDashboardEditor extends LitElement {
         ${ids.map(id => html`<option value=${id} ?selected=${own === id}>${named(id)}</option>`)}
       </select>
       ${note}
-      <div class="hint" style="margin-top:2px">Designs are written in YAML for now —
-        <a href="#" class="dsn-link" @click=${(e: Event) => { e.preventDefault(); this._tab = 'yaml'; }}>open the YAML tab</a>.</div>`);
+      <div class="hint" style="margin-top:2px">Make designs with
+        <a href="#" class="dsn-link" @click=${(e: Event) => { e.preventDefault(); void this._openDesigner(); }}>◇ Design tiles</a>
+        at the top of this tab, or write them under designs: in the dashboard's code editor.</div>`);
   }
 
   private _renderDeviceIdentityBlock(deviceId: string): TemplateResult {

@@ -1130,7 +1130,7 @@ designs:
   power_rows:
     name: Power per channel          # optional; the picker shows it
     applies_to: [relay, plug]        # optional; leave out (or empty) for every device type
-    # own_only: true                 # optional; draw only on the device the named entities are on
+    # own_only: true                 # optional; draw only on the device the named entities are on (needs a part with an entity)
     root:
       type: column
       children:
@@ -1194,14 +1194,18 @@ and a `climate` slider uses the thermostat's own `min_temp`, `max_temp` and
 `target_temp_step` (4–30 °C in steps of 0.5 if it reports none, as the normal
 thermostat tile does). A brightness slider dragged to 0 sets 1 % — like the normal
 light tile's slider, it dims and never switches off; bind a `toggle` for that.
-`min` must be below `max`. Readings that are words — On / Off, Open / Closed,
+`min` must be below `max`; on a bar, or a brightness or cover slider, a `min`
+given alone must be below 100 and a `max` given alone above 0, the other end's
+default (a climate slider's other end is its thermostat's). Readings that are words — On / Off, Open / Closed,
 Online / Offline, Up to date — are in the dashboard's language.
 
 A leaf reads either a `role` or a fixed `entity: light.stofa_lampi`, not both. A
 fixed entity is drawn even when it is missing (as `—`); a role the device does not
-have drops the node instead. Every key must be one the format has: a misspelt key
+have drops the node instead. An `entity` is a whole entity id (`sensor.stofa_hiti`).
+Every key must be one the format has: a misspelt key
 (`orientaton`) is an error that names it, on a node, a state, the `tile` block or
-the design itself.
+the design itself, and so is a key on a node that does not read it — `row has no
+entity`, `value has no min`, `toggle has no unit`.
 
 ### A canvas: parts placed on cells
 
@@ -1392,7 +1396,10 @@ designs:
 
 ### Limits, and when a design does not apply
 
-A design may be 12 levels deep and 200 nodes in all.
+A design may be 12 levels deep and 200 nodes in all, with at most 50 `states`,
+20 words in one `when.is` and an `applies_to` no longer than the list of device
+types (`MAX_DESIGN_STATES`, `MAX_WHEN_IS`, `MAX_APPLIES_TO`). `own_only: true`
+needs a part that reads an `entity`; without one it is an error.
 
 - **It does not fit this device** — the device's type is not in a non-empty
   `applies_to`, none of its roles exist on the device, or nothing is left to draw:
@@ -1472,6 +1479,10 @@ designs:
   a mistake draws its error tile in Special tiles. A free design named at a device,
   type, room, view or the card's `design` is skipped on every device tile, valid or
   not, and the Design picker does not offer one. The same id may be listed twice.
+  Each entry is `- design: <id>`: a bare `- uti`, an entry without `design`, or a
+  `special_tiles` that is not a list draws nothing, and the Conflicts panel says
+  how to write it — as it does when the card has views and none of them shows
+  Special tiles.
 
 #### House info on a free tile
 
@@ -1507,8 +1518,12 @@ filters, never a view's.
   `max` (1–10, 3 when left out) is how many before "+N", and an empty list says
   *None* (*Ekkert*).
 - `alert: true` draws the number amber while it is not zero and teal at zero,
-  the glance view's colours.
-- A value's `unit` is written after the number: `unit: tæki`.
+  the glance view's colours. `ha_version`, `clock` and `date` are text, so they
+  take no `alert`.
+- A value's `unit` is written after the number: `unit: tæki`. Only a count shown
+  as a number (a list item, or `devices`) takes one: not `show: list`, which
+  prints names, nor `power_now` and `lowest_battery`, which print their own
+  unit, nor the three text items.
 - Unavailable and unknown states never count. The tile redraws within the usual
   2 s of a change, and a clock or a date every minute.
 

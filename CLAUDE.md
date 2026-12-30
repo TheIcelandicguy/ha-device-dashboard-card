@@ -664,6 +664,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     names; `alert` a boolean; `max` with `info` a whole 1–10 and only with `show:
     list`; `area`, `show` and `alert` without `info` refused. A value or badge
     with `info` needs no `entity`. A bar's or slider's `max` is unchanged.
+    `INFO_NUMBER_KEYS` (items with a number) and `INFO_COUNT_KEYS` (plain counts:
+    the list items and `devices`): `alert` only on the first, `unit` only on the
+    second and not with `show: list`, each refused with its reason; `max` on a
+    value or badge only with `info` and `show: list`. Every node type has its own
+    keys (`TYPE_KEYS`; `type`, `at`, `style` and the rest have their own
+    messages): a key on a type that does not read it is refused as "row has no
+    entity" and left out of the rest of that node's checks. An `entity` must look
+    like an entity id (`ENTITY_ID`), a lone bar / slider `min` must be below 100
+    and a lone `max` above 0 (a climate slider's are its thermostat's), and
+    `own_only: true` on a device design needs a part with an `entity`. Lists are
+    capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
+    of profiles). A key set to `undefined` counts as absent, so it cannot split
+    the verdict between an object and its JSON in `compiledFor`'s cache.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
@@ -671,6 +684,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`. A free design gets
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
+    `usesRoles` counts the parts only: a role named in `states` alone does not
+    make a design need one, so a design of text and states draws everywhere and
+    its states apply where the role resolves.
     `namedEntities` is exported: the card reads it for its free tiles' entities,
     and `namedInfo` (the house info items a tree names, bounded the same way)
     for whether they have an info part and a clock or date.
@@ -779,7 +795,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   "Include device name" box, off unless remembered), `FREE_PREVIEW_CAPTION` / `FREE_PREVIEW_NARROW` and `designErrorText` (the line under an
   invalid design's tile: a free design's part that reads a device named, else
   `designErrorLine`)), `model.ts` (immutable tree edits
-  by the expander's paths, each ending in `validateDesign` — a failing edit is
+  by the expander's paths, each ending in `validateDesign` — `finish` first
+  drops `own_only: true` from a device design left with no `entity`, so taking
+  out the last sensor part is not refused — a failing edit is
   `{ ok: false, reason }`, design unchanged; on a design already invalid an
   edit adding no error is taken (`finish(design, path, before)`), and the shell
   uses the same rule (`invalidEditRefusal`), so bad parts can be removed one at
@@ -1235,7 +1253,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   entities are on another device (`entitiesOf` and `registry`, given by the
   editor; the advice names the Tile settings' "Only on …" box), and for free
   tiles: a `special_tiles` id missing or naming a design that is not free (each
-  once), and any rung that picks a free design. Add a check there when adding a cascade layer.
+  once), any rung that picks a free design, a `special_tiles` that is not a list,
+  an entry that is a bare id (the line says to write `- design: <id>`; a bare id
+  is never read as one) or has no `design`, and a card with views where none
+  shows Special tiles while an entry would draw. Ids after a rung's `none` are
+  never judged, and the card-wide line names only card ids every view stops
+  before. Add a check there when adding a cascade layer.
 - **Render cost is O(fleet), not O(changes).** Measured, not assumed: a push
   changing 10% of entities costs 4.6 ms at 25 devices and 16.4 ms at 276 — a
   full frame — because Lit re-runs every tile's template and cascades even where
@@ -2035,6 +2058,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at
   200 devices with 29 drawn. An empty `applies_to` is no gate, like an absent one.
   The editor's Design row writes one id; a list set at a scope shows read-only.
+  The row shows whenever the scope sets a `design`, `designs` or not, so a
+  dangling one can be seen and undone; its hint names ◇ Design tiles (a link
+  that opens it) and the dashboard's code editor, never the read-only YAML tab.
+  A later open that works clears the "could not be opened" line under the button.
   A free design (`compiled.free`, valid or not) is skipped first, so neither it
   nor its error tile draws on a device tile; the picker leaves free designs out
   (one picked at the scope or above is shown once, marked, so it can be undone).
