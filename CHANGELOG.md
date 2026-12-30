@@ -67,7 +67,8 @@ device; the same id may be listed twice. A free design named at a device, type,
 room, view or card `design` is skipped on every device tile, valid or not, so
 neither it nor its errors show there. The editor's Design picker leaves free
 designs out, and its Conflicts panel names a missing or non-free id in
-`special_tiles` and a rung that picks a free design. A card without
+`special_tiles` and a rung that picks a free design. The editor's Reset look
+keeps `special_tiles` and `special_tiles_title`. A card without
 `special_tiles` draws exactly as before.
 
 ### A free tile can be started in the tile designer
@@ -359,8 +360,12 @@ cannot collide with another card loaded the same way.
   breadcrumb reach every part from the keyboard. A move the design cannot take —
   a row into itself — is refused, and the reason shows under the tile; an edit
   that is made is said there too, quietly, for a screen reader ("Room added to
-  Row", "Moved up", "Room removed"). A design with an error says what to do:
-  "Undo the last change to fix it."
+  Row", "Moved up", "Room removed"). A design with errors says how many, and
+  names the first in plain words, or the part it is in ("The design has 2
+  errors, so the card draws its error tile. The first is in Power value: remove
+  it, or fix it in YAML."). Such a design can be repaired here: an edit that
+  adds no error is taken, so each bad part can be removed in turn and the design
+  can still be renamed; one that adds an error is refused. It is published only once it has none.
 - **Colour, weight and a value's icon.** A selected part has **Colour** (a
   text, value, icon, Label, bar, switch or slider) and **Background** (a row,
   column, grid, Per channel block or Label): a row of swatches — Theme default,
@@ -484,13 +489,36 @@ cannot collide with another card loaded the same way.
   stays exactly as it was. When the dashboard's version was opened while your
   account could not be read, Save checks again and keeps any different private
   copy, saving the edits as a new design that is still the published one.
+- **Your published copy is not someone else's.** The private copy remembers what
+  it last published, and what it published before that, so its own earlier
+  version still on a dashboard is never taken for another design. When the dashboard holds a different design in its place —
+  another card or dashboard keeps its own design under the same id — the edit
+  bar says "This dashboard holds a different design under this id" (the list:
+  "Different design here"), and Update published copy first asks *Replace
+  "name" on this dashboard?*: **Replace it**, **Publish as a new design** (beside
+  it, which stays exactly as it was) or **Cancel** (nothing written; Escape is
+  Cancel). Unpublish asks the same, with Unpublish it and Cancel. A copy
+  published before it remembered asks once, saying it cannot tell, and knows
+  from then on.
+- **Any name can be saved.** A design named Constructor or Prototype — words
+  the card's YAML cannot keep a design under — gets a usable id of its own, and
+  one opened from the dashboard under such a word is saved and published under a
+  new id, the dashboard's design left as it is.
 - **Discard means discard.** After Discard, nothing of the discarded edits is
   saved later, when the edit dialog closes. When the browser closes the designer
   without letting it ask (a phone's back pressed twice), the unsaved work is saved
   as a private design, as it is when the edit dialog closes. A name still being
   typed counts as a change: Save keeps it, and closing asks about it. Save runs
   once at a time, and the Save your changes? buttons wait for it, so a design is
-  never stored twice by pressing Save again or closing while it saves.
+  never stored twice by pressing Save again or closing while it saves. **← Designs**,
+  Close and Escape pressed while Publish runs wait for it, and a Publish that
+  finishes after you left the design opens nothing and moves no focus.
+- **Use on keeps your place.** Ticking a device in Use on's search moves it up
+  the list, and focus moves with it, so Space again unticks the same device.
+- **A failed load is tried again.** When the designer could not be loaded (a
+  dropped connection), the next press of Design tiles tries again.
+- **An undo during a drag ends the drag.** Ctrl+Z or Ctrl+Y pressed while a part
+  is being dragged ends the drag, and letting go then changes nothing.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.
@@ -589,6 +617,14 @@ More of what a design does:
   card-wide design every view stops before with `none`, and a design called
   `none`, which can never be picked. The Design row shows a list set at a layer
   read-only; the picker writes one id.
+
+### Fixed
+
+- **Reset look turned the firmware spread back on.** `show_firmware_summary` is
+  kept now, with the rest of what Needs attention reports.
+- **A damaged saved setup or palette broke the editor's menus.** Saved setups
+  and palettes kept in this browser are read one by one now: an entry that cannot
+  be read is left out, and the rest load as before.
 
 ## v1.8.0 — 2026-12-19
 

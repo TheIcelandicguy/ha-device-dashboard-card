@@ -519,6 +519,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   chosen device on a phone (`-from-phone`), and House info: Parts at 1280×800
   (`-info`), a tile of several items with one selected (`-info-settings`) and
   Parts on a phone (`-info-phone`).
+  The last section, work that must not be lost or written over: a dashboard
+  design under `constructor` opened, saved and published under usable ids (and
+  a forced close with the account unread keeping the edit), Update published copy
+  and Unpublish over another card's design under the same id (the bar's and the
+  list's words, the prompt, focus on Cancel, Escape, Publish as a new design
+  leaving that design byte for byte, Replace it, a copy with no signature asked
+  once), an invalid design with two errors repaired by Remove part (the line's
+  count, not published while invalid), Ctrl+Z mid-drag moving nothing, Use on's
+  focus on a ticked device in its search, ← Designs waiting for a held Publish, a
+  designer load that failed once (`?v=flaky`) loading on the next press, and the
+  editor's Load menu over a damaged saved setup and palette. `--safety-only` runs
+  it alone; `--card <file>` serves that file in place of the card bundle.
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -612,8 +624,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `splitMuted`, `firmwareByIntegration`.
 - `src/design-scope.ts` — the Design tab's scope model as pure functions: what
   each rung may set (`scopeCanSet` + `whyUnavailable`), key round-tripping for
-  persistence, and how devices are grouped for the picker. No DOM, no `hass`;
-  tested by `npm run test:card`.
+  persistence, and how devices are grouped for the picker; and Reset look's two
+  lists, `RESET_LOOK_KEEP` (content, kept) and `RESET_LOOK_CLEARS` (look) — a
+  test fails on a config key in neither, so a new key must be classed. No DOM,
+  no `hass`; tested by `npm run test:card`.
 - `src/channels.ts` — a device's channels in one fixed order, pure: `outputChannels`
   (light / switch / cover / valve / climate; cheap, the render path), `deviceChannels`
   (adds each channel's power and energy sensor and gives input-only hardware its
@@ -766,7 +780,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   invalid design's tile: a free design's part that reads a device named, else
   `designErrorLine`)), `model.ts` (immutable tree edits
   by the expander's paths, each ending in `validateDesign` — a failing edit is
-  `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
+  `{ ok: false, reason }`, design unchanged; on a design already invalid an
+  edit adding no error is taken (`finish(design, path, before)`), and the shell
+  uses the same rule (`invalidEditRefusal`), so bad parts can be removed one at
+  a time and a rename or a Tile setting is taken too; `designErrorLine(errors, part?)` counts them and names
+  the first in UI words or by its part, never "undo"; `UI_REASONS` rewords a validator
   message that names the format — the block-in-block one, and "nested deeper
   than 12 levels" as "That is too many levels of rows and columns inside each
   other." (`uiReason`; `designErrorLine` is the line under
@@ -1285,7 +1303,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   work and the card's `?v=` busts the designer's cache too. It never throws: a
   404, or a designer whose `hdd-designer.buildTag` is not the card's
   `BUILD_TAG`, is shown under the button as "The designer could not be loaded
-  (…)", and the editor and card carry on. `hdd-designer` is a native modal
+  (…)", and the editor and card carry on. A load that failed is tried again on
+  the next press; one that worked (or found a different build) is kept. `hdd-designer` is a native modal
   `<dialog>` appended to `document.body` — top layer, so it sits above HA's
   edit dialog (a Web Awesome `wa-dialog`, itself a native modal, in current
   HA) — and it removes an `inert` attribute put on it (the older mwc-dialog's
@@ -1460,7 +1479,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   under the tile for 4 s, and a made one is said in the same polite status
   region, drawn quieter (`addedText` / `movedText` / `removedText`). A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
-  selects the innermost part.
+  selects the innermost part. A drag holds the paths of the design it began on: any
+  other design arriving (an undo or redo mid-drag) ends it with no edit, and a
+  palette part's click after it adds nothing. Use on's devices are keyed
+  (`repeat`), and ticking one puts focus back on its box wherever it moved.
 - **The layout view draws a spaced-out copy; the design never has it.** "Show
   layout" (`#dz-layout`, beside the device picker) is on unless this browser
   remembers it off (`LAYOUT_VIEW_KEY`, `readLayoutView` / `writeLayoutView` in
@@ -1577,6 +1599,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `none`, existing in `designs` — whose `applies_to` (read as the card reads it,
   `compiledFor`) shares a kind with this design; a tick there may change nothing.
   It cannot know what fits, so it never says more.
+  **The copy remembers what it published.** `PrivateDesign.publishedSig` is
+  `designSignature` (`store.ts`: FNV-1a over sorted-key JSON, 8 hex) of the
+  design last published under `publishedAs`, set by Publish and Update (before
+  the save, put back on a failure), by a copy made from the dashboard
+  (`privateFromPublished`, `openChoice`) and carried by `forcedCloseCopy`.
+  `publishedBefore` holds what it published there before that (`earlierSigs`:
+  the newest `MAX_PUBLISHED_BEFORE`, 8, each once; a publish under another id
+  starts with none): the dashboard can still hold one of those after an Update
+  made in an edit dialog that was then cancelled, or made from another card
+  that has the design too.
+  `publishedOwnership` reads them: `mine` (the dashboard's design is the
+  remembered one, an earlier one or the one about to be written), `foreign`
+  (another), `unknown` (no signature). Update published copy and Unpublish over a `foreign` or
+  `unknown` design first ask (`foreignDesignText`): Replace it, Publish as a new
+  design (`publishTarget` with no `publishedAs`, beside it; not for Unpublish,
+  whose button reads Unpublish it) or Cancel (nothing written, focus back where
+  it came from; Escape is Cancel and never reaches the page). Known `foreign`,
+  the bar and the list say `publishLabel('foreign')` — "This dashboard holds a
+  different design under this id" / "Different design here" —, never
+  "unpublished changes". **No design is kept under an id the YAML cannot hold.**
+  `newDesignId` never returns one `isUsableDesignId` refuses (`constructor`,
+  `prototype`, …); a design open under one (a dashboard design keyed so) is saved
+  under a fresh id (`savedAsNewText('reserved')`) and its `publishedAs` dropped,
+  so Publish writes beside it. **Publish runs one at a time** (`_publishing`):
+  ← Designs, Close and Escape wait for it, and one that finishes after the user
+  left the design changes no view and moves no focus.
 - **The preview is a second inert card, and Live controls is the only way to
   un-inert one.** `hdd-dz-preview` mounts `ha-device-dashboard` through
   `card-host.ts` with `previewConfig(…)`: several `devices`, `designs.__draft`,

@@ -39,6 +39,7 @@ import { entityLabel, nameWords } from '../helpers';
 import { isOwn } from '../attention';
 import { resolveRoles } from '../designer/roles';
 import { CHANNEL_ROLES, DEVICE_ROLES, MAX_DESIGN_NODES } from '../designer/validate';
+import { isUsableDesignId } from './config-ops';
 
 export interface AvailableRoles {
   /** Device roles at least one device has, in `DEVICE_ROLES` order. */
@@ -546,7 +547,8 @@ const SUFFIX_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 /** A `designs` key for a new design: the name as a lower-case slug (accents
  *  folded, þ / ð / æ spelled out), `_2`, `_3`… on a clash, never `none` — that
- *  word turns designs off at a rung. With the account unread (`accountRead`
+ *  word turns designs off at a rung — nor any other id `isUsableDesignId`
+ *  refuses (`constructor`, `prototype`: no design could be stored under one). With the account unread (`accountRead`
  *  false) `taken` may lack ids the account holds, so the slug gets four random
  *  characters (`_k3qz`, from `random`) and a later save cannot land on one. */
 export function newDesignId(name: string, taken: string[], accountRead = true, random: () => number = Math.random): string {
@@ -560,9 +562,9 @@ export function newDesignId(name: string, taken: string[], accountRead = true, r
     base += `_${s}`;
   }
   const used = new Set(taken ?? []);
-  if (base !== 'none' && !used.has(base)) return base;
+  if (isUsableDesignId(base) && !used.has(base)) return base;
   for (let n = 2; ; n++) {
     const id = `${base}_${n}`;
-    if (!used.has(id)) return id;
+    if (isUsableDesignId(id) && !used.has(id)) return id;
   }
 }

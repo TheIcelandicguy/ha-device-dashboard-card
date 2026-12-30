@@ -12,7 +12,9 @@
  * Only the nodes on the path to the change are copied; untouched subtrees keep
  * their identity. Every edit ends with `validateDesign`; a result that fails is
  * refused with the validator's first message (`UI_REASONS` rewords one that
- * names the format) and no design.
+ * names the format) and no design — unless the design was already invalid:
+ * then a result is taken when it has no error the input lacked
+ * (`invalidEditRefusal`), so a design opened with errors can be repaired.
  *
  * Pure: no DOM, no Lit, no `hass`.
  */
@@ -90,20 +92,50 @@ export function uiReason(message: string | undefined): string | undefined {
   return message === undefined ? undefined : UI_REASONS[message];
 }
 
-/** The line under the workbench tile for a design that fails the validator:
- *  its first error in the designer's words (`UI_REASONS`), or — where there are
- *  none, since the validator's own name the format — how to get out of it. */
-export function designErrorLine(errors: ReadonlyArray<{ message: string }>): string {
-  const ui = uiReason(errors[0]?.message);
-  return ui
-    ? `The design has an error, so the card draws its error tile: ${ui.replace(/\.$/, '')}.`
-    : 'The design has an error, so the card draws its error tile. Undo the last change to fix it.';
+/** "The design has an error" / "The design has 3 errors", and what follows. */
+export function errorHead(count: number): string {
+  return `The design has ${count > 1 ? `${count} errors` : 'an error'}, so the card draws its error tile`;
 }
 
-function finish(design: TileDesign, path?: string): EditResult {
+/** The line under the workbench tile for a design that fails the validator:
+ *  how many errors, and the first in the designer's words (`UI_REASONS`), or —
+ *  where there are none, since the validator's own name the format — the part
+ *  it is in (`part`, its outline name) and how to get out of it. Never "undo":
+ *  a design opened with errors has nothing to undo. */
+export function designErrorLine(errors: ReadonlyArray<{ message: string }>, part?: string): string {
+  const head = errorHead(errors.length);
+  const ui = uiReason(errors[0]?.message)?.replace(/\.$/, '');
+  if (ui) return errors.length > 1 ? `${head}. The first: ${ui}.` : `${head}: ${ui}.`;
+  return part ? `${head}. The first is in ${part}: remove it, or fix it in YAML.` : `${head}. Fix it in YAML.`;
+}
+
+/** What an edit of a design that was already invalid says when it is not
+ *  taken: an error `after` has that `before` did not (compared by message, as
+ *  many times as each occurs, since a removal moves every later path) is named
+ *  by its own message. An edit that adds none is taken, whether or not it
+ *  fixes one: a rename, a Tile setting and a part added beside the bad one
+ *  make nothing worse. The model and the shell both use it. */
+export function invalidEditRefusal(before: ReadonlyArray<{ message: string }>,
+  after: ReadonlyArray<{ message: string }>): string | undefined {
+  const left = new Map<string, number>();
+  for (const e of before) left.set(e.message, (left.get(e.message) ?? 0) + 1);
+  for (const e of after) {
+    const n = left.get(e.message) ?? 0;
+    if (n === 0) return UI_REASONS[e.message] ?? e.message;
+    left.set(e.message, n - 1);
+  }
+  return undefined;
+}
+
+/** `design`, validated. `before`, the design the edit started from: when it was
+ *  already invalid, an invalid result is taken unless it adds an error. */
+export function finish(design: TileDesign, path?: string, before?: TileDesign): EditResult {
   const v = validateDesign(design);
   if ('errors' in v) {
-    const m = v.errors[0]?.message;
+    const b = before === undefined ? undefined : validateDesign(before);
+    const why = b && 'errors' in b ? invalidEditRefusal(b.errors, v.errors) : undefined;
+    if (b && 'errors' in b && why === undefined) return path === undefined ? { ok: true, design } : { ok: true, design, path };
+    const m = why ?? v.errors[0]?.message;
     return { ok: false, reason: m === undefined ? 'The design is not valid.' : UI_REASONS[m] ?? m };
   }
   return path === undefined ? { ok: true, design } : { ok: true, design, path };
@@ -144,7 +176,7 @@ export function insertNode(design: TileDesign, parentPath: string, index: number
   if (!parent || !target) return { ok: false, reason: GONE };
   if (!CONTAINERS.has(target.type)) return { ok: false, reason: NOT_CONTAINER };
   const done = insertAt(design, parent, index, copyNode(node));
-  return finish(done.design, done.path);
+  return finish(done.design, done.path, design);
 }
 
 /** The node at `fromPath` moved into the container at `toParentPath`. `index`
@@ -175,7 +207,7 @@ export function moveNode(design: TileDesign, fromPath: string, toParentPath: str
   if (shifted.length === fromParent.length && fromParent.every((v, i) => shifted[i] === v) && fromIndex < at) at--;
 
   const done = insertAt(removeAt(design, from), shifted, at, node);
-  return finish(done.design, done.path);
+  return finish(done.design, done.path, design);
 }
 
 /** The design without the node at `path`. `path` in the result is its parent's. */
@@ -183,7 +215,7 @@ export function removeNode(design: TileDesign, path: string): EditResult {
   const indices = parsePath(path);
   if (!indices || !nodeAtIndices(design, indices)) return { ok: false, reason: GONE };
   if (indices.length === 0) return { ok: false, reason: 'The tile itself cannot be removed.' };
-  return finish(removeAt(design, indices), toPath(indices.slice(0, -1)));
+  return finish(removeAt(design, indices), toPath(indices.slice(0, -1)), design);
 }
 
 /** The design with `patch` merged over its `tile` block (the tile's own look and
@@ -200,7 +232,7 @@ export function updateTile(design: TileDesign, patch: Partial<DesignTile>): Edit
   const next: TileDesign = { ...design };
   if (Object.keys(out).length) next.tile = out as DesignTile;
   else delete next.tile;
-  return finish(next);
+  return finish(next, undefined, design);
 }
 
 /** The node at `path` with `patch` merged over it. A key whose value in the patch
@@ -219,5 +251,5 @@ export function updateNode(design: TileDesign, path: string, patch: Partial<Desi
     }
     return out as unknown as DesignNode;
   });
-  return finish(next, path);
+  return finish(next, path, design);
 }

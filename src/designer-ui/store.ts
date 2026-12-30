@@ -59,6 +59,56 @@ export interface PrivateDesign {
   updated: string;
   /** The id it was last published under, when it has been. */
   publishedAs?: string;
+  /** `designSignature` of what this record last published under `publishedAs`
+   *  (or, for a copy made from the dashboard, of the design it was made from).
+   *  `publishedAs` is a bare id that every card and dashboard shares, so this
+   *  is how the designer tells its own published copy from another card's
+   *  design under the same id. Absent on a record made before it was kept:
+   *  that one is not known either way. */
+  publishedSig?: string;
+  /** What it published there before that (`earlierSigs`), oldest first. The
+   *  dashboard can still hold one of these: an Update made in an edit dialog
+   *  that was then cancelled, or made from another card or dashboard that has
+   *  this design too. */
+  publishedBefore?: string[];
+}
+
+/** How many earlier signatures a record keeps. */
+export const MAX_PUBLISHED_BEFORE = 8;
+
+/** `publishedBefore` once `next` is published: the earlier signatures and the
+ *  last one (`last`), without `next`, each once, the newest
+ *  `MAX_PUBLISHED_BEFORE`. Undefined when there are none. */
+export function earlierSigs(before: readonly string[] | undefined, last: string | undefined, next: string): string[] | undefined {
+  const out: string[] = [];
+  for (const s of [...(before ?? []), ...(last ? [last] : [])]) {
+    if (s === next) continue;
+    const at = out.indexOf(s);
+    if (at >= 0) out.splice(at, 1);
+    out.push(s);
+  }
+  return out.length ? out.slice(-MAX_PUBLISHED_BEFORE) : undefined;
+}
+
+/** What `designSignature` gives: eight lower-case hex characters. */
+const SIGNATURE = /^[0-9a-f]{8}$/;
+
+/** A short signature of a design: FNV-1a (32 bit) over its JSON with every
+ *  object's keys sorted, so the same design read back in another key order
+ *  signs the same. Not a security measure — two designs telling apart. */
+export function designSignature(design: unknown): string {
+  const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(Object.keys(v as object).sort().map(k => [k, canon((v as Record<string, unknown>)[k])]))
+      : v;
+  let text: string;
+  try { text = JSON.stringify(canon(design)) ?? ''; } catch { text = ''; }
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
 }
 
 export interface DesignStore {
@@ -100,10 +150,17 @@ type Read =
 /** One stored entry, or undefined when it is not one. */
 export function privateDesignFrom(raw: unknown): PrivateDesign | undefined {
   if (!isPlainObject(raw)) return undefined;
-  const { id, design, updated, publishedAs } = raw;
+  const { id, design, updated, publishedAs, publishedSig, publishedBefore } = raw;
   if (!isUsableDesignId(id) || !isPlainObject(design) || typeof updated !== 'string' || !updated) return undefined;
   const out: PrivateDesign = { id, design: design as unknown as TileDesign, updated };
-  if (isUsableDesignId(publishedAs)) out.publishedAs = publishedAs;
+  if (isUsableDesignId(publishedAs)) {
+    out.publishedAs = publishedAs;
+    if (typeof publishedSig === 'string' && SIGNATURE.test(publishedSig)) out.publishedSig = publishedSig;
+    if (Array.isArray(publishedBefore)) {
+      const before = publishedBefore.filter((s): s is string => typeof s === 'string' && SIGNATURE.test(s)).slice(-MAX_PUBLISHED_BEFORE);
+      if (before.length) out.publishedBefore = before;
+    }
+  }
   return out;
 }
 

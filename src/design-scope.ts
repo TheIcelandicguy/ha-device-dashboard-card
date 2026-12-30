@@ -233,6 +233,57 @@ export const DEVICE_LOOK_KEYS: string[] = [
   'tile_icon', 'tile_icon_off', 'tile_icon_speed', 'tile_icon_size', 'entity_animations',
 ];
 
+/**
+ * Config keys that describe *content* (what's shown), preserved by "Reset look".
+ *
+ * The rule: anything that decides *which* devices or tiles appear belongs here,
+ * whatever else it does. `devices` was added late and missed it, so "Reset
+ * look" — which promises in as many words to keep rooms and devices — deleted
+ * the whitelist and a one-device card sprang back to the whole fleet. Every key
+ * of the config is in this list or in `RESET_LOOK_CLEARS`; `npm run test:card`
+ * fails on one in neither, so a new key has to be put in one of them.
+ */
+export const RESET_LOOK_KEEP: readonly string[] = [
+  'type', 'title', 'mode', 'universal_scope', 'include_integrations', 'exclude_integrations',
+  'include_domains', 'exclude_domains', 'areas', 'devices', 'hidden_devices', 'favorites',
+  'hidden_entities', 'show_offline', 'views', 'default_view', 'delegate_controls', 'dimmer_hold',
+  // "What to show" content (the Chips & metrics section + Header/Graphs picks):
+  // these describe content, not the visual look, so "Reset look" keeps them.
+  'sensors', 'graph_sensors', 'energy_period', 'header_chips', 'area_header_chips',
+  // Things the user authored or wired up, which no "look" contains: embedded
+  // cards, radio presets, which entities count as lights, what Needs
+  // attention reports, the sort order and whether rooms are drawn at all.
+  // All of these used to go in one unarmed click.
+  'header_cards', 'footer_cards', 'area_cards', 'radio_stations',
+  'light_labels', 'light_entities',
+  'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
+  'show_firmware_summary',
+  'sort_by', 'show_rooms',
+  // Tile designs are written by hand in YAML and stay. Which layer uses one is
+  // look: the card's, the rooms', the types' and the devices' `design` go. A
+  // view's `design` stays with the view, as its other settings do, because
+  // `views` is kept whole.
+  'designs',
+  // Which free tiles appear, and their section's title: placed on purpose, and
+  // no look contains them.
+  'special_tiles', 'special_tiles_title',
+];
+
+/**
+ * Config keys that are the card's LOOK, which "Reset look" clears (to
+ * `factoryLook()`'s value where it has one). `device_styles` is here because its
+ * look goes; what a device does in it is kept by `keepDeviceContent`.
+ */
+export const RESET_LOOK_CLEARS: readonly string[] = [
+  'columns', 'tile_size', 'tile_style', 'smart_tile_styles', 'power_monitor_variant', 'show_graphs',
+  'tile_layout', 'tile_opacity', 'card_opacity', 'header_opacity', 'header_show_title',
+  'header_show_stats', 'header_show_cloud', 'header_show_orbs', 'effects', 'show_collapse_all',
+  'card_bg_image', 'card_bg_image_size', 'show_power_bar', 'power_bar_max', 'show_entity_list',
+  'theme', 'style', 'area_styles', 'device_styles', 'profile_styles', 'style_presets',
+  'custom_styles', 'graph_hours', 'graph_style', 'graph_line_color', 'extra_card_style',
+  'area_card_placement', 'show_header', 'graph_sensor_colors', 'design',
+];
+
 /** `device_styles` with every look key removed — undefined when nothing is left. */
 export function keepDeviceContent(
   styles: Record<string, DeviceStyle> | undefined,

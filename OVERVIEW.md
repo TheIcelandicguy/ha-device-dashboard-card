@@ -230,7 +230,8 @@ src/
   designer-loader.ts    designerUrl() and cardScriptUrl() (pure, tested) and
                         loadDesigner(): fetch the designer bundle from beside
                         the card on first use, refuse one whose build tag
-                        differs; never throws. The card's own URL comes from
+                        differs; never throws. A load that failed is tried
+                        again on the next press; one that worked is kept. The card's own URL comes from
                         document.currentScript or a stack trace, noted at the
                         top level of index.ts (noteCardScript), then resource
                         timing: no import.meta, so the bundle also loads as a
@@ -281,7 +282,19 @@ src/
                         reads the list again at Save (unreadSaveTarget). A
                         private design is a dashboard design's copy only by
                         publishedAs, or by the same id and design with none
-                        (privateFor). Save runs one at a time. Use on
+                        (privateFor). Save runs one at a time. The copy keeps
+                        publishedSig, designSignature (store.ts) of what it
+                        last published, and publishedBefore, up to 8 it
+                        published there earlier; publishedOwnership tells Update
+                        published copy and Unpublish when the dashboard holds
+                        another card's design under the id ('foreign', or
+                        'unknown' with no signature), and they ask Replace it /
+                        Publish as a new design / Cancel first. An id
+                        isUsableDesignId refuses (constructor, prototype) is
+                        swapped for a fresh one at Save. An invalid design
+                        takes any edit that adds no error
+                        (invalidEditRefusal in model.ts). Publish runs one at a
+                        time and back / Close wait for it. Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from
                         a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the

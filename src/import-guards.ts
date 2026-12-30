@@ -41,6 +41,40 @@ export function snapshotConfigFrom(parsed: unknown): Record<string, unknown> | u
   return config;
 }
 
+/** A saved setup as the editor keeps it in this browser. */
+export interface SavedSnapshot { saved: string; config: Record<string, unknown> }
+
+/**
+ * The saved setups read back from this browser: every entry `{ saved, config }`
+ * whose `config` is a card config (`snapshotConfigFrom`; a missing `type`, as
+ * older builds saved, is allowed), the rest skipped on their own — a `null`, an
+ * entry with no config, or one whose `views` is not a list of views. Without
+ * this one bad entry threw inside the Load menu's render, or loaded `undefined`
+ * as the card config.
+ */
+export function snapshotsFrom(v: unknown): Record<string, SavedSnapshot> {
+  const out: Record<string, SavedSnapshot> = {};
+  if (!isPlainObject(v)) return out;
+  for (const [name, e] of Object.entries(v)) {
+    if (name === '__proto__' || !isPlainObject(e) || !isPlainObject(e.config)) continue;
+    if (!snapshotConfigFrom({ ...e.config, type: CARD_TYPE })) continue;
+    out[name] = { ...e, saved: typeof e.saved === 'string' ? e.saved : '', config: e.config } as SavedSnapshot;
+  }
+  return out;
+}
+
+/** The saved palettes read back from this browser: every entry that is a map
+ *  of colour strings, the rest skipped on their own. */
+export function palettesFrom(v: unknown): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
+  if (!isPlainObject(v)) return out;
+  for (const [name, e] of Object.entries(v)) {
+    if (name === '__proto__' || !isPlainObject(e) || !Object.values(e).every(x => typeof x === 'string')) continue;
+    out[name] = e as Record<string, string>;
+  }
+  return out;
+}
+
 /**
  * A copy without the keys whose value is `undefined`.
  *

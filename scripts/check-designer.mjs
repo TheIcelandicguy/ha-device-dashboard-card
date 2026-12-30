@@ -168,13 +168,18 @@ const FREE_ONLY = args.includes('--free-only');
 /** Only the Views tab's Special tiles switch (`--views-only`); `--views-shot <png>` saves a view card with it. */
 const VIEWS_ONLY = args.includes('--views-only');
 const VIEWS_SHOT = opt('--views-shot');
+/** Only the section on work that must not be lost or written over (`--safety-only`). */
+const SAFETY_ONLY = args.includes('--safety-only');
+/** `--safety-shot <name{v}.png>`: the edit bar over another card's design (`-bar`), the prompt Update
+ * published copy opens there (`-prompt`) and an invalid design with two errors (`-errors`), at 1280×800. */
+const SAFETY_SHOT = opt('--safety-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const HTTP_PORT = 8791;
 const CDP_PORT = 9291;
 
-const CARD = readFileSync(join('dist', 'ha-device-dashboard.js'));
+const CARD = readFileSync(opt('--card') ?? join('dist', 'ha-device-dashboard.js'));
 const DESIGNER = readFileSync(opt('--designer') ?? join('dist', 'ha-device-dashboard-designer.js'));
 const TAG = readFileSync(join('src', 'build-tag.ts'), 'utf8').match(/BUILD_TAG = '([^']+)'/)[1];
 /** The designer as a different release would ship it. */
@@ -510,6 +515,7 @@ async function launch() {
 
 const DIR = '/local/community/ha-device-dashboard/';
 const requests = [];
+let flakyRequests = 0;
 const srv = createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const js = (body) => { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(body); };
@@ -519,6 +525,8 @@ const srv = createServer((req, res) => {
     // The card's query string travels to the designer's URL: it picks the case.
     const mode = u.searchParams.get('v');
     if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
+    // `flaky`: the first request fails, as a network that dropped once would.
+    if (mode === 'flaky' && flakyRequests++ === 0) { res.writeHead(503, { 'content-type': 'text/plain' }); return res.end('503'); }
     return js(mode === 'stale' ? STALE : DESIGNER);
   }
   if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '2' ? 2 : u.searchParams.get('pc') === '1', u.searchParams.get('x') ?? ''))); }
@@ -2129,10 +2137,315 @@ async function freePlace({ FIRST, VIEWS_NOTE, placeBits, toast, stored, stillFre
   await ph.close();
 }
 
+// ── work that must not be lost or written over ───────────────────────────────
+
+/** `designSignature` (store.ts), the same algorithm: FNV-1a over sorted-key JSON. */
+function sigOf(design) {
+  const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object'
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v;
+  const t = JSON.stringify(canon(design)) ?? '';
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+
+async function workSafety() {
+  const RELAY = (name, extra = []) => ({ name, applies_to: ['relay'], root: { type: 'column', children: [
+    { type: 'row', style: { align: 'center', gap: 8 }, children: [{ type: 'text', source: 'name' }, { type: 'toggle', role: 'state' }, ...extra] }] } });
+  const stored = (pg) => pg.evaluate(`JSON.parse(JSON.stringify(window.__userData.ha_device_dashboard_designs?.designs ?? []))`);
+  const toastOf = (pg) => text(pg, R, '.toast-text');
+  const edCfg = (pg) => pg.evaluate('JSON.parse(JSON.stringify(window.__ed._config))');
+  const focusIs = (pg, test) => pg.evaluate(`(() => { const a = ${DEEP}; return !!a && (${test})(a); })()`);
+  const open = async (pg, list, id) => { await click(pg, R, `.${list} .row[data-id="${id}"] .open`); await sleep(300); await pg.evaluate(settle); };
+  const seed = (pg, designs) => pg.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = ${JSON.stringify({ version: 1, designs })}; return 1; })()`);
+  const usable = (id) => typeof id === 'string' && id !== '' && id !== 'none' && id !== 'prototype' && !Object.prototype.hasOwnProperty.call(Object.prototype, id);
+
+  section('a dashboard design kept under a reserved word ("constructor") is saved under a usable id');
+  {
+    const SMID = RELAY('Smíð');
+    const p = await newPage('dist', { ...CONFIG, designs: { constructor: SMID } });
+    await openDesigner(p);
+    await open(p, 'dash', 'constructor');
+    let st = await stored(p);
+    check('opening it from the dashboard stores its private copy under a usable id, nothing lost',
+      st.length === 1 && usable(st[0].id) && st[0].id !== 'constructor' && JSON.stringify(st[0].design) === JSON.stringify(SMID), JSON.stringify({ st, t: await toastOf(p) }));
+    check('…and says it was made', /^A private copy was made/.test((await toastOf(p)) ?? ''), await toastOf(p));
+    await setInput(p, R, '.name-input', 'Smíð breytt', 'change');
+    await click(p, R, 'header .save'); await sleep(300); await p.evaluate(settle);
+    st = await stored(p);
+    check('…an edit and Save then save it', !/^Not saved/.test((await toastOf(p)) ?? '') && st.some(d => d.design.name === 'Smíð breytt' && usable(d.id)), JSON.stringify({ st, t: await toastOf(p) }));
+    await click(p, R, 'header .publish'); await sleep(400); await p.evaluate(settle);
+    const cfg = await edCfg(p);
+    check('…Publish puts it under its own usable id, the YAML design under "constructor" left as it was',
+      JSON.stringify(cfg.designs?.constructor) === JSON.stringify(SMID) && Object.keys(cfg.designs ?? {}).some(k => k !== 'constructor' && usable(k) && cfg.designs[k].name === 'Smíð breytt'),
+      JSON.stringify({ keys: Object.keys(cfg.designs ?? {}), t: await toastOf(p) }));
+    await p.close();
+
+    // The account unreadable: the dashboard's version opens unsaved under its own id; a forced close keeps the edit.
+    const q = await newPage('dist', { ...CONFIG, designs: { constructor: SMID } });
+    await q.evaluate('window.__refuseGet = true; 1');
+    await openDesigner(q);
+    await open(q, 'dash', 'constructor');
+    await setInput(q, R, '.name-input', 'Smíð lokað', 'change');
+    await q.evaluate(`${D}.close()`); await sleep(500);
+    const br = await q.evaluate(`JSON.parse(localStorage.getItem('ha_device_dashboard_designs') ?? 'null')?.designs ?? []`);
+    check('…a forced close of it, the account unread, keeps the edit in this browser under a usable id',
+      br.some(d => d.design?.name?.startsWith('Smíð lokað') && usable(d.id)), JSON.stringify(br));
+    await q.close();
+  }
+
+  section('Update published copy and Unpublish over another card\'s design under the same id');
+  {
+    const MINE = RELAY('Mitt kort'), MINE2 = RELAY('Mitt kort breytt'), OTHER = RELAY('Annað kort');
+    const cfg = { ...CONFIG, designs: { kort: OTHER } };
+    // The copy remembers it published MINE; this dashboard holds OTHER under the id.
+    const p = await newPage('dist', cfg);
+    await seed(p, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort', publishedSig: sigOf(MINE) }]);
+    await openDesigner(p);
+    check('the list does not call it "Unpublished changes"', (await text(p, R, '.mine .row[data-id="kort"] .chip')) === 'Different design here', await text(p, R, '.mine .row[data-id="kort"] .chip'));
+    await open(p, 'mine', 'kort');
+    if (SAFETY_SHOT) await p.shot(SAFETY_SHOT.replace('{v}', '-bar'));
+    check('the edit bar says plainly that this dashboard holds a different design there',
+      (await text(p, R, 'header .chip.state')) === 'This dashboard holds a different design under this id', await text(p, R, 'header .chip.state'));
+    const n0 = await p.evaluate('window.__configs.length');
+    await p.evaluate(`${R}.querySelector('header .update').focus()`);
+    await p.key('Enter', 'Enter', 13); await sleep(200); await p.evaluate(settle);
+    if (SAFETY_SHOT) await p.shot(SAFETY_SHOT.replace('{v}', '-prompt'));
+    const ask = await p.evaluate(`(() => { const q = ${R}.querySelector('.prompt'); return q ? { title: q.querySelector('h3')?.textContent.trim(), desc: q.querySelector('#dz-prompt-desc')?.textContent.trim(),
+      acts: [...q.querySelectorAll('.acts button')].map(b => b.textContent.trim()), role: q.getAttribute('role') } : null; })()`);
+    check('Update published copy asks first, naming the dashboard\'s design, before writing anything',
+      ask?.title === 'Replace “Annað kort” on this dashboard?' && /is not the design you published from here/.test(ask.desc ?? '')
+      && JSON.stringify(ask.acts) === JSON.stringify(['Replace it', 'Publish as a new design', 'Cancel']) && ask.role === 'alertdialog'
+      && (await p.evaluate('window.__configs.length')) === n0, JSON.stringify(ask));
+    check('…focus is on Cancel', await focusIs(p, `a => a.classList.contains('cancel')`));
+    const esc0 = await p.evaluate('window.__docEsc');
+    await p.key('Escape', 'Escape', 27); await p.evaluate(settle);
+    check('…Escape is Cancel: the prompt goes, nothing is written, Escape never reaches the page, focus back on Update published copy',
+      !(await p.evaluate(`!!${R}.querySelector('.prompt')`)) && (await p.evaluate('window.__configs.length')) === n0
+      && (await p.evaluate('window.__docEsc')) === esc0 && (await focusIs(p, `a => a.classList.contains('update')`)) && !!(await p.evaluate(`!!${D}`)));
+    await p.key('Enter', 'Enter', 13); await sleep(200); await p.evaluate(settle);
+    await click(p, R, '.prompt .foreign-beside'); await sleep(500); await p.evaluate(settle);
+    let c = await edCfg(p);
+    const newId = Object.keys(c.designs ?? {}).find(k => k !== 'kort');
+    check('Publish as a new design: published under a fresh id, the other card\'s design byte for byte as it was',
+      JSON.stringify(c.designs?.kort) === JSON.stringify(OTHER) && newId && JSON.stringify(c.designs[newId]) === JSON.stringify(MINE2)
+      && /is a different design and is kept as it is/.test((await toastOf(p)) ?? ''), JSON.stringify({ keys: Object.keys(c.designs ?? {}), t: await toastOf(p) }));
+    const rec = (await stored(p)).find(d => d.id === 'kort');
+    check('…the copy now names that id and what it published there', rec?.publishedAs === newId && rec?.publishedSig === sigOf(MINE2), JSON.stringify(rec));
+    await p.close();
+
+    // Replace it.
+    const r = await newPage('dist', cfg);
+    await seed(r, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort', publishedSig: sigOf(MINE) }]);
+    await openDesigner(r);
+    await open(r, 'mine', 'kort');
+    await click(r, R, 'header .update'); await sleep(200);
+    await click(r, R, '.prompt .foreign-replace'); await sleep(500); await r.evaluate(settle);
+    c = await edCfg(r);
+    const rrec = (await stored(r)).find(d => d.id === 'kort');
+    check('Replace it: the dashboard\'s design is replaced, and the copy remembers it published it',
+      JSON.stringify(c.designs?.kort) === JSON.stringify(MINE2) && Object.keys(c.designs).length === 1 && rrec?.publishedSig === sigOf(MINE2)
+      && (await text(r, R, 'header .chip.state'))?.startsWith('Published'), JSON.stringify({ c: c.designs, rrec }));
+    await r.close();
+
+    // A copy made before signatures were kept: asked once, then known.
+    const u = await newPage('dist', cfg);
+    await seed(u, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort' }]);
+    await openDesigner(u);
+    await open(u, 'mine', 'kort');
+    check('a copy with no signature: the bar is as before (it cannot tell)', (await text(u, R, 'header .chip.state')) === 'Published · unpublished changes', await text(u, R, 'header .chip.state'));
+    await click(u, R, 'header .update'); await sleep(200);
+    const uask = await u.evaluate(`${R}.querySelector('.prompt #dz-prompt-desc')?.textContent.trim() ?? null`);
+    check('…Update published copy asks, saying it cannot tell', /cannot tell whether you published it from here/.test(uask ?? ''), uask);
+    await click(u, R, '.prompt .foreign-replace'); await sleep(500); await u.evaluate(settle);
+    await setInput(u, R, '.name-input', 'Mitt kort aftur', 'change');
+    await click(u, R, 'header .update'); await sleep(500); await u.evaluate(settle);
+    c = await edCfg(u);
+    check('…once replaced it has a signature: the next Update asks nothing',
+      !(await u.evaluate(`!!${R}.querySelector('.prompt')`)) && c.designs?.kort?.name === 'Mitt kort aftur', JSON.stringify(c.designs));
+    await u.close();
+
+    // Unpublish from the bar over the other card's design.
+    const w = await newPage('dist', cfg);
+    await seed(w, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort', publishedSig: sigOf(MINE) }]);
+    await openDesigner(w);
+    await open(w, 'mine', 'kort');
+    const w0 = await w.evaluate('window.__configs.length');
+    await w.evaluate(`${R}.querySelector('header .unpublish').focus()`);
+    await w.key('Enter', 'Enter', 13); await sleep(200); await w.evaluate(settle);
+    const wask = await w.evaluate(`(() => { const q = ${R}.querySelector('.prompt'); return q ? { desc: q.querySelector('#dz-prompt-desc')?.textContent.trim(),
+      acts: [...q.querySelectorAll('.acts button')].map(b => b.textContent.trim()) } : null; })()`);
+    check('the bar\'s Unpublish says the dashboard\'s design is not the one published from here, with no "new design" choice',
+      /is not the design you published from here/.test(wask?.desc ?? '') && JSON.stringify(wask?.acts) === JSON.stringify(['Unpublish it', 'Cancel']), JSON.stringify(wask));
+    await w.key('Escape', 'Escape', 27); await w.evaluate(settle);
+    check('…Cancel (Escape) writes nothing and puts focus back on Unpublish', (await w.evaluate('window.__configs.length')) === w0
+      && (await focusIs(w, `a => a.classList.contains('unpublish')`)));
+    await w.close();
+
+    // This copy's own earlier publish is never "a different design": the
+    // dashboard still holds what it published before the last Update (made in
+    // an edit dialog that was cancelled, or from another card).
+    const own = await newPage('dist', { ...CONFIG, designs: { kort: MINE } });
+    await seed(own, [{ id: 'kort', design: MINE2, updated: T, publishedAs: 'kort', publishedSig: sigOf(MINE2), publishedBefore: [sigOf(MINE)] }]);
+    await openDesigner(own);
+    check('a dashboard still holding what this copy published earlier reads "Unpublished changes", not a different design',
+      (await text(own, R, '.mine .row[data-id="kort"] .chip')) === 'Unpublished changes', await text(own, R, '.mine .row[data-id="kort"] .chip'));
+    await open(own, 'mine', 'kort');
+    check('…the edit bar too', (await text(own, R, 'header .chip.state')) === 'Published · unpublished changes', await text(own, R, 'header .chip.state'));
+    await click(own, R, 'header .update'); await sleep(500); await own.evaluate(settle);
+    check('…and Update published copy asks nothing and writes it',
+      !(await own.evaluate(`!!${R}.querySelector('.prompt')`)) && JSON.stringify((await edCfg(own)).designs?.kort) === JSON.stringify(MINE2), JSON.stringify((await edCfg(own)).designs));
+    await setInput(own, R, '.name-input', 'Mitt kort þriðja', 'change');
+    await click(own, R, 'header .update'); await sleep(500); await own.evaluate(settle);
+    const orec = (await stored(own)).find(d => d.id === 'kort');
+    check('…each Update keeps what it published before: the next one is remembered beside the earlier ones',
+      orec?.publishedSig === sigOf({ ...MINE2, name: 'Mitt kort þriðja' })
+      && JSON.stringify(orec?.publishedBefore) === JSON.stringify([sigOf(MINE), sigOf(MINE2)]), JSON.stringify(orec));
+    await own.close();
+  }
+
+  section('an invalid design with two errors can be repaired in the designer');
+  {
+    const BAD = { name: 'Brotin', applies_to: ['relay'], root: { type: 'column', children: [
+      { type: 'value', role: 'nope_role_a' }, { type: 'text', source: 'name' }, { type: 'value', role: 'nope_role_b' }] } };
+    const p = await newPage('dist', CONFIG);
+    await seed(p, [{ id: 'brotin', design: BAD, updated: T }]);
+    await openDesigner(p);
+    await open(p, 'mine', 'brotin');
+    const line = () => p.evaluate(`${WR}.querySelector('.tile-status.warn')?.textContent.trim() ?? null`);
+    if (SAFETY_SHOT) await p.shot(SAFETY_SHOT.replace('{v}', '-errors'));
+    const l0 = await line();
+    check('the line under the tile counts the errors, names the first part, and never says to undo',
+      /^The design has 2 errors, so the card draws its error tile\. The first is in .+: remove it, or fix it in YAML\.$/.test(l0 ?? '') && !/undo/i.test(l0 ?? ''), l0);
+    const pl = await text(p, PR, '.prev-fit');
+    check('…Preview counts them too', pl === 'The design has 2 errors, so the card draws its error tile.', pl);
+    await click(p, WR, '.outline [data-path="root.children.0"]');
+    await click(p, SET, '.remove-part'); await p.evaluate(settle);
+    let d = await design(p);
+    check('Remove part on one bad part is taken: one error left', d.root.children.length === 2 && JSON.stringify(d).includes('nope_role_b') && !JSON.stringify(d).includes('nope_role_a'),
+      JSON.stringify({ d: d.root, t: await toastOf(p) }));
+    check('…the line now says one error', /^The design has an error, so the card draws its error tile/.test((await line()) ?? ''), await line());
+    await click(p, WR, '.outline [data-path="root.children.1"]');
+    await click(p, SET, '.remove-part'); await p.evaluate(settle);
+    d = await design(p);
+    check('…and the other: the design is valid', d.root.children.length === 1 && !(await line()), JSON.stringify({ d: d.root, l: await line() }));
+    await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
+    await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
+    check('…two undos bring it back as it was opened', JSON.stringify(await design(p)) === JSON.stringify(BAD));
+    // An edit that adds no error is taken on an invalid design: a new name.
+    await setInput(p, R, '.name-input', 'Brotin endurnefnd', 'change'); await p.evaluate(settle);
+    d = await design(p);
+    check('a new name on the invalid design is taken, its parts as they were',
+      d.name === 'Brotin endurnefnd' && JSON.stringify(d.root) === JSON.stringify(BAD.root), JSON.stringify({ n: d.name, t: await toastOf(p) }));
+    await click(p, R, 'header .save'); await sleep(400); await p.evaluate(settle);
+    check('…and Save stores it under that name',
+      (await stored(p)).find(x => x.id === 'brotin')?.design?.name === 'Brotin endurnefnd', JSON.stringify(await stored(p)));
+    await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
+    check('…one undo puts the old name back', JSON.stringify(await design(p)) === JSON.stringify(BAD));
+    await click(p, R, 'header .publish'); await sleep(300); await p.evaluate(settle);
+    check('…an invalid design is still not published', !(await edCfg(p)).designs?.brotin && /^Not published/.test((await toastOf(p)) ?? ''), await toastOf(p));
+    check('…no page error', p.errors.length === 0, JSON.stringify(p.errors));
+    await p.close();
+  }
+
+  section('Ctrl+Z during a drag ends the drag with no edit');
+  {
+    const p = await newPage('dist', CONFIG);
+    await seed(p, [{ id: 'drag', design: RELAY('Drag', [{ type: 'value', role: 'power' }]), updated: T }]);
+    await openDesigner(p);
+    await open(p, 'mine', 'drag');
+    // One edit to undo: the switch removed, so the line is the name and the value.
+    await click(p, WR, `.outline [data-path="${L}.children.1"]`);
+    await click(p, SET, '.remove-part'); await p.evaluate(settle);
+    const before = JSON.stringify(await design(p));
+    // Remove part selects the line, and a press inside the selected part drags it: select the value.
+    await click(p, WR, `.outline [data-path="${L}.children.1"]`);
+    // Drag the value (the line's second part) before the name; mid-drag, Undo brings the
+    // switch back, so the second part is now the switch.
+    const vl = (await rectsOf(p, `${L}.children.1`))[0], nm = (await rectsOf(p, `${L}.children.0`))[0];
+    await p.drag({ x: vl.x + vl.w / 2, y: vl.y + vl.h / 2 }, { x: nm.x + 3, y: nm.y + nm.h / 2 }, { beforeRelease: async () => {
+      await p.key('z', 'KeyZ', 90, 2); await p.evaluate(settle);
+    } });
+    await p.evaluate(settle);
+    const after = await design(p);
+    check('an undo mid-drag: the release moves nothing (the undo stands, no part moved by its old path)',
+      JSON.stringify(lineKinds(after)) === '["text:name","toggle:state","value:power"]', JSON.stringify(lineKinds(after)));
+    await p.key('y', 'KeyY', 89, 2); await p.evaluate(settle);
+    check('…and one redo is the design before the drag', JSON.stringify(await design(p)) === before);
+    await p.close();
+  }
+
+  section('Use on: ticking a device found by search keeps focus on that box');
+  {
+    const R1 = RELAY('Merkt');
+    const p = await newPage('dist', { ...CONFIG, designs: { merkt: R1 } });
+    await seed(p, [{ id: 'merkt', design: R1, updated: T, publishedAs: 'merkt', publishedSig: sigOf(R1) }]);
+    await openDesigner(p);
+    await open(p, 'mine', 'merkt');
+    await click(p, R, '.useon-btn');
+    await setInput(p, R, '.device-search', 'relay');
+    const keys = await p.evaluate(`[...${R}.querySelectorAll('.useon label.check[data-key]')].map(l => l.dataset.key)`);
+    const devKeys = keys.filter(k => /pm2|una|loose|pm1/.test(k));
+    const target = devKeys[1];
+    await p.evaluate(`${R}.querySelector('.useon label[data-key="${target}"] input').focus()`);
+    await p.key(' ', 'Space', 32); await p.evaluate(settle);
+    const f = await p.evaluate(`(() => { const a = ${DEEP}; return { key: a?.closest('label')?.dataset.key ?? null, checked: a?.checked ?? null }; })()`);
+    check('Space on the second match ticks it, and focus stays on its box (now first)', f.key === target && f.checked === true, JSON.stringify({ target, f, keys }));
+    await p.key(' ', 'Space', 32); await p.evaluate(settle);
+    const g = await p.evaluate(`(() => { const a = ${DEEP}; return { key: a?.closest('label')?.dataset.key ?? null, checked: a?.checked ?? null }; })()`);
+    check('…Space again unticks that same device', g.key === target && g.checked === false, JSON.stringify(g));
+    await p.close();
+  }
+
+  section('← Designs while a Publish runs waits for it, and the list is left alone');
+  {
+    const R2 = RELAY('Bíða');
+    const p = await newPage('dist', CONFIG);
+    await seed(p, [{ id: 'bida', design: R2, updated: T }]);
+    await openDesigner(p);
+    await open(p, 'mine', 'bida');
+    await p.evaluate('window.__hold = true; 1');
+    await p.evaluate(`${R}.querySelector('header .publish').click()`); await sleep(150);
+    await p.evaluate(`${R}.querySelector('.back').click()`); await sleep(150); await p.evaluate(settle);
+    const mid = await p.evaluate(`({ edit: !!${R}.querySelector('main.edit'), prompt: !!${R}.querySelector('.prompt') })`);
+    check('pressed while the save is held: still editing, no leave prompt', mid.edit && !mid.prompt, JSON.stringify(mid));
+    await p.evaluate('window.__hold = false; for (const f of window.__held.splice(0)) f(); 1'); await sleep(500); await p.evaluate(settle);
+    const end = await p.evaluate(`({ list: !!${R}.querySelector('.new-design'), useon: !!${R}.querySelector('#dz-useon'), focus: ${DEEP}?.className ?? null })`);
+    check('…once it finishes: published, then back on the list, Use on not opened and focus not sent after it',
+      end.list && !end.useon && /new-design/.test(end.focus ?? '') && !!(await edCfg(p)).designs?.bida, JSON.stringify(end));
+    await p.close();
+  }
+
+  section('a designer that failed to load is tried again on the next press');
+  {
+    const p = await newPage('flaky');
+    const s1 = await openDesigner(p);
+    check('the first press fails and says so', !s1.overlay && /could not be loaded/.test(s1.msg), JSON.stringify(s1));
+    const s2 = await openDesigner(p);
+    check('…the second press loads it', s2.overlay, JSON.stringify(s2));
+    await p.close();
+  }
+
+  section('saved setups and palettes in this browser: a bad entry is skipped, never the menu');
+  {
+    const p = await newPage('dist', CONFIG);
+    const good = { saved: T, config: { ...CONFIG, title: 'Vistað' } };
+    await p.evaluate(`(async () => { localStorage.setItem('shelly-dashboard:cardSnapshots', ${JSON.stringify(JSON.stringify({ tomt: null, engin: { saved: 1 }, gott: good }))});
+      localStorage.setItem('shelly-dashboard:palettes', ${JSON.stringify(JSON.stringify({ tomt: null, gott: { card_bg: '#111111' } }))});
+      const ed = window.__ed; ed._loadSnapshots(); ed._loadPalettes(); ed._snapMenu = 'load'; ed.requestUpdate(); await ed.updateComplete;
+      await new Promise(r => setTimeout(r, 200)); return 1; })()`);
+    const menu = await p.evaluate(`[...window.__ed.shadowRoot.querySelectorAll('.snap-menu .snap-name')].map(n => n.textContent.trim())`);
+    check('the Load menu draws, listing the good setup only', JSON.stringify(menu) === '["gott"]' && p.errors.length === 0, JSON.stringify({ menu, errors: p.errors }));
+    check('…the palettes kept are the good one only', JSON.stringify(await p.evaluate('Object.keys(window.__ed._palettes)')) === '["gott"]');
+    await p.close();
+  }
+}
+
 // ── run ──────────────────────────────────────────────────────────────────────
 
 const browser = await launch();
 try {
+  if (SAFETY_ONLY) { await workSafety(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -7688,6 +8001,8 @@ try {
 
   if (!SENSORS_ONLY && !VIEWS_ONLY) await freeTiles();
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
+  }
 } finally {
   browser.close();
   srv.close();

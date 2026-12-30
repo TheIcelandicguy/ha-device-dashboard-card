@@ -30,7 +30,7 @@
 import type {
   ChannelRole, DesignNode, DesignRole, DesignStyle, DesignTile, DeviceRole, HADevice, HADeviceDashboardConfig, ResolvedRoles, TileDesign,
 } from '../types';
-import { designErrorLine, insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
+import { designErrorLine, errorHead, insertNode, moveNode, nodeAt, removeNode, updateNode, type EditResult } from './model';
 import { BARS, ICONS, SLIDERS, entityOwners, type AvailableRoles, type DeviceSensor } from './palette';
 import { CHANNEL_ROLES, DEVICE_ROLES, MAX_TILE_SPAN, TILE_NUMBERS, validateDesign } from '../designer/validate';
 import { withinPath, type DropBox, type Rect } from './drop';
@@ -740,16 +740,18 @@ const FREE_KEYS: Readonly<Record<string, string>> = { applies_to: 'device kinds'
 export function designErrorText(design: TileDesign | undefined, errors: ReadonlyArray<{ path: string; message: string }>,
   names?: EntityNames): string {
   const e = errors[0];
-  if (!isFree(design) || !e) return designErrorLine(errors);
-  const head = 'The design has an error, so the card draws its error tile:';
+  // The part: the error's path, less its trailing keys (`.role`, `.style.gap`).
+  // (The validator writes `root.children[1].role`; the designer's paths are `root.children.1`.)
+  const path = e ? e.path.replace(/\[(\d+)\]/g, '.$1').replace(/(\.(?!children\b)[a-z_]+)+$/, '') : '';
+  // The root is the tile itself, not a part to remove.
+  const node = design && /^root(\.children\.\d+)+$/.test(path) ? nodeAt(design, path) : undefined;
+  const line = () => designErrorLine(errors, node ? nodeLabel(node, names) : undefined);
+  if (!isFree(design) || !e) return line();
+  const head = errors.length > 1 ? `${errorHead(errors.length)}. The first:` : `${errorHead(1)}:`;
   if (Object.prototype.hasOwnProperty.call(FREE_KEYS, e.path) && /free tile/.test(e.message)) {
     return `${head} a free tile has no ${FREE_KEYS[e.path]}. Remove ${e.path} in YAML to fix this.`;
   }
-  if (!/free tile/.test(e.message) || !/role|channel|cannot show the device|cannot hold/.test(e.message)) return designErrorLine(errors);
-  // The part: the error's path, less a trailing key (`.role`, `.source`).
-  // (The validator writes `root.children[1].role`; the designer's paths are `root.children.1`.)
-  const path = e.path.replace(/\[(\d+)\]/g, '.$1').replace(/\.(?!children\b)[a-z_]+$/, '');
-  const node = design ? nodeAt(design, path) : undefined;
+  if (!/free tile/.test(e.message) || !/role|channel|cannot show the device|cannot hold/.test(e.message)) return line();
   if (!node) return designErrorLine(errors);
   return `${head} ${nodeLabel(node, names)} reads a device, and a free tile belongs to none. Remove it to fix this.`;
 }

@@ -15,7 +15,7 @@ import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts, takeDesignKeys,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, RESET_LOOK_KEEP, designConflicts, takeDesignKeys,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import type { OwnerRegistry } from './designer/expand';
@@ -35,7 +35,7 @@ import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
 import { toYaml } from './yaml-out';
-import { isPlainObject, plainObjectOr, snapshotConfigFrom, dropUndefined } from './import-guards';
+import { isPlainObject, plainObjectOr, snapshotConfigFrom, snapshotsFrom, palettesFrom, dropUndefined } from './import-guards';
 import { HELP_CONCEPTS, HELP_RECIPES, HELP_INTRO, type HelpTopic } from './help';
 import { randomPalette, randomTheme } from './palette';
 import { FONT_OPTIONS, cdnFontHref } from './font-options';
@@ -464,7 +464,8 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadSnapshots(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_SNAPSHOTS);
-      this._snapshots = plainObjectOr<typeof this._snapshots>(raw ? JSON.parse(raw) : null, {});
+      // Each entry checked on its own: one bad entry is skipped, never the menu.
+      this._snapshots = snapshotsFrom(raw ? JSON.parse(raw) : null) as typeof this._snapshots;
     } catch { this._snapshots = {}; }
   }
 
@@ -687,7 +688,7 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadPalettes(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_PALETTES);
-      if (raw) { this._palettes = plainObjectOr<Record<string, ThemePalette>>(JSON.parse(raw), {}); return; }
+      if (raw) { this._palettes = palettesFrom(JSON.parse(raw)) as Record<string, ThemePalette>; return; }
       // Migrate the single "★ Saved" slot this replaced, then drop it so a
       // deleted palette cannot come back on the next load.
       const legacyKey = `shelly-dashboard:savedTheme:${this._config?.title ?? 'default'}`;
@@ -6866,43 +6867,14 @@ export class HADeviceDashboardEditor extends LitElement {
     this._set('theme', 'custom');
   }
 
-  /**
-   * Config keys that describe *content* (what's shown), preserved by "Reset look".
-   *
-   * The rule: anything that decides *which* devices appear belongs here, whatever
-   * else it does. `devices` was added late and missed it, so "Reset look" — which
-   * promises in as many words to keep rooms and devices — deleted the whitelist
-   * and a one-device card sprang back to the whole fleet.
-   */
-  private static readonly _CONTENT_KEYS = [
-    'type', 'title', 'mode', 'universal_scope', 'include_integrations', 'exclude_integrations',
-    'include_domains', 'exclude_domains', 'areas', 'devices', 'hidden_devices', 'favorites',
-    'hidden_entities', 'show_offline', 'views', 'default_view', 'delegate_controls', 'dimmer_hold',
-    // "What to show" content (the Chips & metrics section + Header/Graphs picks):
-    // these describe content, not the visual look, so "Reset look" keeps them.
-    'sensors', 'graph_sensors', 'energy_period', 'header_chips', 'area_header_chips',
-    // Things the user authored or wired up, which no "look" contains: embedded
-    // cards, radio presets, which entities count as lights, what Needs
-    // attention reports, the sort order and whether rooms are drawn at all.
-    // All of these used to go in one unarmed click.
-    'header_cards', 'footer_cards', 'area_cards', 'radio_stations',
-    'light_labels', 'light_entities',
-    'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
-    'sort_by', 'show_rooms',
-    // Tile designs are written by hand in YAML and stay. Which layer uses one is
-    // look: the card's, the rooms', the types' and the devices' `design` go. A
-    // view's `design` stays with the view, as its other settings do, because
-    // `views` is kept whole.
-    'designs',
-  ];
-
-  /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode). */
+  /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode).
+   *  What is content is `RESET_LOOK_KEEP` in `design-scope.ts`. */
   private _resetLook(): void {
     if (!this._resetLookArmed) { this._resetLookArmed = true; this._resetArmed = false; return; }
     this._resetLookArmed = false;
     const c = this._config as unknown as Record<string, unknown>;
     const kept: Record<string, unknown> = {};
-    for (const k of HADeviceDashboardEditor._CONTENT_KEYS) if (c[k] !== undefined) kept[k] = c[k];
+    for (const k of RESET_LOOK_KEEP) if (c[k] !== undefined) kept[k] = c[k];
     // A device's block mixes its look with what it does — input actions, the
     // confirm-off guard, borrowed sensors, a forced type. Only the look goes.
     const deviceContent = keepDeviceContent(this._config.device_styles);

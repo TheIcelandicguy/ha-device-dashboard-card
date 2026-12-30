@@ -11,6 +11,36 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: another card's design, and a design with errors
+
+`npm run check:designer -- --safety-only --safety-shot <name{v}.png>` at
+1280 × 800 (fake `hass`, invented names). The befores are the same pictures
+from the bundle before the change. The private copy *Mitt kort breytt* last
+published *Mitt kort* under `kort`; this dashboard holds another design there,
+*Annað kort*.
+
+| Before | After |
+|---|---|
+| ![bar before](images/editor/unreleased-designer-safety-bar-before.png) | ![bar after](images/editor/unreleased-designer-safety-bar-after.png) |
+| ![Update before](images/editor/unreleased-designer-safety-prompt-before.png) | ![Update after](images/editor/unreleased-designer-safety-prompt-after.png) |
+| ![errors before](images/editor/unreleased-designer-safety-errors-before.png) | ![errors after](images/editor/unreleased-designer-safety-errors-after.png) |
+
+**What to look at:**
+
+- **The edit bar.** Before: "Published · unpublished changes", as if the
+  dashboard's design were yours. After: "This dashboard holds a different design
+  under this id", amber, with Update published copy and Unpublish beside it.
+- **Update published copy pressed.** Before: nothing asked — the other card's
+  design was replaced and the toast said so. After: *Replace "Annað kort" on
+  this dashboard?* with **Replace it**, **Publish as a new design** and
+  **Cancel**, focus on Cancel; nothing is written until one is chosen.
+- **A design with two errors.** Before: "The design has an error… Undo the last
+  change to fix it." with nothing to undo, under the tile and in Preview. After:
+  "The design has 2 errors, so the card draws its error tile. The first is in
+  nope_role_a value: remove it, or fix it in YAML.", and Preview counts them too.
+
+---
+
 ## Unreleased — the tile designer: House info on a free tile
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800

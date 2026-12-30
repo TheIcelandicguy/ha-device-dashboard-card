@@ -68,6 +68,7 @@ import type { HomeAssistant } from 'custom-card-helpers';
 import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
+import { errorHead } from './model';
 import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { FREE_PREVIEW_CAPTION, FREE_PREVIEW_NARROW, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewConfigFree, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
@@ -283,7 +284,8 @@ export class HddDzPreview extends LitElement {
 
   private _status(): string {
     if (!this.design || (!this._shown.length && !isFree(this.design)) || !cardDefined()) return '';
-    if ('errors' in validateDesign(this.design)) return 'The design has an error, so the card draws its error tile.';
+    const v = validateDesign(this.design);
+    if ('errors' in v) return `${errorHead(v.errors.length)}.`;
     return this._missing.length
       ? `Where the design does not fit a device, that device shows its normal tile: ${this._missing.join(', ')}.`
       : '';

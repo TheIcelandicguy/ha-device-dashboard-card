@@ -779,6 +779,17 @@ try {
     ds.keepDeviceContent(src);
     eq('the config passed in is not touched', src, { a: { color: '#fff', confirm_off: true } });
   }
+  {
+    // Every config key is either kept by Reset look or named as look it clears,
+    // so a new key has to be put in one list or the other.
+    const keep = ds.RESET_LOOK_KEEP ?? [], clears = ds.RESET_LOOK_CLEARS ?? [];
+    const unclassed = h.CONFIG_KEYS.filter(k => !keep.includes(k) && !clears.includes(k));
+    eq('Reset look: every config key is kept or cleared on purpose', unclassed, []);
+    eq('…and none is both', keep.filter(k => clears.includes(k)), []);
+    eq('…and neither list names a key the card does not have', [...keep, ...clears].filter(k => !h.CONFIG_KEYS.includes(k)), []);
+    ok('…free tiles and their title are kept, and the firmware spread with Needs attention',
+      ['special_tiles', 'special_tiles_title', 'show_firmware_summary'].every(k => keep.includes(k)));
+  }
   // A themed card must not report a permanent "change" just for having a theme.
   eq('palette keys equal to the theme are not changes',
     ds.collectOverrides({ theme: 'warm_dusk', style: { accent_color: '#c98a63' } }, pal).length, 0);
@@ -2726,6 +2737,17 @@ try {
       { a: 1, b: null, c: false, d: '' });
     eq('a block of only unset keys is empty, so its entry can go',
       Object.keys(ig.dropUndefined({ theme: undefined, radio_stations: undefined })).length, 0);
+    // Saved setups and palettes read back from this browser: each entry is
+    // checked, and one that is not the shape is skipped on its own.
+    const good = { saved: '2026-12-20T10:00:00Z', config: { type: T, title: 'Heimili' } };
+    eq('snapshotsFrom: a good entry kept, a null, one without a config, one whose config is not one, and a non-object skipped',
+      Object.keys(ig.snapshotsFrom?.({ a: good, b: null, c: { saved: 1 }, d: { saved: 'x', config: { type: T, views: 'x' } }, e: 7 }) ?? {}), ['a']);
+    eq('…the good entry as it was', ig.snapshotsFrom?.({ a: good })?.a, good);
+    eq('…an entry without a type, as older builds saved, is kept', Object.keys(ig.snapshotsFrom?.({ a: { saved: 'x', config: { title: 'x' } } }) ?? {}), ['a']);
+    eq('…a stored value that is not a map is none', [ig.snapshotsFrom?.(null), ig.snapshotsFrom?.([good])], [{}, {}]);
+    eq('palettesFrom: a palette of colours kept; a null, a list and one holding a non-string skipped',
+      Object.keys(ig.palettesFrom?.({ a: { card_bg: '#111' }, b: null, c: ['#111'], d: { card_bg: { x: 1 } } }) ?? {}), ['a']);
+    ok('…a "__proto__" name never becomes the prototype', Object.getPrototypeOf(ig.palettesFrom?.(JSON.parse('{"__proto__": {"card_bg": "#111"}}')) ?? {}) === Object.prototype);
   }
 
   // ── channels ────────────────────────────────────────────────────────────────
@@ -4730,6 +4752,14 @@ try {
     eq('a clash takes _2, then _3', [upl.newDesignId('Stofa', ['stofa']), upl.newDesignId('Stofa', ['stofa', 'stofa_2'])], ['stofa_2', 'stofa_3']);
     ok('newDesignId(\'None\', []) is never none', upl.newDesignId('None', []) !== 'none');
     eq('none becomes none_2', upl.newDesignId('none', []), 'none_2');
+    {
+      // A name whose slug is a key Object.prototype carries, or `prototype`,
+      // steps past it as `none` does: every id newDesignId gives is usable.
+      const names = [...Object.getOwnPropertyNames(Object.prototype), 'prototype', 'Prototype', 'Constructor', 'toString', 'valueOf', 'hasOwnProperty'];
+      const bad = names.map(n => [n, upl.newDesignId(n, [])]).filter(([, id]) => !co.isUsableDesignId(id));
+      eq('newDesignId never gives an id isUsableDesignId refuses', bad, []);
+      eq('…Prototype and Constructor take _2', [upl.newDesignId('Prototype', []), upl.newDesignId('Constructor', ['constructor_2'])], ['prototype_2', 'constructor_3']);
+    }
     eq('Icelandic letters are spelled out', upl.newDesignId('Þvottahús ÆÐ', []), 'thvottahus_aed');
     eq('nothing usable gives design', [upl.newDesignId('', []), upl.newDesignId('!!!', ['design'])], ['design', 'design_2']);
     {
@@ -5468,6 +5498,60 @@ try {
     eq('no hass: nothing, and no discovery', [fc.devices(undefined, cfgU), calls], [[], 5]);
   }
 
+  console.log('\ndesigner shell — a published copy remembers what it published');
+  {
+    const D = (name) => ({ name, applies_to: ['relay'], root: { type: 'text', source: 'name' } });
+    const sig = ust.designSignature;
+    ok('designSignature: eight hex characters, the same for the same design whatever its key order',
+      /^[0-9a-f]{8}$/.test(sig(D('A'))) && sig(D('A')) === sig({ root: { source: 'name', type: 'text' }, applies_to: ['relay'], name: 'A' }));
+    ok('…and different for a different design', sig(D('A')) !== sig(D('B')));
+    eq('privateDesignFrom keeps publishedSig only beside publishedAs, and only as a signature',
+      [ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedSig: sig(D('A')) })?.publishedSig,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedSig: sig(D('A')) })?.publishedSig,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedSig: '<x>' })?.publishedSig],
+      [sig(D('A')), undefined, undefined]);
+    const cfg = { type: 'x', designs: { a: D('A'), b: D('Annað kort') } };
+    const own = (o) => ush.publishedOwnership({ config: cfg, ...o });
+    eq('publishedOwnership: nothing there, what it last published, or the design about to be written is mine',
+      [own({ publishedAs: 'ekki', sig: sig(D('X')), design: D('X') }), own({ publishedAs: 'a', sig: sig(D('A')), design: D('A breytt') }),
+        own({ publishedAs: 'a', sig: sig(D('Z')), design: D('A') })], ['mine', 'mine', 'mine']);
+    eq('…another design under the id is foreign; with no signature remembered it is unknown',
+      [own({ publishedAs: 'b', sig: sig(D('B')), design: D('B breytt') }), own({ publishedAs: 'b', design: D('B breytt') })], ['foreign', 'unknown']);
+    eq('…and no publishedAs is mine (nothing of the dashboard is written over)', own({ design: D('B') }), 'mine');
+    // Published v1, then v2 from another card (or in an edit dialog that was
+    // then cancelled): this card still holds v1, which this copy published.
+    eq('publishedOwnership: a design this copy published earlier is mine; one it never did is still foreign',
+      [own({ publishedAs: 'a', sig: sig(D('A v2')), earlier: [sig(D('A'))], design: D('A v3') }),
+        own({ publishedAs: 'b', sig: sig(D('A v2')), earlier: [sig(D('A'))], design: D('A v3') })], ['mine', 'foreign']);
+    eq('earlierSigs: the last signature joins the earlier ones, the new one leaves them, no repeats',
+      [ust.earlierSigs(undefined, undefined, 'aaaaaaaa'), ust.earlierSigs(undefined, 'aaaaaaaa', 'bbbbbbbb'),
+        ust.earlierSigs(['aaaaaaaa'], 'bbbbbbbb', 'aaaaaaaa'), ust.earlierSigs(['aaaaaaaa'], 'bbbbbbbb', 'bbbbbbbb')],
+      [undefined, ['aaaaaaaa'], ['bbbbbbbb'], ['aaaaaaaa']]);
+    const many = Array.from({ length: 12 }, (_, i) => i.toString(16).padStart(8, '0'));
+    eq('…and at most MAX_PUBLISHED_BEFORE, the newest kept',
+      [ust.MAX_PUBLISHED_BEFORE, ust.earlierSigs(many, 'ffffffff', 'eeeeeeee')], [8, [...many.slice(5), 'ffffffff']]);
+    eq('privateDesignFrom keeps publishedBefore only beside publishedAs: signatures only, capped',
+      [ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedSig: 'bbbbbbbb', publishedBefore: ['aaaaaaaa', '<x>', 7] })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedBefore: ['aaaaaaaa'] })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedBefore: 'aaaaaaaa' })?.publishedBefore,
+        ust.privateDesignFrom({ id: 'a', design: D('A'), updated: 'T', publishedAs: 'a', publishedBefore: many })?.publishedBefore?.length],
+      [['aaaaaaaa'], undefined, undefined, 8]);
+    eq('myDesignRows: a copy updated elsewhere, this card holding what it published before, has changes, not a different design',
+      ush.myDesignRows([{ id: 'a', design: D('A v2'), updated: 'T', publishedAs: 'a', publishedSig: sig(D('A v2')), publishedBefore: [sig(D('A'))] }], cfg)[0].published, 'differs');
+    eq('forcedCloseCopy carries the earlier signatures too',
+      ush.forcedCloseCopy({ dirty: true, id: 'a', design: D('A2'), publishedAs: 'a', publishedSig: 'bbbbbbbb', publishedBefore: ['aaaaaaaa'] }, 'T').publishedBefore, ['aaaaaaaa']);
+    eq('openChoice: linking a copy that published something else there keeps that as earlier',
+      ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1', publishedAs: 'a', publishedSig: 'bbbbbbbb' }], cfg, 'a', 'T2').copy?.publishedBefore, ['bbbbbbbb']);
+    eq('privateFromPublished remembers the dashboard design it was made from',
+      ush.privateFromPublished(cfg, 'b', 'T').publishedSig, sig(D('Annað kort')));
+    eq('openChoice: opening the private copy links it with the dashboard design\'s signature',
+      ush.openChoice([{ id: 'a', design: D('A'), updated: 'T1' }], cfg, 'a', 'T2').copy?.publishedSig, sig(D('A')));
+    eq('forcedCloseCopy carries the signature with publishedAs',
+      ush.forcedCloseCopy({ dirty: true, id: 'a', design: D('A2'), publishedAs: 'a', publishedSig: sig(D('A')) }, 'T').publishedSig, sig(D('A')));
+    eq('publishLabel: a different design under the id is said plainly',
+      [ush.publishLabel('foreign'), ush.publishLabel('foreign', true)], ['This dashboard holds a different design under this id', 'Different design here']);
+  }
+
   console.log('\ndesigner shell — open the right copy');
   {
     const D = (name) => ({ name, applies_to: ['relay'], root: { type: 'text', source: 'name' } });
@@ -5541,7 +5625,9 @@ try {
       ['Saved to your account as a new design. Your private copy, which is different, is kept as it was.',
         "Saved in this browser only as a new design. Other phones and computers won't see it. Your designs could not be read from your account, so a private copy kept there is not replaced.",
         'Saved to your account as a new design. Another design was already saved in its place, and is kept as it was.']);
-    ok('…and never says "id"', !/\bid\b/i.test(['account', 'browser'].flatMap(w => ['unread', 'private', 'taken'].map(y => ush.savedAsNewText(w, y))).join(' ')));
+    ok('…and never says "id"', !/\bid\b/i.test(['account', 'browser'].flatMap(w => ['unread', 'private', 'taken', 'reserved'].map(y => ush.savedAsNewText(w, y))).join(' ')));
+    eq('…a design whose key is a reserved word says so', ush.savedAsNewText('account', 'reserved'),
+      "Saved to your account as a new design. Its key in the card's YAML is a reserved word, which no design can be kept under.");
 
     const dash = { type: 'x', designs: { lampi: D('Lampi', 'mælaborðsins'), lampi_2: D('x') } };
     const privates = [{ id: 'lampi', design: D('Lampi', 'minn'), updated: 'T' }, { id: 'lampi_3', design: D('y'), updated: 'T' }];
@@ -6626,10 +6712,69 @@ try {
     eq('designErrorLine: a validator message the designer rewords is shown in its words',
       um.designErrorLine([{ path: 'root.children.0', message: 'each cannot be nested inside another each' }]),
       'The design has an error, so the card draws its error tile: A Per channel block cannot go inside another Per channel block.');
-    eq('…one it does not reword is not printed (it names the format): it says how to get out',
-      um.designErrorLine([{ path: 'root.children.0.style.gap', message: 'gap must be a number from 0 to 32' }]),
-      'The design has an error, so the card draws its error tile. Undo the last change to fix it.');
-    eq('…and so does an empty list', um.designErrorLine([]), 'The design has an error, so the card draws its error tile. Undo the last change to fix it.');
+    eq('…one it does not reword is not printed (it names the format): the part it is in is named',
+      um.designErrorLine([{ path: 'root.children.0.style.gap', message: 'gap must be a number from 0 to 32' }], 'Row'),
+      'The design has an error, so the card draws its error tile. The first is in Row: remove it, or fix it in YAML.');
+    eq('…no part to name, and an empty list: fix it in YAML, never "undo"',
+      [um.designErrorLine([{ path: 'tile.radius', message: 'radius must be a number from 0 to 32' }]), um.designErrorLine([])],
+      ['The design has an error, so the card draws its error tile. Fix it in YAML.', 'The design has an error, so the card draws its error tile. Fix it in YAML.']);
+    eq('…two or more: how many, and the first in the designer\'s words',
+      [um.designErrorLine([{ path: 'root.children.0', message: 'each cannot be nested inside another each' }, { path: 'root.children.1.role', message: 'x' }]),
+        um.designErrorLine([{ path: 'root.children.1.role', message: 'x' }, { path: 'root.children.2.role', message: 'y' }], 'Power value')],
+      ['The design has 2 errors, so the card draws its error tile. The first: A Per channel block cannot go inside another Per channel block.',
+        'The design has 2 errors, so the card draws its error tile. The first is in Power value: remove it, or fix it in YAML.']);
+    ok('…and no line ever says to undo', ![um.designErrorLine([]), um.designErrorLine([{ path: 'root', message: 'odd' }])].some(t => /undo/i.test(t)));
+    // designErrorText names the part on a device design too.
+    const twoBad = { name: 'Brotin', applies_to: ['relay'], root: { type: 'column', children: [
+      { type: 'value', role: 'nope_role_a' }, { type: 'text', source: 'name' }, { type: 'value', role: 'nope_role_b' }] } };
+    const tbErr = dv.validateDesign(twoBad).errors;
+    eq('…a device design with two unknown roles: the count and the first part by name',
+      [tbErr.length, bm.designErrorText(twoBad, tbErr)],
+      [2, `The design has 2 errors, so the card draws its error tile. The first is in ${bm.nodeLabel(twoBad.root.children[0])}: remove it, or fix it in YAML.`]);
+  }
+
+  console.log('\ndesigner edits — an invalid design can be repaired, never made worse');
+  {
+    const twoBad = { name: 'Brotin', applies_to: ['relay'], root: { type: 'column', children: [
+      { type: 'value', role: 'nope_role_a' }, { type: 'text', source: 'name' }, { type: 'value', role: 'nope_role_b' }] } };
+    const n = (d) => { const v = dv.validateDesign(d); return 'errors' in v ? v.errors.length : 0; };
+    const r0 = um.removeNode(twoBad, 'root.children.0');
+    eq('removing one of two bad parts is accepted, one error left', [r0.ok, r0.ok && n(r0.design)], [true, 1]);
+    const r2 = um.removeNode(twoBad, 'root.children.2');
+    eq('…either of them', [r2.ok, r2.ok && n(r2.design)], [true, 1]);
+    const r00 = r0.ok ? um.removeNode(r0.design, 'root.children.1') : { ok: false };
+    eq('…then the other: the design is valid', [r00.ok, r00.ok && n(r00.design)], [true, 0]);
+    const fixed = um.updateNode(twoBad, 'root.children.0', { role: 'power' });
+    eq('a setting that fixes one error is accepted', [fixed.ok, fixed.ok && n(fixed.design)], [true, 1]);
+    const worse = um.insertNode(twoBad, 'root', 0, { type: 'value', role: 'nope_role_c' });
+    eq('an edit that adds an error is refused, naming the new one',
+      [worse.ok, !worse.ok && /nope_role_c/.test(worse.reason)], [false, true]);
+    // The model takes a step that makes nothing worse, so an edit made of
+    // several (Remove's placeholder, then the removal) can finish; the shell
+    // uses the same rule, so a rename or a Tile setting is taken too.
+    const same = um.removeNode(twoBad, 'root.children.1');
+    eq('the model: an edit that fixes nothing but adds nothing is taken', [same.ok, same.ok && n(same.design)], [true, 2]);
+    const errs = (d) => dv.validateDesign(d).errors ?? [];
+    eq('invalidEditRefusal: fewer errors, the same errors, a new name or a Tile setting is no refusal',
+      [um.invalidEditRefusal(errs(twoBad), errs(r0.design)), um.invalidEditRefusal(errs(twoBad), errs(same.design)),
+        um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, name: 'Nýtt nafn' })),
+        um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, tile: { radius: 8 } })), um.invalidEditRefusal.length],
+      [undefined, undefined, undefined, undefined, 2]);
+    ok('…a new error is refused by its own message',
+      /nope_role_c/.test(um.invalidEditRefusal(errs(twoBad), errs({ ...twoBad, root: { ...twoBad.root, children: [...twoBad.root.children, { type: 'value', role: 'nope_role_c' }] } })) ?? ''));
+    const onlyBad = { name: 'Eitt', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'value', role: 'nope_role_a' }] } };
+    const lone = bm.deletePart(onlyBad, 'root.children.0');
+    eq('the root\'s only part, invalid, can be removed (its placeholder step is taken)', [lone.ok, lone.ok && n(lone.design)], [true, 0]);
+    ok('the input design is never written', JSON.stringify(twoBad).includes('nope_role_a') && twoBad.root.children.length === 3);
+    // A valid design still refuses every edit that breaks it, with the validator's first message.
+    const good = { name: 'Gott', applies_to: ['relay'], root: { type: 'column', children: [{ type: 'text', source: 'name' }] } };
+    const broke = um.insertNode(good, 'root', 0, { type: 'value', role: 'nope_role_c' });
+    eq('a valid design: an edit that breaks it is refused as before', broke.ok, false);
+    // The canvas edits follow the same rule.
+    const cvBad = { name: 'Strigi', applies_to: ['relay'], root: { type: 'canvas', children: [
+      { type: 'value', role: 'nope_role_a', at: { x: 1, y: 1, w: 4, h: 1 } }, { type: 'value', role: 'nope_role_b', at: { x: 5, y: 1, w: 4, h: 1 } }] } };
+    const cvDel = cm.canvasDelete(cvBad, 'root.children.0');
+    eq('a canvas with two bad parts: deleting one is accepted', [cvDel.ok, cvDel.ok && n(cvDel.design)], [true, 1]);
   }
 
   console.log('\ndesigner look — informational text is readable on its panel (WCAG AA, 4.5:1)');
