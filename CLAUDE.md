@@ -690,6 +690,28 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
     of profiles). A key set to `undefined` counts as absent, so it cannot split
     the verdict between an object and its JSON in `compiledFor`'s cache.
+    On a free design (and a panel) a `button` (`entity`, `dim`, `look: heat`, an
+    `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
+    `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
+    with `of: brightness | color_temp` (a `light.*` entity; no `min` / `max` for
+    `color_temp`) are valid with a fixed `entity`; a button's entity must be in
+    `BUTTON_DOMAINS` (light, switch, input_boolean, fan, scene, climate). A device
+    design refuses all three by name. **Panels:** `panel: true` implies `free` and
+    follows every free rule in its own words ("a panel cannot…"), plus `screen`
+    (required; each side a whole `SCREEN_MIN` 200 – `SCREEN_MAX` 4000), `blanks`
+    (at most `MAX_BLANKS` 40; a name matching `BLANK_NAME`, never `ITEM_BLANK`
+    `item`; `kind` from `BLANK_KINDS`; `label` a string of at most 60; `list`
+    only true), a `canvas` root whose parts end on `panelRows(screen)` or above
+    (`round(12 × height / width)`, 4–48: 10 at 464 × 404), and of `tile` only
+    `background` and `padding`. A part reads one of `entity`, `blank` (declared;
+    `blank: item` only inside an each over a list blank; a list blank never as a
+    part's `blank`; a `text` blank only on a text or a badge, and a text reads
+    only a `text` blank) or a value's `sum` (a list blank); a value's `digits` is
+    0–2; an each repeats over a list blank (`of: <name>`, `columns` 1–6), never
+    `channels`. No `states` and no `info` on a panel. `screen`, `blanks`,
+    `blank`, `sum`, `digits` and a list each anywhere else are refused by name.
+    The "expected one of" lists name `button`, `stepper` and the new keys on a
+    panel only, so a tile design's messages read as they did.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
@@ -697,6 +719,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`. A free design gets
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
+    A panel gets `panel: true` and `free: true` (an invalid one too, read off
+    its raw `panel`), and a valid one `rows` (`panelRows`) and `blanks` (`{}`
+    when it declares none). `namedEntities` names fixed entities only, never a
+    blank. `expandFree` does not draw the new parts yet: a button or stepper
+    is a node `render.ts` draws as nothing (an empty box on a canvas), a slider
+    with `of` a disabled slider, a part reading only a blank or a `sum` a `—`
+    value or nothing, and an each over a list blank nothing.
     `usesRoles` counts the parts only: a role named in `states` alone does not
     make a design need one, so a design of text and states draws everywhere and
     its states apply where the role resolves.

@@ -3484,6 +3484,358 @@ try {
     ok('an identity hit does not re-serialise', afterFirst === 1 && calls === 1, `calls=${calls}`);
   }
 
+  // ── designer panel designs: the format ─────────────────────────────────────
+  console.log('\ndesigner panel — panel designs: validateDesign / compileDesign');
+  {
+    const at = (x, y, w, h) => ({ x, y, w, h });
+    const row = (...children) => ({ type: 'row', children });
+    const errs = (d) => { const v = dv.validateDesign(d); return v.ok ? [] : v.errors.map(e => `${e.path}: ${e.message}`); };
+    const SCREEN = { width: 464, height: 404 };
+    const BL = {
+      title: { kind: 'text', label: 'Nafn herbergis' },
+      temperature: { kind: 'sensor', label: 'Hiti' },
+      lights: { kind: 'light', label: 'Ljós', list: true },
+      heating: { kind: 'heating', label: 'Gólfhiti', list: true },
+      power: { kind: 'sensor', label: 'Afl', list: true },
+    };
+    const P = (children, extra = {}) => ({ name: 'Herbergi', panel: true, screen: SCREEN, blanks: BL, ...extra, root: { type: 'canvas', children } });
+    const herbergi = P([
+      { type: 'text', blank: 'title', at: at(1, 1, 6, 1) },
+      { type: 'value', blank: 'temperature', digits: 1, at: at(7, 1, 2, 1) },
+      { type: 'value', sum: 'power', unit: 'W', digits: 0, at: at(10, 1, 3, 1) },
+      { type: 'each', of: 'lights', at: at(1, 2, 12, 6), children: [{ type: 'button', blank: 'item', dim: true }] },
+      { type: 'each', of: 'heating', columns: 2, at: at(1, 8, 12, 2), children: [{ type: 'button', blank: 'item', look: 'heat' }] },
+      { type: 'button', entity: 'scene.stofa_kvold', icon: 'mdi:weather-night', name: 'Kvöld', at: at(1, 10, 3, 1) },
+      { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', at: at(4, 10, 5, 1) },
+      { type: 'stepper', entity: 'climate.herbergi_ofn', at: at(9, 10, 4, 1) },
+    ], { tile: { background: '#0d0f12', padding: 8 } });
+
+    eq('the vocabulary: blank kinds, at most 40 blanks, names, item, the screen range, button domains', [
+      dv.BLANK_KINDS, dv.MAX_BLANKS, dv.BLANK_NAME.source, dv.ITEM_BLANK, dv.SCREEN_MIN, dv.SCREEN_MAX, dv.BUTTON_DOMAINS, dv.MAX_LABEL_LENGTH,
+    ], [
+      ['light', 'switch', 'heating', 'climate', 'sensor', 'scene', 'text'], 40, '^[a-z][a-z0-9_]*$', 'item', 200, 4000,
+      ['light', 'switch', 'input_boolean', 'fan', 'scene', 'climate'], 60,
+    ]);
+    eq('panelRows: round(12 × height / width), clamped 4–48 (10 on the 4" display, 9 under the header)', [
+      dv.panelRows({ width: 464, height: 404 }), dv.panelRows({ width: 464, height: 348 }), dv.panelRows({ width: 200, height: 4000 }),
+      dv.panelRows({ width: 4000, height: 200 }), dv.panelRows({ width: 800, height: 480 }),
+    ], [10, 9, 48, 4, 7]);
+    {
+      const v = dv.validateDesign(herbergi);
+      ok('a panel with blanks, a list block, a sum, buttons, a warm–cool slider and a stepper validates, as given', v.ok === true && v.design === herbergi, JSON.stringify(v.errors));
+    }
+    ok('…an empty panel canvas with no blanks validates', dv.validateDesign({ panel: true, screen: SCREEN, root: { type: 'canvas', children: [] } }).ok);
+    ok('…free: true beside panel is allowed', dv.validateDesign({ ...P([]), free: true }).ok);
+
+    // the design-level keys
+    eq('panel must be true; screen is required with it; free cannot be false', [
+      errs({ panel: 'já', screen: SCREEN, root: { type: 'canvas', children: [] } }),
+      errs({ panel: true, root: { type: 'canvas', children: [] } }),
+      errs({ ...P([]), free: false }),
+    ], [
+      ['panel: panel must be true; leave it out for a tile'],
+      ['screen: a panel needs a screen: its width and height in px'],
+      ['free: a panel is always free; leave free out or set it to true'],
+    ]);
+    eq('…each side of the screen a whole number 200–4000, unknown keys refused', [
+      errs(P([], { screen: { width: 199, height: 4001 } })),
+      errs(P([], { screen: { width: 464.5, height: '404' } })),
+      errs(P([], { screen: { width: 464, height: 404, depth: 2 } })),
+      errs(P([], { screen: [464, 404] })),
+    ], [
+      ['screen.width: width must be a whole number from 200 to 4000 (px)', 'screen.height: height must be a whole number from 200 to 4000 (px)'],
+      ['screen.width: width must be a whole number from 200 to 4000 (px)', 'screen.height: height must be a whole number from 200 to 4000 (px)'],
+      ['screen.depth: unknown key "depth" on a screen; expected one of width, height'],
+      ['screen: screen must be an object with width and height, in px'],
+    ]);
+    eq('…screen and blanks without panel are refused by name, on a tile and a free tile', [
+      errs({ screen: SCREEN, blanks: BL, root: row({ type: 'text', text: 'Stofa' }) }),
+      errs({ free: true, screen: SCREEN, root: row({ type: 'text', text: 'Stofa' }) }),
+    ], [
+      ['screen: screen applies only to a panel (panel: true)', 'blanks: blanks apply only to a panel (panel: true)'],
+      ['screen: screen applies only to a panel (panel: true)'],
+    ]);
+    eq('a panel follows the free rules, in a panel\'s words: no applies_to, own_only, states, roles, channels, source, icon part, info', errs(P([
+      { type: 'value', role: 'temperature', at: at(1, 1, 2, 1) },
+      { type: 'toggle', entity: 'switch.stofa_ljos', channel: 2, at: at(3, 1, 2, 1) },
+      { type: 'text', source: 'name', at: at(5, 1, 2, 1) },
+      { type: 'icon', role: 'state', at: at(7, 1, 1, 1) },
+      { type: 'value', info: 'lights_on', at: at(8, 1, 2, 1) },
+      { type: 'slider', role: 'brightness', at: at(1, 2, 6, 1) },
+    ], { applies_to: ['relay'], own_only: true, states: [{ when: { role: 'state', is: 'on' }, style: { color: 'accent' } }] })), [
+      'applies_to: a panel is drawn by the panel card, never on a device tile, so it has no applies_to',
+      'own_only: a panel is drawn by the panel card, never on a device tile, so it has no own_only',
+      'states: a panel has no states: a button\'s look gives it its colours',
+      'root.children[0].role: value on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
+      'root.children[1].channel: toggle on a panel has no channel: a panel belongs to no device',
+      'root.children[2].source: text on a panel cannot show the device\'s name: a panel belongs to no device. Give it its own text or a blank',
+      'root.children[3]: a panel cannot hold an icon: an icon reads a device\'s roles',
+      'root.children[3].role: icon on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
+      'root.children[4].info: info is not on a panel: house info counts the main card\'s devices, and the panel card discovers none',
+      'root.children[5]: a slider on a panel needs of: brightness or color_temp, what it sets',
+      'root.children[5].role: slider on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
+    ]);
+    eq('…a part needs something to read, in a panel\'s words', errs(P([
+      { type: 'value', at: at(1, 1, 1, 1) }, { type: 'bar', at: at(2, 1, 1, 1) }, { type: 'toggle', at: at(3, 1, 1, 1) },
+      { type: 'badge', at: at(4, 1, 1, 1) }, { type: 'text', at: at(5, 1, 1, 1) }, { type: 'button', at: at(6, 1, 1, 1) },
+      { type: 'stepper', at: at(7, 1, 1, 1) }, { type: 'slider', of: 'brightness', at: at(8, 1, 1, 1) },
+    ])), [
+      'root.children[0]: value on a panel needs an entity, a blank or a sum to read',
+      'root.children[1]: bar on a panel needs an entity or a blank to read',
+      'root.children[2]: toggle on a panel needs an entity or a blank to switch',
+      'root.children[3]: badge on a panel needs a text, an entity or a blank',
+      'root.children[4]: text on a panel needs a text or a blank',
+      'root.children[5]: button on a panel needs an entity or a blank to press',
+      'root.children[6]: stepper on a panel needs an entity or a blank to set',
+      'root.children[7]: slider on a panel needs an entity or a blank to drive',
+    ]);
+    eq('a panel\'s root is a canvas; a part reaching below the screen\'s last row is named', [
+      errs({ panel: true, screen: SCREEN, root: row({ type: 'text', text: 'Stofa' }) }),
+      errs(P([{ type: 'text', text: 'Stofa', at: at(1, 1, 12, 1) }, { type: 'button', entity: 'light.stofa_loft', at: at(1, 9, 4, 2) },
+        { type: 'value', entity: 'sensor.stofa_hiti', at: at(5, 10, 2, 2) }, { type: 'each', of: 'lights', at: at(1, 12, 12, 2), children: [{ type: 'button', blank: 'item' }] }])),
+      errs(P([{ type: 'button', entity: 'light.stofa_loft', at: at(1, 9, 4, 2) }], { screen: { width: 464, height: 348 } })),
+    ], [
+      ['root: a panel\'s root must be a canvas: the whole screen'],
+      ['root.children[2].at: value reaches row 11; a 464 × 404 screen has 10 rows',
+        'root.children[3].at: each reaches row 13; a 464 × 404 screen has 10 rows'],
+      ['root.children[0].at: button reaches row 10; a 464 × 348 screen has 9 rows'],
+    ]);
+    eq('…of the tile block a panel takes background and padding only', errs(P([], { tile: { background: 'surface', padding: 4, accent: 'warn', radius: 8, span: 2 } })), [
+      'tile.accent: a panel takes only background and padding from tile',
+      'tile.radius: a panel takes only background and padding from tile',
+      'tile.span: a panel takes only background and padding from tile',
+    ]);
+
+    // blanks
+    {
+      const many = {}; for (let i = 0; i < 41; i++) many['b' + i] = { kind: 'sensor' };
+      const forty = {}; for (let i = 0; i < 40; i++) forty['b' + i] = { kind: 'sensor' };
+      eq('blanks: at most 40; an object', [errs(P([], { blanks: many })), dv.validateDesign(P([], { blanks: forty })).ok, errs(P([], { blanks: ['title'] }))], [
+        ['blanks: at most 40 blanks'], true, ['blanks: blanks must be an object: each blank\'s name, then its kind'],
+      ]);
+    }
+    eq('…a name is a lower-case word, not item; kind from the list; label a capped string; list only true; unknown keys refused', errs(P([], { blanks: {
+      Ljos: { kind: 'light' }, '1ljos': { kind: 'light' }, 'ljós': { kind: 'light' }, item: { kind: 'light' },
+      a: { kind: 'lampi' }, b: {}, c: 'light', d: { kind: 'text', label: 7 }, e: { kind: 'text', label: 'x'.repeat(61) },
+      f: { kind: 'light', list: false }, g: { kind: 'light', multi: true }, ok_2: { kind: 'scene', label: 'x'.repeat(60), list: true },
+    } })), [
+      'blanks.Ljos: a blank\'s name is a lower-case word: a letter, then letters, digits or _',
+      'blanks.1ljos: a blank\'s name is a lower-case word: a letter, then letters, digits or _',
+      'blanks.ljós: a blank\'s name is a lower-case word: a letter, then letters, digits or _',
+      'blanks.item: item is the name a list block gives each of its items; call the blank something else',
+      'blanks.a.kind: kind must be one of light, switch, heating, climate, sensor, scene, text',
+      'blanks.b.kind: kind must be one of light, switch, heating, climate, sensor, scene, text',
+      'blanks.c: a blank must be an object with a kind',
+      'blanks.d.label: label must be a string',
+      'blanks.e.label: label is at most 60 characters',
+      'blanks.f.list: list must be true, or left out',
+      'blanks.g.multi: unknown key "multi" on a blank; expected one of kind, label, list',
+    ]);
+    eq('a part\'s blank must be declared; item only inside a list block; a list blank only as each.of or sum; a non-list one not there', errs(P([
+      { type: 'value', blank: 'raki', at: at(1, 1, 2, 1) },
+      { type: 'button', blank: 'item', at: at(3, 1, 2, 1) },
+      { type: 'button', blank: 'lights', at: at(5, 1, 2, 1) },
+      { type: 'each', of: 'temperature', at: at(1, 2, 12, 2), children: [{ type: 'value', blank: 'item' }] },
+      { type: 'value', sum: 'temperature', at: at(7, 1, 2, 1) },
+      { type: 'value', sum: 'raki', at: at(9, 1, 2, 1) },
+      { type: 'value', blank: 7, at: at(11, 1, 1, 1) },
+      { type: 'each', of: 'gluggi', at: at(1, 4, 12, 2), children: [{ type: 'button', blank: 'item' }] },
+      { type: 'value', sum: 'item', at: at(12, 1, 1, 1) },
+    ])), [
+      'root.children[0].blank: "raki" is not under blanks; declare it there first',
+      'root.children[1].blank: blank: item is the item of a list block, so it goes only inside an each over a list blank',
+      'root.children[2].blank: lights is a list: put the part in an each with of: lights and read blank: item',
+      'root.children[3].of: temperature is not a list, so an each cannot repeat over it',
+      'root.children[4].sum: sum adds up a list; temperature is not a list',
+      'root.children[5].sum: "raki" is not under blanks; declare it there first',
+      'root.children[6].blank: blank must be the name of a blank',
+      'root.children[7].of: "gluggi" is not under blanks; declare it there first',
+      'root.children[8].sum: sum adds up a list blank; item is one entity',
+    ]);
+    eq('…inside a list block blank: item reads its item, in a row too, beside a non-list blank', dv.validateDesign(P([
+      { type: 'each', of: 'lights', at: at(1, 1, 12, 4), children: [row({ type: 'button', blank: 'item' }, { type: 'text', blank: 'title' }, { type: 'slider', of: 'brightness', blank: 'item' })] },
+    ])).ok, true);
+    eq('…a text blank only on a text or a badge, and a text reads only a text blank', errs(P([
+      { type: 'value', blank: 'title', at: at(1, 1, 2, 1) },
+      { type: 'text', blank: 'temperature', at: at(3, 1, 2, 1) },
+      { type: 'badge', blank: 'title', at: at(5, 1, 2, 1) },
+      { type: 'badge', blank: 'temperature', text: 'Hiti', at: at(7, 1, 2, 1) },
+      { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'text', blank: 'item' }] },
+    ])), [
+      'root.children[0].blank: title is a text blank, words a display fills in; only a text or a badge can show it',
+      'root.children[1].blank: a text shows words, so it reads a text blank; temperature is a sensor blank',
+      'root.children[4].children[0].blank: a text shows words, so it reads a text blank; lights is a light blank',
+    ]);
+    eq('exactly one of entity, blank and sum; a Label\'s text beside an entity or a blank stays valid', errs(P([
+      { type: 'value', entity: 'sensor.stofa_hiti', blank: 'temperature', at: at(1, 1, 2, 1) },
+      { type: 'value', entity: 'sensor.stofa_afl', sum: 'power', at: at(3, 1, 2, 1) },
+      { type: 'value', blank: 'temperature', sum: 'power', at: at(5, 1, 2, 1) },
+      { type: 'badge', entity: 'sensor.stofa_hiti', text: 'Hiti', at: at(7, 1, 2, 1) },
+    ])), [
+      'root.children[0].blank: use either entity or blank, not both',
+      'root.children[1].sum: use either entity or sum, not both',
+      'root.children[2].sum: use either blank or sum, not both',
+    ]);
+    eq('sum and digits on a value only; digits a whole 0–2', errs(P([
+      { type: 'bar', sum: 'power', at: at(1, 1, 2, 1) },
+      { type: 'value', entity: 'sensor.stofa_hiti', digits: 3, at: at(3, 1, 2, 1) },
+      { type: 'value', entity: 'sensor.stofa_hiti', digits: 1.5, at: at(5, 1, 2, 1) },
+      { type: 'badge', entity: 'sensor.stofa_hiti', digits: 1, at: at(7, 1, 2, 1) },
+    ])), [
+      'root.children[0].sum: bar has no sum',
+      'root.children[0]: bar on a panel needs an entity or a blank to read',
+      'root.children[1].digits: digits must be a whole number from 0 to 2',
+      'root.children[2].digits: digits must be a whole number from 0 to 2',
+      'root.children[3].digits: badge has no digits',
+    ]);
+    eq('a list block: columns 1–6; no channels on a panel; no each inside an each; of must name a list', errs(P([
+      { type: 'each', of: 'lights', columns: 7, at: at(1, 1, 12, 2), children: [{ type: 'button', blank: 'item' }] },
+      { type: 'each', of: 'channels', at: at(1, 3, 12, 2), children: [{ type: 'button', entity: 'light.stofa_loft' }] },
+      { type: 'each', of: 'lights', at: at(1, 5, 12, 2), children: [{ type: 'each', of: 'heating', children: [{ type: 'button', blank: 'item' }] }] },
+      { type: 'each', at: at(1, 7, 12, 2), children: [{ type: 'button', entity: 'light.stofa_loft' }] },
+    ])), [
+      'root.children[0].columns: columns must be a whole number from 1 to 6',
+      'root.children[1].of: a panel has no channels: an each on a panel repeats over a list blank (of: <name>)',
+      'root.children[2].children[0]: each cannot be nested inside another each',
+      'root.children[3].of: each on a panel needs of: the name of a list blank',
+    ]);
+
+    // the new parts
+    eq('button, stepper and a slider with of validate on a free tile with a fixed entity', [
+      dv.validateDesign({ free: true, root: row(
+        { type: 'button', entity: 'light.stofa_loft', dim: true, icon: 'mdi:ceiling-light', name: 'Loft' },
+        { type: 'button', entity: 'switch.stofa_golfhiti', look: 'heat', dim: false },
+        { type: 'stepper', entity: 'climate.stofa_ofn' },
+        { type: 'slider', of: 'brightness', entity: 'light.stofa_loft', min: 10, max: 90, thickness: 'l' },
+        { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', orientation: 'vertical' },
+      ) }).ok,
+      dv.validateDesign({ free: true, root: { type: 'canvas', children: [{ type: 'button', entity: 'scene.stofa_kvold', at: at(1, 1, 3, 2) }] } }).ok,
+    ], [true, true]);
+    eq('…on a free tile they need an entity, and blank, sum, digits and a list block are refused by name', errs({ free: true, root: row(
+      { type: 'button' }, { type: 'stepper' }, { type: 'slider', of: 'brightness' },
+      { type: 'value', blank: 'temperature' }, { type: 'value', entity: 'sensor.stofa_hiti', sum: 'power', digits: 1 },
+      { type: 'each', of: 'lights', columns: 2, children: [{ type: 'button', entity: 'light.stofa_loft' }] },
+    ) }), [
+      'root.children[0]: button on a free tile needs an entity to press',
+      'root.children[1]: stepper on a free tile needs an entity to set',
+      'root.children[2]: slider on a free tile needs an entity to drive',
+      'root.children[3].blank: blank is for panels: a blank is what each display fills in. Give the part an entity',
+      'root.children[4].sum: sum is for panels: it adds up the readings of a list blank',
+      'root.children[4].digits: digits is for a value on a panel',
+      'root.children[5].of: each needs of: channels',
+      'root.children[5].columns: each has no columns',
+      'root.children[5]: a free tile cannot hold an each: an each reads a device\'s roles',
+    ]);
+    eq('…on a device design button, stepper and a slider\'s of are refused by name', errs({ root: row(
+      { type: 'button', entity: 'light.stofa_loft' }, { type: 'stepper', entity: 'climate.stofa_ofn' },
+      { type: 'slider', role: 'brightness', of: 'brightness' }, { type: 'value', role: 'power', blank: 'power' },
+    ) }), [
+      'root.children[0]: button is for free tiles and panels: on a device tile a toggle switches the device',
+      'root.children[1]: stepper is for free tiles and panels: on a device tile a slider with the climate role sets the thermostat',
+      'root.children[2].of: of on a slider is for free tiles and panels: on a device tile a slider\'s role says what it drives',
+      'root.children[3].blank: blank is for panels: a blank is what each display fills in. Give the part an entity',
+    ]);
+    eq('a button presses only its domains; a stepper sets a climate; a slider with of drives a light', errs({ free: true, root: row(
+      { type: 'button', entity: 'cover.stofa_gardina' }, { type: 'button', entity: 'input_boolean.gestir' }, { type: 'button', entity: 'fan.badherbergi_vifta' },
+      { type: 'stepper', entity: 'sensor.stofa_hiti' }, { type: 'slider', of: 'brightness', entity: 'switch.stofa_ljos' },
+      { type: 'slider', of: 'color_temp', entity: 'fan.badherbergi_vifta' }, { type: 'slider', of: 'hue', entity: 'light.stofa_loft' },
+      { type: 'button', entity: 'stofa' },
+    ) }), [
+      'root.children[0].entity: a button cannot press "cover" entities; it can press light, switch, input_boolean, fan, scene, climate',
+      'root.children[3].entity: a stepper sets a thermostat, so it reads a climate entity, not "sensor"',
+      'root.children[4].entity: a slider sets a light\'s brightness, so it cannot drive "switch" entities',
+      'root.children[5].entity: a slider sets a light\'s colour temperature, so it cannot drive "fan" entities',
+      'root.children[6].of: of must be brightness or color_temp: what the slider sets',
+      'root.children[7].entity: entity must be an entity id such as sensor.stofa_hiti',
+    ]);
+    eq('…a button\'s icon is an icon name and its name a capped string; look heat; dim a boolean; a value keeps a boolean icon', errs({ free: true, root: row(
+      { type: 'button', entity: 'light.stofa_loft', icon: true }, { type: 'button', entity: 'light.stofa_loft', icon: 'url(x)' },
+      { type: 'button', entity: 'light.stofa_loft', icon: '<b>mdi:lamp</b>' }, { type: 'button', entity: 'light.stofa_loft', icon: 'mdi:' + 'a'.repeat(70) },
+      { type: 'button', entity: 'light.stofa_loft', name: 4 }, { type: 'button', entity: 'light.stofa_loft', name: 'x'.repeat(61) },
+      { type: 'button', entity: 'light.stofa_loft', look: 'cool' }, { type: 'button', entity: 'light.stofa_loft', dim: 'já' },
+      { type: 'value', entity: 'sensor.stofa_hiti', icon: 'mdi:lamp' }, { type: 'toggle', entity: 'light.stofa_loft', look: 'heat' },
+      { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', min: 2700 },
+    ) }), [
+      'root.children[0].icon: icon on a button must be an icon name such as mdi:lamp',
+      'root.children[1].icon: icon on a button must be an icon name such as mdi:lamp',
+      'root.children[2].icon: icon on a button must be an icon name such as mdi:lamp',
+      'root.children[3].icon: icon on a button must be an icon name such as mdi:lamp',
+      'root.children[4].name: name must be a string',
+      'root.children[5].name: name is at most 60 characters',
+      'root.children[6].look: look must be heat, or left out',
+      'root.children[7].dim: dim must be true or false',
+      'root.children[8].icon: icon must be true or false',
+      'root.children[9].look: toggle has no look',
+      'root.children[10].min: a warm–cool slider runs over the light\'s own range, so it has no min',
+    ]);
+
+    // messages a design without the new keys gets are as they were
+    eq('…a design without the new keys keeps its messages, word for word', [
+      errs({ root: row({ type: 'bar', role: 'power', bogus: 1 }) }),
+      errs({ root: row({ type: 'spacer' }), aplies_to: ['relay'] }),
+      errs({ free: true, root: row({ type: 'flís' }) }),
+      errs({ free: true, root: row({ type: 'slider', entity: 'light.stofa_loft' }) }),
+    ], [
+      ['root.children[0].bogus: unknown key "bogus" on a node; expected one of type, children, at, of, columns, role, channel, entity, source, text, unit, icon, shape, thickness, orientation, min, max, style, info, area, show, alert'],
+      ['aplies_to: unknown key "aplies_to" on a design; expected one of name, applies_to, own_only, free, root, states, tile'],
+      ['root.children[0].type: unknown node type "flís"; expected one of row, column, grid, each, text, icon, value, bar, badge, toggle, slider, spacer'],
+      ['root.children[0]: a free tile cannot hold a slider: a slider reads a device\'s roles', 'root.children[0].entity: a slider needs a role (brightness, cover or climate), not an entity'],
+    ]);
+    ok('…a panel\'s own messages list the panel vocabulary', (() => {
+      const m = errs(P([{ type: 'flís', at: at(1, 1, 1, 1) }, { type: 'value', entity: 'sensor.stofa_hiti', bogus: 1, at: at(2, 1, 1, 1) }], { pannel: 1 }));
+      return m.length === 3 && m[0].endsWith('free, root, states, tile, panel, screen, blanks') && m[1].endsWith('slider, spacer, button, stepper')
+        && m[2].endsWith('info, area, show, alert, blank, sum, digits, dim, look, name');
+    })(), JSON.stringify(errs(P([{ type: 'flís', at: at(1, 1, 1, 1) }], { pannel: 1 }))));
+
+    // compile
+    {
+      const c = dc.compileDesign(herbergi);
+      eq('compile: a panel is free, carries panel, its rows and its blanks', [c.ok, c.free, c.panel, c.rows, c.blanks, c.usesRoles], [true, true, true, 10, BL, false]);
+      const none = dc.compileDesign({ panel: true, screen: { width: 464, height: 348 }, root: { type: 'canvas', children: [] } });
+      eq('…a panel with no blanks has blanks {}, rows from its screen', [none.panel, none.rows, none.blanks], [true, 9, {}]);
+      const bad = dc.compileDesign(P([{ type: 'value', blank: 'raki', at: at(1, 1, 1, 1) }]));
+      eq('…an invalid panel still says panel and free, never rows or blanks', [bad.ok, bad.free, bad.panel, bad.rows, bad.blanks], [false, true, true, undefined, undefined]);
+      eq('…a device design and a free tile carry no panel, rows or blanks', [
+        dc.compileDesign({ root: row({ type: 'toggle', role: 'state' }) }), dc.compileDesign({ free: true, root: row({ type: 'button', entity: 'light.stofa_loft' }) }),
+      ].map(x => [x.ok, x.panel, x.rows, x.blanks, 'panel' in x, 'rows' in x, 'blanks' in x]), [
+        [true, undefined, undefined, undefined, false, false, false], [true, undefined, undefined, undefined, false, false, false],
+      ]);
+      eq('…namedEntities lists the fixed entities only, never a blank or a sum', dc.namedEntities(herbergi), ['scene.stofa_kvold', 'light.stofa_loft', 'climate.herbergi_ofn']);
+    }
+
+    // nothing downstream throws on the new things (drawing them is for later)
+    {
+      let threw = '';
+      try {
+        xp.expandFree(dc.compileDesign(herbergi), {}, {});
+        xp.expandFree(dc.compileDesign({ free: true, root: { type: 'canvas', children: [
+          { type: 'button', entity: 'light.stofa_loft', at: at(1, 1, 3, 2) }, { type: 'stepper', entity: 'climate.stofa_ofn', at: at(4, 1, 3, 2) },
+          { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', at: at(1, 3, 12, 1) }] } }), { 'light.stofa_loft': { state: 'on', attributes: {} } }, {});
+        const cfgP = { designs: { herbergi, stofa: { name: 'Stofa', root: row({ type: 'toggle', role: 'state' }) } } };
+        const privs = [{ id: 'herbergi', design: herbergi, updated: '2026-12-30T10:00:00Z' }];
+        ush.myDesignRows(privs, cfgP); ush.dashboardRows(privs, cfgP);
+        ush.devicesForDesign([], cfgP, herbergi); ush.designName(herbergi, 'herbergi'); ush.kindsLabel(herbergi.applies_to);
+      } catch (e) { threw = String(e && e.stack || e); }
+      ok('expandFree and the designer\'s lists take a panel design and the new parts without throwing', threw === '', threw);
+    }
+    {
+      // untrusted panels: odd values everywhere end in errors, never a throw
+      const odd = [null, 7, 'x', [], [1], {}, { kind: null }, () => 1, true];
+      const bad = [];
+      for (const v of odd) {
+        for (const d of [
+          { panel: true, screen: v, root: { type: 'canvas', children: [] } },
+          { panel: true, screen: SCREEN, blanks: v, root: { type: 'canvas', children: [{ type: 'value', blank: 'x', at: at(1, 1, 1, 1) }] } },
+          { panel: true, screen: SCREEN, blanks: { x: v }, root: { type: 'canvas', children: [{ type: 'each', of: 'x', at: at(1, 1, 2, 2), children: [{ type: 'button', blank: 'item', icon: v, name: v, look: v, dim: v }] }] } },
+          P([{ type: 'value', blank: v, sum: v, digits: v, at: at(1, 1, 1, 1) }, { type: 'each', of: v, columns: v, at: at(2, 1, 2, 2), children: [{ type: 'slider', of: v, blank: 'item' }] }]),
+        ]) {
+          try { const r = dv.validateDesign(d); dc.compileDesign(d); if (r.ok === undefined) bad.push('shape'); } catch (e) { bad.push(String(e)); }
+        }
+      }
+      ok('odd values in a panel\'s screen, blanks and new keys end in errors, never a throw', bad.length === 0, bad.join('; '));
+    }
+  }
+
   // ── designer render — colorValue ───────────────────────────────────────────
   console.log('\ndesigner render — colorValue');
   {

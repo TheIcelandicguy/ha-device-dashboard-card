@@ -97,8 +97,9 @@ export function canvasRows(rows: unknown): number {
 }
 
 /** The class a placed part's item gets, per kind of part: a fixed table. A
- *  container on a canvas is a `dz-cv-box`, a Per channel block a `dz-cv-each`. */
-const CV_CLASS: Record<Exclude<DrawNode['type'], 'canvas'>, string> = {
+ *  container on a canvas is a `dz-cv-box`, a Per channel block a `dz-cv-each`.
+ *  A button and a stepper are not drawn yet: their item has no class. */
+const CV_CLASS: Record<Exclude<DrawNode['type'], 'canvas' | 'button' | 'stepper'>, string> = {
   row: 'dz-cv-box', column: 'dz-cv-box', grid: 'dz-cv-box', text: 'dz-cv-text', icon: 'dz-cv-icon',
   value: 'dz-cv-value', bar: 'dz-cv-bar', badge: 'dz-cv-badge', toggle: 'dz-cv-toggle', slider: 'dz-cv-slider',
   spacer: 'dz-cv-spacer',

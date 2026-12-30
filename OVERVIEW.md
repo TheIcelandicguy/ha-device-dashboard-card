@@ -640,7 +640,10 @@ src/
                         rather than entity ids. Built on channels.ts. Pure.
   designer/validate.ts  validateDesign() — turns untrusted YAML-derived data into
                         a typed TileDesign or a capped list of path-tagged
-                        errors, with depth and node limits. Pure.
+                        errors, with depth and node limits. Also the panel
+                        format (`panel: true`: a screen, blanks, an each over a
+                        list blank, `sum`, buttons and steppers), which nothing
+                        draws yet. Pure.
   designer/compile.ts   compiledFor() — validates a tile design once and caches the
                         result (by object identity, then by the design's JSON,
                         64 entries) so the render path never re-validates. Pure.
