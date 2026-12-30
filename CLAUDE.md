@@ -595,7 +595,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `src/view-filter.ts` — `applyViewFilter()`, the one implementation of a view's
   gates, shared by the card (to render) and the editor (to count). Pure; also
   `emptiedBy()` and `missesNoRoom()` for the empty-view explanation, and
-  `NO_AREA = ''`, the key of the unassigned bucket.
+  `NO_AREA = ''`, the key of the unassigned bucket. Every list gate, and the
+  card-wide `areas` / `devices` / `hidden_devices`, reads its list through
+  `readList()`: a single value is a list of one, a number or boolean its text
+  (`areas: [101]` is the room "101"), anything else dropped, so hand-written
+  YAML cannot throw in render; a card-wide `areas` that is null is absent.
+  `room-filter.ts`'s `isAreaOn` / `toggleAreaSelection` read it the same way.
 - `src/glance.ts` — `glanceSummary()`, the numbers behind a view with
   `layout: glance`: the Needs attention count and lights on per room. Pure; it
   composes `attentionItems` / `groupAttention` / `splitMuted` / `lightCounts`
@@ -610,7 +615,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   device's room any case, `''` the devices with no room; dead states never count,
   an entity once. Memoised per `states` object, devices array and options, so
   many parts compute the fleet once; `clock` / `date` (Intl, `hour12` from
-  `hass.locale.time_format`, a refused language falling back) are read each
+  `hass.locale.time_format` through `hour12For` — `system` is the browser's own
+  setting, read once —, a refused language falling back) are read each
   time. Pure; tested by `npm run test:card`.
 - `src/detection-report.ts` — the redacted detection report behind the editor's
   "Copy detection report" button (Discovery section): `buildDetectionReport`
@@ -2095,8 +2101,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   attention and light options;
   `hass.config.version`, `hass.language`, `t('design.none')`), `shouldUpdate`
   passes `freeInfo` while the section shows, and `_syncClock` (in `updated()`
-  and on connect) keeps one timer to the next minute and then a minute interval
-  while a shown free tile has a clock or date, stopped on disconnect. Without
+  and on connect) keeps one timer to the next minute, set again from the clock
+  at each tick (never an interval, which keeps its own beat after a late tick),
+  while a shown free tile has a clock or date, stopped on disconnect; back on
+  the page the card renders at once. Without
   either nothing changes: no reader, no timer. Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
@@ -2111,6 +2119,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   rebuilding the static cache key on every tile was measurable (~0.2 ms per push at
   200 devices). The template and its value list are one array (`v`), so the two
   paths cannot disagree about order.
+- **A tile that throws draws its name, not a blank card.** `_renderTile` is a
+  `try` around `_buildTile`: a throw while one tile is built (an attribute of a
+  shape nobody expected — `effect_list` as one string) draws `tile--failed`, the
+  device name and `t('error.tile_failed')`, logged once a device. A `try` adds no markup,
+  so a tile that does not throw is the template it was. It catches only what is
+  built inside the call: the block tile's rows are built there and handed to
+  `repeat` as values, since `repeat` calls its template function later, while it
+  commits. A new lazy directive inside a tile (`repeat`, `until`, `guard`) would
+  be outside the guard again.
 - **Channel knowledge lives in `src/channels.ts`.** `outputChannels` (and
   `firstOutputEntity` / `primarySwitchEntity` over it) is the render path,
   `deviceChannels` is for the designer, and `primarySwitchId` is what a tap toggles.
@@ -2151,7 +2168,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `computeUpdateReason()` as a pure function — local-state keys, input targets,
   free tiles' entities (`freeEntities`: a `sensor.*` throttled, anything else at
   once), house info (`freeInfo`: any new `states` object is a throttled sensor
-  change), interactive-vs-sensor, and the 2s coalescing window — and the element only
+  change), a registry change (`oldRegistries` / `newRegistries`: `hass.entities`,
+  `devices` and `areas` by identity, which Home Assistant replaces only when a
+  registry changes; a rename or room move often comes with the same `states`, so
+  it renders at once, `'registry'`), interactive-vs-sensor, and the 2s coalescing window — and the element only
   starts the timer and stamps the clock. Add a new piece of reactive UI state and
   it must go in `LOCAL_RENDER_KEYS`, which a test asserts over.
 - **Editor localStorage is global, not per-card.** Snapshots, palettes and the

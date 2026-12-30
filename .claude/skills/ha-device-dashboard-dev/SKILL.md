@@ -66,11 +66,8 @@ decoy). Do not work in either; the real repo is on `E:`.
 3. **`docs/card-reference.json`** — the machine-readable model that drives
    editor defaults and the offline designers in `docs/tools/*.html`. It lags
    `types.ts`; check it against the type, not the other way round. Known
-   mismatch today: its `defaults.show_graphs` is `true` and its first-run row
-   says `show_graphs ?? true`, while `cascade.ts` returns `?? false` and README
-   says off. Its `$comment` also claims `FACTORY_DEFAULTS` includes
-   `show_graphs` (it does not) and lists `tile_style: null` where the code has
-   `'default'`.
+   mismatch today: it lists `tile_style: null` where `FACTORY_DEFAULTS` has
+   `'default'`. (Its `show_graphs` now says off, as `cascade.ts` reads it.)
 4. **`README.md`** — a fair summary, resynced 2026-08-19 / 09-02 and its
    Discovery, Views and Needs attention sections rewritten for v1.6.0.
 5. **`CONTRIBUTING.md`** — the PR checklist, "Cutting a release", adding a

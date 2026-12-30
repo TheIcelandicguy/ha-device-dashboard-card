@@ -9,7 +9,7 @@ import { HADeviceDashboardConfig, AreaStyle, DeviceStyle, TileBlockId, EntityAni
 import { selectAllKeys, entityKeys, classKeys, isEntityKey, namedEntitiesInForce, withNamedEntities } from './sensor-keys';
 import { areaKeyUniverse, toggleAreaSelection, isAreaOn as isAreaSelected, setDevicesHidden, NO_AREA_KEY } from './room-filter';
 import { attentionItems, groupAttention, isOnline as deviceIsOnline } from './attention';
-import { applyViewFilter, applyCardFilter } from './view-filter';
+import { applyViewFilter, applyCardFilter, readList } from './view-filter';
 import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile, attachExtraSensors,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, entityLabel, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
   CONFIG_KEYS, LOVELACE_KEYS } from './helpers';
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
@@ -1297,7 +1297,7 @@ export class HADeviceDashboardEditor extends LitElement {
     // configured selection never becomes impossible to toggle off.
     const withDevices = new Set(
       this._allDevices().map(d => (d.area ?? '').toLowerCase()).filter(Boolean));
-    const configured = new Set((this._config.areas ?? []).map(a => a.toLowerCase()));
+    const configured = new Set(readList(this._config.areas).map(a => a.toLowerCase()));
     return Object.values((this.hass as any).areas ?? {})
       .map((a: any) => ({ id: a.area_id, name: a.name as string }))
       .filter(a => withDevices.has(a.name.toLowerCase()) || configured.has(a.name.toLowerCase()))
@@ -1342,8 +1342,8 @@ export class HADeviceDashboardEditor extends LitElement {
     if (!this.hass) return [];
     const areas = this._config.areas;
     let raw = this._allDevices();
-    if (areas !== undefined) {
-      const norm = new Set(areas.map(a => a.toLowerCase()));
+    if (areas != null) {
+      const norm = new Set(readList(areas).map(a => a.toLowerCase()));
       raw = raw.filter(d => norm.has((d.area ?? '').toLowerCase()));
     }
     return raw.map(d => ({ device_id: d.device_id, name: d.name, area: d.area, integration: d.integration }))
@@ -1649,7 +1649,7 @@ export class HADeviceDashboardEditor extends LitElement {
     const allDiscovered = this._allDevices()
       .map(d => ({ device_id: d.device_id, name: d.name, area: d.area }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const hiddenDevices = c.hidden_devices ?? [];
+    const hiddenDevices = readList(c.hidden_devices);
 
     // Build device tree by area
     const byArea = new Map<string, Array<{device_id:string;name:string}>>();
@@ -1698,7 +1698,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._adv(this._renderCheckDropdown(
           'only-devices', 'Show only these devices',
           allDiscovered.map(d => ({ value: d.device_id, label: d.name })),
-          c.devices ?? [],
+          readList(c.devices),
           (next) => this._set('devices', next),
           'Empty = every discovered device, which is the normal case. Naming devices here narrows the '
             + 'card to just those — the way to put this card on a dashboard for one device without '
@@ -5058,7 +5058,7 @@ export class HADeviceDashboardEditor extends LitElement {
     value: string,
   ): void {
     const v = (this._config.views ?? []).find(x => x.id === id);
-    const cur = (v?.filter?.[key] as string[] | undefined) ?? [];
+    const cur = readList(v?.filter?.[key]);
     const next = cur.includes(value) ? cur.filter(x => x !== value) : [...cur, value];
     this._updateViewFilter(id, { [key]: next } as any);
   }
@@ -5198,7 +5198,7 @@ export class HADeviceDashboardEditor extends LitElement {
   ): TemplateResult {
     const expanded = this._expandedViewIds.has(v.id);
     const filter = v.filter ?? {};
-    const excludedDevices = new Set(filter.exclude_devices ?? []);
+    const excludedDevices = new Set(readList(filter.exclude_devices));
     const matchCount = this._countViewMatches(v, cardDevices);
     const totalCount = cardDevices.length;
     const setViewField = <K extends keyof ViewConfig>(key: K, val: ViewConfig[K]) =>
@@ -5300,7 +5300,7 @@ export class HADeviceDashboardEditor extends LitElement {
                   () => this._updateViewFilter(v.id, { profiles: [] }))}</div>
               <div class="pill-grp">
                 ${profiles.map(p => html`
-                  <span class="pill ${(filter.profiles ?? []).includes(p) ? 'on' : ''}"
+                  <span class="pill ${readList(filter.profiles).includes(p) ? 'on' : ''}"
                     @click=${() => this._toggleViewFilterValue(v.id, 'profiles', p)}>${p}</span>`)}
               </div>
             </div>
@@ -5313,7 +5313,7 @@ export class HADeviceDashboardEditor extends LitElement {
                   () => this._updateViewFilter(v.id, { domains: [] }))}</div>
               <div class="pill-grp">
                 ${domains.map(d => html`
-                  <span class="pill ${(filter.domains ?? []).includes(d) ? 'on' : ''}"
+                  <span class="pill ${readList(filter.domains).includes(d) ? 'on' : ''}"
                     @click=${() => this._toggleViewFilterValue(v.id, 'domains', d)}>${d}</span>`)}
               </div>
             </div>`)}
@@ -5329,7 +5329,7 @@ export class HADeviceDashboardEditor extends LitElement {
               }
               if (counts.size < 2) return nothing;
               const keys = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-              const on = filter.integrations ?? [];
+              const on = readList(filter.integrations);
               return html`
                 <div class="field">
                   <div class="field-lbl">Integrations
@@ -5362,7 +5362,7 @@ export class HADeviceDashboardEditor extends LitElement {
                       () => this._updateViewFilter(v.id, { areas: [] }))}</div>
                   <div class="pill-grp">
                     ${keys.map(k => html`
-                      <span class="pill ${(filter.areas ?? []).includes(k) ? 'on' : ''}"
+                      <span class="pill ${readList(filter.areas).includes(k) ? 'on' : ''}"
                         @click=${() => this._toggleViewFilterValue(v.id, 'areas', k)}>${label(k)}</span>`)}
                   </div>
                 </div>`;

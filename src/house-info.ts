@@ -63,7 +63,7 @@ export interface HouseInfoInput {
   now?: number;
   /** The language the clock and the date are written in (`hass.language`). */
   locale?: string;
-  /** `hass.locale.time_format`: true is a 12-hour clock, false 24-hour, absent the language's own. */
+  /** `hass.locale.time_format` through `hour12For`: true is a 12-hour clock, false 24-hour, absent the language's own. */
   hour12?: boolean;
   /** What an empty list says: the dashboard's word for none. */
   noneWord?: string;
@@ -229,6 +229,23 @@ function answer(key: InfoKey, input: HouseInfoInput, area: string | undefined): 
 }
 
 // ── time ─────────────────────────────────────────────────────────────────────
+
+/** `hass.locale.time_format` as `HouseInfoInput.hour12`: `'12'` true, `'24'`
+ *  false, `'system'` whatever this browser formats an hour with (as Home
+ *  Assistant's frontend reads it: the browser's locale, not `hass.language`),
+ *  and `'language'` or anything else undefined, the language's own. The
+ *  browser's answer is read once. */
+let systemHour12: boolean | undefined | null = null;
+export function hour12For(timeFormat: string | undefined): boolean | undefined {
+  if (timeFormat === '12') return true;
+  if (timeFormat === '24') return false;
+  if (timeFormat !== 'system') return undefined;
+  if (systemHour12 === null) {
+    try { systemHour12 = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; }
+    catch { systemHour12 = undefined; }
+  }
+  return systemHour12;
+}
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 function formatter(kind: 'clock' | 'date', locale: string | undefined, hour12: boolean | undefined): Intl.DateTimeFormat {

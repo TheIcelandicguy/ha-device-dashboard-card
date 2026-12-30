@@ -20,6 +20,8 @@
  * discovered device, never from the filtered view.
  */
 
+import { readList } from './view-filter';
+
 /** The `areas` key for devices with no HA area. Empty string, because the card
  *  filters on `(d.area ?? '')` — not the display label, which is translated. */
 export const NO_AREA_KEY = '';
@@ -36,9 +38,10 @@ export function areaKeyUniverse(areaNames: readonly string[], hasUnassigned: boo
   return hasUnassigned ? [...areaNames, NO_AREA_KEY] : [...areaNames];
 }
 
-/** undefined = no filter = every room on. */
+/** undefined (or null) = no filter = every room on. A hand-written list is read as the
+ *  card reads it (`readList`): `areas: 101` is the room "101". */
 export function isAreaOn(selected: readonly string[] | undefined, key: string): boolean {
-  return selected === undefined || selected.includes(key);
+  return selected == null || readList(selected).includes(key);
 }
 
 /**
@@ -53,7 +56,7 @@ export function toggleAreaSelection(
   selected: readonly string[] | undefined,
   key: string,
 ): string[] | undefined {
-  const on = new Set(selected === undefined ? allKeys : selected);
+  const on = new Set(selected == null ? allKeys : readList(selected));
   if (on.has(key)) on.delete(key);
   else on.add(key);
   // Membership, not size: a stale key from a deleted room would otherwise make

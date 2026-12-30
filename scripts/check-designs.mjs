@@ -1685,11 +1685,53 @@ async function runOn(b, port) {
   const c0 = await J(pc, readClock);
   await sleep(Math.max(0, (61 - c0.second) * 1000) + 800);
   const c1 = await J(pc, readClock);
+  // Taken off the page (a view switch) and put back after the clock moved on:
+  // it draws the time now at once, not the time it left with.
+  // (Leaving the page sets state, so the card draws once while it is off it.)
+  await J(pc, `(async () => { const c = window.__card; const host = c.parentNode; const wait = () => new Promise(r => setTimeout(r, 300));
+    c.remove(); await wait(); await c.updateComplete;
+    globalThis.__clockShift += 120000; host.appendChild(c); await wait(); await c.updateComplete; return 1; })()`);
+  const c2 = await J(pc, readClock);
+  check('…put back on the page two minutes later, it shows the time now at once, and its timer runs again',
+    c2.clock === c2.want && c2.clock !== c1.clock && c2.timer, JSON.stringify([c1, c2]));
   const gone = await J(pc, `(() => { const c = window.__card; c.remove(); return c._clockTimeout != null || c._clockInterval != null; })()`);
   await pc.close();
   check('…a clock and a date in the language; the minute tick redraws the clock when the minute turns over, with no state push',
     c0.clock === c0.want && c0.date === c0.wantDate && c0.second >= 50 && c1.clock === c1.want && c1.clock !== c0.clock && c0.timer, JSON.stringify([c0, c1]));
   check('…the minute timer stops when the card leaves the page', gone === false, String(gone));
+
+  // A registry change with the same states: a device renamed in Home Assistant,
+  // then a room renamed. Home Assistant hands over new devices / areas objects
+  // and nothing else changes, so no state push would ever redraw the card.
+  const pr = await mount({ type: 'custom:ha-device-dashboard' });
+  const renamed = await J(pr, `(async () => {
+    const c = window.__card; const settle = async () => { await new Promise(r => setTimeout(r, 300)); await c.updateComplete; };
+    const h1 = { ...window.__hass, devices: { ...window.__hass.devices, pm2: { ...window.__hass.devices.pm2, name_by_user: 'Stofa tvöfaldur' } } };
+    window.__hass = h1; c.hass = h1; await settle();
+    const dev = c.shadowRoot.textContent.includes('Stofa tvöfaldur');
+    const h2 = { ...h1, areas: { ...h1.areas, eldhus: { ...h1.areas.eldhus, name: 'Eldhúsið' } } };
+    window.__hass = h2; c.hass = h2; await settle();
+    return { dev, area: c.shadowRoot.textContent.includes('Eldhúsið') }; })()`);
+  await pr.close();
+  check('a device renamed in Home Assistant, then a room renamed, with no state change: each redraws at once',
+    renamed.dev && renamed.area, JSON.stringify(renamed));
+
+  // One tile whose entity has an attribute of a shape nobody expected (an
+  // effect list as one string): that tile says it could not be drawn, the
+  // others draw as always, in the block tile and in the light tile.
+  for (const style of [undefined, 'light-control']) {
+    let thrown;
+    try {
+      const pt = await mount({ type: 'custom:ha-device-dashboard', show_rooms: false, ...(style ? { tile_style: style } : {}) }, '/fake-throw.json');
+      thrown = await J(pt, `(() => { const r = window.__card.shadowRoot;
+        const failed = [...r.querySelectorAll('.tile--failed')].map(t => [...t.children].map(c => c.textContent.trim()).join(' | '));
+        return { failed, tiles: r.querySelectorAll('.tile').length, eldhus: !!window.__tile('Eldhús relay') }; })()`);
+      await pt.close();
+    } catch (err) { thrown = { failed: [], mount: String(err.message).substring(0, 200) }; }
+    check(`a tile that throws while it is built (${style ?? 'default'} style) draws its name and one line; every other tile draws`,
+      thrown.failed.length === 1 && thrown.failed[0] === 'Herbergi dimmer | This device could not be drawn.' && thrown.tiles > 5 && thrown.eldhus,
+      JSON.stringify(thrown));
+  }
 
   // translated readings
   const p3 = await mount(ON_CONFIG, '/fake-is.json');
@@ -1717,6 +1759,9 @@ const srv = await serve(PORT, {
   '/fake-free.json': JSON.stringify(freeFleet()),
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-info.json': JSON.stringify(infoFleet()),
+  // The dimmer's effect list as one string, as a broken integration might send it.
+  '/fake-throw.json': JSON.stringify({ ...fleet, states: { ...fleet.states, 'light.herbergi_dimmer_light_0': {
+    ...fleet.states['light.herbergi_dimmer_light_0'], attributes: { ...fleet.states['light.herbergi_dimmer_light_0'].attributes, effect_list: 'Regnbogi' } } } }),
   '/fake-info-is.json': JSON.stringify({ ...infoFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   // The H&T's humidity sensor hidden in the registry: discovery leaves it out
   // of the device's entities, the registry still says whose it is.

@@ -44,6 +44,28 @@ export interface ViewGate {
  */
 export const NO_AREA = '';
 
+/**
+ * A hand-written list gate as the list of strings it was meant to be. YAML
+ * reads `areas: [101]` as a number and `areas: Stofa` as one string, and a
+ * gate that called `.toLowerCase()` on either threw inside render, which drew
+ * nothing at all. The rule, for every list gate here: an array is read member
+ * by member, a single value is a list of one; a string is kept, a number or a
+ * boolean becomes its text (a room called 101 written unquoted still matches
+ * the room "101"); anything else — null, an object, a nested list — is dropped.
+ * A list left empty is no gate, as an empty list always was. The editor only
+ * writes strings, so this changes nothing it wrote.
+ */
+export function readList(value: unknown): string[] {
+  // A bare empty word is nothing written; inside a list, '' is the No Room key.
+  if (value == null || value === '') return [];
+  const out: string[] = [];
+  for (const v of Array.isArray(value) ? value : [value]) {
+    if (typeof v === 'string') out.push(v);
+    else if (typeof v === 'number' || typeof v === 'boolean') out.push(String(v));
+  }
+  return out;
+}
+
 export function applyViewFilter<T extends FilterableDevice>(
   devices: readonly T[],
   filter: ViewFilter | undefined,
@@ -58,30 +80,37 @@ export function applyViewFilter<T extends FilterableDevice>(
     out = next;
   };
 
-  if (filter.profiles?.length) {
-    const allow = new Set(filter.profiles);
+  // Every list through `readList`: hand-written YAML need not hold strings.
+  const profiles = readList(filter.profiles);
+  if (profiles.length) {
+    const allow = new Set(profiles);
     gate('profiles', out.filter(d => allow.has(profileOf(d))));
   }
-  if (filter.domains?.length) {
-    const allow = new Set(filter.domains);
+  const domains = readList(filter.domains);
+  if (domains.length) {
+    const allow = new Set(domains);
     gate('domains', out.filter(d => d.entities.some(e => allow.has(e.domain))));
   }
-  if (filter.integrations?.length) {
-    const allow = new Set(filter.integrations.map(i => i.toLowerCase()));
+  const integrations = readList(filter.integrations);
+  if (integrations.length) {
+    const allow = new Set(integrations.map(i => i.toLowerCase()));
     gate('integrations', out.filter(d => allow.has((d.integration ?? '').toLowerCase())));
   }
-  if (filter.areas?.length) {
+  const areas = readList(filter.areas);
+  if (areas.length) {
     // Case-insensitive, and `''` is a legitimate member: it is the No Room
     // bucket, not an empty selection.
-    const allow = new Set(filter.areas.map(a => a.toLowerCase()));
+    const allow = new Set(areas.map(a => a.toLowerCase()));
     gate('areas', out.filter(d => allow.has((d.area ?? '').toLowerCase())));
   }
-  if (filter.devices?.length) {
-    const allow = new Set(filter.devices);
+  const only = readList(filter.devices);
+  if (only.length) {
+    const allow = new Set(only);
     gate('devices', out.filter(d => allow.has(d.device_id)));
   }
-  if (filter.exclude_devices?.length) {
-    const block = new Set(filter.exclude_devices);
+  const excluded = readList(filter.exclude_devices);
+  if (excluded.length) {
+    const block = new Set(excluded);
     gate('exclude_devices', out.filter(d => !block.has(d.device_id)));
   }
   if (filter.entity_id_pattern) {
@@ -110,7 +139,8 @@ export interface CardDeviceGates {
  * view card applied only the room list, so on a card that hid devices or
  * offline ones the count named devices the view would never draw.
  *
- * `areas`: undefined shows every room, `[]` shows none. `devices` runs before
+ * `areas`: undefined (or null) shows every room, `[]` shows none; each list is
+ * read by `readList`, so a list whose members are all dropped is `[]`. `devices` runs before
  * `hidden_devices`, so naming a device and hiding it still hides it. Being
  * online is live state, not config, so the caller passes the test; without one
  * `show_offline` is left to the caller (the card caches that step itself).
@@ -121,16 +151,18 @@ export function applyCardFilter<T extends { device_id: string; area?: string }>(
   isOnline?: (d: T) => boolean,
 ): T[] {
   let out = [...devices];
-  if (cfg.areas !== undefined) {
-    const allow = new Set(cfg.areas.map(a => a.toLowerCase()));
+  if (cfg.areas != null) {
+    const allow = new Set(readList(cfg.areas).map(a => a.toLowerCase()));
     out = out.filter(d => allow.has((d.area ?? '').toLowerCase()));
   }
-  if (cfg.devices?.length) {
-    const only = new Set(cfg.devices);
+  const named = readList(cfg.devices);
+  if (named.length) {
+    const only = new Set(named);
     out = out.filter(d => only.has(d.device_id));
   }
-  if (cfg.hidden_devices?.length) {
-    const hidden = new Set(cfg.hidden_devices);
+  const hiddenIds = readList(cfg.hidden_devices);
+  if (hiddenIds.length) {
+    const hidden = new Set(hiddenIds);
     out = out.filter(d => !hidden.has(d.device_id));
   }
   if (cfg.show_offline === false && isOnline) out = out.filter(isOnline);
@@ -150,8 +182,8 @@ export function emptiedBy(trace: readonly ViewGate[]): ViewGate | undefined {
  * something is missing from it.
  */
 export function missesNoRoom(filter: ViewFilter | undefined, unassignedCount: number): boolean {
-  const areas = filter?.areas;
-  return unassignedCount > 0 && !!areas?.length && !areas.includes(NO_AREA);
+  const areas = readList(filter?.areas);
+  return unassignedCount > 0 && areas.length > 0 && !areas.includes(NO_AREA);
 }
 
 /**

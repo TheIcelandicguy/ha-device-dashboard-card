@@ -21,8 +21,12 @@ names with `max` before "+N" (an empty list says None, in Icelandic Ekkert), and
 `alert: true` draws the number amber while it is not zero and teal at zero. The
 validator refuses `info` on a device design, on any other part, beside an
 `entity`, or unknown, and `area`, `show` and `alert` without it. The tile
-redraws within 2 s of any change, and a clock or a date each minute; a card
-whose free tiles show none of these draws and updates exactly as before. There
+redraws within 2 s of any change, and a clock or a date as each minute turns
+(the next tick set from the clock every time, so one late tick does not make
+the rest late) and at once when the card comes back on the page. A clock follows
+the user's Home Assistant time format, `system` included, which reads the
+browser's own 12- or 24-hour setting. A card whose free tiles show none of these
+draws and updates exactly as before. There
 is no energy-today item: today's energy needs a statistics fetch the card makes
 only for tiles.
 
@@ -657,6 +661,32 @@ More of what a design does:
 - **A damaged saved setup or palette broke the editor's menus.** Saved setups
   and palettes kept in this browser are read one by one now: an entry that cannot
   be read is left out, and the rest load as before.
+- **A device renamed or moved to another room in Home Assistant kept its old
+  name or room on the card** until some reading changed, and a device just
+  paired did not appear; a quiet fleet could wait minutes. A change to Home
+  Assistant's device, entity or area registry now redraws the card at once.
+- **A list in a hand-written view filter or card-wide `areas` that was not a
+  list of words left the whole card blank.** Each list (`areas`, `profiles`,
+  `domains`, `integrations`, `devices`, `exclude_devices`, `hidden_devices`) now
+  reads a single value as a list of one and a number or a true / false as its
+  text, so `areas: [101]` matches the room "101" and `areas: Stofa` the room
+  Stofa; a nested list is left out, and a bare empty word is no list at all.
+  The same holds for the discovery lists (`include_integrations`,
+  `exclude_integrations`, `include_domains`, `exclude_domains`) and in the
+  editor, which opens on such a card. A card-wide `areas:` with
+  nothing after it shows every room, as no `areas` does.
+- **One tile that failed to draw left the whole card blank.** That tile now
+  shows its device's name and "This device could not be drawn." (logged once in
+  the browser console), and every other tile draws.
+- **The offline config builder said graphs are on by default** and wrote nothing
+  when they were left on, so its card had them off. It now starts with graphs off,
+  as the card does, and writes `show_graphs: true` when switched on.
+  `docs/card-reference.json` and the offline reference say off too.
+- **`update.ps1` always reported "build tag: not found".** It reads the tag the
+  bundle's console banner prints again.
+- **A release could briefly offer the card's file without the designer's.** The
+  release workflow attaches the designer's bundle first, then the card's, one at a
+  time, and keeps no git credential on disk while dependencies install.
 
 ## v1.8.0 — 2026-12-19
 

@@ -720,7 +720,14 @@ Key elements:
 - `@property hass` receives the Home Assistant object; a `shouldUpdate()` override
   caches the device list and **throttles** re-renders so heavy Shelly sensor churn
   (power sensors pushing every ~1–2 s) doesn't re-render the whole fleet
-  continuously (2 s coalescing for pure sensor updates).
+  continuously (2 s coalescing for pure sensor updates). A new `hass.entities`,
+  `devices` or `areas` object — a device renamed, moved or paired — renders at
+  once, since such a change often comes with the same states.
+- A throw while one tile is built draws that tile as its name and "This device
+  could not be drawn." (logged once a device) rather than blanking the card.
+- Hand-written list filters (`areas`, a view's `filter` lists) read a single
+  value as a list of one and a number as its text (`readList` in
+  `view-filter.ts`), so `areas: [101]` matches the room "101".
 - Caches: device list, per-device profile, and the computed card-level CSS-var map
   (rebuilt only when config changes — important because background images can be
   large data URLs).
@@ -1306,7 +1313,7 @@ cached shell strings and the early `applies_to` check — without them the same
 bench read +6–10% with no design and +20% with a card-wide design on a mixed fleet. An invalid design draws an error
 tile; a design that does not fit hands the tile to the next candidate, and with
 none left — or when drawing throws — the tile is the normal one (a throw is
-logged once).
+logged once a device).
 
 #### Free tiles (Special tiles)
 
@@ -1396,8 +1403,10 @@ today's energy needs a statistics fetch, and the item is not offered.
 one is `clock` / `date`. While a shown free tile has one, `computeUpdateReason`
 gets `freeInfo`: any new `states` object is a sensor change, so the tile is at
 most 2 s behind and never forces an immediate render. A clock or a date adds one
-timer to the next minute and then one a minute (`_syncClock`, after each render
-and on connect), stopped on disconnect and when no shown free tile has one.
+timer to the next minute, set again from the clock at each tick (`_syncClock`,
+after each render and on connect, where it also renders at once), stopped on
+disconnect and when no shown free tile has one. A clock's 12- or 24-hour form is
+`hass.locale.time_format` (`hour12For`; `system` reads the browser's setting).
 
 In the designer, a free design's Parts has **House info** between Show and Add
 from a device (`_renderInfo` in the workbench, over the pure

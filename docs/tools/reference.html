@@ -231,7 +231,7 @@ const FIRSTRUN = [
   ['Tile style','Adaptive — per-profile block layout','rawStyle → \'default\''],
   ['Smart tile styles','Off','smart_tile_styles unset'],
   ['Header chips','Online · Offline · Power · Alerts','DEFAULT_HEADER_CHIPS'],
-  ['Graphs (sparklines)','On','show_graphs ?? true'],
+  ['Graphs (sparklines)','Off','show_graphs ?? false'],
   ['History window','24 h','graph_hours ?? 24'],
   ['Offline devices','Shown','hidden only if show_offline === false'],
   ['Header orbs / effects','Off','effects ?? false'],
@@ -511,7 +511,7 @@ const TABS = [
    note:'All global defaults — override per room/device elsewhere. Sensor chips write to one sensors array (empty = all shown). The ∿ button on a chip also adds it to the graph palette.',
    groups:[
     {name:'Graph type', rows:[
-      ['Show graphs on tiles','Master sparkline switch','show_graphs','global','on',0],
+      ['Show graphs on tiles','Master sparkline switch','show_graphs','global','off',0],
       ['Type','Line / Area / Bar','graph_style.type','global','line',0],
       ['History window','History look-back (1–168h)','graph_hours','global','24h',0],
       ['Energy shows','What every Energy chip reports: Total = lifetime meter reading; Today/Week/Month = consumption this period, from recorder statistics (bucketed in HA\'s timezone). Falls back to the lifetime total if statistics are unavailable.','energy_period','global','total',0],
@@ -627,7 +627,7 @@ navGroup('Reference');
 // First-run
 let s = el('section'); s.id='firstrun';
 s.appendChild(el('div','sec-h','<span class="icon">◱</span><h2>First-run defaults</h2>'));
-s.appendChild(el('p','sec-note','A brand-new card writes <span class="key">{ type }</span> plus FACTORY_DEFAULTS (theme, tile_style, tile_size, columns, sort_by, smart_tile_styles, show_graphs, graph_hours, header_chips) so the look is explicit and revertible; everything else here is a runtime fallback, so the card is usable with zero config.'));
+s.appendChild(el('p','sec-note','A brand-new card writes <span class="key">{ type }</span> plus FACTORY_DEFAULTS (theme, tile_style, tile_size, columns, sort_by, smart_tile_styles, graph_hours, header_chips) so the look is explicit and revertible; everything else here is a runtime fallback, so the card is usable with zero config.'));
 let kv = el('div','kv');
 FIRSTRUN.forEach(([k,v,src])=>{
   const r=el('div','r'); r.innerHTML=`<div class="kk">${k}</div><div class="vv">${v}</div><div class="src">${src}</div>`; kv.appendChild(r);

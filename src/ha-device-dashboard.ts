@@ -52,7 +52,7 @@ import { firstOutputEntity, primarySwitchEntity } from './channels';
 import type { ChannelKind, States } from './channels';
 import type { DesignNode, RoleReading } from './types';
 import { compiledFor, namedEntities, namedInfo, type CompiledDesign } from './designer/compile';
-import { houseInfo, type HouseInfoInput } from './house-info';
+import { houseInfo, hour12For, type HouseInfoInput } from './house-info';
 import { TOGGLE_ENTITY_DOMAINS } from './designer/validate';
 import { resolveRoles, type RoleLabels } from './designer/roles';
 import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
@@ -98,6 +98,13 @@ const NO_SPECIAL: SpecialTiles = Object.freeze({ tiles: [], entities: [], info: 
 /** An input action's target(s), normalised — one entity or a list, always a list. */
 const entityList = (e: string | string[] | undefined): string[] =>
   e == null ? [] : Array.isArray(e) ? e.filter(Boolean) : [e];
+
+/** The three registries discovery reads, in the order `computeUpdateReason`
+ *  compares them. */
+const registriesOf = (h: HomeAssistant): unknown[] => {
+  const r = h as unknown as { entities?: unknown; devices?: unknown; areas?: unknown };
+  return [r.entities, r.devices, r.areas];
+};
 
 // ─── Google Fonts CDN loader (for display fonts selected in editor) ──────────
 // The family list lives in font-options.ts and the editor reads the same one,
@@ -217,6 +224,9 @@ export class HADeviceDashboard extends LitElement {
   private _onlineDevices: HADevice[] | null = null;
   private _cacheEntitiesRef: unknown = null;
   private _cacheDevicesRef: unknown = null;
+  /** `hass.areas`: a room renamed changes only this, and a device's `area` is
+   *  the room's name. */
+  private _cacheAreasRef: unknown = null;
   private _cacheConfigRef: HADeviceDashboardConfig | null = null;
   /** How many `extra_sensors` ids had a state last time the list was built. */
   private _cacheBorrowedReady = -1;
@@ -310,6 +320,8 @@ export class HADeviceDashboard extends LitElement {
       inputTargets: this._inputTargets(),
       freeEntities: this._special().entities,
       freeInfo: this._special().info && this._specialShown(this._getActiveView()),
+      oldRegistries: oldHass ? registriesOf(oldHass) : null,
+      newRegistries: this.hass ? registriesOf(this.hass) : null,
       now: Date.now(),
       lastSensorRender: this._lastSensorRender,
     });
@@ -416,7 +428,11 @@ export class HADeviceDashboard extends LitElement {
     this._loadActiveView();
     this._loadCustomizations();
     window.addEventListener('keydown', this._onWindowKeydown);
-    if (this.hasUpdated) this._syncClock();
+    if (this.hasUpdated) {
+      this._syncClock();
+      // Its last render was the time it left the page with.
+      if (this._clockTimeout != null) this.requestUpdate();
+    }
   }
 
   protected updated(): void {
@@ -424,29 +440,31 @@ export class HADeviceDashboard extends LitElement {
   }
 
   /** The minute tick behind a free tile's clock or date: one timer to the next
-   *  minute, then one every minute, each a render. It runs only while a shown
+   *  minute, each a render, set again from the clock at every tick — an
+   *  interval keeps its own beat, so a late tick (a busy page, a sleeping wall
+   *  tablet) left every minute after it late too. Back on the page the card
+   *  draws at once. It runs only while a shown
    *  free tile has one and the card is connected — so a card without one never
    *  has it — and stops when none is left. An inert card runs it too; a render
    *  calls nothing. */
   private _clockTimeout: number | null = null;
-  private _clockInterval: number | null = null;
   private _syncClock(): void {
     const want = this.isConnected && !!this._config && this._special().clock && this._specialShown(this._getActiveView());
-    const running = this._clockTimeout != null || this._clockInterval != null;
+    const running = this._clockTimeout != null;
     if (want === running) return;
     if (!want) { this._stopClock(); return; }
-    const tick = () => this.requestUpdate();
-    // A little past the minute, so the time read then has turned over.
-    this._clockTimeout = window.setTimeout(() => {
-      this._clockTimeout = null;
-      tick();
-      this._clockInterval = window.setInterval(tick, 60_000);
-    }, 60_000 - (Date.now() % 60_000) + 50);
+    const arm = () => {
+      // A little past the minute, so the time read then has turned over.
+      this._clockTimeout = window.setTimeout(() => {
+        arm();
+        this.requestUpdate();
+      }, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    arm();
   }
 
   private _stopClock(): void {
     if (this._clockTimeout != null) { clearTimeout(this._clockTimeout); this._clockTimeout = null; }
-    if (this._clockInterval != null) { clearInterval(this._clockInterval); this._clockInterval = null; }
   }
 
   /** Escape closes the detail sheet. On the window because the sheet is a
@@ -530,6 +548,7 @@ export class HADeviceDashboard extends LitElement {
 
     const entitiesRef = (this.hass as any).entities;
     const devicesRef  = (this.hass as any).devices;
+    const areasRef    = (this.hass as any).areas;
     // A borrowed sensor is skipped when it has no state yet, and a state
     // arriving later replaces neither registry object — so without this the
     // reading stayed missing until an unrelated rebuild. Count the ones that
@@ -540,6 +559,7 @@ export class HADeviceDashboard extends LitElement {
       this._cachedDevices &&
       entitiesRef === this._cacheEntitiesRef &&
       devicesRef  === this._cacheDevicesRef  &&
+      areasRef    === this._cacheAreasRef    &&
       this._config === this._cacheConfigRef  &&
       borrowedReady === this._cacheBorrowedReady &&
       statesReady === this._cacheStatesReady
@@ -548,6 +568,7 @@ export class HADeviceDashboard extends LitElement {
     }
     this._cacheEntitiesRef = entitiesRef;
     this._cacheDevicesRef  = devicesRef;
+    this._cacheAreasRef    = areasRef;
     this._cacheConfigRef   = this._config;
     this._cacheBorrowedReady = borrowedReady;
     this._cacheStatesReady = statesReady;
@@ -3402,9 +3423,34 @@ export class HADeviceDashboard extends LitElement {
     };
   }
 
+  /** The devices whose normal tile threw, so each broken tile logs once. */
+  private _tileFailureLogged = new Set<string>();
+
   /** `areaKey` is the `area_styles` block the tile is drawn under when that is
-   *  not its own room — the Favourites strip. See `CascadeInput.areaKey`. */
+   *  not its own room — the Favourites strip. See `CascadeInput.areaKey`.
+   *
+   *  A throw while one tile is built (an entity with an attribute of a shape
+   *  nobody expected) draws that tile as its name and one line, logged once a device,
+   *  instead of blanking the whole card. Every part of a tile is built inside
+   *  `_buildTile` — the block rows too, which `repeat` would otherwise build
+   *  later, outside this `try` — so a tile that does not throw is the same
+   *  template it always was. */
   private _renderTile(device: HADevice, areaKey?: string): TemplateResult {
+    try {
+      return this._buildTile(device, areaKey);
+    } catch (err) {
+      if (!this._tileFailureLogged.has(device.device_id)) {
+        this._tileFailureLogged.add(device.device_id);
+        console.warn(`[ha-device-dashboard] the tile of ${device.name} failed to draw`, err);
+      }
+      // The size is read from config too; if that is what threw, the default.
+      let size: string = 'md';
+      try { size = cascade.tileSizeFor(this._config, this._getActiveView() ?? undefined, this._areaStyleFor(device, areaKey)); } catch { /* keep the default */ }
+      return html`<div class="tile tile-${size} tile--failed"><div class="tile-name">${device.name}</div><div style="font-size:.75em;color:var(--sc-text-muted);margin-top:4px">${t('error.tile_failed')}</div></div>`;
+    }
+  }
+
+  private _buildTile(device: HADevice, areaKey?: string): TemplateResult {
     const online  = this._isOnline(device);
     const profile = this._profile(device);
     const profStyle = this._profileStyle(device);   // per-device-TYPE overrides ("all relays")
@@ -3466,11 +3512,13 @@ export class HADeviceDashboard extends LitElement {
       const blockRows = normalizeTileLayout(blockLayout)!;
       const areaAccent = this._tileAccent(device, areaKey);
       const blockCtx = this._buildTileCtx(device, profile, areaAccent, areaKey);
+      // Built here, not in repeat's callback, so a throw is caught above.
+      const rows = blockRows.map((r) => r.length === 1
+        ? renderBlockTile(blockCtx, r[0])
+        : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`);
       return this._tileShell(device, areaKey,
         `tile tile--clickable ${!online ? 'offline' : ''} tile-${tileSize}`, tileStyleObj,
-        repeat(blockRows, (r) => r.join('+'), (r) => r.length === 1
-          ? renderBlockTile(blockCtx, r[0])
-          : html`<div class="tile-row">${r.map((b) => renderBlockTile(blockCtx, b))}</div>`),
+        repeat(blockRows, (r) => r.join('+'), (_r, i) => rows[i]),
         SHELL_BLOCK);
     }
 
@@ -4018,7 +4066,7 @@ export class HADeviceDashboard extends LitElement {
       haVersion: hass.config?.version,
       now: Date.now(),
       locale: hass.language,
-      hour12: tf === '12' ? true : tf === '24' ? false : undefined,
+      hour12: hour12For(tf),
       noneWord: t('design.none'),
     };
   }
