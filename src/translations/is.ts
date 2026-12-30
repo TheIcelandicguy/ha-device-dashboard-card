@@ -62,6 +62,8 @@ export const IS: Translations = {
   'state.overpower': 'Ofálag!',
   'state.connected': 'Tengt',
   'state.offline': 'Ótengt',
+  'room.on': 'Kveikt',
+  'room.off': 'Slökkt',
 
   // ── Hreyfing hlera og loka ──
   'state.opening': 'Opnast…',

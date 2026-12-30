@@ -739,6 +739,14 @@ Each tile style is a standalone render function called by the main card:
   TrvInfo, CoverInfo, GraphEntity, FirmwareInfo, VirtualControl, …) passed into
   every renderer.
 
+### Room panel — `src/room-panel.ts`
+
+`custom:hdd-room-panel`, a second, small card in the same bundle: one room on
+one small wall display, filling the screen. It names its entities in config and
+does no discovery, so its work does not grow with the fleet. `room-panel-logic.ts`
+is its pure half (rows, columns, the watts sum, the drag), covered by `test:card`.
+`npm run build:room` builds it alone into `.tmp-room/`.
+
 ### Detail view — `src/detail/detail-sheet.ts`
 
 `renderDetailSheet(...)` produces the expandable panel shown below a tile row: all

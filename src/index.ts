@@ -1,6 +1,7 @@
 import './ha-device-dashboard';
 import './editor';
 import './tiles/delegated-control';
+import './room-panel';
 import { BUILD_TAG } from './build-tag';
 import { noteCardScript } from './designer-loader';
 

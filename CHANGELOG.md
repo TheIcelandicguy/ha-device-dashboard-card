@@ -5,6 +5,16 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### A room panel for small wall displays
+
+A second card in the bundle, `custom:hdd-room-panel`: one room on one small
+screen, such as a 4" Shelly Wall Display. It shows the display's name, the
+room's temperature, humidity and watts, its lights and its heating, fills the
+screen and never scrolls. A tap toggles; press and hold a dimmable light, then
+drag up or down, to dim. A light can also have a row of scene buttons
+(`scenes`) and a warm–cool slider (`color_temp: true`). A thermostat gets − and + instead. YAML only for now;
+see "Room panel" in the README.
+
 ### House info on a free tile
 
 A value or a Label on a free tile can show a fact about the house instead of an

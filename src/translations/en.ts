@@ -64,6 +64,8 @@ export const EN: Translations = {
   'state.overpower': 'Overpower!',
   'state.connected': 'Connected',
   'state.offline': 'Offline',
+  'room.on': 'On',
+  'room.off': 'Off',
 
   // ── Cover / valve motion ──
   'state.opening': 'Opening…',

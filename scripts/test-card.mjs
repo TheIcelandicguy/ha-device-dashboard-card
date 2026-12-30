@@ -214,7 +214,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/house-info.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/house-info.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts', 'src/room-panel-logic.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
@@ -8179,6 +8179,25 @@ try {
     const start = { type: 'value', info: 'lights_on', area: 'Stofa', show: 'list', max: 2, alert: true };
     ok('…every patch leaves a valid design', [hip.infoShowsPatch(start, 'people_home'), hip.infoShowsPatch(start, 'clock'), hip.infoShowsPatch(start, 'power_now'), hip.infoRoomPatch('none'), hip.infoAsPatch('count'), hip.infoNamesPatch('9'), hip.infoAlertPatch(false)]
       .every(p => dv.validateDesign(one(applied(start, p))).ok));
+  }
+
+  console.log('\nroom panel');
+  {
+    const rp = req(join(process.cwd(), OUT, 'room-panel-logic.js'));
+    const cfg = { temperature: 'sensor.t', lights: ['light.a', { entity: 'switch.b', power: 'sensor.w1' }],
+      heating: [{ entity: 'switch.h', power: ['sensor.w1', 'sensor.w2'] }] };
+    eq('a bare id and a row both become items; rubbish is dropped', rp.panelItems(['light.a', null, { name: 'x' }, 7, 'nodot']), [{ entity: 'light.a' }]);
+    eq('watches every entity it reads, a shared meter once', rp.watchedIds(cfg), ['sensor.t', 'light.a', 'switch.b', 'switch.h', 'sensor.w1', 'sensor.w2']);
+    eq('sums numbers only, kW as kW', rp.sumPower({ 'sensor.a': st('2.5'), 'sensor.b': st('unavailable'), 'sensor.c': st('1.2', { unit_of_measurement: 'kW' }) }, ['sensor.a', 'sensor.b', 'sensor.c', 'sensor.none']), 1202.5);
+    eq('no reading at all is null, not 0', rp.sumPower({ 'sensor.b': st('unavailable') }, ['sensor.b']), null);
+    eq('columns for 1–8 tiles', [1, 2, 3, 4, 5, 6, 7, 8].map(rp.panelColumns), [1, 2, 3, 2, 3, 3, 4, 4]);
+    eq('dimmable: brightness and colour, not onoff', [['brightness'], ['rgbw'], ['onoff'], undefined].map(m => rp.isDimmable(st('on', { supported_color_modes: m }))), [true, true, false, false]);
+    eq('brightness: a lit light is never 0, an unlit one is', [rp.brightnessPct(st('on', { brightness: 1 })), rp.brightnessPct(st('on', { brightness: 255 })), rp.brightnessPct(st('off', { brightness: 90 }))], [1, 100, 0]);
+    eq('a drag of the full height is the whole range, clamped', [rp.dragPct(50, 50, 100), rp.dragPct(50, -200, 100), rp.dragPct(1, 20, 100)], [100, 1, 21]);
+    eq('a light\'s scenes are watched too', rp.watchedIds({ lights: [{ entity: 'light.a', scenes: ['scene.x', { entity: 'scene.y' }] }] }), ['light.a', 'scene.x', 'scene.y']);
+    eq('white scale: ends, middle, out of bounds', [0, 0.5, 1, -1, 2].map(f => rp.kelvinAt(f, [2000, 6535])), [2000, 4250, 6535, 2000, 6535]);
+    eq('white range falls back when the light names none', [rp.kelvinRange(st('on')), rp.kelvinRange(st('on', { min_color_temp_kelvin: 2200, max_color_temp_kelvin: 4000 }))], [[2000, 6500], [2200, 4000]]);
+    eq('setpoint steps stay in range', [rp.stepTemp(25.1, 0.5, 4, 30), rp.stepTemp(29.8, 0.5, 4, 30), rp.stepTemp(4, -0.5, 4, 30)], [25.6, 30, 4]);
   }
 
 } finally {

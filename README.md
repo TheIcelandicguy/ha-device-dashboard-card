@@ -1645,6 +1645,42 @@ rendering a blank page. Style and layout overrides: everything a view rung can c
 
 ---
 
+## Room panel
+
+`custom:hdd-room-panel` is a separate small card for a wall display that shows
+one room all day. It fills the screen from where it starts, so put it alone in a
+`type: panel` view.
+
+```yaml
+type: custom:hdd-room-panel
+title: Living room
+temperature: sensor.living_room_temperature
+humidity: sensor.living_room_humidity
+lights:
+  - entity: light.ceiling
+    name: Ceiling
+    power: sensor.ceiling_power
+  - switch.floor_lamp
+  - entity: light.hue_room
+    color_temp: true
+    scenes:
+      - entity: scene.hue_room_relax
+        name: Relax
+        icon: mdi:sofa
+heating:
+  - entity: switch.floor_heating
+    name: Floor heating
+    power: [sensor.loop_1_power, sensor.loop_2_power]
+  - climate.radiator
+```
+
+Tap to toggle. Press and hold a dimmable light, then drag up or down, to dim.
+`scenes` on a light adds a row of scene buttons under the tiles, and
+`color_temp: true` a warm–cool slider, for a light that has one.
+The watts are the sum of the `power` sensors listed. A `climate` entity shows
+− and + for its setpoint. `icon` works on any row, `language: is` or `en` sets the
+panel's own words, and `height` (pixels) replaces filling the screen.
+
 ## Visual editor
 
 **Edit dashboard → Add card → HA Device Dashboard → Configure.** Tabs:

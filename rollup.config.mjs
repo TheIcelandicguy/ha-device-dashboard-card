@@ -64,7 +64,16 @@ const plugins = (deploy) => [
   deploy,
 ].filter(Boolean);
 
-export default [
+// `npm run build:room` — the room panel alone, for a Home Assistant whose card
+// does not have it yet. Not part of a release and never deployed by itself; the
+// card's own bundle carries the panel.
+const room = {
+  input:  'src/room-panel.ts',
+  output: { file: '.tmp-room/ddc-room-panel.js', format: 'iife', name: 'hddRoomPanel', strict: true },
+  plugins: plugins(null),
+};
+
+export default process.env.ROOM_ONLY ? room : [
   // The card. Everything a dashboard needs to draw. An IIFE, so a resource
   // registered as plain JavaScript (a classic script) declares no globals and
   // runs in strict mode; a module resource runs it the same way. The designer's
