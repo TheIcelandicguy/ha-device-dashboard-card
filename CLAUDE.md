@@ -62,6 +62,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `npm run build` — production bundle (also auto-deploys to `Z:\www\community\ha-device-dashboard\` on Windows when `Z:\configuration.yaml` exists; anywhere else the deploy is skipped and nothing is created).
 - `npm run build:local` — the same bundles with no copy to `Z:` and no resource bump, for work that is not ready for the live dashboard.
 - `npm run watch` — rebuild + auto-deploy on change.
+- `npm run build:room` — the panel card (`src/room-panel.ts`) alone, into
+  `.tmp-room/ddc-room-panel.js`, for a Home Assistant whose card does not have
+  it yet. Not part of a release and not deployed; the card's own bundle
+  carries the panel, and its define guard lets both load.
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — ESLint over `src`.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
@@ -197,13 +201,30 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   switch of a `confirm_off` device asking first (one `turn_off` on the prompt's
   button, `turn_on` with no prompt), an inert card calling nothing from real or
   scripted presses, and by touch (CDP touch events) a quick swipe scrolling the
-  page with no call and a hold-then-drag dimming with the page still; then a
-  panel drawn by the engine alone — `compiledFor`, `expandFree`,
-  `renderDesign` and the design CSS bundled from `src` by Rollup at check time
-  (into `.tmp-engine/`, removed after) — at 464 × 404 and 464 × 348: its rows
-  sharing the whole height, every part inside, 1 / 4 / 7 lights in 1 / 2 / 4
-  columns, an empty list's box, an unfilled blank's hole, the heat colours and
-  a wide cell's button laid along it.
+  page with no call and a hold-then-drag dimming with the page still; then the
+  panel card (`custom:hdd-room-panel`) from the same bundle, on a page the wall
+  display's size (dpr 2) with the card at its top (fleet `/fake-panel.json`,
+  invented Stofa entities, no registry): #89's config at 464 × 404 and
+  464 × 348 — the box the window's height, every part inside it, nothing
+  scrolling and no text cut (wider than its box or outside its cell), #89's
+  order by position, the title, 21.4 °C, 45 % and 1213 W (12.5 W and 1.2 kW) —;
+  a tap on a light (`homeassistant.turn_on`, shown at once), a hold-and-drag
+  dimming (`light.turn_on` `brightness_pct`), a scene (`scene.turn_on`), the
+  warm–cool strip by an arrow (`color_temp_kelvin` 3050), a heating switch
+  (`homeassistant.turn_off`) and a thermostat's + then − (21.5, then 21); a push
+  of an entity it does not show drawing nothing (the card's `render` counted)
+  and one it shows drawing once; inert dropping what a press asked for and
+  calling nothing; `height: 300` and a window turned from 404 to 348 px high;
+  1, 2, 4, 6 and 8 lights, scenes and warm–cool, heating as a switch and a
+  thermostat, readings present and absent, kW power, an unavailable light and
+  one that does not exist (grey, disabled, Offline), each at both heights;
+  Icelandic words; the error tiles (no design, not a panel, an invalid panel)
+  and `setConfig` throwing only for a config that is not an object; and a YAML
+  panel design with a fill — its 10 rows sharing the box inside its 4 px
+  padding at both heights, 1 / 4 / 7 lights in 1 / 2 / 4 columns, an empty
+  list's box, an unfilled blank's hole, the heat colours and a wide cell's
+  button laid along it. `--panel-shot <name{v}.png>` saves #89's config at
+  464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`).
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -746,8 +767,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     A panel gets `panel: true` and `free: true` (an invalid one too, read off
     its raw `panel`), and a valid one `rows` (`panelRows`) and `blanks`, a
     fresh copy of own keys only with no `undefined` entries (`{}` when it
-    declares none). Until panels have their card, the card never draws one in
-    Special tiles, the editor's conflicts name a panel in `special_tiles` and a
+    declares none). Panels have their own card (`custom:hdd-room-panel`,
+    `src/room-panel.ts`): the main card never draws one in Special tiles, the editor's conflicts name a panel in `special_tiles` and a
     rung that picks one ("…is a panel"), and the designer leaves panels out of
     both lists, offers them no device, and will not publish one, put one on a
     rung or in `special_tiles` (`PANEL_NOT_HERE` in `config-ops.ts`). `namedEntities` names fixed entities only, never a
@@ -810,8 +831,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `BUTTON_DOMAINS` entity, a stepper only on a climate, a slider `of:
     brightness` or `color_temp` only on a light; a list fill draws its first
     `MAX_FILL_ITEMS` (40). A part on an unfilled blank is not drawn (its cells stay empty),
-    except a text with its own `text`, which shows it; a filled text blank's
-    words win over `text`; a filled reading that is unavailable draws nothing
+    except a text or a Label (`badge`) with its own `text`, which shows it; a
+    filled text blank's words win over `text`; a filled reading that is unavailable draws nothing
     (a fixed entity still draws `—`). An each over a list blank on the canvas is
     one `grid` with `list: true`, the block's `at` and `style`, `columns` its
     own or `panelColumns(n)`, and a `column` cell per item (an item whose parts
@@ -900,8 +921,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     a held look kept; the same map when equal), `pendingHold`, `pendingSettle(
     map, states, now)` (values answered or `PENDING_MS` old dropped, a held look
     `PENDING_MS` after its last hold or drag; the same map when nothing went)
-    and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`,
-    which `room-panel-logic.ts` re-exports.
+    and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`.
   - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
     every host, so a host writes no pointer code: a button's pointer down /
     move / up / cancel (pointer capture, the hold timer, `navigator.vibrate`),
@@ -1164,6 +1184,46 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
   drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
+- `src/room-panel.ts` — `custom:hdd-room-panel`, the panel card: one room on
+  one small wall display, a host of the design engine. `setConfig` throws only
+  for a config that is not an object; `panelSource` gives the design and fill
+  (or the old config converted), `compiledFor` checks it, and render is
+  `expandFree(compiled, states, { fill, pending, labels, entityName })` and
+  `renderDesign(…, actions, 'panel')`, or `renderDesignError` in words (no
+  design: `room.no_design`; not a panel: `room.not_panel`; an invalid panel: its
+  errors; a throw). Its `DesignActions` are the main card's free-tile ones
+  without `confirm_off` (#89 had none): every call through `_call`, nothing
+  while `inert`, a refused call dropping its pending value; pending kept with
+  `pendingAsk` / `pendingHold` / `pendingSettle` and one timer at
+  `pendingNextExpiry`, settled on each new `hass`, cleared on disconnect and by
+  a `MutationObserver` when it turns `inert`. `shouldUpdate` redraws for any
+  change but `hass`, a new language, or a change to an entity `watchedIds`
+  names. The box is `panelHeight(config.height, innerHeight, top)`, measured on
+  resize, orientation change, a frame and 600 ms after it is attached; the
+  design's `tile.background` and `padding` (4 px when unset) go on it, with
+  #89's palette as `--sc-*` variables. `getStubConfig(hass)` is `stubConfig`,
+  the card picker entry and the define guard are #89's; `designRects()` as the
+  main card's.
+- `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
+  test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that
+  is not an object is `{}`; the old keys alone are converted; neither is
+  `{ error: 'none' }`), `legacyToDesign(config)` → `{ design, fill }` (never
+  throws, always valid: the header as a `text` blank and right-aligned values —
+  temperature 3 wide `digits: 1`, humidity 2 `digits: 0`, the watts 3 `sum` over
+  a `power` list blank of every row's `power`, once each —, the lights an
+  `each` over a `lights` list blank of dimming buttons in `panelColumns`
+  columns, per light a `scenes_<n>` scene list as an `each` and a warm–cool
+  `slider` on the fixed light, then per heating row a `heating_<n>` blank, a
+  climate a stepper and a switch / input_boolean / light / fan a button with
+  `look: heat`; names and icons in the fill; lists of one row read as lists, at
+  most `LEGACY_MAX_ITEMS` (40) each, rows a button cannot press dropped, 40
+  blanks served heating first. Rows in the `LEGACY_ROWS` (10) of
+  `LEGACY_SCREEN` (464 × 404): header 1, lights their grid's rows, a scene row 1
+  (2 past six scenes), a strip 1, a heating row 2, the lights taking what is
+  left; past 10, each heating row 1, then each scene row 1 on as many rows as
+  needed (a taller screen), then the parts under the lights 2, 3 or 4 a row,
+  then the last left out), `watchedIds(design, fill)`, `fillNames(fill)`,
+  `panelHeight` (`PANEL_MIN_HEIGHT` 240 when measured) and `stubConfig(states)`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,

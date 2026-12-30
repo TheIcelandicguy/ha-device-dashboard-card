@@ -1723,38 +1723,111 @@ rendering a blank page. Style and layout overrides: everything a view rung can c
 ## Room panel
 
 `custom:hdd-room-panel` is a separate small card for a wall display that shows
-one room all day. It fills the screen from where it starts, so put it alone in a
-`type: panel` view.
+one room all day. It draws a **panel design**: one screen, laid out once on a
+grid of 12 columns, with **blanks** where each display fills in its own room.
+It fills the screen from where it starts and never scrolls, so put it alone in
+a `type: panel` view. YAML only for now.
 
 ```yaml
 type: custom:hdd-room-panel
-title: Living room
-temperature: sensor.living_room_temperature
-humidity: sensor.living_room_humidity
-lights:
-  - entity: light.ceiling
-    name: Ceiling
-    power: sensor.ceiling_power
-  - switch.floor_lamp
-  - entity: light.hue_room
-    color_temp: true
-    scenes:
-      - entity: scene.hue_room_relax
-        name: Relax
-        icon: mdi:sofa
-heating:
-  - entity: switch.floor_heating
-    name: Floor heating
-    power: [sensor.loop_1_power, sensor.loop_2_power]
-  - climate.radiator
+design:
+  name: Herbergi
+  panel: true
+  screen: { width: 464, height: 404 }     # a 4" Shelly Wall Display: 10 rows
+  blanks:
+    title: { kind: text, label: Room name }
+    hiti: { kind: sensor, label: Temperature }
+    afl: { kind: sensor, list: true, label: Power meters }
+    ljos: { kind: light, list: true, label: Lights }
+    senur: { kind: scene, list: true, label: Scenes }
+    ofn: { kind: climate, label: Radiator }
+  root:
+    type: canvas
+    children:
+      - { type: text, blank: title, style: { weight: medium }, at: { x: 1, y: 1, w: 6, h: 1 } }
+      - { type: value, blank: hiti, digits: 1, at: { x: 7, y: 1, w: 3, h: 1 } }
+      - { type: value, sum: afl, style: { color: "#38d9c0" }, at: { x: 10, y: 1, w: 3, h: 1 } }
+      - type: each
+        of: ljos
+        at: { x: 1, y: 2, w: 12, h: 5 }
+        children: [{ type: button, blank: item, dim: true }]
+      - type: each
+        of: senur
+        at: { x: 1, y: 7, w: 12, h: 2 }
+        children: [{ type: button, blank: item }]
+      - { type: stepper, blank: ofn, at: { x: 1, y: 9, w: 12, h: 2 } }
+fill:
+  title: Herbergi
+  hiti: sensor.herbergi_hiti
+  afl: [sensor.herbergi_loft_afl, sensor.herbergi_golfhiti_afl]
+  ljos:
+    - light.herbergi_loft
+    - { entity: light.herbergi_lampi, name: Lampi }
+    - { entity: switch.herbergi_seria, icon: "mdi:string-lights" }
+  senur: [scene.herbergi_kvold, scene.herbergi_lestur]
+  ofn: climate.herbergi_ofn
 ```
 
-Tap to toggle. Press and hold a dimmable light, then drag up or down, to dim.
-`scenes` on a light adds a row of scene buttons under the tiles, and
-`color_temp: true` a warm–cool slider, for a light that has one.
-The watts are the sum of the `power` sensors listed. A `climate` entity shows
-− and + for its setpoint. `icon` works on any row, `language: is` or `en` sets the
-panel's own words, and `height` (pixels) replaces filling the screen.
+- **`screen`** is the size the design is laid out at; its rows are
+  `round(12 × height / width)` (10 at 464 × 404). On the display they share
+  the card's box, whatever its height, so the same design fills a 464 × 348
+  page too, a little flatter.
+- **`blanks`** name what each display fills in, each with a `kind`: `light`,
+  `switch`, `heating` (a heating switch or a thermostat), `climate`, `sensor`,
+  `scene` or `text` (words, such as the room's name). `list: true` takes a
+  list. A part reads a blank with `blank: <name>`; an `each` with `of: <name>`
+  repeats its part once per item of a list blank, as an even grid (`columns`,
+  1–6, or 1 / 2 / 3 / 4 by how many), each repeat reading `blank: item`.
+- **`fill`** fills them in: an entity id, or `{ entity, name, icon }` where
+  the display should use its own name or icon; a list for a list blank; words
+  for a `text` blank. A blank left unfilled leaves its place empty.
+- **The parts** are a free tile's: `text`, `value` (`digits` for the decimals,
+  `sum: <list blank>` for the watts of every power sensor in it, kW counted as
+  1000 W), `badge`, `button` (a tap toggles; `dim: true` dims by press, hold
+  and drag; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
+  light), `stepper` (a thermostat's − and +), and rows and columns, each
+  placed with `at`. The design's `tile` may set `background` and `padding`.
+- `height` (pixels) sets the box's height instead of filling the window;
+  `language: is` or `en` sets the panel's own words (Home Assistant's language
+  when unset).
+
+**A panel set up before panel designs keeps working unchanged.** A config with
+no `design` but `title`, `temperature`, `humidity`, `lights` and `heating` is
+turned into a panel design and its fill when the card loads, and draws the same
+parts in the same order on a 464 × 404 screen:
+
+```yaml
+type: custom:hdd-room-panel
+title: Stofa
+temperature: sensor.stofa_hiti
+humidity: sensor.stofa_raki
+lights:
+  - entity: light.stofa_loft
+    name: Loft
+    power: sensor.stofa_loft_afl
+    color_temp: true
+    scenes:
+      - { entity: scene.stofa_kvold, name: Kvöld, icon: "mdi:weather-night" }
+      - scene.stofa_lestur
+  - light.stofa_lampi
+heating:
+  - entity: switch.stofa_golfhiti
+    name: Gólfhiti
+    power: [sensor.stofa_golfhiti_afl]
+  - climate.stofa_ofn
+```
+
+The header (the title, the temperature, the humidity and the watts of every
+`power` sensor listed), the lights as an even grid of dimming buttons, each
+light's `scenes` as a row of buttons and its warm–cool slider
+(`color_temp: true`), then a row per heating entity: a switch is a heating
+button, a `climate` a stepper. When it all does not fit, the heating rows get
+shorter first, then everything is drawn smaller, never cut or scrolled. A row
+the card cannot use (no entity, a domain a button cannot press) is left out.
+`icon` and `name` work on any row.
+
+A design that is not a panel, or a config with neither a design nor lights and
+heating, shows a line saying so instead.
 
 ## Visual editor
 

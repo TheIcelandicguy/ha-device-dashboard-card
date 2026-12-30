@@ -8,12 +8,17 @@ Marketplace installs from them.
 ### A room panel for small wall displays
 
 A second card in the bundle, `custom:hdd-room-panel`: one room on one small
-screen, such as a 4" Shelly Wall Display. It shows the display's name, the
-room's temperature, humidity and watts, its lights and its heating, fills the
-screen and never scrolls. A tap toggles; press and hold a dimmable light, then
-drag up or down, to dim. A light can also have a row of scene buttons
-(`scenes`) and a warm–cool slider (`color_temp: true`). A thermostat gets − and + instead. YAML only for now;
-see "Room panel" in the README.
+screen, such as a 4" Shelly Wall Display, filling the screen and never
+scrolling. It draws a panel design (`design:` with `panel: true`): one screen
+laid out once on 12 columns, with blanks each display fills in for its own room
+(`fill:` — the room's name, its sensors, its lights, scenes and heating), drawn
+by the same engine as tile designs, so a tap toggles, a dimmable light dims by
+press, hold and drag, a scene runs, a light's warm–cool slider and a
+thermostat's − and + work as on a free tile. A config without a design — `title`,
+`temperature`, `humidity`, `lights` (with `scenes` and `color_temp: true`) and
+`heating` — keeps working unchanged: it is turned into a panel design when the
+card loads, the same parts in the same order, smaller rather than cut when they
+do not fit. YAML only for now; see "Room panel" in the README.
 
 ### Buttons, a warm–cool slider and a stepper on a free tile
 

@@ -64,8 +64,8 @@ export const EN: Translations = {
   'state.overpower': 'Overpower!',
   'state.connected': 'Connected',
   'state.offline': 'Offline',
-  'room.on': 'On',
-  'room.off': 'Off',
+  'room.no_design': 'This panel has nothing to draw. Give it a design (a panel design and its fill), or the lights and heating to show.',
+  'room.not_panel': 'This design is not a panel. A panel design has panel: true and a screen.',
 
   // ── Cover / valve motion ──
   'state.opening': 'Opening…',

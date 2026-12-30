@@ -9025,7 +9025,6 @@ try {
   console.log('\ndesigner panel — drawing and acting: press.ts, expandFree with fill and pending, render');
   {
     const pr = req(join(process.cwd(), OUT, 'designer', 'press.js'));
-    const rpl = req(join(process.cwd(), OUT, 'room-panel-logic.js'));
     const at = (x, y, w, h) => ({ x, y, w, h });
     const row = (...children) => ({ type: 'row', children });
     /** A TemplateResult as text: its strings with every value in place (a
@@ -9044,9 +9043,8 @@ try {
     const draw = (x) => flat(drn.renderDesign(x, NOOP, 'special:0'));
 
     eq('press.ts: #89\'s numbers', [pr.HOLD_MS, pr.SLOP_PX, pr.SEND_MS, pr.PENDING_MS, pr.KELVIN_STEP, pr.SETPOINT_STEP, pr.DIM_KEY_STEP], [400, 14, 200, 4000, 50, 0.5, 10]);
-    eq('panelColumns: 1; 2 for 2 or 4; 3 up to 6; else 4 — and room-panel-logic hands out the same functions',
-      [[1, 2, 3, 4, 5, 6, 7, 8, 0].map(pr.panelColumns), rpl.panelColumns === pr.panelColumns, rpl.sumPower === pr.sumPower, rpl.dragPct === pr.dragPct],
-      [[1, 2, 3, 2, 3, 3, 4, 4, 1], true, true, true]);
+    eq('panelColumns: 1; 2 for 2 or 4; 3 up to 6; else 4',
+      [1, 2, 3, 4, 5, 6, 7, 8, 0].map(pr.panelColumns), [1, 2, 3, 2, 3, 3, 4, 4, 1]);
 
     const S0 = {
       'light.stofa_loft': { state: 'on', attributes: { friendly_name: 'Stofa loft', brightness: 128, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
@@ -9428,25 +9426,203 @@ try {
     eq('the main card redraws on a pending value at once (_designPending is local state)', up.LOCAL_RENDER_KEYS.includes('_designPending'), true);
   }
 
-  console.log('\nroom panel');
+  console.log('\nroom panel — the panel card\'s config: legacyToDesign, panelSource, watching, the box');
   {
     const rp = req(join(process.cwd(), OUT, 'room-panel-logic.js'));
-    const cfg = { temperature: 'sensor.t', lights: ['light.a', { entity: 'switch.b', power: 'sensor.w1' }],
-      heating: [{ entity: 'switch.h', power: ['sensor.w1', 'sensor.w2'] }] };
-    eq('a bare id and a row both become items; rubbish is dropped', rp.panelItems(['light.a', null, { name: 'x' }, 7, 'nodot']), [{ entity: 'light.a' }]);
-    eq('watches every entity it reads, a shared meter once', rp.watchedIds(cfg), ['sensor.t', 'light.a', 'switch.b', 'switch.h', 'sensor.w1', 'sensor.w2']);
-    eq('sums numbers only, kW as kW', rp.sumPower({ 'sensor.a': st('2.5'), 'sensor.b': st('unavailable'), 'sensor.c': st('1.2', { unit_of_measurement: 'kW' }) }, ['sensor.a', 'sensor.b', 'sensor.c', 'sensor.none']), 1202.5);
-    eq('no reading at all is null, not 0', rp.sumPower({ 'sensor.b': st('unavailable') }, ['sensor.b']), null);
-    eq('columns for 1–8 tiles', [1, 2, 3, 4, 5, 6, 7, 8].map(rp.panelColumns), [1, 2, 3, 2, 3, 3, 4, 4]);
-    eq('dimmable: brightness and colour, not onoff', [['brightness'], ['rgbw'], ['onoff'], undefined].map(m => rp.isDimmable(st('on', { supported_color_modes: m }))), [true, true, false, false]);
-    eq('brightness: a lit light is never 0, an unlit one is', [rp.brightnessPct(st('on', { brightness: 1 })), rp.brightnessPct(st('on', { brightness: 255 })), rp.brightnessPct(st('off', { brightness: 90 }))], [1, 100, 0]);
-    eq('a drag of the full height is the whole range, clamped', [rp.dragPct(50, 50, 100), rp.dragPct(50, -200, 100), rp.dragPct(1, 20, 100)], [100, 1, 21]);
-    eq('a light\'s scenes are watched too', rp.watchedIds({ lights: [{ entity: 'light.a', scenes: ['scene.x', { entity: 'scene.y' }] }] }), ['light.a', 'scene.x', 'scene.y']);
-    eq('white scale: ends, middle, out of bounds', [0, 0.5, 1, -1, 2].map(f => rp.kelvinAt(f, [2000, 6535])), [2000, 4250, 6535, 2000, 6535]);
-    eq('white range falls back when the light names none', [rp.kelvinRange(st('on')), rp.kelvinRange(st('on', { min_color_temp_kelvin: 2200, max_color_temp_kelvin: 4000 }))], [[2000, 6500], [2200, 4000]]);
-    eq('setpoint steps stay in range', [rp.stepTemp(25.1, 0.5, 4, 30), rp.stepTemp(29.8, 0.5, 4, 30), rp.stepTemp(4, -0.5, 4, 30)], [25.6, 30, 4]);
-  }
+    const at = (x, y, w, h) => ({ x, y, w, h });
+    const valid = (d) => { const r = dv.validateDesign(d); return r.ok ? true : r.errors.slice(0, 3); };
+    const TYP = { type: 'custom:hdd-room-panel', title: 'Stofa', temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki',
+      lights: [
+        { entity: 'light.stofa_loft', name: 'Loft', power: 'sensor.stofa_loft_afl', color_temp: true,
+          scenes: [{ entity: 'scene.stofa_kvold', name: 'Kvöld', icon: 'mdi:weather-night' }, 'scene.stofa_lestur'] },
+        'light.stofa_lampi', { entity: 'light.stofa_veggljos', name: 'Veggljós' }, { entity: 'switch.stofa_seria', icon: 'mdi:string-lights' }],
+      heating: [{ entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', power: ['sensor.stofa_golfhiti_afl', 'sensor.stofa_loft_afl'] }, 'climate.stofa_ofn'] };
+    const typ = rp.legacyToDesign(TYP);
+    eq('legacyToDesign: #89\'s config as a panel at 464 × 404 (10 rows) that validates', [typ.design.panel, typ.design.name, typ.design.screen, valid(typ.design)],
+      [true, 'Stofa', { width: 464, height: 404 }, true]);
+    eq('…the worked example: header in row 1 (title 4, temperature 3, humidity 2, watts 3 wide), the lights in rows 2–4, Loft\'s scenes in 5, its warm–cool strip in 6, each heating row two rows (7–8, 9–10)',
+      typ.design.root.children.map(c => [c.type, c.blank ?? c.sum ?? c.entity ?? c.of, c.at]), [
+        ['text', 'title', at(1, 1, 4, 1)], ['value', 'temperature', at(5, 1, 3, 1)], ['value', 'humidity', at(8, 1, 2, 1)], ['value', 'power', at(10, 1, 3, 1)],
+        ['each', 'lights', at(1, 2, 12, 3)], ['each', 'scenes_1', at(1, 5, 12, 1)], ['slider', 'light.stofa_loft', at(1, 6, 12, 1)],
+        ['button', 'heating_1', at(1, 7, 12, 2)], ['stepper', 'heating_2', at(1, 9, 12, 2)]]);
+    eq('…the parts: readings with #89\'s decimals, the lights dim, a scene row as many columns as scenes, a switch heats, a climate steps', [
+      typ.design.root.children[1].digits, typ.design.root.children[2].digits, typ.design.root.children[4].children, typ.design.root.children[5].columns,
+      typ.design.root.children[5].children, typ.design.root.children[6].of, typ.design.root.children[7].look, typ.design.root.children[8].look,
+    ], [1, 0, [{ type: 'button', blank: 'item', dim: true }], 2, [{ type: 'button', blank: 'item' }], 'color_temp', 'heat', undefined]);
+    eq('…and the fill: names and icons where the config gave them, the power sensors once each',
+      typ.fill, {
+        title: 'Stofa', temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki', power: ['sensor.stofa_loft_afl', 'sensor.stofa_golfhiti_afl'],
+        lights: [{ entity: 'light.stofa_loft', name: 'Loft' }, 'light.stofa_lampi', { entity: 'light.stofa_veggljos', name: 'Veggljós' }, { entity: 'switch.stofa_seria', icon: 'mdi:string-lights' }],
+        scenes_1: [{ entity: 'scene.stofa_kvold', name: 'Kvöld', icon: 'mdi:weather-night' }, 'scene.stofa_lestur'],
+        heating_1: { entity: 'switch.stofa_golfhiti', name: 'Gólfhiti' }, heating_2: 'climate.stofa_ofn',
+      });
+    eq('…every blank it fills is declared, with its kind', Object.fromEntries(Object.entries(typ.design.blanks).map(([k, v]) => [k, [v.kind, v.list ?? false]])), {
+      title: ['text', false], temperature: ['sensor', false], humidity: ['sensor', false], power: ['sensor', true], lights: ['light', true],
+      scenes_1: ['scene', true], heating_1: ['heating', false], heating_2: ['heating', false] });
 
+    // Drawn: every override shows, the strip is named after its light.
+    {
+      const S = {
+        'light.stofa_loft': st('on', { friendly_name: 'Stofa loftljós', brightness: 128, supported_color_modes: ['color_temp'], color_mode: 'color_temp', color_temp_kelvin: 3000 }),
+        'light.stofa_lampi': st('off', { friendly_name: 'Stofa lampi', supported_color_modes: ['brightness'] }),
+        'light.stofa_veggljos': st('on', { friendly_name: 'Stofa veggljós', supported_color_modes: ['onoff'] }),
+        'switch.stofa_seria': st('off', { friendly_name: 'Stofa sería' }),
+        'scene.stofa_kvold': st('unknown', { friendly_name: 'Stofa kvöld' }), 'scene.stofa_lestur': st('unknown', { friendly_name: 'Stofa lestur' }),
+        'switch.stofa_golfhiti': st('on', { friendly_name: 'Stofa gólfhiti' }),
+        'climate.stofa_ofn': st('heat', { friendly_name: 'Stofa ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'idle' }),
+        'sensor.stofa_hiti': st('21.36', { unit_of_measurement: '°C' }), 'sensor.stofa_raki': st('45.2', { unit_of_measurement: '%' }),
+        'sensor.stofa_loft_afl': st('12.5', { unit_of_measurement: 'W' }), 'sensor.stofa_golfhiti_afl': st('1.2', { unit_of_measurement: 'kW' }),
+      };
+      const names = rp.fillNames(typ.fill);
+      const x = xp.expandFree(dc.compiledFor(typ.design), S, { fill: typ.fill, entityName: (id) => names[id] ?? S[id]?.attributes.friendly_name });
+      const k = (p) => x.root.children.find(c => c.path === p);
+      eq('…drawn: the title, 21.4 °C, 45 %, 1213 W; the lights by their own names and icons; the scenes; the strip named for Loft; the heating rows', [
+        k('root.children.0').text, k('root.children.1').reading.text, k('root.children.2').reading.text, k('root.children.3').reading.text,
+        k('root.children.4').children.map(c => [c.children[0].name, c.children[0].iconName, c.children[0].word]),
+        k('root.children.5').children.map(c => c.children[0].name), k('root.children.6').label,
+        [k('root.children.7').name, k('root.children.7').look, k('root.children.7').word], [k('root.children.8').type, k('root.children.8').name, k('root.children.8').reading.text],
+      ], ['Stofa', '21.4 °C', '45 %', '1213 W',
+        [['Loft', 'mdi:lightbulb', '50%'], ['Stofa lampi', 'mdi:lightbulb', 'Off'], ['Veggljós', 'mdi:lightbulb', 'On'], ['Stofa sería', 'mdi:string-lights', 'Off']],
+        ['Kvöld', 'Stofa lestur'], 'Loft colour temperature', ['Gólfhiti', 'heat', 'On'], ['stepper', 'Stofa ofn', '21.0°']]);
+      eq('fillNames: the names a fill gives its entities', names, { 'light.stofa_loft': 'Loft', 'light.stofa_veggljos': 'Veggljós', 'scene.stofa_kvold': 'Kvöld', 'switch.stofa_golfhiti': 'Gólfhiti' });
+    }
+
+    // How many lights, and what the header has.
+    const lightsOf = (n) => Array.from({ length: n }, (_, i) => `light.stofa_ljos_${i + 1}`);
+    const lightRows = [1, 2, 4, 6, 8].map(n => {
+      const g = rp.legacyToDesign({ title: 'Stofa', lights: lightsOf(n), heating: ['switch.stofa_golfhiti'] });
+      const each = g.design.root.children.find(c => c.of === 'lights');
+      return [n, valid(g.design), each.at, g.fill.lights.length, g.design.root.children.at(-1).at];
+    });
+    eq('1, 2, 4, 6 and 8 lights with one heating row: the lights take what the heating row and the title leave', lightRows, [
+      [1, true, at(1, 2, 12, 7), 1, at(1, 9, 12, 2)], [2, true, at(1, 2, 12, 7), 2, at(1, 9, 12, 2)], [4, true, at(1, 2, 12, 7), 4, at(1, 9, 12, 2)],
+      [6, true, at(1, 2, 12, 7), 6, at(1, 9, 12, 2)], [8, true, at(1, 2, 12, 7), 8, at(1, 9, 12, 2)]]);
+    const bare = rp.legacyToDesign({ lights: ['light.stofa_loft'] });
+    eq('…no title, readings or power: no header row, the lights from row 1', [valid(bare.design), bare.design.root.children.map(c => [c.type, c.at])], [true, [['each', at(1, 1, 12, 10)]]]);
+    const readingsOnly = rp.legacyToDesign({ temperature: 'sensor.stofa_hiti', lights: ['light.stofa_loft'] });
+    eq('…a reading with no title sits at the right of the header', readingsOnly.design.root.children.map(c => [c.blank ?? c.of, c.at]),
+      [['temperature', at(10, 1, 3, 1)], ['lights', at(1, 2, 12, 9)]]);
+    const noLights = rp.legacyToDesign({ title: 'Forstofa', heating: ['switch.forstofa_golfhiti', 'climate.forstofa_ofn'] });
+    eq('…no lights: the heating rows under the title, the rest of the screen empty', [valid(noLights.design), noLights.design.root.children.map(c => [c.type, c.at])],
+      [true, [['text', at(1, 1, 12, 1)], ['button', at(1, 2, 12, 2)], ['stepper', at(1, 4, 12, 2)]]]);
+    eq('…an empty config is an empty, valid panel', [valid(rp.legacyToDesign({}).design), rp.legacyToDesign({}).design.root.children, rp.legacyToDesign({}).fill], [true, [], {}]);
+
+    // More than the screen holds: shrink, keeping the order.
+    {
+      const tight = rp.legacyToDesign({ title: 'Stofa', lights: [{ entity: 'light.stofa_loft', color_temp: true, scenes: ['scene.stofa_kvold'] }, 'light.stofa_lampi'],
+        heating: ['switch.a_hiti', 'switch.b_hiti', 'switch.c_hiti'] });
+      eq('three heating rows of two and a light row of one fill 10 rows exactly', [tight.design.screen, valid(tight.design), tight.design.root.children.map(c => c.at.y + ':' + c.at.h)],
+        [{ width: 464, height: 404 }, true, ['1:1', '2:1', '3:1', '4:1', '5:2', '7:2', '9:2']]);
+      const tighter = rp.legacyToDesign({ title: 'Stofa', lights: [{ entity: 'light.stofa_loft', color_temp: true, scenes: ['scene.stofa_kvold'] }, 'light.stofa_lampi'],
+        heating: ['switch.a_hiti', 'switch.b_hiti', 'switch.c_hiti', 'switch.d_hiti'] });
+      eq('…a fourth needs more than 10 rows, so each heating row gets one, the lights the rest: still 10 rows', [tighter.design.screen, valid(tighter.design), tighter.design.root.children.map(c => c.at.y + ':' + c.at.h)],
+        [{ width: 464, height: 404 }, true, ['1:1', '2:3', '5:1', '6:1', '7:1', '8:1', '9:1', '10:1']]);
+      const tall = rp.legacyToDesign({ title: 'Stofa', lights: lightsOf(8).map(e => ({ entity: e, color_temp: true })), heating: ['switch.a_hiti', 'climate.b_ofn'] });
+      const rows = dv.panelRows(tall.design.screen);
+      eq('…then more rows on the same screen (shorter cells: everything drawn smaller), in #89\'s order', [rows, valid(tall.design),
+        tall.design.root.children.map(c => [c.type, c.at.y, c.at.h])], [13, true, [['text', 1, 1], ['each', 2, 2],
+        ...lightsOf(8).map((e, i) => ['slider', 4 + i, 1]), ['button', 12, 1], ['stepper', 13, 1]]]);
+      const many = rp.legacyToDesign({ title: 'Stofa', temperature: 'sensor.stofa_hiti', lights: lightsOf(40).map((e, i) => ({ entity: e, color_temp: true,
+        scenes: Array.from({ length: 7 }, (_, j) => `scene.stofa_${i}_${j}`), power: `sensor.afl_${i}` })),
+        heating: Array.from({ length: 12 }, (_, i) => (i % 2 ? `climate.ofn_${i}` : `switch.hiti_${i}`)) });
+      const ch = many.design.root.children;
+      const inRows = ch.every(c => c.at.y + c.at.h - 1 <= dv.panelRows(many.design.screen));
+      const order = ch.map(c => c.type === 'each' ? (c.of === 'lights' ? 'L' : 'S') : c.type === 'slider' ? 'K' : c.type === 'button' || c.type === 'stepper' ? 'H' : 'h');
+      eq('40 lights, each with seven scenes and a strip, and 12 heating rows: valid, inside 48 rows, packed side by side, #89\'s order kept, scene rows past the blanks there are room for left out', [
+        valid(many.design), inRows, dv.panelRows(many.design.screen) <= 48, many.fill.lights.length, ch.filter(c => c.type === 'slider').length,
+        ch.filter(c => c.type === 'button' || c.type === 'stepper').length, Object.keys(many.design.blanks).length <= 40,
+        order.join('').replace(/(.)\1+/g, '$1'), ch.find(c => c.type === 'slider').at.w < 12,
+      ], [true, true, true, 40, 40, 12, true, 'hL' + 'SK'.repeat(24) + 'H', true]);
+    }
+
+    // Sloppy and hostile YAML: never a throw, always a valid design, what cannot be used left out.
+    {
+      const odd = [
+        undefined, null, 7, 'Stofa', [], {}, { lights: null }, { lights: {} }, { lights: 'light.stofa_loft' }, { lights: [[]] },
+        { lights: [7, null, {}, { entity: 5 }, 'nodot', 'light.stofa_loft', 'light.stofa_loft', 'cover.stofa_gardina', 'group.stofa'] },
+        { heating: { entity: 'switch.stofa_golfhiti' } }, { heating: ['water_heater.stofa', 'sensor.stofa_hiti'] }, { title: 101 }, { title: { x: 1 } }, { title: '' },
+        { temperature: 7, humidity: 'nodot' }, { lights: [{ entity: 'light.a', scenes: 'scene.x', name: 7, icon: {} }] },
+        { lights: [{ entity: 'light.a', scenes: [7, 'light.b', 'scene.x', { entity: 'scene.y', name: 'Y' }], power: [1, 'sensor.p', 'sensor.p'] }] },
+        { lights: [{ entity: 'switch.a', color_temp: true }] }, { lights: [{ entity: 'light.a', name: 'N'.repeat(200), icon: 'Not An Icon!' }] },
+        { lights: Array(100).fill('light.stofa_loft') }, { heating: Array(60).fill(0).map((_, i) => `switch.h_${i}`) },
+        { lights: [{ entity: 'light.a', scenes: Array(80).fill(0).map((_, i) => `scene.s_${i}`) }] },
+        Object.assign(Object.create(null), { lights: ['light.a'] }), { lights: ['light.a'], heating: ['switch.a'], design: undefined },
+        { lights: [{ entity: 'light.a', get name() { throw new Error('x'); } }] },
+      ];
+      const results = odd.map((c) => { try { const g = rp.legacyToDesign(c); return valid(g.design) === true ? 'ok' : JSON.stringify(valid(g.design)); } catch (e) { return 'threw ' + e.message; } });
+      eq('legacyToDesign never throws and always gives a valid design, whatever the YAML', results, odd.map(() => 'ok'));
+      const g1 = rp.legacyToDesign({ title: 101, lights: [7, null, { entity: 5 }, 'nodot', 'light.stofa_loft', 'light.stofa_loft', 'cover.stofa_gardina', 'climate.stofa_ofn'],
+        heating: { entity: 'switch.stofa_golfhiti' } });
+      eq('…a number as a title is words; items that are not entities, and domains a button cannot press, are left out; a light twice is two tiles (as #89); one row where a list is wanted is a list of one',
+        [g1.fill.title, g1.fill.lights, g1.fill.heating_1], ['101', ['light.stofa_loft', 'light.stofa_loft', 'climate.stofa_ofn'], 'switch.stofa_golfhiti']);
+      const g2 = rp.legacyToDesign({ lights: [{ entity: 'light.a', scenes: [7, 'light.b', 'scene.x', { entity: 'scene.y', name: 'Y' }], power: [1, 'sensor.p', 'sensor.p'], name: 7, icon: {} }, { entity: 'switch.b', color_temp: true }] });
+      eq('…scenes keep only scene entities; a name that is a number is words, an icon that is not text is dropped; a switch gets no warm–cool strip; power once',
+        [g2.fill.scenes_1, g2.fill.lights, g2.fill.power, g2.design.root.children.filter(c => c.type === 'slider').length], [['scene.x', { entity: 'scene.y', name: 'Y' }], [{ entity: 'light.a', name: '7' }, 'switch.b'], ['sensor.p'], 0]);
+      const g3 = rp.legacyToDesign({ lights: Array(100).fill('light.stofa_loft') });
+      eq('…at most 40 lights', g3.fill.lights.length, 40);
+      const long = rp.legacyToDesign({ lights: [{ entity: 'light.a', name: 'N'.repeat(200), icon: 'mdi:lamp' }] });
+      eq('…a name of any length and the icon reach the button unchanged (the fill is not the design)', [long.fill.lights[0].name.length, long.fill.lights[0].icon], [200, 'mdi:lamp']);
+    }
+
+    // The card's config.
+    {
+      const D = { name: 'Herbergi', panel: true, screen: { width: 464, height: 404 }, blanks: { title: { kind: 'text' } }, root: { type: 'canvas', children: [{ type: 'text', blank: 'title', at: at(1, 1, 12, 1) }] } };
+      const a = rp.panelSource({ type: 'custom:hdd-room-panel', design: D, fill: { title: 'Herbergi' } });
+      const b = rp.panelSource({ type: 'custom:hdd-room-panel', design: D, fill: 'Herbergi', lights: ['light.herbergi_loft'] });
+      const c = rp.panelSource({ type: 'custom:hdd-room-panel', lights: ['light.herbergi_loft'] });
+      const d = rp.panelSource({ type: 'custom:hdd-room-panel' });
+      const e = rp.panelSource({ type: 'custom:hdd-room-panel', title: 'Herbergi' });
+      eq('panelSource: a design and its fill; a design wins over the old keys, a fill that is not an object is empty; the old keys alone are converted; neither is an error', [
+        a.design === D, a.fill, a.legacy, b.design === D, b.fill, c.legacy, c.design.panel, c.fill.lights, 'error' in d, d.error, e.legacy,
+      ], [true, { title: 'Herbergi' }, false, true, {}, true, true, ['light.herbergi_loft'], true, 'none', true]);
+      eq('watchedIds: every entity the design names and the fill fills in, once each', rp.watchedIds(typ.design, typ.fill).slice().sort(), [
+        'climate.stofa_ofn', 'light.stofa_lampi', 'light.stofa_loft', 'light.stofa_veggljos', 'scene.stofa_kvold', 'scene.stofa_lestur',
+        'sensor.stofa_golfhiti_afl', 'sensor.stofa_hiti', 'sensor.stofa_loft_afl', 'sensor.stofa_raki', 'switch.stofa_golfhiti', 'switch.stofa_seria']);
+      eq('…a text blank\'s words are not an entity', rp.watchedIds(D, { title: 'stofa.loft' }), []);
+      eq('panelHeight: the config\'s height (a number or its text), else the window below the card, at least 240', [
+        rp.panelHeight(348, 900, 0), rp.panelHeight('404', 900, 0), rp.panelHeight(undefined, 404, 0), rp.panelHeight(undefined, 404, 56), rp.panelHeight(-3, 300, 100), rp.panelHeight('x', 1000, 10.4),
+      ], [348, 404, 404, 348, 240, 989]);
+      const stub = rp.stubConfig({ 'light.stofa_b': st('on'), 'switch.x': st('on'), 'light.stofa_a': st('off'), 'light.c': st('on'), 'light.d': st('on'), 'light.e': st('on') });
+      eq('stubConfig: a small panel in the new shape, filled with the first lights Home Assistant has', [stub.type, valid(stub.design), stub.fill, rp.panelSource(stub).legacy],
+        ['custom:hdd-room-panel', true, { title: 'Stofa', lights: ['light.c', 'light.d', 'light.e', 'light.stofa_a'] }, false]);
+      eq('…with no hass, no lights', rp.stubConfig(undefined).fill, { title: 'Stofa', lights: [] });
+    }
+
+    // A Label with its own text on an unfilled blank shows the text, as a Text does.
+    {
+      const L = { name: 'L', panel: true, screen: { width: 464, height: 404 }, blanks: { title: { kind: 'text' }, hiti: { kind: 'sensor' } }, root: { type: 'canvas', children: [
+        { type: 'badge', blank: 'title', text: 'Herbergi', at: at(1, 1, 6, 1) }, { type: 'badge', blank: 'hiti', text: 'Hiti', at: at(7, 1, 6, 1) },
+        { type: 'badge', blank: 'hiti', at: at(1, 2, 6, 1) }] } };
+      const cl = dc.compiledFor(L);
+      const lab = (fill) => xp.expandFree(cl, { 'sensor.herbergi_hiti': st('21') }, { fill }).root.children.map(c => [c.path, c.text]);
+      eq('a Label with text on an unfilled blank draws its text; filled, a text blank\'s words win and an entity\'s Label keeps its own text; with no text of its own, unfilled draws nothing', [
+        lab({}), lab({ title: 'Barnaherbergi', hiti: 'sensor.herbergi_hiti' })], [
+        [['root.children.0', 'Herbergi'], ['root.children.1', 'Hiti']],
+        [['root.children.0', 'Barnaherbergi'], ['root.children.1', 'Hiti'], ['root.children.2', '21']]]);
+    }
+
+    // The README's two examples: the panel design validates and its fill fills every blank; the old config converts.
+    {
+      const readme = readFileSync('README.md', 'utf8');
+      const sec = readme.slice(readme.indexOf('## Room panel\n'), readme.indexOf('## Visual editor\n'));
+      const blocks = [...sec.matchAll(/```yaml\n([\s\S]*?)```/g)].map(m => req('js-yaml').load(m[1]));
+      const [ex, old] = blocks;
+      const src = rp.panelSource(ex);
+      const oldSrc = rp.panelSource(old);
+      eq('README: the panel design example validates, its fill names every blank, and #89\'s example converts to a valid panel with its lights, scenes and heating', [
+        blocks.length, valid(ex.design), Object.keys(ex.design.blanks).every(k => k in ex.fill), src.legacy, oldSrc.legacy, valid(oldSrc.design),
+        oldSrc.design.root.children.map(c => c.type)], [2, true, true, false, true, true, ['text', 'value', 'value', 'value', 'each', 'each', 'slider', 'button', 'stepper']]);
+    }
+
+    // #89's helpers the panel's parts draw with, now read from press.ts alone.
+    const pp = req(join(process.cwd(), OUT, 'designer', 'press.js'));
+    eq('sums numbers only, kW as kW', pp.sumPower({ 'sensor.a': st('2.5'), 'sensor.b': st('unavailable'), 'sensor.c': st('1.2', { unit_of_measurement: 'kW' }) }, ['sensor.a', 'sensor.b', 'sensor.c', 'sensor.none']), 1202.5);
+    eq('no reading at all is null, not 0', pp.sumPower({ 'sensor.b': st('unavailable') }, ['sensor.b']), null);
+    eq('dimmable: brightness and colour, not onoff', [['brightness'], ['rgbw'], ['onoff'], undefined].map(m => pp.isDimmable(st('on', { supported_color_modes: m }))), [true, true, false, false]);
+    eq('brightness: a lit light is never 0, an unlit one is', [pp.brightnessPct(st('on', { brightness: 1 })), pp.brightnessPct(st('on', { brightness: 255 })), pp.brightnessPct(st('off', { brightness: 90 }))], [1, 100, 0]);
+    eq('a drag of the full height is the whole range, clamped', [pp.dragPct(50, 50, 100), pp.dragPct(50, -200, 100), pp.dragPct(1, 20, 100)], [100, 1, 21]);
+    eq('setpoint steps stay in range', [pp.stepTemp(25.1, 0.5, 4, 30), pp.stepTemp(29.8, 0.5, 4, 30), pp.stepTemp(4, -0.5, 4, 30)], [25.6, 30, 4]);
+  }
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

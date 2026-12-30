@@ -779,11 +779,21 @@ Each tile style is a standalone render function called by the main card:
 ### Room panel — `src/room-panel.ts`
 
 `custom:hdd-room-panel`, a second, small card in the same bundle: one room on
-one small wall display, filling the screen. It names its entities in config and
-does no discovery, so its work does not grow with the fleet. `room-panel-logic.ts`
-is its pure half (rows, columns, the watts sum, the drag), covered by `test:card`;
-the columns, the sum and the press numbers now come from `designer/press.ts`,
-which tile designs share.
+one small wall display, filling the window below where it starts (or `height`)
+and never scrolling. It hosts the design engine: its `design` (a panel,
+`panel: true`) goes through `compiledFor`, `expandFree` with the config's
+`fill`, and `renderDesign`, so its parts, presses, holds and drags are a free
+tile's (`designer/gestures.ts`); the card makes the calls, keeps what a press
+asked for (`designer/press.ts`'s pending helpers) and redraws only when an
+entity the design or the fill names changes. It does no discovery, so its work
+does not grow with the fleet.
+
+`room-panel-logic.ts` is its pure half, covered by `test:card`: `panelSource`
+(the config's design and fill, or the old config converted, or an error),
+`legacyToDesign` (the config of before panel designs — title, readings, lights
+with scenes and warm–cool, heating — as a panel design and its fill, laid out in
+the 10 rows of a 464 × 404 screen and shrunk in a fixed order when it does not
+fit), `watchedIds`, `fillNames`, `panelHeight` and `stubConfig`.
 `npm run build:room` builds it alone into `.tmp-room/`.
 
 ### Detail view — `src/detail/detail-sheet.ts`

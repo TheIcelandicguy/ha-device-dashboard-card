@@ -536,7 +536,8 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
       reading = readEntity(entityId, ctx.states, ctx.labels);
       // A filled reading that is unavailable or gone draws nothing.
       if (node.type === 'value' && !reading.available) return;
-    } else if (node.type !== 'text' || node.text === undefined) return; // unfilled
+    // Unfilled: only a Text or a Label with words of its own draws them.
+    } else if ((node.type !== 'text' && node.type !== 'badge') || node.text === undefined) return;
   } else if (node.type === 'toggle' || node.type === 'slider') {
     return; // a control that binds nothing
   }

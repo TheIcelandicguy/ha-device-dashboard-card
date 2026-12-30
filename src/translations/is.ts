@@ -62,8 +62,8 @@ export const IS: Translations = {
   'state.overpower': 'Ofálag!',
   'state.connected': 'Tengt',
   'state.offline': 'Ótengt',
-  'room.on': 'Kveikt',
-  'room.off': 'Slökkt',
+  'room.no_design': 'Þessi skjár hefur ekkert að sýna. Gefðu honum hönnun (skjáhönnun og útfyllingu hennar), eða ljósin og hitann sem á að sýna.',
+  'room.not_panel': 'Þessi hönnun er ekki skjáhönnun. Skjáhönnun hefur panel: true og screen.',
 
   // ── Hreyfing hlera og loka ──
   'state.opening': 'Opnast…',
