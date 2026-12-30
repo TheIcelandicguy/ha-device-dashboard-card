@@ -5,6 +5,7 @@ import {
 } from './types';
 import type { InputChannel } from './tiles/tile-context';
 import { THEME_KEYS, detectTheme } from './themes';
+import { readList } from './view-filter';
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
 
@@ -103,13 +104,13 @@ export function getAllDevices(
   const universal = opts.universal === true;
   // Scoping filters apply only in universal mode (shelly mode is already scoped).
   // Force-include: platforms the user wants back despite being in the deny list.
-  const forceInt = universal ? new Set((opts.includeIntegrations ?? []).map(s => s.toLowerCase())) : null;
+  const forceInt = universal ? new Set(readList(opts.includeIntegrations).map(s => s.toLowerCase())) : null;
   // Deny list = built-in noise integrations + user additions.
   const excInt   = universal
-    ? new Set([...DEFAULT_EXCLUDE_INTEGRATIONS, ...(opts.excludeIntegrations ?? [])].map(s => s.toLowerCase()))
+    ? new Set([...DEFAULT_EXCLUDE_INTEGRATIONS, ...readList(opts.excludeIntegrations)].map(s => s.toLowerCase()))
     : null;
-  const incDom  = universal && opts.includeDomains?.length ? new Set(opts.includeDomains) : null;
-  const excDom  = universal ? new Set(opts.excludeDomains ?? []) : null;
+  const incDom  = universal && readList(opts.includeDomains).length ? new Set(readList(opts.includeDomains)) : null;
+  const excDom  = universal ? new Set(readList(opts.excludeDomains)) : null;
   const entityRegistry: Record<string, any> = (hass as any).entities ?? {};
   const deviceRegistry: Record<string, any> = (hass as any).devices ?? {};
   const areaRegistry: Record<string, any>   = (hass as any).areas   ?? {};
@@ -1932,7 +1933,7 @@ export function shellyInputChannel(entityId: string, gen: DeviceGen, uniqueId?: 
   return gen === 1 ? n : n + 1;
 }
 
-/** The device's Shelly hostname (`shellyplusi4-083af2009ec0`), which the
+/** The device's Shelly hostname (`shellyplusi4-aabbccddeeff`), which the
  *  integration puts in a click event's `device` field, read off any un-renamed
  *  entity id on the device. Best effort — device triggers match on device_id;
  *  this only serves hand-written event triggers keyed on the hostname. */

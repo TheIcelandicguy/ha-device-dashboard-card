@@ -11,6 +11,93 @@ difference.
 
 ---
 
+## Unreleased — the example in Specific entities
+
+`check:designer`'s test page (fake `hass`, the editor in its 460 px column),
+with the Design tab and then the Graphs & Sensors tab drawn and every section
+opened, cropped to the *Specific entities* field. Taken by a one-off script over
+that page, not a committed flag. Inside Home Assistant, once its entity picker
+has loaded, the field is that picker and shows no example; this text is what the
+plain field shows until then.
+
+There is no before picture, on purpose: the old example was a real computer's
+sensor id, and a picture of it would publish the name this change takes out.
+Nothing else in the field moved: the same grey text in the same place, with
+another id in it.
+
+| Under the sensor chips | Under the graph sensors |
+|---|---|
+| ![Specific entities under the sensor chips, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-sensors-after.png) | ![Specific entities under the graph sensors, example sensor.bordtolva_cpu_load](images/editor/unreleased-entity-placeholder-graphs-after.png) |
+
+**What to look at:** the grey example in the empty field only. It now names an
+invented computer, Borðtölva, with a reading of the same kind as before (a CPU
+load with no device class).
+
+---
+
+## Unreleased — the Design row, and Unit on house info
+
+The Design row: `npm run check:designer -- --editor-only --editor-shot
+<name{v}.png>`, the editor's Design tab at Global scope on a 404 px wide page
+(fake `hass`, invented names), cropped from Tile style to the row after Design.
+`-dangling` is a card with `design: farin` and no `designs`; `-hint` a card
+with designs. The befores are the same command over the bundle before the
+change. Unit: `--free-only --free-shot`'s `-info-settings` at 1280 × 800, the
+before from the bundle before the change (its clock is the time each picture
+was taken).
+
+| Before | After |
+|---|---|
+| ![Before: design farin set with no designs, and no Design row at all](images/editor/unreleased-editor-design-row-dangling-before.png) | ![After: the Design row with farin — missing, set here, ↺ and the line that it is skipped](images/editor/unreleased-editor-design-row-dangling-after.png) |
+| ![Before: the hint says designs are written in YAML and links the YAML tab](images/editor/unreleased-editor-design-row-hint-before.png) | ![After: the hint names Design tiles, as a link, and the dashboard's code editor](images/editor/unreleased-editor-design-row-hint-after.png) |
+| ![Before: Lights on as a List, with a Unit field](images/editor/unreleased-house-info-unit-before.png) | ![After: Lights on as a List, no Unit field](images/editor/unreleased-house-info-settings-after.png) |
+
+**What to look at:**
+
+- **A design set with no designs.** Before: no Design row, so the dangling
+  `design: farin` could only be found in YAML. After: the row, *farin —
+  missing*, *set here* with ↺, and "There is no design called farin in designs —
+  it is skipped."
+- **The hint under the picker.** Before: "Designs are written in YAML for now —
+  open the YAML tab", a tab that only shows YAML. After: "Make designs with ◇
+  Design tiles at the top of this tab, or write them under designs: in the
+  dashboard's code editor", the first a link that opens the designer.
+- **Unit.** Before: Unit under Names shown on a part set to List, where a unit
+  replaced the names. After: no Unit there; it shows on a count shown as a
+  number (and on a part that already has one, so it can be cleared).
+
+---
+
+## Unreleased — the tile designer: another card's design, and a design with errors
+
+`npm run check:designer -- --safety-only --safety-shot <name{v}.png>` at
+1280 × 800 (fake `hass`, invented names). The befores are the same pictures
+from the bundle before the change. The private copy *Mitt kort breytt* last
+published *Mitt kort* under `kort`; this dashboard holds another design there,
+*Annað kort*.
+
+| Before | After |
+|---|---|
+| ![bar before](images/editor/unreleased-designer-safety-bar-before.png) | ![bar after](images/editor/unreleased-designer-safety-bar-after.png) |
+| ![Update before](images/editor/unreleased-designer-safety-prompt-before.png) | ![Update after](images/editor/unreleased-designer-safety-prompt-after.png) |
+| ![errors before](images/editor/unreleased-designer-safety-errors-before.png) | ![errors after](images/editor/unreleased-designer-safety-errors-after.png) |
+
+**What to look at:**
+
+- **The edit bar.** Before: "Published · unpublished changes", as if the
+  dashboard's design were yours. After: "This dashboard holds a different design
+  under this id", amber, with Update published copy and Unpublish beside it.
+- **Update published copy pressed.** Before: nothing asked — the other card's
+  design was replaced and the toast said so. After: *Replace "Annað kort" on
+  this dashboard?* with **Replace it**, **Publish as a new design** and
+  **Cancel**, focus on Cancel; nothing is written until one is chosen.
+- **A design with two errors.** Before: "The design has an error… Undo the last
+  change to fix it." with nothing to undo, under the tile and in Preview. After:
+  "The design has 2 errors, so the card draws its error tile. The first is in
+  nope_role_a value: remove it, or fix it in YAML.", and Preview counts them too.
+
+---
+
 ## Unreleased — the tile designer: House info on a free tile
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
@@ -33,8 +120,8 @@ repeated beside it. Its clock is the time the picture was taken.
   Devices offline is amber (one relay is unavailable) and Low batteries teal
   (none), the colours of Highlight when not zero. The selected Lights on part,
   set to List, draws the two lamps' names; Settings has **Shows**, **Room**,
-  **As**, **Names shown**, **Unit** and **Highlight when not zero** above Size
-  and the look. The numbers are the fake fleet's, on the workbench and in
+  **As**, **Names shown** and **Highlight when not zero** above Size and the
+  look (**Unit** too on a count shown as a number). The numbers are the fake fleet's, on the workbench and in
   Preview alike.
 - **On a phone.** The same group, its parts two to a line and 40 px tall, and
   the box 40 px tall.

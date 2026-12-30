@@ -24,7 +24,9 @@ export interface CompiledDesign {
   ok: boolean;
   errors: DesignError[];
   design?: TileDesign;
-  /** True when any node or state binds a role (not only fixed entities and text). */
+  /** True when a part binds a role (not only fixed entities and text). A role
+   *  read only by `states` does not count: such a design draws on every device,
+   *  as a design of text does, and its states apply where the role resolves. */
   usesRoles: boolean;
   /**
    * An INVALID design's `applies_to`, when that field itself was valid — so a
@@ -83,9 +85,9 @@ function serialise(raw: unknown): string | undefined {
   }
 }
 
-/** Any node, or any state's `when`, carrying a role. Walks a validated tree only, so it is bounded. */
+/** Any node carrying a role — a leaf, since the validator refuses one on a
+ *  container. Walks a validated tree only, so it is bounded. */
 function bindsRole(design: TileDesign): boolean {
-  if (design.states?.some(s => s.when?.role !== undefined)) return true;
   const stack: DesignNode[] = [design.root];
   while (stack.length) {
     const n = stack.pop() as DesignNode;

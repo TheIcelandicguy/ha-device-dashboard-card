@@ -135,7 +135,7 @@ Shelly BLU sensors); in universal mode any integration will do.
 
 1. The Marketplace → three-dot menu → **Custom repositories**.
 2. Add `https://github.com/TheIcelandicguy/ha-device-dashboard-card`, category
-   **Lovelace**.
+   **Dashboard**.
 3. Install **HA Device Dashboard** and reload the browser.
 
 ### Manual
@@ -230,7 +230,8 @@ src/
   designer-loader.ts    designerUrl() and cardScriptUrl() (pure, tested) and
                         loadDesigner(): fetch the designer bundle from beside
                         the card on first use, refuse one whose build tag
-                        differs; never throws. The card's own URL comes from
+                        differs; never throws. A load that failed is tried
+                        again on the next press; one that worked is kept. The card's own URL comes from
                         document.currentScript or a stack trace, noted at the
                         top level of index.ts (noteCardScript), then resource
                         timing: no import.meta, so the bundle also loads as a
@@ -281,7 +282,19 @@ src/
                         reads the list again at Save (unreadSaveTarget). A
                         private design is a dashboard design's copy only by
                         publishedAs, or by the same id and design with none
-                        (privateFor). Save runs one at a time. Use on
+                        (privateFor). Save runs one at a time. The copy keeps
+                        publishedSig, designSignature (store.ts) of what it
+                        last published, and publishedBefore, up to 8 it
+                        published there earlier; publishedOwnership tells Update
+                        published copy and Unpublish when the dashboard holds
+                        another card's design under the id ('foreign', or
+                        'unknown' with no signature), and they ask Replace it /
+                        Publish as a new design / Cancel first. An id
+                        isUsableDesignId refuses (constructor, prototype) is
+                        swapped for a fresh one at Save. An invalid design
+                        takes any edit that adds no error
+                        (invalidEditRefusal in model.ts). Publish runs one at a
+                        time and back / Close wait for it. Use on
                         shows "after <name>" (useOnAfter). Its fleet comes from
                         a createFleetCache, as the workbench's and preview's do.
   designer-ui/workbench.ts  <hdd-dz-workbench>, where a design is built: the
@@ -556,12 +569,12 @@ src/
                         (an id added before a none, never twice; a list of one
                         is a string; an emptied key, block or map is removed).
                         Never touches the private copy. Pure.
-  ha-device-dashboard.ts  The main card LitElement (~4.2k lines): config, hass
+  ha-device-dashboard.ts  The main card LitElement (~5.0k lines): config, hass
                         wiring, device grouping, the discovery notice, the
                         needs-attention block, header, tiles, detail sheet,
                         graph fetching, CSS-var/style building.
   editor.ts             The visual editor LitElement
-                        <ha-device-dashboard-editor> (~7.2k lines): accordion
+                        <ha-device-dashboard-editor> (~7.8k lines): accordion
                         tabs, live preview, YAML export.
   editor-layout.ts      Data-driven EDITOR_LAYOUT — tabs/sections spec that the
                         editor renders from (section-registry refactor).
@@ -707,7 +720,14 @@ Key elements:
 - `@property hass` receives the Home Assistant object; a `shouldUpdate()` override
   caches the device list and **throttles** re-renders so heavy Shelly sensor churn
   (power sensors pushing every ~1–2 s) doesn't re-render the whole fleet
-  continuously (2 s coalescing for pure sensor updates).
+  continuously (2 s coalescing for pure sensor updates). A new `hass.entities`,
+  `devices` or `areas` object — a device renamed, moved or paired — renders at
+  once, since such a change often comes with the same states.
+- A throw while one tile is built draws that tile as its name and "This device
+  could not be drawn." (logged once a device) rather than blanking the card.
+- Hand-written list filters (`areas`, a view's `filter` lists) read a single
+  value as a list of one and a number as its text (`readList` in
+  `view-filter.ts`), so `areas: [101]` matches the room "101".
 - Caches: device list, per-device profile, and the computed card-level CSS-var map
   (rebuilt only when config changes — important because background images can be
   large data URLs).
@@ -1061,10 +1081,17 @@ draws it, in `src/designer/`:
 
 1. **Validate and compile** — `validateDesign` takes untrusted, YAML-derived data
    and returns a typed `TileDesign` or a list of errors (path + message). It is
-   iterative, never throws, and stops at 12 levels / 200 nodes / 50 errors.
+   iterative, never throws, and stops at 12 levels / 200 nodes / 50 errors;
+   lists are capped too (`MAX_DESIGN_STATES` 50 states, `MAX_WHEN_IS` 20 words in
+   one `is`, `MAX_APPLIES_TO` one per device type). Each node type has its own
+   keys (`TYPE_KEYS`), so a key on the wrong type is refused by name ("row has no
+   entity"); an `entity` must look like an entity id; a lone `min` / `max` must
+   leave room for the other end's default; `own_only: true` needs a part with an
+   `entity`. A key set to `undefined` counts as absent.
    `compiledFor` runs it once per design object (a `WeakMap` by identity, then a
    64-entry cache keyed by the design's JSON) so the per-render cost of an
-   unchanged design is a lookup.
+   unchanged design is a lookup. Whether a design uses roles is decided by its
+   parts alone; a role named only in `states` does not make it skip a device.
 2. **Roles** — `resolveRoles` maps a device onto its roles, built on
    `deviceChannels` so channel order is the one the rest of the card uses;
    `update` and `battery` bind what Needs attention reads (no beta firmware
@@ -1294,7 +1321,7 @@ cached shell strings and the early `applies_to` check — without them the same
 bench read +6–10% with no design and +20% with a card-wide design on a mixed fleet. An invalid design draws an error
 tile; a design that does not fit hands the tile to the next candidate, and with
 none left — or when drawing throws — the tile is the normal one (a throw is
-logged once).
+logged once a device).
 
 #### Free tiles (Special tiles)
 
@@ -1361,7 +1388,12 @@ validator refuses `info` on a device design ("info is for free tiles"), on any
 other part, with an `entity`, or unknown (naming it); `area` (a room by name,
 `''` for no room) only on the device items, `INFO_AREA_KEYS`; `show: list` only
 on items with names, `INFO_LIST_KEYS`, with `max` (1–10) the names before "+N";
-`alert` a boolean; and `area`, `show` and `alert` without `info`. A bar's or
+`alert` a boolean, only on an item with a number (`INFO_NUMBER_KEYS`: not
+`ha_version`, `clock` or `date`); `unit` only on a count shown as a number
+(`INFO_COUNT_KEYS`, the list items and `devices`, not with `show: list`) — the
+designer shows Unit only there (`infoTakesUnit`, or while one is set, so it can
+be cleared) and drops it in the edit that makes it wrong; and `area`, `show`
+and `alert` without `info`. A bar's or
 slider's `max` is untouched. `expandFree` reads such a part through
 `ExpandOptions.info`, as an entity reading, and without it the part is `—`; with
 `alert: true` the drawn node carries `tone`, which `render.ts` turns into
@@ -1379,8 +1411,10 @@ today's energy needs a statistics fetch, and the item is not offered.
 one is `clock` / `date`. While a shown free tile has one, `computeUpdateReason`
 gets `freeInfo`: any new `states` object is a sensor change, so the tile is at
 most 2 s behind and never forces an immediate render. A clock or a date adds one
-timer to the next minute and then one a minute (`_syncClock`, after each render
-and on connect), stopped on disconnect and when no shown free tile has one.
+timer to the next minute, set again from the clock at each tick (`_syncClock`,
+after each render and on connect, where it also renders at once), stopped on
+disconnect and when no shown free tile has one. A clock's 12- or 24-hour form is
+`hass.locale.time_format` (`hour12For`; `system` reads the browser's setting).
 
 In the designer, a free design's Parts has **House info** between Show and Add
 from a device (`_renderInfo` in the workbench, over the pure

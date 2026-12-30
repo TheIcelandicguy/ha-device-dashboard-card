@@ -31,8 +31,12 @@ names with `max` before "+N" (an empty list says None, in Icelandic Ekkert), and
 `alert: true` draws the number amber while it is not zero and teal at zero. The
 validator refuses `info` on a device design, on any other part, beside an
 `entity`, or unknown, and `area`, `show` and `alert` without it. The tile
-redraws within 2 s of any change, and a clock or a date each minute; a card
-whose free tiles show none of these draws and updates exactly as before. There
+redraws within 2 s of any change, and a clock or a date as each minute turns
+(the next tick set from the clock every time, so one late tick does not make
+the rest late) and at once when the card comes back on the page. A clock follows
+the user's Home Assistant time format, `system` included, which reads the
+browser's own 12- or 24-hour setting. A card whose free tiles show none of these
+draws and updates exactly as before. There
 is no energy-today item: today's energy needs a statistics fetch the card makes
 only for tiles.
 
@@ -48,6 +52,38 @@ one undo step; the outline and the announcements name it by its item ("Lights
 on in Stofa value"). The workbench and Preview draw the real numbers: their
 cards now keep the dashboard's devices and card-wide filters for house info,
 while still showing only the one free tile.
+
+A `unit` goes only on a count shown as a number (the items with names, and
+`devices`): not with `show: list`, nor on `power_now` and `lowest_battery`,
+which print their own unit, nor on `ha_version`, `clock` and `date`, which are
+text and take no `alert` either. The validator names the reason, and the
+designer shows Unit only where it applies (and on a part that already has one,
+so it can be cleared); switching a part to List or to another item drops a unit
+it can no longer have in the same edit.
+
+### Tile designs are checked more closely
+
+- A key on a node type that does not read it is an error that names it — `row
+  has no entity`, `value has no min`, `toggle has no unit` — like a misspelt key.
+- An `entity` must be a whole entity id (`sensor.stofa_hiti`).
+- A bar's or slider's `min` given alone must be below 100, and a `max` given
+  alone above 0, the default other end (a climate slider's come from its
+  thermostat).
+- `own_only: true` needs a part that reads an entity. The designer drops it in
+  the edit that removes the last such part.
+- Lists have limits: 50 `states`, 20 words in one `when.is`, and an
+  `applies_to` no longer than the list of device types.
+- A design whose roles are named only in `states` draws on every device it is
+  picked for, as a design of text does; its states apply where the role exists.
+- The Conflicts panel names a `special_tiles` that is not a list, an entry
+  written as a bare id (with how to write it: `- design: <id>`) or without
+  `design`, and a card with views where none shows Special tiles. It does not
+  judge ids after a rung's `none`, nor call the card-wide design unused when a
+  view lists it before its `none`.
+- The editor's Design row stays while its scope sets a `design`, even with no
+  designs left, so a dangling one can be seen and undone. Its hint points to ◇
+  Design tiles and the dashboard's code editor. A later open of the designer
+  that works clears an earlier "could not be opened" line.
 
 ### Special tiles: free tiles that belong to no device
 
@@ -77,7 +113,8 @@ device; the same id may be listed twice. A free design named at a device, type,
 room, view or card `design` is skipped on every device tile, valid or not, so
 neither it nor its errors show there. The editor's Design picker leaves free
 designs out, and its Conflicts panel names a missing or non-free id in
-`special_tiles` and a rung that picks a free design. A card without
+`special_tiles` and a rung that picks a free design. The editor's Reset look
+keeps `special_tiles` and `special_tiles_title`. A card without
 `special_tiles` draws exactly as before.
 
 ### A free tile can be started in the tile designer
@@ -369,8 +406,12 @@ cannot collide with another card loaded the same way.
   breadcrumb reach every part from the keyboard. A move the design cannot take —
   a row into itself — is refused, and the reason shows under the tile; an edit
   that is made is said there too, quietly, for a screen reader ("Room added to
-  Row", "Moved up", "Room removed"). A design with an error says what to do:
-  "Undo the last change to fix it."
+  Row", "Moved up", "Room removed"). A design with errors says how many, and
+  names the first in plain words, or the part it is in ("The design has 2
+  errors, so the card draws its error tile. The first is in Power value: remove
+  it, or fix it in YAML."). Such a design can be repaired here: an edit that
+  adds no error is taken, so each bad part can be removed in turn and the design
+  can still be renamed; one that adds an error is refused. It is published only once it has none.
 - **Colour, weight and a value's icon.** A selected part has **Colour** (a
   text, value, icon, Label, bar, switch or slider) and **Background** (a row,
   column, grid, Per channel block or Label): a row of swatches — Theme default,
@@ -494,13 +535,36 @@ cannot collide with another card loaded the same way.
   stays exactly as it was. When the dashboard's version was opened while your
   account could not be read, Save checks again and keeps any different private
   copy, saving the edits as a new design that is still the published one.
+- **Your published copy is not someone else's.** The private copy remembers what
+  it last published, and what it published before that, so its own earlier
+  version still on a dashboard is never taken for another design. When the dashboard holds a different design in its place —
+  another card or dashboard keeps its own design under the same id — the edit
+  bar says "This dashboard holds a different design under this id" (the list:
+  "Different design here"), and Update published copy first asks *Replace
+  "name" on this dashboard?*: **Replace it**, **Publish as a new design** (beside
+  it, which stays exactly as it was) or **Cancel** (nothing written; Escape is
+  Cancel). Unpublish asks the same, with Unpublish it and Cancel. A copy
+  published before it remembered asks once, saying it cannot tell, and knows
+  from then on.
+- **Any name can be saved.** A design named Constructor or Prototype — words
+  the card's YAML cannot keep a design under — gets a usable id of its own, and
+  one opened from the dashboard under such a word is saved and published under a
+  new id, the dashboard's design left as it is.
 - **Discard means discard.** After Discard, nothing of the discarded edits is
   saved later, when the edit dialog closes. When the browser closes the designer
   without letting it ask (a phone's back pressed twice), the unsaved work is saved
   as a private design, as it is when the edit dialog closes. A name still being
   typed counts as a change: Save keeps it, and closing asks about it. Save runs
   once at a time, and the Save your changes? buttons wait for it, so a design is
-  never stored twice by pressing Save again or closing while it saves.
+  never stored twice by pressing Save again or closing while it saves. **← Designs**,
+  Close and Escape pressed while Publish runs wait for it, and a Publish that
+  finishes after you left the design opens nothing and moves no focus.
+- **Use on keeps your place.** Ticking a device in Use on's search moves it up
+  the list, and focus moves with it, so Space again unticks the same device.
+- **A failed load is tried again.** When the designer could not be loaded (a
+  dropped connection), the next press of Design tiles tries again.
+- **An undo during a drag ends the drag.** Ctrl+Z or Ctrl+Y pressed while a part
+  is being dragged ends the drag, and letting go then changes nothing.
 - **Less work on a busy house.** The designer finds the devices again only when a
   registry or the card's settings change, not on every state change Home
   Assistant sends.
@@ -600,6 +664,40 @@ More of what a design does:
   `none`, which can never be picked. The Design row shows a list set at a layer
   read-only; the picker writes one id.
 
+### Fixed
+
+- **Reset look turned the firmware spread back on.** `show_firmware_summary` is
+  kept now, with the rest of what Needs attention reports.
+- **A damaged saved setup or palette broke the editor's menus.** Saved setups
+  and palettes kept in this browser are read one by one now: an entry that cannot
+  be read is left out, and the rest load as before.
+- **A device renamed or moved to another room in Home Assistant kept its old
+  name or room on the card** until some reading changed, and a device just
+  paired did not appear; a quiet fleet could wait minutes. A change to Home
+  Assistant's device, entity or area registry now redraws the card at once.
+- **A list in a hand-written view filter or card-wide `areas` that was not a
+  list of words left the whole card blank.** Each list (`areas`, `profiles`,
+  `domains`, `integrations`, `devices`, `exclude_devices`, `hidden_devices`) now
+  reads a single value as a list of one and a number or a true / false as its
+  text, so `areas: [101]` matches the room "101" and `areas: Stofa` the room
+  Stofa; a nested list is left out, and a bare empty word is no list at all.
+  The same holds for the discovery lists (`include_integrations`,
+  `exclude_integrations`, `include_domains`, `exclude_domains`) and in the
+  editor, which opens on such a card. A card-wide `areas:` with
+  nothing after it shows every room, as no `areas` does.
+- **One tile that failed to draw left the whole card blank.** That tile now
+  shows its device's name and "This device could not be drawn." (logged once in
+  the browser console), and every other tile draws.
+- **The offline config builder said graphs are on by default** and wrote nothing
+  when they were left on, so its card had them off. It now starts with graphs off,
+  as the card does, and writes `show_graphs: true` when switched on.
+  `docs/card-reference.json` and the offline reference say off too.
+- **`update.ps1` always reported "build tag: not found".** It reads the tag the
+  bundle's console banner prints again.
+- **A release could briefly offer the card's file without the designer's.** The
+  release workflow attaches the designer's bundle first, then the card's, one at a
+  time, and keeps no git credential on disk while dependencies install.
+
 ## v1.8.0 — 2026-12-19
 
 ### A device type's accent colour can be set in the editor
@@ -641,8 +739,8 @@ pointing a tile's kWh at a Utility Meter helper.
   checkout.
 - The detection suite and the docs checker fail when they have nothing to
   compare, instead of passing.
-- CI runs on Node 22 with read-only permissions, a pinned HACS action, the
-  `CLAUDE.md` check, and Dependabot. The release workflow no longer pastes the
+- CI runs on Node 22 with read-only permissions, a pinned Marketplace
+  validation action (`hacs/action`), the `CLAUDE.md` check, and Dependabot. The release workflow no longer pastes the
   tag name into shell.
 - `update.ps1` refuses to discard uncommitted work outside `dist/` unless
   `-Force` is passed, and `bench:render` removes the browser profile it leaves
@@ -959,7 +1057,7 @@ it, including the ordering that made the No Room bug above so confusing.
 
 In universal mode the attention list was a flat run of everything. Measured on a
 176-device instance: **53 rows**, of which 18 were Music Assistant speakers and
-13 were HACS repositories — burying the three Shellys that were genuinely
+13 were repositories from the Marketplace — burying the three Shellys that were genuinely
 offline.
 
 None of those rows was wrong. The speakers really do report `unavailable` on
@@ -1094,7 +1192,7 @@ flat series has a level rather than a range, so it prints once, centred.
 
 ### A sensor you named by entity id is shown even without a unit
 
-Naming `sensor.davidpc_drives_health` (state `OK`) put a chip on the default
+Naming `sensor.bordtolva_drives_health` (state `OK`) put a chip on the default
 tile and produced **nothing at all** on a `sensor-card` — no chip, no headline,
 no warning, no way to tell why. Three of the eight readings on a Windows PC are
 like that: disk counts, audio sessions, drive health.
@@ -1124,15 +1222,15 @@ any style.
 been a matter of naming more of that device's entities — there is no cap on any
 tile style. Six on a PC works exactly as three did.
 
-What did not work is naming something unplottable. `sensor.davidpc_drives_health`
+What did not work is naming something unplottable. `sensor.bordtolva_drives_health`
 reads `OK`, and it got a graph row: a label, an empty plot area, and no
 explanation. Now it is skipped, because a line through `OK` is not a thing.
 
 The skip is deliberate but it must not be silent — that is the failure this card
 keeps repeating. The editor's conflict list reports it:
 
-> **2 graph entities have no numeric value** — `graph_sensors`: DavidPC Drives
-> health, DAVIDPC Default Device read as text, so no line can be drawn and they
+> **2 graph entities have no numeric value** — `graph_sensors`: Borðtölva Drives
+> health, Borðtölva Default Device read as text, so no line can be drawn and they
 > are skipped. They still work as chips under Sensor chips, where the value is
 > shown as it reads.
 
@@ -1173,10 +1271,10 @@ because the field commits whatever it is showing, adding one entity wrote a list
 containing only that one: every inherited id silently gone.
 
 Verified against a running editor rather than argued. Card-wide
-`sensors: [temperature, sensor.davidpc_cpuload]`, device scope inheriting: the
-field showed **no chips**, and picking `sensor.davidpc_gpuload` produced
-`[temperature, sensor.davidpc_gpuload]`. Now it shows `DAVIDPC cpuload` and
-produces `[temperature, sensor.davidpc_cpuload, sensor.davidpc_gpuload]`.
+`sensors: [temperature, sensor.bordtolva_cpu_load]`, device scope inheriting: the
+field showed **no chips**, and picking `sensor.bordtolva_gpu_load` produced
+`[temperature, sensor.bordtolva_gpu_load]`. Now it shows `Borðtölva CPU load` and
+produces `[temperature, sensor.bordtolva_cpu_load, sensor.bordtolva_gpu_load]`.
 
 This is the same shape as the "Select all" bug fixed in v1.5.0 — a choice with
 nothing on screen to represent it, removed by an unrelated action — one layer
@@ -1436,12 +1534,12 @@ told apart by the dot that every entity id has and no device class does:
 ```yaml
 tile_style: sensor-card
 sensors:
-  - sensor.davidpc_cpuload
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load
+  - sensor.bordtolva_memory_use
   - sensor.tp_link_router_cpu_used
 graph_sensors:
-  - sensor.davidpc_cpuload
-  - sensor.davidpc_memoryusage
+  - sensor.bordtolva_cpu_load
+  - sensor.bordtolva_memory_use
 ```
 
 A named entity applies only to the device that owns it, so one card-wide list
@@ -1710,7 +1808,7 @@ and the events it does emit are stopped at the panel boundary. Verified: editing
 in the form emits nothing past the panel, and the only `config-changed` that
 still reaches Home Assistant is this editor saving its own config, as it should.
 
-It works for HACS cards too, which carry the same `getConfigElement`. A card
+It works for cards from the Marketplace too, which carry the same `getConfigElement`. A card
 that ships no editor falls back to YAML and says so rather than looking broken.
 
 ### The card-type list is checked against your Home Assistant
@@ -1775,7 +1873,7 @@ sits in the dashboard instead of on top of it.
 
 Nothing is restyled card by card and no card-mod is involved: the palette is
 mapped onto the Home Assistant theme variables that every Lovelace card already
-reads, and custom properties inherit through shadow roots — so it reaches HACS
+reads, and custom properties inherit through shadow roots — so it reaches custom
 cards too. A card that hard-codes its own colours keeps them, as it should.
 
 Default is `ha`, unchanged, and it is card chrome so a view can differ.
@@ -2178,7 +2276,7 @@ The editor-redesign release: 55 commits since v1.0.0.
 
 Note: the pre-release checkpoint tag `v2.1.0-full-controls` (commit `20c83ce`)
 was removed — it predated this versioning scheme and would have confused
-HACS's version ordering.
+the Marketplace's version ordering.
 
 ## v1.0.0 — 2026-08-23
 

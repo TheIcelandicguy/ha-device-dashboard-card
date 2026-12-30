@@ -233,6 +233,57 @@ export const DEVICE_LOOK_KEYS: string[] = [
   'tile_icon', 'tile_icon_off', 'tile_icon_speed', 'tile_icon_size', 'entity_animations',
 ];
 
+/**
+ * Config keys that describe *content* (what's shown), preserved by "Reset look".
+ *
+ * The rule: anything that decides *which* devices or tiles appear belongs here,
+ * whatever else it does. `devices` was added late and missed it, so "Reset
+ * look" — which promises in as many words to keep rooms and devices — deleted
+ * the whitelist and a one-device card sprang back to the whole fleet. Every key
+ * of the config is in this list or in `RESET_LOOK_CLEARS`; `npm run test:card`
+ * fails on one in neither, so a new key has to be put in one of them.
+ */
+export const RESET_LOOK_KEEP: readonly string[] = [
+  'type', 'title', 'mode', 'universal_scope', 'include_integrations', 'exclude_integrations',
+  'include_domains', 'exclude_domains', 'areas', 'devices', 'hidden_devices', 'favorites',
+  'hidden_entities', 'show_offline', 'views', 'default_view', 'delegate_controls', 'dimmer_hold',
+  // "What to show" content (the Chips & metrics section + Header/Graphs picks):
+  // these describe content, not the visual look, so "Reset look" keeps them.
+  'sensors', 'graph_sensors', 'energy_period', 'header_chips', 'area_header_chips',
+  // Things the user authored or wired up, which no "look" contains: embedded
+  // cards, radio presets, which entities count as lights, what Needs
+  // attention reports, the sort order and whether rooms are drawn at all.
+  // All of these used to go in one unarmed click.
+  'header_cards', 'footer_cards', 'area_cards', 'radio_stations',
+  'light_labels', 'light_entities',
+  'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
+  'show_firmware_summary',
+  'sort_by', 'show_rooms',
+  // Tile designs are written by hand in YAML and stay. Which layer uses one is
+  // look: the card's, the rooms', the types' and the devices' `design` go. A
+  // view's `design` stays with the view, as its other settings do, because
+  // `views` is kept whole.
+  'designs',
+  // Which free tiles appear, and their section's title: placed on purpose, and
+  // no look contains them.
+  'special_tiles', 'special_tiles_title',
+];
+
+/**
+ * Config keys that are the card's LOOK, which "Reset look" clears (to
+ * `factoryLook()`'s value where it has one). `device_styles` is here because its
+ * look goes; what a device does in it is kept by `keepDeviceContent`.
+ */
+export const RESET_LOOK_CLEARS: readonly string[] = [
+  'columns', 'tile_size', 'tile_style', 'smart_tile_styles', 'power_monitor_variant', 'show_graphs',
+  'tile_layout', 'tile_opacity', 'card_opacity', 'header_opacity', 'header_show_title',
+  'header_show_stats', 'header_show_cloud', 'header_show_orbs', 'effects', 'show_collapse_all',
+  'card_bg_image', 'card_bg_image_size', 'show_power_bar', 'power_bar_max', 'show_entity_list',
+  'theme', 'style', 'area_styles', 'device_styles', 'profile_styles', 'style_presets',
+  'custom_styles', 'graph_hours', 'graph_style', 'graph_line_color', 'extra_card_style',
+  'area_card_placement', 'show_header', 'graph_sensor_colors', 'design',
+];
+
 /** `device_styles` with every look key removed — undefined when nothing is left. */
 export function keepDeviceContent(
   styles: Record<string, DeviceStyle> | undefined,
@@ -338,7 +389,10 @@ export interface ConfigConflict { title: string; detail: string }
  * with errors, a design that a type or device picks but whose `applies_to`
  * leaves that type out, a device that picks a design marked `own_only` whose
  * entities it does not own, a design keyed `none` (which `design: none` can
- * never reach), and a card-wide design every view overrides.
+ * never reach), a card-wide design every view overrides, and `special_tiles`
+ * written in a shape the card cannot read (not a list, a bare id, an entry
+ * with no `design`) or listed on a card whose views never show it. Ids after a
+ * `none` at the same rung are never tried, so nothing is said about them.
  *
  * Pure. The caller names a scope (`layerName`) and says what type a device is
  * (`profileOf`, honouring `device_styles[id].profile`), and may give a device's
@@ -360,13 +414,43 @@ export function designConflicts(
   const has = (id: string) => !!designs && Object.prototype.hasOwnProperty.call(designs, id);
   const layer = opts.layerName;
   // `none` undoes a design set above; it names no design, so it cannot dangle.
-  const assigned = designAssignments(c).filter(a => a.id !== NO_DESIGN);
+  // It also ends its rung: the ids after it there are never looked up. (One
+  // rung's entries share their scope object.)
+  const stopped = new Set<DesignScope>();
+  const assigned = designAssignments(c).filter(a => {
+    if (stopped.has(a.scope)) return false;
+    if (a.id === NO_DESIGN) { stopped.add(a.scope); return false; }
+    return true;
+  });
 
-  // special_tiles: each id once, missing or naming a design that is not free.
+  // special_tiles: a list of `- design: <id>`. Anything else draws nothing,
+  // so say how it is written.
+  const special: unknown = c.special_tiles;
+  if (special !== undefined && !Array.isArray(special)) {
+    out.push({
+      title: 'special_tiles is not a list',
+      detail: 'special_tiles is a list with one entry per tile, each written - design: <id>, so Special tiles draws nothing. Put a dash before each design:.',
+    });
+  }
+  let noDesign = 0;
+  // Each id once, missing or naming a design that is not free.
   const seen = new Set<string>();
-  for (const entry of Array.isArray(c.special_tiles) ? c.special_tiles : []) {
+  for (const entry of Array.isArray(special) ? special : []) {
+    if (typeof entry === 'string') {
+      if (seen.has(`'${entry}`)) continue;
+      seen.add(`'${entry}`);
+      out.push({
+        title: `special_tiles lists ${entry} as a bare id`,
+        detail: `Special tiles draws nothing for it. Write each entry as - design: ${entry} (a design: key under the dash).`,
+      });
+      continue;
+    }
     const id = isPlainObject(entry) ? (entry as { design?: unknown }).design : undefined;
-    if (typeof id !== 'string' || seen.has(id)) continue;
+    if (typeof id !== 'string') {
+      noDesign++;
+      continue;
+    }
+    if (seen.has(id)) continue;
     seen.add(id);
     if (!has(id)) {
       out.push({
@@ -382,12 +466,33 @@ export function designConflicts(
     }
   }
 
+  for (let i = 0; i < noDesign; i++) {
+    out.push({
+      title: 'A special_tiles entry has no design',
+      detail: 'Each entry of special_tiles is written - design: <id>, naming a free design under designs:. This one names none, so it draws nothing.',
+    });
+  }
+
+  // A card with views shows Special tiles only in a tiles view that asks for it.
+  const views = (c.views ?? []).filter(Boolean);
+  const drawable = Array.isArray(special) && special.some(e => {
+    const id = isPlainObject(e) ? (e as { design?: unknown }).design : undefined;
+    return typeof id === 'string' && has(id) && compiledFor(designs![id]).free === true;
+  });
+  if (drawable && views.length && !views.some(v => v.show_special === true && v.layout !== 'glance')) {
+    out.push({
+      title: 'No view shows Special tiles',
+      detail: 'This card has views, and a view shows the Special tiles section only with show_special: true (Views tab → Show Special tiles section); a glance view never does. '
+        + 'Turn it on in one view, or the free tiles in special_tiles are never seen.',
+    });
+  }
+
   if (!designs || !Object.keys(designs).length) {
     if (assigned.length) {
       out.push({
         title: 'A tile design is set but there are no designs',
         detail: `design is set at ${assigned.map(a => `${layer(a.scope)} (${a.id})`).join(', ')}, and the card has no designs: map, `
-          + 'so it does nothing. Write the design under designs: in the YAML tab, or remove it.',
+          + 'so it does nothing. Make one with ◇ Design tiles at the top of the Design tab, or write it under designs: in the dashboard\'s code editor, or remove the setting.',
       });
     }
     return out;
@@ -479,14 +584,20 @@ export function designConflicts(
   // A view's design that does not fit a tile hands it on to the card's, so the
   // card-wide design is unreachable only when every view stops the lookup with
   // none. (Rooms, types and devices can stop it too, but not for every tile.)
-  const views = (c.views ?? []).filter(Boolean);
+  // A card id a view lists before its none still draws there, through the view.
   const cardIds = designIdsAt(c.design);
   const cardStop = cardIds.indexOf(NO_DESIGN);
   const cardReal = cardStop < 0 ? cardIds : cardIds.slice(0, cardStop);
-  if (cardReal.length && views.length && views.every(v => designIdsAt(v.design).includes(NO_DESIGN))) {
+  const before = (v: { design?: unknown }): string[] | undefined => {
+    const ids = designIdsAt(v.design);
+    const stop = ids.indexOf(NO_DESIGN);
+    return stop < 0 ? undefined : ids.slice(0, stop);
+  };
+  const unreached = views.length ? cardReal.filter(id => views.every(v => before(v)?.includes(id) === false)) : [];
+  if (unreached.length) {
     out.push({
       title: 'The card-wide tile design never shows',
-      detail: `Every view's design holds none, which stops the lookup before the card's (${cardReal.join(', ')}). `
+      detail: `Every view's design holds none, which stops the lookup before the card's (${unreached.join(', ')}). `
         + 'Take none out of one view, or remove the card-wide design.',
     });
   }

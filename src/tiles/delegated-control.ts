@@ -74,7 +74,7 @@ export class HddDelegated extends LitElement {
 }
 
 /**
- * Renders any Lovelace card (built-in or a HACS custom card the user has) from its
+ * Renders any Lovelace card (built-in or a custom card the user has) from its
  * normal card config. Used to embed the user's own cards into the dashboard
  * (header/footer/per-room). Unlike hdd-delegated it keeps the card's native
  * chrome — it's a real card, not a control inside a tile.

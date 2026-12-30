@@ -24,6 +24,12 @@ export const MAX_DESIGN_DEPTH = 12;
 export const MAX_DESIGN_NODES = 200;
 /** The error list never grows past this, whatever it is fed. */
 export const MAX_DESIGN_ERRORS = 50;
+/** A design's `states` list holds at most this many: every tile walks them on every push. */
+export const MAX_DESIGN_STATES = 50;
+/** A `when.is` list holds at most this many states. */
+export const MAX_WHEN_IS = 20;
+/** `applies_to` holds at most one entry per device type. */
+export const MAX_APPLIES_TO = ALL_PROFILES.length;
 
 /** A canvas is this many columns wide; its cells are square. */
 export const CANVAS_COLUMNS = 12;
@@ -80,30 +86,60 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
   info: true, area: true, show: true, alert: true,
 };
 
+/** The keys each node type reads, beside `type`, `at` and `style`, which every
+ *  node has. A key the format has on a type that does not read it is an error
+ *  that names both ("row has no entity"): it would otherwise do nothing, as a
+ *  misspelt key used to. Keys with their own message for the wrong type are
+ *  judged there instead (`OWN_TYPE_MESSAGE`). */
+const TYPE_KEYS: Record<DesignNodeType, ReadonlyArray<keyof DesignNode>> = {
+  row: ['children'], column: ['children'], canvas: ['children'],
+  grid: ['children', 'columns'],
+  each: ['children', 'of'],
+  // A text given a role takes that role's `states` style.
+  text: ['source', 'text', 'role', 'channel'],
+  icon: ['role', 'channel', 'entity'],
+  // `max` on a value is a house info list's length.
+  value: ['role', 'channel', 'entity', 'unit', 'info', 'area', 'show', 'alert', 'max'],
+  bar: ['role', 'channel', 'entity', 'min', 'max', 'orientation'],
+  badge: ['role', 'channel', 'entity', 'text', 'info', 'area', 'show', 'alert', 'max'],
+  toggle: ['role', 'channel', 'entity'],
+  slider: ['role', 'channel', 'entity', 'min', 'max', 'orientation'],
+  spacer: [],
+};
+/** Keys whose wrong-type message is their own: `children` ("cannot have
+ *  children"), `icon`, `shape`, `thickness`, and `info` with the keys that only
+ *  go with it ("applies only to …"), and `at` (a canvas's children only). */
+const OWN_TYPE_MESSAGE = new Set<string>(['type', 'at', 'style', 'children', 'icon', 'shape', 'thickness', 'info', 'area', 'show', 'alert']);
+/** An entity id: a domain, a dot, an object id. */
+const ENTITY_ID = /^[a-z0-9_]+\.[^.\s]+$/;
+
 /**
  * House info items, the vocabulary of a free design's `info` (src/house-info.ts
  * works them out). `area`: the item is about the card's devices, so `area` can
  * narrow it to one room. `list`: the item has names, so `show: list` can print
- * them. Keyed by `InfoKey`, so an item added there must be added here.
+ * them. `number`: its reading has a number, so `alert` can highlight it.
+ * `count`: the number is a plain count, so a value shown as the number takes a
+ * `unit` written after it (`power_now` and `lowest_battery` print their own).
+ * Keyed by `InfoKey`, so an item added there must be added here.
  */
-const INFO_KEY_SET: Record<InfoKey, { area: boolean; list: boolean }> = {
-  lights_on: { area: true, list: true },
-  switches_on: { area: true, list: true },
-  covers_open: { area: true, list: true },
-  openings_open: { area: true, list: true },
-  locks_unlocked: { area: true, list: true },
-  alerts: { area: true, list: true },
-  power_now: { area: true, list: false },
-  offline: { area: true, list: true },
-  attention: { area: true, list: true },
-  low_battery: { area: true, list: true },
-  lowest_battery: { area: true, list: false },
-  updates: { area: true, list: true },
-  devices: { area: true, list: false },
-  people_home: { area: false, list: true },
-  ha_version: { area: false, list: false },
-  clock: { area: false, list: false },
-  date: { area: false, list: false },
+const INFO_KEY_SET: Record<InfoKey, { area: boolean; list: boolean; number: boolean; count: boolean }> = {
+  lights_on: { area: true, list: true, number: true, count: true },
+  switches_on: { area: true, list: true, number: true, count: true },
+  covers_open: { area: true, list: true, number: true, count: true },
+  openings_open: { area: true, list: true, number: true, count: true },
+  locks_unlocked: { area: true, list: true, number: true, count: true },
+  alerts: { area: true, list: true, number: true, count: true },
+  power_now: { area: true, list: false, number: true, count: false },
+  offline: { area: true, list: true, number: true, count: true },
+  attention: { area: true, list: true, number: true, count: true },
+  low_battery: { area: true, list: true, number: true, count: true },
+  lowest_battery: { area: true, list: false, number: true, count: false },
+  updates: { area: true, list: true, number: true, count: true },
+  devices: { area: true, list: false, number: true, count: true },
+  people_home: { area: false, list: true, number: true, count: true },
+  ha_version: { area: false, list: false, number: false, count: false },
+  clock: { area: false, list: false, number: false, count: false },
+  date: { area: false, list: false, number: false, count: false },
 };
 /** Every house info item, in the order above. */
 export const INFO_KEYS = Object.keys(INFO_KEY_SET) as InfoKey[];
@@ -111,6 +147,10 @@ export const INFO_KEYS = Object.keys(INFO_KEY_SET) as InfoKey[];
 export const INFO_AREA_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].area);
 /** Items with names: these take `show: list`. */
 export const INFO_LIST_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].list);
+/** Items whose reading has a number: these take `alert`. */
+export const INFO_NUMBER_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].number);
+/** Items whose number is a plain count: a value showing it as the number takes `unit`. */
+export const INFO_COUNT_KEYS = INFO_KEYS.filter(k => INFO_KEY_SET[k].count);
 /** `max` on a list: how many names, 1–10. */
 export const INFO_MAX_NAMES = 10;
 /** A list's names when `max` is absent. */
@@ -181,6 +221,8 @@ export function validateDesign(raw: unknown):
   const full = (): boolean => errors.length >= MAX_DESIGN_ERRORS;
   /** `free: true` on the design: its nodes may read no device. */
   let free = false;
+  /** A node reads a fixed entity: what `own_only` keeps the design to. */
+  let namesEntity = false;
 
   /** `role` / `channel` pair, shared by nodes and `states[].when`. */
   const checkRoleChannel = (o: Record<string, unknown>, path: string, inEach: boolean): void => {
@@ -204,6 +246,7 @@ export function validateDesign(raw: unknown):
     if (!isObj(style)) { err(path, 'style must be an object'); return; }
     for (const key of Object.keys(style)) {
       const v = style[key];
+      if (v === undefined) continue;   // as a key left out
       const p = `${path}.${key}`;
       if (!STYLE_KEYS.has(key)) { err(p, `unknown style key "${key}"`); continue; }
       if (key === 'color' || key === 'background') {
@@ -219,10 +262,12 @@ export function validateDesign(raw: unknown):
     }
   };
 
-  /** One error per key the format does not have, naming it. */
+  /** One error per key the format does not have, naming it. A key set to
+   *  `undefined` is a key left out, as JSON (and so the compile cache's key)
+   *  has it. */
   const checkKeys = (o: Record<string, unknown>, allowed: Record<string, true>, path: string, what: string): void => {
     for (const key of Object.keys(o)) {
-      if (!own(allowed, key)) {
+      if (o[key] !== undefined && !own(allowed, key)) {
         err(path ? `${path}.${key}` : key, `unknown key ${JSON.stringify(key.slice(0, 40))} on ${what}; expected one of ${Object.keys(allowed).join(', ')}`);
       }
     }
@@ -253,6 +298,8 @@ export function validateDesign(raw: unknown):
     for (const k of ['area', 'show', 'alert'] as const) {
       if (n[k] !== undefined && !has) err(`${path}.${k}`, `${k} applies only to a part with info`);
     }
+    // A value or a Label reads `max` only as a house info list's length.
+    if (!has && n.max !== undefined && (type === 'value' || type === 'badge')) err(`${path}.max`, 'max applies to a value or a badge only with info and show: list');
     if (!has) return;
     if (!free) { err(`${path}.info`, 'info is for free tiles: a device tile shows its own device'); return; }
     if (type !== 'value' && type !== 'badge') { err(`${path}.info`, `info applies only to a value or a badge, not a ${type}`); return; }
@@ -261,7 +308,6 @@ export function validateDesign(raw: unknown):
       err(`${path}.info`, `unknown info ${typeof n.info === 'string' ? JSON.stringify(n.info.slice(0, 40)) : '(not text)'}; expected one of ${INFO_KEYS.join(', ')}`);
     }
     if (n.entity !== undefined) err(`${path}.entity`, 'use either info or entity, not both');
-    if (n.min !== undefined) err(`${path}.min`, 'min does not apply to house info');
     if (n.area !== undefined) {
       if (typeof n.area !== 'string') err(`${path}.area`, 'area must be the name of a room (\'\' for devices with no room)');
       else if (key && !key.area) err(`${path}.area`, `${String(n.info)} is not about the card's devices, so it has no area`);
@@ -271,6 +317,14 @@ export function validateDesign(raw: unknown):
       else if (n.show === 'list' && key && !key.list) err(`${path}.show`, `${String(n.info)} has no names to list`);
     }
     if (n.alert !== undefined && typeof n.alert !== 'boolean') err(`${path}.alert`, 'alert must be true or false');
+    else if (n.alert !== undefined && key && !key.number) err(`${path}.alert`, `${String(n.info)} is text, not a number, so there is nothing for alert to highlight`);
+    // A unit is written after a plain count (house-info.ts: valueText prefers
+    // the number and the unit to the reading's own text).
+    if (n.unit !== undefined && key) {
+      if (n.show === 'list') err(`${path}.unit`, 'unit is written after a number; with show: list the part prints names, so it has no unit');
+      else if (!key.number) err(`${path}.unit`, `${String(n.info)} is text, not a number, so it has no unit`);
+      else if (!key.count) err(`${path}.unit`, `${String(n.info)} prints its own unit, so it has no unit of its own`);
+    }
     if (n.max !== undefined) {
       if (!isWhole(n.max, 1, INFO_MAX_NAMES)) err(`${path}.max`, `max must be a whole number from 1 to ${INFO_MAX_NAMES}: how many names are listed`);
       else if (n.show !== 'list') err(`${path}.max`, 'max applies to house info only with show: list');
@@ -286,6 +340,15 @@ export function validateDesign(raw: unknown):
       const types = Object.keys(NODE_TYPE_SET).filter(t => t !== 'canvas' || path === 'root');
       err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${types.join(', ')}`);
       return;
+    }
+    // A key this type does not read: said once, by name, and the rest of the
+    // node judged without it, so it adds no second message.
+    const reads = TYPE_KEYS[type as DesignNodeType] as readonly string[];
+    const wrong = Object.keys(n).filter(k => n[k] !== undefined && own(NODE_KEY_SET, k) && !OWN_TYPE_MESSAGE.has(k) && !reads.includes(k));
+    if (wrong.length) {
+      for (const k of wrong) err(`${path}.${k}`, `${type} has no ${k}`);
+      n = { ...n };
+      for (const k of wrong) delete n[k];
     }
     const isContainer = CONTAINERS.has(type);
     if (type === 'canvas') {
@@ -341,6 +404,8 @@ export function validateDesign(raw: unknown):
     checkRoleChannel(free ? { ...n, channel: undefined } : n, path, inEach);
     if (n.role !== undefined && n.entity !== undefined) err(`${path}.entity`, 'use either role or entity, not both');
     if (n.entity !== undefined && typeof n.entity !== 'string') err(`${path}.entity`, 'entity must be an entity id string');
+    else if (typeof n.entity === 'string' && !ENTITY_ID.test(n.entity)) err(`${path}.entity`, 'entity must be an entity id such as sensor.stofa_hiti');
+    else if (typeof n.entity === 'string') namesEntity = true;
     if (!free && (type === 'value' || type === 'bar' || type === 'icon') && n.role === undefined && n.entity === undefined) {
       err(path, `${type} needs a role or an entity to read`);
     }
@@ -360,7 +425,7 @@ export function validateDesign(raw: unknown):
     if (type === 'slider' && n.entity !== undefined) {
       err(`${path}.entity`, 'a slider needs a role (brightness, cover or climate), not an entity');
     }
-    if (type === 'toggle' && typeof n.entity === 'string' && n.role === undefined) {
+    if (type === 'toggle' && typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.role === undefined) {
       const domain = n.entity.split('.')[0];
       if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) {
         err(`${path}.entity`, `a toggle cannot switch ${JSON.stringify(domain.slice(0, 40))} entities; it can switch ${TOGGLE_ENTITY_DOMAINS.join(', ')}`);
@@ -397,6 +462,13 @@ export function validateDesign(raw: unknown):
     if (isFiniteNum(n.min) && isFiniteNum(n.max) && n.min >= n.max) {
       err(`${path}.max`, `max (${n.max}) must be greater than min (${n.min})`);
     }
+    // One bound alone against the other's default: 0–100 for a bar and a
+    // brightness or cover slider (render.ts). A climate slider's other bound is
+    // the thermostat's own, unknown here.
+    if (n.info === undefined && (type === 'bar' || (type === 'slider' && n.role !== 'climate'))) {
+      if (isFiniteNum(n.min) && n.max === undefined && n.min >= 100) err(`${path}.min`, `min (${n.min}) must be below max, which is 100 when max is not given`);
+      if (isFiniteNum(n.max) && n.min === undefined && n.max <= 0) err(`${path}.max`, `max (${n.max}) must be above min, which is 0 when min is not given`);
+    }
     checkStyle(n.style, `${path}.style`);
   };
 
@@ -428,6 +500,7 @@ export function validateDesign(raw: unknown):
     if (free && raw.applies_to !== undefined) err('applies_to', NOT_ON_FREE('applies_to'));
     else if (raw.applies_to !== undefined) {
       if (!Array.isArray(raw.applies_to)) err('applies_to', 'applies_to must be a list of device types');
+      else if (raw.applies_to.length > MAX_APPLIES_TO) err('applies_to', `at most ${MAX_APPLIES_TO} device types`);
       else {
         const known = ALL_PROFILES as readonly string[];
         for (let i = 0; i < raw.applies_to.length && !full(); i++) {
@@ -465,6 +538,7 @@ export function validateDesign(raw: unknown):
     if (free && raw.states !== undefined) err('states', 'a free tile has no states: every when reads a device role');
     else if (raw.states !== undefined) {
       if (!Array.isArray(raw.states)) err('states', 'states must be a list');
+      else if (raw.states.length > MAX_DESIGN_STATES) err('states', `at most ${MAX_DESIGN_STATES} states`);
       else {
         for (let i = 0; i < raw.states.length && !full(); i++) {
           const s: unknown = raw.states[i];
@@ -480,6 +554,8 @@ export function validateDesign(raw: unknown):
             if (w.is !== undefined && typeof w.is !== 'string' &&
                 !(Array.isArray(w.is) && w.is.every(x => typeof x === 'string'))) {
               err(`${p}.when.is`, 'is must be a string or a list of strings');
+            } else if (Array.isArray(w.is) && w.is.length > MAX_WHEN_IS) {
+              err(`${p}.when.is`, `is lists at most ${MAX_WHEN_IS} states`);
             }
             for (const k of ['above', 'below'] as const) {
               if (w[k] !== undefined && !isFiniteNum(w[k])) err(`${p}.when.${k}`, `${k} must be a number`);
@@ -524,6 +600,10 @@ export function validateDesign(raw: unknown):
       }
     }
 
+    // Only once the walk is whole: a tree cut short may hold its entity further on.
+    if (raw.own_only === true && !free && !namesEntity && !full()) {
+      err('own_only', 'own_only needs a part that reads an entity: with none there is no device for it to keep to');
+    }
     return errors.length ? { ok: false, errors } : { ok: true, design: raw as unknown as TileDesign };
   } catch (e) {
     // A getter or proxy that throws: report it, never propagate.

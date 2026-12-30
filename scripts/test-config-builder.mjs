@@ -22,7 +22,7 @@ const document = {
 };
 
 const sandbox = { document, window: {}, navigator: { clipboard: { writeText() {} } }, console, Blob: class {}, URL: { createObjectURL: () => '', revokeObjectURL() {} } };
-const run = new Function(...Object.keys(sandbox), code + '\n;return { buildConfig, yamlOf: typeof toYaml==="function"?toYaml:null, S, fresh, applyImport: typeof applyImport==="function"?applyImport:null, MANAGED };');
+const run = new Function(...Object.keys(sandbox), code + '\n;return { buildConfig, yamlOf: typeof toYaml==="function"?toYaml:null, S, fresh, applyImport: typeof applyImport==="function"?applyImport:null, MANAGED, applyConfig, getS: () => S };');
 const api = run(...Object.values(sandbox));
 
 // 1. a bare card emits nothing but the type
@@ -62,5 +62,18 @@ Object.assign(api.S, { mode: 'universal', universal_scope: 'controllable' });
 const unmanaged = Object.keys(api.buildConfig()).filter(k => !api.MANAGED.includes(k));
 if (unmanaged.length) throw new Error('emitted but not MANAGED: ' + unmanaged.join(', '));
 console.log('all emitted keys are MANAGED');
+
+// 5. graphs are off unless asked for, as the card reads `show_graphs ?? false`:
+// a fresh or imported card without the key shows them off and writes nothing,
+// switched on it writes `show_graphs: true` (and a history window that is not 24 h).
+api.applyConfig({});
+if (api.getS().show_graphs !== false) throw new Error('a card without show_graphs should show graphs off');
+if ('show_graphs' in api.buildConfig()) throw new Error('graphs off is the default: nothing to write');
+Object.assign(api.getS(), { show_graphs: true, graph_hours: 48 });
+out = api.buildConfig();
+if (out.show_graphs !== true || out.graph_hours !== 48) throw new Error(`graphs on: expected show_graphs true and graph_hours 48, got ${JSON.stringify(out)}`);
+api.applyConfig({ show_graphs: true });
+if (api.getS().show_graphs !== true) throw new Error('show_graphs: true should import as on');
+console.log('graphs: off by default, written only when on');
 
 console.log('\nOK');

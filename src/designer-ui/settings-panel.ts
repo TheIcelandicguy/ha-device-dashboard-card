@@ -118,7 +118,7 @@ import {
 import { atNumberPatch, atSizePatch } from './canvas-model';
 import {
   INFO_AS_CHOICES, INFO_NAMES_DEFAULT, infoAlertPatch, infoAsPatch, infoHasNumber, infoNamesPatch, infoRoomChoices, infoRoomPatch,
-  infoShowsChoices, infoShowsPatch, infoTakesArea, infoTakesList, isInfo,
+  infoShowsChoices, infoShowsPatch, infoTakesArea, infoTakesList, infoTakesUnit, isInfo,
 } from './house-info-parts';
 import { COLOUR_TOKENS, TOKEN_PROPERTY, colourKind, colourRefusal, colourTargets, parseColour, pickerHex, swatchColour } from './colour';
 import { controlStyles, settingsStyles } from './styles';
@@ -320,8 +320,9 @@ export class HddDzSettings extends LitElement {
   /** A part reading a house info item (`info`, a value or a Label): Shows (every
    *  item, grouped House / System), Room (device items: Whole house, each room,
    *  No room), As (items with names: Number / List), Names shown (a list's
-   *  length, 1–10), a value's Unit (written after the number), Highlight when
-   *  not zero (items with a number), then Size.
+   *  length, 1–10), a value's Unit (written after the number, on a count shown
+   *  as the number — and on a part that has one where it takes none, so it can
+   *  be cleared), Highlight when not zero (items with a number), then Size.
    *  Each change is one patch (`house-info-parts.ts`), so one undo step. */
   private _infoBody(n: DesignNode): TemplateResult {
     const key = isInfo(n.info) ? n.info : undefined;
@@ -340,7 +341,7 @@ export class HddDzSettings extends LitElement {
       ${room ? this._select('dz-set-area', 'Room', room.value, room.options,
         v => { const p = infoRoomPatch(v ?? ''); if (p.area !== n.area) this._patch(p); }, false) : nothing}
       ${infoTakesList(key) ? this._select('dz-set-as', 'As', list ? 'list' : 'count', INFO_AS_CHOICES,
-        v => { if ((v === 'list') !== list) this._patch(infoAsPatch(v ?? 'count')); }, false) : nothing}
+        v => { if ((v === 'list') !== list) this._patch(infoAsPatch(v ?? 'count', n)); }, false) : nothing}
       ${infoTakesList(key) && list ? html`
         <div class="field">
           <label for="dz-set-names">Names shown <span class="hint">1–${INFO_MAX_NAMES}</span></label>
@@ -348,7 +349,7 @@ export class HddDzSettings extends LitElement {
             .value=${live(n.max === undefined ? '' : String(n.max))}
             @change=${(e: Event) => this._patch(shownBack(e, infoNamesPatch((e.target as HTMLInputElement).value), 'max'))}>
         </div>` : nothing}
-      ${n.type === 'value' ? html`
+      ${n.type === 'value' && (infoTakesUnit(n) || n.unit !== undefined) ? html`
         <div class="field">
           <label for="dz-set-unit">Unit</label>
           <input id="dz-set-unit" type="text" autocomplete="off" placeholder="None" .value=${live(n.unit ?? '')}

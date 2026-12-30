@@ -10,7 +10,7 @@
  *
  * An entity id is now accepted anywhere a class key is, in the same list, told
  * apart by the dot that every entity id carries and no device_class ever does.
- * So `sensors: ['temperature', 'sensor.davidpc_cpuload']` reads as "the
+ * So `sensors: ['temperature', 'sensor.bordtolva_cpu_load']` reads as "the
  * temperature chip, and that particular reading".
  *
  * A separate `sensor_entities` key was the alternative and was rejected: it

@@ -9,7 +9,7 @@
  * No DOM, no `hass`. Tested by `npm run test:card`.
  */
 import type { DesignNode, InfoKey, TileDesign } from '../types';
-import { INFO_AREA_KEYS, INFO_DEFAULT_NAMES, INFO_KEYS, INFO_LIST_KEYS, INFO_MAX_NAMES } from '../designer/validate';
+import { INFO_AREA_KEYS, INFO_COUNT_KEYS, INFO_DEFAULT_NAMES, INFO_KEYS, INFO_LIST_KEYS, INFO_MAX_NAMES } from '../designer/validate';
 import { sensorRow, type PaletteItem } from './palette';
 
 /** What each item is called in the designer: Parts, Shows, the outline, the
@@ -49,6 +49,7 @@ const TEXT_ONLY: ReadonlySet<InfoKey> = new Set<InfoKey>(['ha_version', 'clock',
 
 const AREA_SET: ReadonlySet<string> = new Set(INFO_AREA_KEYS);
 const LIST_SET: ReadonlySet<string> = new Set(INFO_LIST_KEYS);
+const COUNT_SET: ReadonlySet<string> = new Set(INFO_COUNT_KEYS);
 
 /** `key` is one of the card's house info items. */
 export const isInfo = (key: unknown): key is InfoKey => typeof key === 'string' && (INFO_KEYS as readonly string[]).includes(key);
@@ -58,6 +59,11 @@ export const infoTakesArea = (key: InfoKey | undefined): boolean => !!key && ARE
 export const infoTakesList = (key: InfoKey | undefined): boolean => !!key && LIST_SET.has(key);
 /** The item's reading has a number: Highlight when not zero is offered. */
 export const infoHasNumber = (key: InfoKey | undefined): boolean => !!key && isInfo(key) && !TEXT_ONLY.has(key);
+
+/** The part takes a Unit: a plain count shown as the number (`INFO_COUNT_KEYS`,
+ *  not `show: list`) — the validator refuses one anywhere else. */
+export const infoTakesUnit = (node: Pick<DesignNode, 'info' | 'show'>): boolean =>
+  !!node.info && COUNT_SET.has(node.info) && node.show !== 'list';
 
 /** An item's name, or the key itself for one the designer does not know. */
 export function infoName(key: string | undefined): string {
@@ -103,7 +109,8 @@ export function infoShowsChoices(): Array<{ label: string; options: Array<{ valu
 
 /** Shows changed to `key`: one patch, dropping what the new item does not take —
  *  `area` when it is not about the devices, `show` and `max` when it has no
- *  names, `alert` when it has no number. */
+ *  names, `alert` when it has no number, `unit` when it is not a count shown
+ *  as the number. */
 export function infoShowsPatch(node: DesignNode, key: InfoKey): Partial<DesignNode> {
   const patch: Partial<DesignNode> = { info: key };
   if (node.area !== undefined && !infoTakesArea(key)) patch.area = undefined;
@@ -112,6 +119,8 @@ export function infoShowsPatch(node: DesignNode, key: InfoKey): Partial<DesignNo
     if (node.max !== undefined) patch.max = undefined;
   }
   if (node.alert !== undefined && !infoHasNumber(key)) patch.alert = undefined;
+  const show = 'show' in patch ? patch.show : node.show;
+  if (node.unit !== undefined && !infoTakesUnit({ info: key, show })) patch.unit = undefined;
   return patch;
 }
 
@@ -162,9 +171,11 @@ export const INFO_AS_CHOICES: ReadonlyArray<{ value: 'count' | 'list'; label: st
   { value: 'count', label: 'Number' }, { value: 'list', label: 'List' },
 ];
 
-/** As picked: List is `show: list`; Number removes `show` and `max`. */
-export function infoAsPatch(value: string): Partial<DesignNode> {
-  return value === 'list' ? { show: 'list' } : { show: undefined, max: undefined };
+/** As picked: List is `show: list` (and drops the part's `unit`, which a list
+ *  does not take); Number removes `show` and `max`. */
+export function infoAsPatch(value: string, node?: Pick<DesignNode, 'unit'>): Partial<DesignNode> {
+  if (value !== 'list') return { show: undefined, max: undefined };
+  return node?.unit !== undefined ? { show: 'list', unit: undefined } : { show: 'list' };
 }
 
 /** Names shown typed: a whole number 1–10, rounded and clamped; empty (or not

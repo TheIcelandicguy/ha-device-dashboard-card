@@ -176,7 +176,7 @@
 /* ── data (subset of docs/card-reference.json — kept in sync) ── */
 const DEFAULTS = { theme:'warm_dusk', title:'Shelly', columns:3, tile_size:'md', sort_by:'name',
   tile_style:null, power_monitor_variant:'big-number', smart_tile_styles:false, show_offline:true,
-  show_graphs:true, graph_hours:24, effects:false, header_show_title:true, header_show_stats:true,
+  show_graphs:false, graph_hours:24, effects:false, header_show_title:true, header_show_stats:true,
   header_show_cloud:false, header_show_orbs:false, header_chips:['online','offline','power','alerts'],
   sensors:null, mode:'shelly', universal_scope:'devices', delegate_controls:false, energy_period:'total' };
 
@@ -209,7 +209,7 @@ const PM_VARIANTS = ['big-number','gauge','graph','compact','table'];
 /* ── state ── */
 let S;
 function fresh(){ return { theme:'warm_dusk', title:'', columns:3, tile_size:'md', sort_by:'name',
-  tile_style:'', power_monitor_variant:'big-number', smart_tile_styles:false, show_offline:true, show_graphs:true,
+  tile_style:'', power_monitor_variant:'big-number', smart_tile_styles:false, show_offline:true, show_graphs:false,
   graph_hours:24, effects:false, header_show_title:true, header_show_stats:true, header_show_cloud:false,
   header_show_orbs:false, header_chips:['online','offline','power','alerts'], sensors:[...ALL_SENSORS],
   mode:'shelly', universal_scope:'devices', exclude_integrations:[], exclude_domains:[],
@@ -337,8 +337,8 @@ function buildConfig(){
   if(S.energy_period!=='total') c.energy_period=S.energy_period;
   if(S.sort_by!=='name') c.sort_by=S.sort_by;
   if(S.show_offline===false) c.show_offline=false;
-  if(S.show_graphs===false) c.show_graphs=false;
-  else if(S.graph_hours!==24) c.graph_hours=S.graph_hours;
+  // Off unless asked for: the card reads `show_graphs ?? false`.
+  if(S.show_graphs){ c.show_graphs=true; if(S.graph_hours!==24) c.graph_hours=S.graph_hours; }
   if(S.effects) c.effects=true;
   if(S.header_show_title===false) c.header_show_title=false;
   if(S.header_show_stats===false) c.header_show_stats=false;
@@ -445,7 +445,7 @@ function applyConfig(c){
   S.smart_tile_styles=c.smart_tile_styles===true;
   if(c.sort_by) S.sort_by=c.sort_by;
   S.show_offline=c.show_offline!==false;
-  S.show_graphs=c.show_graphs!==false;
+  S.show_graphs=c.show_graphs===true;
   if(typeof c.graph_hours==='number') S.graph_hours=clamp(c.graph_hours,1,168);
   S.effects=c.effects===true;
   S.header_show_title=c.header_show_title!==false;

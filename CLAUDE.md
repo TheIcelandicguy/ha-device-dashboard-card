@@ -66,7 +66,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
   defaults, first-run rows, guide freshness, whether `dist` carries the current
   BUILD_TAG, and that every image `docs/editor-changes.md` cites exists and every
-  file in `docs/images/editor/` is cited). It also guards the card bundle's
+  file in `docs/images/editor/` is cited; that README's Marketplace section gives
+  the resource as `/hacsfiles/<repo>/<hacs.json filename>` and no
+  `/local/community/` URL; and that the public docs (`.md`, and `docs/`'s `.html` / `.json`), the skill,
+  `src/` and `scripts/` (not the fixtures) hold no device id or MAC — twelve hex
+  characters alone, in a Shelly id, or as six pairs — off the invented list
+  (`INVENTED_HEX`, the harvester's `aabbcc0000NN`, or one pair repeated), and no
+  real host name, which the check knows only by its hash). It also guards the card bundle's
   format: no `import.meta`, a strict-mode IIFE (`!function(){"use strict";` …
   `}();`), parses as a module (`rollup/parseAst`) and compiles as a classic
   script (`vm.Script`), and run twice in a fresh `vm` context over inert stubs
@@ -519,6 +525,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   chosen device on a phone (`-from-phone`), and House info: Parts at 1280×800
   (`-info`), a tile of several items with one selected (`-info-settings`) and
   Parts on a phone (`-info-phone`).
+  The last section, work that must not be lost or written over: a dashboard
+  design under `constructor` opened, saved and published under usable ids (and
+  a forced close with the account unread keeping the edit), Update published copy
+  and Unpublish over another card's design under the same id (the bar's and the
+  list's words, the prompt, focus on Cancel, Escape, Publish as a new design
+  leaving that design byte for byte, Replace it, a copy with no signature asked
+  once), an invalid design with two errors repaired by Remove part (the line's
+  count, not published while invalid), Ctrl+Z mid-drag moving nothing, Use on's
+  focus on a ticked device in its search, ← Designs waiting for a held Publish, a
+  designer load that failed once (`?v=flaky`) loading on the next press, and the
+  editor's Load menu over a damaged saved setup and palette. `--safety-only` runs
+  it alone; `--card <file>` serves that file in place of the card bundle.
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -564,10 +582,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 
 ## Layout
 
-- `src/ha-device-dashboard.ts` (~4.2k lines) — main card: config, hass wiring, device
+- `src/ha-device-dashboard.ts` (~5.0k lines) — main card: config, hass wiring, device
   grouping, the discovery notice, needs-attention block, header, graph fetch,
   CSS-var building.
-- `src/editor.ts` (~7.2k lines) — GUI editor. Five tabs: Rooms & devices (which
+- `src/editor.ts` (~7.8k lines) — GUI editor. Five tabs: Rooms & devices (which
   holds the **Discovery** section: mode, scope, hide-integrations /
   hide-domains checklists), Views (one card per view: pills for profiles /
   domains / integrations / rooms, an exclude-devices list, a live "n/total"
@@ -577,7 +595,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `src/view-filter.ts` — `applyViewFilter()`, the one implementation of a view's
   gates, shared by the card (to render) and the editor (to count). Pure; also
   `emptiedBy()` and `missesNoRoom()` for the empty-view explanation, and
-  `NO_AREA = ''`, the key of the unassigned bucket.
+  `NO_AREA = ''`, the key of the unassigned bucket. Every list gate, and the
+  card-wide `areas` / `devices` / `hidden_devices`, reads its list through
+  `readList()`: a single value is a list of one, a number or boolean its text
+  (`areas: [101]` is the room "101"), anything else dropped, so hand-written
+  YAML cannot throw in render; a card-wide `areas` that is null is absent.
+  `room-filter.ts`'s `isAreaOn` / `toggleAreaSelection` read it the same way.
 - `src/glance.ts` — `glanceSummary()`, the numbers behind a view with
   `layout: glance`: the Needs attention count and lights on per room. Pure; it
   composes `attentionItems` / `groupAttention` / `splitMuted` / `lightCounts`
@@ -592,7 +615,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   device's room any case, `''` the devices with no room; dead states never count,
   an entity once. Memoised per `states` object, devices array and options, so
   many parts compute the fleet once; `clock` / `date` (Intl, `hour12` from
-  `hass.locale.time_format`, a refused language falling back) are read each
+  `hass.locale.time_format` through `hour12For` — `system` is the browser's own
+  setting, read once —, a refused language falling back) are read each
   time. Pure; tested by `npm run test:card`.
 - `src/detection-report.ts` — the redacted detection report behind the editor's
   "Copy detection report" button (Discovery section): `buildDetectionReport`
@@ -612,8 +636,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `splitMuted`, `firmwareByIntegration`.
 - `src/design-scope.ts` — the Design tab's scope model as pure functions: what
   each rung may set (`scopeCanSet` + `whyUnavailable`), key round-tripping for
-  persistence, and how devices are grouped for the picker. No DOM, no `hass`;
-  tested by `npm run test:card`.
+  persistence, and how devices are grouped for the picker; and Reset look's two
+  lists, `RESET_LOOK_KEEP` (content, kept) and `RESET_LOOK_CLEARS` (look) — a
+  test fails on a config key in neither, so a new key must be classed. No DOM,
+  no `hass`; tested by `npm run test:card`.
 - `src/channels.ts` — a device's channels in one fixed order, pure: `outputChannels`
   (light / switch / cover / valve / climate; cheap, the render path), `deviceChannels`
   (adds each channel's power and energy sensor and gives input-only hardware its
@@ -650,6 +676,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     names; `alert` a boolean; `max` with `info` a whole 1–10 and only with `show:
     list`; `area`, `show` and `alert` without `info` refused. A value or badge
     with `info` needs no `entity`. A bar's or slider's `max` is unchanged.
+    `INFO_NUMBER_KEYS` (items with a number) and `INFO_COUNT_KEYS` (plain counts:
+    the list items and `devices`): `alert` only on the first, `unit` only on the
+    second and not with `show: list`, each refused with its reason; `max` on a
+    value or badge only with `info` and `show: list`. Every node type has its own
+    keys (`TYPE_KEYS`; `type`, `at`, `style` and the rest have their own
+    messages): a key on a type that does not read it is refused as "row has no
+    entity" and left out of the rest of that node's checks. An `entity` must look
+    like an entity id (`ENTITY_ID`), a lone bar / slider `min` must be below 100
+    and a lone `max` above 0 (a climate slider's are its thermostat's), and
+    `own_only: true` on a device design needs a part with an `entity`. Lists are
+    capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
+    of profiles). A key set to `undefined` counts as absent, so it cannot split
+    the verdict between an object and its JSON in `compiledFor`'s cache.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
@@ -657,6 +696,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`. A free design gets
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
+    `usesRoles` counts the parts only: a role named in `states` alone does not
+    make a design need one, so a design of text and states draws everywhere and
+    its states apply where the role resolves.
     `namedEntities` is exported: the card reads it for its free tiles' entities,
     and `namedInfo` (the house info items a tree names, bounded the same way)
     for whether they have an info part and a clock or date.
@@ -765,8 +807,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   "Include device name" box, off unless remembered), `FREE_PREVIEW_CAPTION` / `FREE_PREVIEW_NARROW` and `designErrorText` (the line under an
   invalid design's tile: a free design's part that reads a device named, else
   `designErrorLine`)), `model.ts` (immutable tree edits
-  by the expander's paths, each ending in `validateDesign` — a failing edit is
-  `{ ok: false, reason }`, design unchanged; `UI_REASONS` rewords a validator
+  by the expander's paths, each ending in `validateDesign` — `finish` first
+  drops `own_only: true` from a device design left with no `entity`, so taking
+  out the last sensor part is not refused — a failing edit is
+  `{ ok: false, reason }`, design unchanged; on a design already invalid an
+  edit adding no error is taken (`finish(design, path, before)`), and the shell
+  uses the same rule (`invalidEditRefusal`), so bad parts can be removed one at
+  a time and a rename or a Tile setting is taken too; `designErrorLine(errors, part?)` counts them and names
+  the first in UI words or by its part, never "undo"; `UI_REASONS` rewords a validator
   message that names the format — the block-in-block one, and "nested deeper
   than 12 levels" as "That is too many levels of rows and columns inside each
   other." (`uiReason`; `designErrorLine` is the line under
@@ -1217,7 +1265,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   entities are on another device (`entitiesOf` and `registry`, given by the
   editor; the advice names the Tile settings' "Only on …" box), and for free
   tiles: a `special_tiles` id missing or naming a design that is not free (each
-  once), and any rung that picks a free design. Add a check there when adding a cascade layer.
+  once), any rung that picks a free design, a `special_tiles` that is not a list,
+  an entry that is a bare id (the line says to write `- design: <id>`; a bare id
+  is never read as one) or has no `design`, and a card with views where none
+  shows Special tiles while an entry would draw. Ids after a rung's `none` are
+  never judged, and the card-wide line names only card ids every view stops
+  before. Add a check there when adding a cascade layer.
 - **Render cost is O(fleet), not O(changes).** Measured, not assumed: a push
   changing 10% of entities costs 4.6 ms at 25 devices and 16.4 ms at 276 — a
   full frame — because Lit re-runs every tile's template and cascades even where
@@ -1277,7 +1330,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   classic-script load declares no globals and shares no short minified name
   with another card; its `import(url)` stays a real dynamic import) and then the
   designer (`format: 'es'`, always `import()`ed;
-  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~179 KB,
+  `src/designer-ui/index.ts` → `dist/ha-device-dashboard-designer.js`, ~290 KB,
   its own copy of Lit). The editor's "Design tiles" button (top of the Design
   tab, every scope) calls `loadDesigner(cardUrl())` in
   `src/designer-loader.ts`, which `import()`s `designerUrl(cardUrl)` — the same
@@ -1285,7 +1338,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   work and the card's `?v=` busts the designer's cache too. It never throws: a
   404, or a designer whose `hdd-designer.buildTag` is not the card's
   `BUILD_TAG`, is shown under the button as "The designer could not be loaded
-  (…)", and the editor and card carry on. `hdd-designer` is a native modal
+  (…)", and the editor and card carry on. A load that failed is tried again on
+  the next press; one that worked (or found a different build) is kept. `hdd-designer` is a native modal
   `<dialog>` appended to `document.body` — top layer, so it sits above HA's
   edit dialog (a Web Awesome `wa-dialog`, itself a native modal, in current
   HA) — and it removes an `inert` attribute put on it (the older mwc-dialog's
@@ -1460,7 +1514,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   under the tile for 4 s, and a made one is said in the same polite status
   region, drawn quieter (`addedText` / `movedText` / `removedText`). A press inside the selected part drags that part
   (a container its children cover can still be moved); a press without a drag
-  selects the innermost part.
+  selects the innermost part. A drag holds the paths of the design it began on: any
+  other design arriving (an undo or redo mid-drag) ends it with no edit, and a
+  palette part's click after it adds nothing. Use on's devices are keyed
+  (`repeat`), and ticking one puts focus back on its box wherever it moved.
 - **The layout view draws a spaced-out copy; the design never has it.** "Show
   layout" (`#dz-layout`, beside the device picker) is on unless this browser
   remembers it off (`LAYOUT_VIEW_KEY`, `readLayoutView` / `writeLayoutView` in
@@ -1577,6 +1634,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `none`, existing in `designs` — whose `applies_to` (read as the card reads it,
   `compiledFor`) shares a kind with this design; a tick there may change nothing.
   It cannot know what fits, so it never says more.
+  **The copy remembers what it published.** `PrivateDesign.publishedSig` is
+  `designSignature` (`store.ts`: FNV-1a over sorted-key JSON, 8 hex) of the
+  design last published under `publishedAs`, set by Publish and Update (before
+  the save, put back on a failure), by a copy made from the dashboard
+  (`privateFromPublished`, `openChoice`) and carried by `forcedCloseCopy`.
+  `publishedBefore` holds what it published there before that (`earlierSigs`:
+  the newest `MAX_PUBLISHED_BEFORE`, 8, each once; a publish under another id
+  starts with none): the dashboard can still hold one of those after an Update
+  made in an edit dialog that was then cancelled, or made from another card
+  that has the design too.
+  `publishedOwnership` reads them: `mine` (the dashboard's design is the
+  remembered one, an earlier one or the one about to be written), `foreign`
+  (another), `unknown` (no signature). Update published copy and Unpublish over a `foreign` or
+  `unknown` design first ask (`foreignDesignText`): Replace it, Publish as a new
+  design (`publishTarget` with no `publishedAs`, beside it; not for Unpublish,
+  whose button reads Unpublish it) or Cancel (nothing written, focus back where
+  it came from; Escape is Cancel and never reaches the page). Known `foreign`,
+  the bar and the list say `publishLabel('foreign')` — "This dashboard holds a
+  different design under this id" / "Different design here" —, never
+  "unpublished changes". **No design is kept under an id the YAML cannot hold.**
+  `newDesignId` never returns one `isUsableDesignId` refuses (`constructor`,
+  `prototype`, …); a design open under one (a dashboard design keyed so) is saved
+  under a fresh id (`savedAsNewText('reserved')`) and its `publishedAs` dropped,
+  so Publish writes beside it. **Publish runs one at a time** (`_publishing`):
+  ← Designs, Close and Escape wait for it, and one that finishes after the user
+  left the design changes no view and moves no focus.
 - **The preview is a second inert card, and Live controls is the only way to
   un-inert one.** `hdd-dz-preview` mounts `ha-device-dashboard` through
   `card-host.ts` with `previewConfig(…)`: several `devices`, `designs.__draft`,
@@ -1987,6 +2070,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   otherwise resolved roles for every tile it would never draw, ~2–3 ms per push at
   200 devices with 29 drawn. An empty `applies_to` is no gate, like an absent one.
   The editor's Design row writes one id; a list set at a scope shows read-only.
+  The row shows whenever the scope sets a `design`, `designs` or not, so a
+  dangling one can be seen and undone; its hint names ◇ Design tiles (a link
+  that opens it) and the dashboard's code editor, never the read-only YAML tab.
+  A later open that works clears the "could not be opened" line under the button.
   A free design (`compiled.free`, valid or not) is skipped first, so neither it
   nor its error tile draws on a device tile; the picker leaves free designs out
   (one picked at the scope or above is shown once, marked, so it can be undone).
@@ -2014,8 +2101,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   attention and light options;
   `hass.config.version`, `hass.language`, `t('design.none')`), `shouldUpdate`
   passes `freeInfo` while the section shows, and `_syncClock` (in `updated()`
-  and on connect) keeps one timer to the next minute and then a minute interval
-  while a shown free tile has a clock or date, stopped on disconnect. Without
+  and on connect) keeps one timer to the next minute, set again from the clock
+  at each tick (never an interval, which keeps its own beat after a late tick),
+  while a shown free tile has a clock or date, stopped on disconnect; back on
+  the page the card renders at once. Without
   either nothing changes: no reader, no timer. Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
@@ -2030,6 +2119,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   rebuilding the static cache key on every tile was measurable (~0.2 ms per push at
   200 devices). The template and its value list are one array (`v`), so the two
   paths cannot disagree about order.
+- **A tile that throws draws its name, not a blank card.** `_renderTile` is a
+  `try` around `_buildTile`: a throw while one tile is built (an attribute of a
+  shape nobody expected — `effect_list` as one string) draws `tile--failed`, the
+  device name and `t('error.tile_failed')`, logged once a device. A `try` adds no markup,
+  so a tile that does not throw is the template it was. It catches only what is
+  built inside the call: the block tile's rows are built there and handed to
+  `repeat` as values, since `repeat` calls its template function later, while it
+  commits. A new lazy directive inside a tile (`repeat`, `until`, `guard`) would
+  be outside the guard again.
 - **Channel knowledge lives in `src/channels.ts`.** `outputChannels` (and
   `firstOutputEntity` / `primarySwitchEntity` over it) is the render path,
   `deviceChannels` is for the designer, and `primarySwitchId` is what a tap toggles.
@@ -2070,7 +2168,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `computeUpdateReason()` as a pure function — local-state keys, input targets,
   free tiles' entities (`freeEntities`: a `sensor.*` throttled, anything else at
   once), house info (`freeInfo`: any new `states` object is a throttled sensor
-  change), interactive-vs-sensor, and the 2s coalescing window — and the element only
+  change), a registry change (`oldRegistries` / `newRegistries`: `hass.entities`,
+  `devices` and `areas` by identity, which Home Assistant replaces only when a
+  registry changes; a rename or room move often comes with the same `states`, so
+  it renders at once, `'registry'`), interactive-vs-sensor, and the 2s coalescing window — and the element only
   starts the timer and stamps the clock. Add a new piece of reactive UI state and
   it must go in `LOCAL_RENDER_KEYS`, which a test asserts over.
 - **Editor localStorage is global, not per-card.** Snapshots, palettes and the

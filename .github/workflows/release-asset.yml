@@ -39,9 +39,14 @@ jobs:
       # bundle at the tag is exactly what that version shipped — after a release
       # master usually carries a newer BUILD_TAG, and uploading that would put a
       # different build behind the released version's name.
+      #
+      # No git credential is left in .git/config: nothing after this step talks
+      # to git's remote (the upload is `gh`, with its own GH_TOKEN), and npm ci
+      # runs install scripts of every dependency.
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
 
       - name: The files to attach
         id: files
@@ -60,9 +65,13 @@ jobs:
           # so a tag that carries it ships it. A tag from before the designer has
           # neither its source nor its bundle, and a backfill of one attaches the
           # card alone. Its source without its bundle is a broken tag.
+          #
+          # The designer goes FIRST, and the upload sends the files one by one in
+          # this order: the Marketplace takes a release's assets once it finds the
+          # card's by name, so the card's must never be there without the designer's.
           if [ -d src/designer-ui ] || [ -f dist/ha-device-dashboard-designer.js ]; then
             test -f dist/ha-device-dashboard-designer.js || { echo "::error::dist/ha-device-dashboard-designer.js missing at $TAG"; exit 1; }
-            files="$files dist/ha-device-dashboard-designer.js"
+            files="dist/ha-device-dashboard-designer.js $files"
           else
             echo "::notice::$TAG is from before the tile designer: attaching the card only."
           fi
@@ -94,7 +103,11 @@ jobs:
           FILES: ${{ steps.files.outputs.files }}
         run: |
           # Word-split on purpose: FILES is a list of paths this job wrote, none with spaces.
+          # One call per file, in FILES' order: a single `gh release upload` of
+          # several files uploads them concurrently and promises no order.
           # shellcheck disable=SC2086
-          gh release upload "$TAG" $FILES --clobber
+          for f in $FILES; do
+            gh release upload "$TAG" "$f" --clobber
+          done
           gh release view "$TAG" \
             --json assets --jq '.assets[] | "attached: \(.name) (\(.size) bytes)"'

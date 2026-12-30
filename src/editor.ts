@@ -9,13 +9,13 @@ import { HADeviceDashboardConfig, AreaStyle, DeviceStyle, TileBlockId, EntityAni
 import { selectAllKeys, entityKeys, classKeys, isEntityKey, namedEntitiesInForce, withNamedEntities } from './sensor-keys';
 import { areaKeyUniverse, toggleAreaSelection, isAreaOn as isAreaSelected, setDevicesHidden, NO_AREA_KEY } from './room-filter';
 import { attentionItems, groupAttention, isOnline as deviceIsOnline } from './attention';
-import { applyViewFilter, applyCardFilter } from './view-filter';
+import { applyViewFilter, applyCardFilter, readList } from './view-filter';
 import { ALL_PROFILES, PROFILE_LABELS, ALL_DEVICE_DOMAINS, getAllDevices, GRAPH_SENSOR_DEFS, GAUGE_RING_DEFS, gaugeStops, colorAt, hexToHsv, hsvToHex, parseCssColor, withAlpha, deviceHasControllable, getDeviceProfile, attachExtraSensors,HEADER_CHIP_DEFS, DEFAULT_HEADER_CHIPS, AREA_CHIP_DEFS, DEFAULT_AREA_HEADER_CHIPS, normalizeGraphKey, migrateConfig, entityLabel, STYLE_ELEMENTS, PROFILE_DEFAULT_TILE_STYLE, profileDefaultTileStyle, normalizeTileLayout, flattenTileLayout, cloneTileLayout, PROFILE_DEFAULT_BLOCKS, DEFAULT_GRAPH_SENSORS, factoryLook, getDiscoverySources, getIntegrationLabel, detectInputChannels,
   CONFIG_KEYS, LOVELACE_KEYS } from './helpers';
 import { THEME_ORDER, THEME_PRESETS, THEME_LABELS, THEME_KEYS, DEFAULT_THEME, detectTheme, paletteFor, type ThemePalette } from './themes';
 import {
   GLOBAL_SCOPE, scopeCanSet, whyUnavailable, scopeKey, parseScopeKey, groupDevices,
-  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, designConflicts, takeDesignKeys,
+  scopeLabel, overrideCount, collectOverrides, keysForScope, keepDeviceContent, RESET_LOOK_KEEP, designConflicts, takeDesignKeys,
   type DesignScope, type GroupBy, type DesignFamily, type DesignOverride,
 } from './design-scope';
 import type { OwnerRegistry } from './designer/expand';
@@ -35,7 +35,7 @@ import { extraCardMatchCss } from './styles/main';
 import { renderAnimSvg, ANIM_OPTIONS, ANIM_COLORS, ANIM_CSS } from './anim-icons';
 import { EDITOR_LAYOUT } from './editor-layout';
 import { toYaml } from './yaml-out';
-import { isPlainObject, plainObjectOr, snapshotConfigFrom, dropUndefined } from './import-guards';
+import { isPlainObject, plainObjectOr, snapshotConfigFrom, snapshotsFrom, palettesFrom, dropUndefined } from './import-guards';
 import { HELP_CONCEPTS, HELP_RECIPES, HELP_INTRO, type HelpTopic } from './help';
 import { randomPalette, randomTheme } from './palette';
 import { FONT_OPTIONS, cdnFontHref } from './font-options';
@@ -464,7 +464,8 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadSnapshots(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_SNAPSHOTS);
-      this._snapshots = plainObjectOr<typeof this._snapshots>(raw ? JSON.parse(raw) : null, {});
+      // Each entry checked on its own: one bad entry is skipped, never the menu.
+      this._snapshots = snapshotsFrom(raw ? JSON.parse(raw) : null) as typeof this._snapshots;
     } catch { this._snapshots = {}; }
   }
 
@@ -687,7 +688,7 @@ export class HADeviceDashboardEditor extends LitElement {
   private _loadPalettes(): void {
     try {
       const raw = this._lsGet(HADeviceDashboardEditor.LS_PALETTES);
-      if (raw) { this._palettes = plainObjectOr<Record<string, ThemePalette>>(JSON.parse(raw), {}); return; }
+      if (raw) { this._palettes = palettesFrom(JSON.parse(raw)) as Record<string, ThemePalette>; return; }
       // Migrate the single "★ Saved" slot this replaced, then drop it so a
       // deleted palette cannot come back on the next load.
       const legacyKey = `shelly-dashboard:savedTheme:${this._config?.title ?? 'default'}`;
@@ -1296,7 +1297,7 @@ export class HADeviceDashboardEditor extends LitElement {
     // configured selection never becomes impossible to toggle off.
     const withDevices = new Set(
       this._allDevices().map(d => (d.area ?? '').toLowerCase()).filter(Boolean));
-    const configured = new Set((this._config.areas ?? []).map(a => a.toLowerCase()));
+    const configured = new Set(readList(this._config.areas).map(a => a.toLowerCase()));
     return Object.values((this.hass as any).areas ?? {})
       .map((a: any) => ({ id: a.area_id, name: a.name as string }))
       .filter(a => withDevices.has(a.name.toLowerCase()) || configured.has(a.name.toLowerCase()))
@@ -1341,8 +1342,8 @@ export class HADeviceDashboardEditor extends LitElement {
     if (!this.hass) return [];
     const areas = this._config.areas;
     let raw = this._allDevices();
-    if (areas !== undefined) {
-      const norm = new Set(areas.map(a => a.toLowerCase()));
+    if (areas != null) {
+      const norm = new Set(readList(areas).map(a => a.toLowerCase()));
       raw = raw.filter(d => norm.has((d.area ?? '').toLowerCase()));
     }
     return raw.map(d => ({ device_id: d.device_id, name: d.name, area: d.area, integration: d.integration }))
@@ -1421,7 +1422,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._entityField(ids, commit, {
           deviceEntities: deviceEntities ?? [],
           scopeAll: !deviceEntities?.length,
-          placeholder: 'sensor.davidpc_cpuload',
+          placeholder: 'sensor.bordtolva_cpu_load',
           multi: true,
           note: 'For readings with no device class — CPU, memory, disk. '
               + 'Shown first, in the order added, and only on the device that owns them.',
@@ -1648,7 +1649,7 @@ export class HADeviceDashboardEditor extends LitElement {
     const allDiscovered = this._allDevices()
       .map(d => ({ device_id: d.device_id, name: d.name, area: d.area }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    const hiddenDevices = c.hidden_devices ?? [];
+    const hiddenDevices = readList(c.hidden_devices);
 
     // Build device tree by area
     const byArea = new Map<string, Array<{device_id:string;name:string}>>();
@@ -1697,7 +1698,7 @@ export class HADeviceDashboardEditor extends LitElement {
         ${this._adv(this._renderCheckDropdown(
           'only-devices', 'Show only these devices',
           allDiscovered.map(d => ({ value: d.device_id, label: d.name })),
-          c.devices ?? [],
+          readList(c.devices),
           (next) => this._set('devices', next),
           'Empty = every discovered device, which is the normal case. Naming devices here narrows the '
             + 'card to just those — the way to put this card on a dashboard for one device without '
@@ -2307,7 +2308,7 @@ export class HADeviceDashboardEditor extends LitElement {
   /**
    * Build the card type's own form editor for the current draft.
    *
-   * Every Lovelace card class — built-in and HACS alike — carries a static
+   * Every Lovelace card class — built-in and custom alike — carries a static
    * `getConfigElement()` returning its editor. Home Assistant's
    * `hui-card-element-editor` is only the edit-card dialog's wrapper around
    * exactly that, and is not even defined outside that dialog; going to the card
@@ -4214,9 +4215,8 @@ export class HADeviceDashboardEditor extends LitElement {
       this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
       this.requestUpdate();
     } else if (!this._designerEl?.isConnected) {
-      // No message to clear: loadDesigner's result is cached, so a page that
-      // failed once keeps failing until it is reloaded. The reference goes when
-      // the designer closes, so a closed one is never closed again.
+      // The reference goes when the designer closes, so a closed one is never
+      // closed again. An open that works clears what an earlier failure said.
       try {
         const el: DesignerEl = (customElements.get('hdd-designer') as unknown as { open(o: object): DesignerEl }).open({
           hass: this.hass, config: this._config,
@@ -4225,6 +4225,7 @@ export class HADeviceDashboardEditor extends LitElement {
           onClose: () => { if (this._designerEl === el) this._designerEl = undefined; },
         });
         this._designerEl = el;
+        if (this._designerMsg !== undefined) { this._designerMsg = undefined; this.requestUpdate(); }
       } catch (e) {
         this._designerMsg = `The designer could not be opened (${(e as Error)?.message ?? e}).`;
         this.requestUpdate();
@@ -4381,17 +4382,21 @@ export class HADeviceDashboardEditor extends LitElement {
 
   /**
    * The tile `design` this scope draws with — a picker over the ids in
-   * `designs`, which are written in YAML for now. Renders nothing while there
-   * are no designs, so a card without them keeps the editor it had. Under the
-   * picker: the design's validation errors, or what it applies to.
+   * `designs`, made with ◇ Design tiles (or written in the dashboard's code
+   * editor). Renders nothing while there are no designs and this scope sets no
+   * `design`, so a card without them keeps the editor it had; a `design` set
+   * here keeps the row, `designs` or not, so it can be seen and undone. Under
+   * the picker: the design's validation errors, or what it applies to.
    *
    * A scope may hold a LIST of designs (tried in order). The picker writes one
    * id, so a list set here is shown read-only, its ids joined, with its own
    * notes; ↺ still drops it. A single value draws exactly as before.
    */
   private _renderDesignRow(): TemplateResult | typeof nothing {
-    const designs = this._config.designs;
-    if (!isPlainObject(designs)) return nothing;
+    const rawOwn = this._scopeValues()['design'];
+    const setHere = rawOwn !== undefined;
+    const designs: Record<string, unknown> = isPlainObject(this._config.designs) ? this._config.designs : {};
+    if (!setHere && !isPlainObject(this._config.designs)) return nothing;
     // `none` is the undo value, so a design keyed `none` could never be chosen;
     // a free design (Special tiles) is never a device's tile, so it is not offered.
     const isFree = (id: string) => compiledFor(designs[id]).free === true;
@@ -4399,7 +4404,6 @@ export class HADeviceDashboardEditor extends LitElement {
     const sc = this._designScope;
     const isGlobal = sc.kind === 'global';
     const str = (x: unknown) => (typeof x === 'string' && x !== '' ? x : undefined);
-    const rawOwn = this._scopeValues()['design'];
     // A list set here, even of one id: the picker cannot show it without losing it.
     const ownList = Array.isArray(rawOwn) ? designIdsAt(rawOwn) : undefined;
     const own = ownList ? undefined : str(rawOwn);
@@ -4415,7 +4419,7 @@ export class HADeviceDashboardEditor extends LitElement {
     const missingOwn = own !== undefined && own !== NO_DESIGN && !has(own);
     const freeOwn = own !== undefined && has(own) && isFree(own);
     // Only free designs: no row, unless one is picked here or above (so it can be undone).
-    if (!ids.length && !freeOwn && !(inherited !== undefined && has(inherited) && isFree(inherited))) return nothing;
+    if (!setHere && !ids.length && !freeOwn && !(inherited !== undefined && has(inherited) && isFree(inherited))) return nothing;
     const inheritLabel = isGlobal ? 'No design'
       : inheritedIds.length ? `Inherit — ${inheritedIds.map(describe).join(', ')}` : 'Inherit';
 
@@ -4461,8 +4465,9 @@ export class HADeviceDashboardEditor extends LitElement {
         ${ids.map(id => html`<option value=${id} ?selected=${own === id}>${named(id)}</option>`)}
       </select>
       ${note}
-      <div class="hint" style="margin-top:2px">Designs are written in YAML for now —
-        <a href="#" class="dsn-link" @click=${(e: Event) => { e.preventDefault(); this._tab = 'yaml'; }}>open the YAML tab</a>.</div>`);
+      <div class="hint" style="margin-top:2px">Make designs with
+        <a href="#" class="dsn-link" @click=${(e: Event) => { e.preventDefault(); void this._openDesigner(); }}>◇ Design tiles</a>
+        at the top of this tab, or write them under designs: in the dashboard's code editor.</div>`);
   }
 
   private _renderDeviceIdentityBlock(deviceId: string): TemplateResult {
@@ -5053,7 +5058,7 @@ export class HADeviceDashboardEditor extends LitElement {
     value: string,
   ): void {
     const v = (this._config.views ?? []).find(x => x.id === id);
-    const cur = (v?.filter?.[key] as string[] | undefined) ?? [];
+    const cur = readList(v?.filter?.[key]);
     const next = cur.includes(value) ? cur.filter(x => x !== value) : [...cur, value];
     this._updateViewFilter(id, { [key]: next } as any);
   }
@@ -5193,7 +5198,7 @@ export class HADeviceDashboardEditor extends LitElement {
   ): TemplateResult {
     const expanded = this._expandedViewIds.has(v.id);
     const filter = v.filter ?? {};
-    const excludedDevices = new Set(filter.exclude_devices ?? []);
+    const excludedDevices = new Set(readList(filter.exclude_devices));
     const matchCount = this._countViewMatches(v, cardDevices);
     const totalCount = cardDevices.length;
     const setViewField = <K extends keyof ViewConfig>(key: K, val: ViewConfig[K]) =>
@@ -5295,7 +5300,7 @@ export class HADeviceDashboardEditor extends LitElement {
                   () => this._updateViewFilter(v.id, { profiles: [] }))}</div>
               <div class="pill-grp">
                 ${profiles.map(p => html`
-                  <span class="pill ${(filter.profiles ?? []).includes(p) ? 'on' : ''}"
+                  <span class="pill ${readList(filter.profiles).includes(p) ? 'on' : ''}"
                     @click=${() => this._toggleViewFilterValue(v.id, 'profiles', p)}>${p}</span>`)}
               </div>
             </div>
@@ -5308,7 +5313,7 @@ export class HADeviceDashboardEditor extends LitElement {
                   () => this._updateViewFilter(v.id, { domains: [] }))}</div>
               <div class="pill-grp">
                 ${domains.map(d => html`
-                  <span class="pill ${(filter.domains ?? []).includes(d) ? 'on' : ''}"
+                  <span class="pill ${readList(filter.domains).includes(d) ? 'on' : ''}"
                     @click=${() => this._toggleViewFilterValue(v.id, 'domains', d)}>${d}</span>`)}
               </div>
             </div>`)}
@@ -5324,7 +5329,7 @@ export class HADeviceDashboardEditor extends LitElement {
               }
               if (counts.size < 2) return nothing;
               const keys = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-              const on = filter.integrations ?? [];
+              const on = readList(filter.integrations);
               return html`
                 <div class="field">
                   <div class="field-lbl">Integrations
@@ -5357,7 +5362,7 @@ export class HADeviceDashboardEditor extends LitElement {
                       () => this._updateViewFilter(v.id, { areas: [] }))}</div>
                   <div class="pill-grp">
                     ${keys.map(k => html`
-                      <span class="pill ${(filter.areas ?? []).includes(k) ? 'on' : ''}"
+                      <span class="pill ${readList(filter.areas).includes(k) ? 'on' : ''}"
                         @click=${() => this._toggleViewFilterValue(v.id, 'areas', k)}>${label(k)}</span>`)}
                   </div>
                 </div>`;
@@ -6130,7 +6135,7 @@ export class HADeviceDashboardEditor extends LitElement {
           }, {
             deviceEntities: [],
             scopeAll: true,
-            placeholder: 'sensor.davidpc_cpuload',
+            placeholder: 'sensor.bordtolva_cpu_load',
             multi: true,
             note: 'Plots readings with no device class. Drawn first, in the order added, '
                 + 'and only on the device that owns them.',
@@ -6866,43 +6871,14 @@ export class HADeviceDashboardEditor extends LitElement {
     this._set('theme', 'custom');
   }
 
-  /**
-   * Config keys that describe *content* (what's shown), preserved by "Reset look".
-   *
-   * The rule: anything that decides *which* devices appear belongs here, whatever
-   * else it does. `devices` was added late and missed it, so "Reset look" — which
-   * promises in as many words to keep rooms and devices — deleted the whitelist
-   * and a one-device card sprang back to the whole fleet.
-   */
-  private static readonly _CONTENT_KEYS = [
-    'type', 'title', 'mode', 'universal_scope', 'include_integrations', 'exclude_integrations',
-    'include_domains', 'exclude_domains', 'areas', 'devices', 'hidden_devices', 'favorites',
-    'hidden_entities', 'show_offline', 'views', 'default_view', 'delegate_controls', 'dimmer_hold',
-    // "What to show" content (the Chips & metrics section + Header/Graphs picks):
-    // these describe content, not the visual look, so "Reset look" keeps them.
-    'sensors', 'graph_sensors', 'energy_period', 'header_chips', 'area_header_chips',
-    // Things the user authored or wired up, which no "look" contains: embedded
-    // cards, radio presets, which entities count as lights, what Needs
-    // attention reports, the sort order and whether rooms are drawn at all.
-    // All of these used to go in one unarmed click.
-    'header_cards', 'footer_cards', 'area_cards', 'radio_stations',
-    'light_labels', 'light_entities',
-    'show_attention', 'attention_battery', 'attention_muted_integrations', 'include_beta_updates',
-    'sort_by', 'show_rooms',
-    // Tile designs are written by hand in YAML and stay. Which layer uses one is
-    // look: the card's, the rooms', the types' and the devices' `design` go. A
-    // view's `design` stays with the view, as its other settings do, because
-    // `views` is kept whole.
-    'designs',
-  ];
-
-  /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode). */
+  /** Reset the look to factory defaults, keeping content (rooms/devices/views/favourites/mode).
+   *  What is content is `RESET_LOOK_KEEP` in `design-scope.ts`. */
   private _resetLook(): void {
     if (!this._resetLookArmed) { this._resetLookArmed = true; this._resetArmed = false; return; }
     this._resetLookArmed = false;
     const c = this._config as unknown as Record<string, unknown>;
     const kept: Record<string, unknown> = {};
-    for (const k of HADeviceDashboardEditor._CONTENT_KEYS) if (c[k] !== undefined) kept[k] = c[k];
+    for (const k of RESET_LOOK_KEEP) if (c[k] !== undefined) kept[k] = c[k];
     // A device's block mixes its look with what it does — input actions, the
     // confirm-off guard, borrowed sensors, a forced type. Only the look goes.
     const deviceContent = keepDeviceContent(this._config.device_styles);

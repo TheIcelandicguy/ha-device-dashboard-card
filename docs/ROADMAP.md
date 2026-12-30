@@ -183,7 +183,8 @@ and must not count in the header's online tally. `borrowed_from` already
 establishes the principle that borrowed entities do not speak for the device's
 health.
 
-**Submit to the HACS default store.** The repo meets every requirement (public,
+**Submit to the Marketplace's default store.** The repo meets every requirement (public,
 description, topics, README, `hacs.json`, releases, validation green). Being in
 the default store is the difference between "paste a URL into custom
-repositories" and "search HACS for it" — the single largest adoption lever left.
+repositories" and "search the Marketplace for it" — the single largest adoption
+lever left.
