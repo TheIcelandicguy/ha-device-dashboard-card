@@ -1524,9 +1524,11 @@ designs:
   entity's. With `dim: true` on a dimmable light, press and hold (0.4 s), then
   drag up or down to dim; a quick swipe still scrolls the page. Arrow keys dim
   it too, Enter and Space press it. An unavailable one reads Offline and cannot
-  be pressed.
+  be pressed. A button that would turn off something on a device with
+  `confirm_off` asks first, as the device's tile does.
 - **`slider` with `of: color_temp`** — a light's warm–cool scale, in steps of
-  50 K over the light's own range; not drawn on a light without one. `of:
+  50 K over the light's own range, its two ends included (a 2202–6535 K light
+  goes 2202, 2250 … 6500, 6535); not drawn on a light without one. `of:
   brightness` is its brightness.
 - **`stepper`** — a thermostat: − and + by its own step (0.5° when it names
   none), the setpoint between them and the temperature now beside it.

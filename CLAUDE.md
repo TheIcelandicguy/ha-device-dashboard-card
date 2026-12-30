@@ -189,7 +189,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   slide calling nothing, a 400 ms hold and a drag sending `brightness_pct` a
   few times ending at the drag's value, Enter and Space, arrows dimming by 10,
   the stepper by click and arrows, kelvin by arrows and by a drag (multiples of
-  50, the last the slider's), an inert card calling nothing from real or
+  50, the last the slider's), a kelvin asked for kept over an unrelated push,
+  a 2202–6535 K light stepping 3050 and reaching 6535 and 2202, ten ArrowUp
+  repeats sending at most three calls ending at 100, the held look and pending
+  gone when the card turns inert mid-press, a press when the card is taken off
+  the page and put back leaving no held look and the next tap working, a
+  switch of a `confirm_off` device asking first (one `turn_off` on the prompt's
+  button, `turn_on` with no prompt), an inert card calling nothing from real or
   scripted presses, and by touch (CDP touch events) a quick swipe scrolling the
   page with no call and a hold-then-drag dimming with the page still; then a
   panel drawn by the engine alone — `compiledFor`, `expandFree`,
@@ -782,13 +788,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `mdi:radiator`, `look: heat` `mdi:heating-coil`, fan `mdi:fan`, else
     `mdi:lightbulb`), `word` (Offline, nothing on a scene, the percentage of a
     dimmable light that is on, On / Off), `dim` only on a dimmable light,
-    `look`, `held` from pending, and a reading (`on`, never on a scene;
+    `look`, `held` from pending, `hint` on a dimming one (`labels.dimHint`, its
+    `aria-description`), and a reading (`on`, never on a scene;
     `available` false when the entity is missing or unavailable, or unknown
     except on a scene). A `stepper` reads the setpoint (`21.0°`, `–` without
     one), `word` the temperature now (or Offline), `on` while `hvac_action` is
     heating, `step` (the thermostat's, else `SETPOINT_STEP` 0.5), `min` / `max`
     (its own, else 5–35) and `stepLabels` (`labels.lower` / `raise` + name). A
-    slider `of: color_temp` is not drawn on a light without a white scale;
+    slider `of: color_temp` (labelled "<name> colour temperature",
+    `labels.colourTemp`) is not drawn on a light without a white scale;
     else `min` / `max` its kelvin range (2000–6500 without one) and the kelvin
     while on; `of: brightness` reads as the brightness role. A value's `sum`
     adds its list's power readings in watts (kW × 1000, an entity once; nothing
@@ -798,7 +806,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     name to a `FillValue`: an entity id, `{ entity, name?, icon? }`, or for a
     list a list of them — one item alone is a list of one; a text blank's fill
     is its words; anything else, or an id that is not one, is unfilled) fills
-    the blanks. A part on an unfilled blank is not drawn (its cells stay empty),
+    the blanks. A fill of the wrong kind draws nothing: a button only on a
+    `BUTTON_DOMAINS` entity, a stepper only on a climate, a slider `of:
+    brightness` or `color_temp` only on a light; a list fill draws its first
+    `MAX_FILL_ITEMS` (40). A part on an unfilled blank is not drawn (its cells stay empty),
     except a text with its own `text`, which shows it; a filled text blank's
     words win over `text`; a filled reading that is unavailable draws nothing
     (a fixed entity still draws `—`). An each over a list blank on the canvas is
@@ -855,15 +866,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `aria-pressed` except on a scene; `ha-icon.dz-btn-icon`, `.dz-btn-name`,
     `.dz-btn-word`), a `stepper` a `role="group"` named by its thermostat with
     − and + `<button>`s named from `stepLabels` around `.dz-step-val`, and a
-    slider `of: color_temp` a range input (`dz-kelvin`, step 50,
-    `aria-valuetext` "3000 K"). Their listeners are `gestures.ts`'s; render
+    slider `of: color_temp` a range input over `kelvinStops(range)` (`dz-kelvin`,
+    `min` 0, `max` the last stop, step 1, the value the nearest stop,
+    `aria-valuetext` "3000 K"); the setpoint is `aria-live="polite"`. Their listeners are `gestures.ts`'s; render
     itself calls nothing, and a design with none of them draws as before. On a
     canvas a button or stepper fills its box; a cell three times as wide as
     high lays a button out along it (`@container (min-aspect-ratio: 3/1)`).
     `DesignActions` — what a host gives `renderDesign` — is `toggle`,
     `setValue`, `press`, and for these parts `tap(entityId)`, `hold(entityId,
     held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)` and
-    `setTemperature(entityId, temperature)`; with `send` false only show it.
+    `setTemperature(entityId, temperature, send?)`; with `send` false only show it.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5;
@@ -871,12 +883,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     decided from where the press was before the move, so a late timer still
     dims —, `pressEnd`: a tap, or a dim with its last value), `sendDue`,
     `dimKey`, `dragPct`, `nearestKelvin` / `kelvinAt` / `kelvinRange`,
+    `kelvinStops(range)` (the range's ends and every multiple of 50 between:
+    the slider's stops, so a 2202–6535 K light steps 2202, 2250 … 6500, 6535)
+    and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
+    every `SEND_MS`, with the wait for the trailing send), `pressFlush` (a held
+    drag resting on a value not sent yet),
     `nextSetpoint` / `stepTemp`, `buttonCall(entityId, state)` (light, switch,
     input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene
     `scene.turn_on`, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, the pending shape (`Pending`: `on`,
     `brightness`, `kelvin`, `temperature`, `held`; `PendingMap`),
-    `overlayPending` and `pendingSettled`, and `panelColumns` / `sumPower`,
+    `overlayPending`, `pendingSettled` (every value an entry holds answered by
+    the state: on / off, brightness within 1, kelvin nearer than half a stop,
+    the setpoint; a held look never), and the host's bookkeeping as pure
+    functions: `pendingAsk(map, id, values, now)` (the values replace the last,
+    a held look kept; the same map when equal), `pendingHold`, `pendingSettle(
+    map, states, now)` (values answered or `PENDING_MS` old dropped, a held look
+    `PENDING_MS` after its last hold or drag; the same map when nothing went)
+    and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`,
     which `room-panel-logic.ts` re-exports.
   - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
     every host, so a host writes no pointer code: a button's pointer down /
@@ -885,8 +909,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     fired (before it a finger scrolls; the button is `touch-action: pan-y`, on a
     panel `none`), the click after a held or wandered press suppressed (a
     keyboard click, `detail` 0, always presses), arrow keys dimming, the
-    kelvin input sent at most every `SEND_MS` (the last always), the stepper's
-    arrow keys.
+    kelvin input mapped to its stop; a held drag, the kelvin input and the arrow
+    keys of a button and a stepper sent at most every `SEND_MS` through
+    `throttleStep`, with a trailing send of the last value; a cancelled press
+    sends its last dim. A press counts only while its element is on the page
+    and holds the pointer: the hold timer firing for one that does not ends it,
+    and a stale press never blocks the next.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
     element's style (`--sc-tile-bg`; `--sc-accent` + `--sc-graph-line`, and
     `--sc-accent-glow` for a 6-digit hex only; `--tile-radius`, `padding`,
@@ -2232,14 +2260,18 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the page the card renders at once. Without
   either nothing changes: no reader, no timer. A free tile's buttons, stepper
   and warm–cool slider act through `_designActions`' `tap` (`buttonCall` over
-  the states with pending laid on; no `confirm_off`), `dim` (`light.turn_on`
+  the states with pending laid on; a press that would turn off an entity of a
+  device with `confirm_off` — the discovered device, else the registry's —
+  opens the card's own prompt first, which runs the press), `dim` (`light.turn_on`
   `brightness_pct`), `kelvin` (`color_temp_kelvin`) and `setTemperature`
-  (`climate.set_temperature`), each through `_call` and doing nothing at all
-  on an inert card. What each asked for is `_designPending` (in
-  `LOCAL_RENDER_KEYS`, so it draws at once), dropped per entity after
-  `PENDING_MS` or as soon as a `hass` arrives that `pendingSettled` says
-  shows it (`willUpdate`); a held look (`hold`) goes on release; timers stop
-  on disconnect. Nothing else in the card
+  (`climate.set_temperature`), each through `_call` and calling nothing on an
+  inert card. What each asked for is `_designPending` (in
+  `LOCAL_RENDER_KEYS`, so it draws at once), kept with press.ts's
+  `pendingAsk` / `pendingHold` / `pendingSettle` (on each new `hass`, in
+  `willUpdate`) and one timer at `pendingNextExpiry`. Clearing is never
+  blocked by `inert`, only calls are: `hold(id, false)` always clears, and the
+  map and the timer are emptied on disconnect and when the card turns inert (a
+  `MutationObserver` on the `inert` attribute). Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so

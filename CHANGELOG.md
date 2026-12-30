@@ -23,7 +23,8 @@ dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
 the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
 color_temp`, in steps of 50 K over the light's own range) and a thermostat's
 `stepper` (− and + by its own step). They are real buttons: Enter and Space
-press them and arrow keys dim, step and slide. What a press asked for shows at
+press them and arrow keys dim, step and slide. A button that would turn off
+something on a device with `confirm_off` asks first. What a press asked for shows at
 once and stays for 4 s or until Home Assistant reports it. YAML only for now;
 see "Buttons, a warm–cool slider and a stepper on a free tile" in the README. A
 free tile without them draws as before.

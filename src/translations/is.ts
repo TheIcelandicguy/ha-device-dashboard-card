@@ -281,6 +281,8 @@ export const IS: Translations = {
   'design.online': 'Tengt',
   'design.lower': 'Lækka',
   'design.raise': 'Hækka',
+  'design.colour_temp': 'litahiti',
+  'design.dim_hint': 'Örvalyklar breyta birtunni.',
   'design.offline': 'Ótengt',
   'design.up_to_date': 'Nýjasta útgáfa',
   'design.update': 'Uppfærsla',

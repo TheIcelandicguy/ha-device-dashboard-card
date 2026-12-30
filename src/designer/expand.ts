@@ -69,7 +69,7 @@ import type {
 } from '../types';
 import type { States } from '../channels';
 import type { CompiledDesign } from './compile';
-import { CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK } from './validate';
+import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK } from './validate';
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 import {
   brightnessPct, buttonGone, buttonOn, hasColorTemp, isDimmable, kelvinRange, overlayPending, panelColumns, sumPower,
@@ -145,6 +145,8 @@ export interface DrawNode {
   step?: number;
   /** stepper: the accessible names of its − and + buttons. */
   stepLabels?: [lower: string, raise: string];
+  /** A dimming button's description (`aria-description`): arrow keys dim it. */
+  hint?: string;
   /** The entity a leaf reads and acts on. */
   entityId?: string;
   role?: DesignRole;
@@ -247,13 +249,22 @@ function isListEach(node: DesignNode, ctx: Ctx): boolean {
   return typeof node.of === 'string' && node.of !== 'channels' && own(ctx.blanks, node.of) && ctx.blanks![node.of]?.list === true;
 }
 
+/** At most this many items of one list blank are drawn (or summed). */
+export const MAX_FILL_ITEMS = 40;
+
 /** A list blank's items as the fill gives them: a list, or one item read as a
- *  list of one; anything that is not an item is left out. */
+ *  list of one; anything that is not an item is left out, and past
+ *  `MAX_FILL_ITEMS` the rest. */
 function listItems(fill: PanelFill | undefined, name: string): FillItem[] {
   const raw = own(fill, name) ? fill![name] : undefined;
   const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
   const id = (x: unknown): boolean => typeof x === 'string' && FILL_ENTITY.test(x);
-  return list.filter((x): x is FillItem => id(x) || (typeof x === 'object' && x !== null && id((x as { entity?: unknown }).entity)));
+  const out: FillItem[] = [];
+  for (const x of list) {
+    if (out.length >= MAX_FILL_ITEMS) break;
+    if (id(x) || (typeof x === 'object' && x !== null && id((x as { entity?: unknown }).entity))) out.push(x as FillItem);
+  }
+  return out;
 }
 
 interface Ref { entityId?: string; words?: string; name?: string; icon?: string }
@@ -322,7 +333,7 @@ function partIcon(ref: Ref, node: DesignNode, ctx: Ctx, id: string, heat: boolea
  *  scene no word. Unfilled, or with no entity, it is not drawn. */
 function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const ref = refOf(node, ctx);
-  if (!ref?.entityId) return null;
+  if (!ref?.entityId || !BUTTON_DOMAINS.includes(domainOf(ref.entityId))) return null;
   const id = ref.entityId;
   const st = ctx.states[id];
   const gone = buttonGone(id, st);
@@ -337,7 +348,7 @@ function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
     name: partName(ref, node, ctx, id), iconName: partIcon(ref, node, ctx, id, node.look === 'heat'),
   };
   if (word !== undefined) d.word = word;
-  if (node.dim === true && dimmable) d.dim = true;
+  if (node.dim === true && dimmable) { d.dim = true; d.hint = ctx.labels.dimHint ?? 'Arrow keys change the brightness.'; }
   if (node.look === 'heat') d.look = 'heat';
   if (ctx.pending?.[id]?.held === true) d.held = true;
   return d;
@@ -348,7 +359,8 @@ function buttonNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
  *  it heats. */
 function stepperNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const ref = refOf(node, ctx);
-  if (!ref?.entityId) return null;
+  // A fill may name anything: only a thermostat has a setpoint to step.
+  if (!ref?.entityId || domainOf(ref.entityId) !== 'climate') return null;
   const id = ref.entityId;
   const st = ctx.states[id];
   const a = (st?.attributes ?? {}) as Record<string, unknown>;
@@ -381,7 +393,8 @@ function stepperNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null 
  *  drawn at all on a light with no white scale. */
 function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null {
   const ref = refOf(node, ctx);
-  if (!ref?.entityId) return null;
+  // Brightness and the white scale are a light's alone.
+  if (!ref?.entityId || domainOf(ref.entityId) !== 'light') return null;
   const id = ref.entityId;
   const st = ctx.states[id];
   const gone = !st || st.state === 'unavailable' || st.state === 'unknown';
@@ -396,6 +409,7 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
     const [lo, hi] = kelvinRange(st);
     const k = !gone && st!.state === 'on' ? attrNum(st!.attributes?.color_temp_kelvin) : undefined;
     d.min = lo; d.max = hi;
+    d.label = `${label} ${ctx.labels.colourTemp ?? 'colour temperature'}`;
     d.reading = { text: k !== undefined ? `${Math.round(k)} K` : '', available: !gone, on: !gone && st!.state === 'on', ...(k !== undefined ? { value: k } : {}) };
   }
   if (node.thickness !== undefined) d.thickness = node.thickness;

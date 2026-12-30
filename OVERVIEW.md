@@ -662,8 +662,11 @@ src/
   designer/press.ts     The numbers and timing of a press, pure: the hold
                         (400 ms, 14 px), the send rate while dragging (200 ms),
                         how long an asked-for state shows (4 s), which call a
-                        button makes, kelvin in 50s, setpoint steps, and the
-                        pending values laid over the states.
+                        button makes, kelvin in 50s (the range's ends kept),
+                        setpoint steps, the throttle for keys and drags, and
+                        the pending values laid over the states, with the
+                        bookkeeping a host keeps for them (ask, hold, settle,
+                        next expiry) as pure functions.
   designer/gestures.ts  The DOM listeners render.ts puts on those parts —
                         pointer, touch, click and keys — so the card and the
                         panel card share one press and write none of their own.

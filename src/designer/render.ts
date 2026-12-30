@@ -32,7 +32,7 @@ import { styleMap } from 'lit/directives/style-map.js';
 import type { ChannelRole, DesignColor, DesignStyle, DesignToken } from '../types';
 import type { DrawNode, Expanded } from './expand';
 import { CANVAS_COLUMNS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, HEX_COLOR, type DesignError } from './validate';
-import { nextSetpoint } from './press';
+import { kelvinStopIndex, kelvinStops, nextSetpoint } from './press';
 import {
   buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, kelvinInput, noMenu, stepperKey,
   type ButtonInfo,
@@ -59,14 +59,17 @@ export interface DesignActions {
   hold(entityId: string, held: boolean): void;
   /** A dimming button's brightness, 1–100, from a drag or an arrow key: show it
    *  (pending), and call `light.turn_on` with `brightness_pct` when `send`
-   *  (at most every `SEND_MS` while dragging; always at the end and on a key). */
+   *  (at most every `SEND_MS` while dragging or a key repeats; the last value
+   *  always). */
   dim(entityId: string, pct: number, send: boolean): void;
-  /** The warm–cool slider's kelvin (to the nearest 50, inside the light's own
-   *  range): show it, and call `light.turn_on` with `color_temp_kelvin` when `send`. */
+  /** The warm–cool slider's kelvin (a multiple of 50 inside the light's own
+   *  range, or one of its ends): show it, and call `light.turn_on` with
+   *  `color_temp_kelvin` when `send`. */
   kelvin(entityId: string, kelvin: number, send: boolean): void;
   /** A stepper's − or +: the next setpoint, already on the thermostat's step
-   *  and inside its range (`climate.set_temperature`). */
-  setTemperature(entityId: string, temperature: number): void;
+   *  and inside its range: show it, and call `climate.set_temperature` unless
+   *  `send` is false (a key repeating, between sends). */
+  setTemperature(entityId: string, temperature: number, send?: boolean): void;
 }
 
 // Fixed lookup tables: a design value picks a row, it is never pasted in.
@@ -253,23 +256,28 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
         step=${step} .value=${String(val)} aria-label=${label} @input=${fill} @change=${change}>`);
 }
 
-/** The warm–cool strip: a range input over the light's own kelvin range in
- *  steps of 50, its track the white scale; no knob while the light is off or in
- *  a colour. Native, so arrow keys and a screen reader work as on any slider. */
+/** The warm–cool strip: a range input over the light's own kelvin range, its
+ *  track the white scale; no knob while the light is off or in a colour. Its
+ *  value is a stop's index (`kelvinStops`: the range's ends and every multiple
+ *  of 50 between), so it steps on the 50s whatever the light's range and both
+ *  ends can be set; `aria-valuetext` says the kelvin. Native, so arrow keys,
+ *  Home, End and a screen reader work as on any slider. */
 function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
   const lo = clamp(n.min, 1000, 12000, 2000);
   const hi = Math.max(lo + 50, clamp(n.max, 1000, 12000, 6500));
+  const range: [number, number] = [lo, hi];
+  const stops = kelvinStops(range);
   const k = n.reading?.value;
   const id = n.entityId ?? '';
   const off = !n.reading?.available || !n.entityId;
   const cls = classes(n, 'dz-kelvin' + (k === undefined ? ' dz-k-none' : ''));
-  const val = String(clamp(k, lo, hi, lo));
+  const val = String(k === undefined ? 0 : kelvinStopIndex(k, stops));
   return control(n, off
-    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi} step="50"
+    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} disabled>`
-    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min=${lo} max=${hi} step="50"
+    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'}
-        @input=${(e: Event) => kelvinInput(e, id, a, false)} @change=${(e: Event) => kelvinInput(e, id, a, true)}>`);
+        @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`);
 }
 
 /** A button: icon, name and word, pressed by a click, a tap, Enter or Space.
@@ -285,7 +293,7 @@ function drawButton(n: DrawNode, a: DesignActions): TemplateResult {
     + (n.dim ? ' dz-dim' : '') + (n.held ? ' dz-held' : ''));
   const fill: Record<string, string> = n.dim ? { '--dz-fill': `${on ? clamp(n.reading?.value, 0, 100, 0) : 0}%` } : {};
   return html`<button class=${cls} style=${boxStyle(n.style, n, fill)} data-p=${n.path}
-    aria-pressed=${n.reading?.on === undefined ? nothing : on ? 'true' : 'false'} ?disabled=${off}
+    aria-pressed=${n.reading?.on === undefined ? nothing : on ? 'true' : 'false'} aria-description=${n.hint ?? nothing} ?disabled=${off}
     @pointerdown=${off ? nothing : (e: PointerEvent) => buttonDown(e, info, a)} @pointermove=${buttonMove}
     @pointerup=${buttonUp} @pointercancel=${buttonCancel} @lostpointercapture=${buttonCancel}
     @touchmove=${buttonTouchMove} @contextmenu=${n.dim ? noMenu : nothing}
@@ -309,7 +317,7 @@ function drawStepper(n: DrawNode, a: DesignActions): TemplateResult {
   const key = (e: KeyboardEvent) => stepperKey(e, id, up, down, a);
   return html`<div class=${classes(n, 'dz-heat' + (n.reading?.on ? ' dz-on' : ''))} style=${boxStyle(n.style, n)} data-p=${n.path}
     role="group" aria-label=${n.label ?? n.name ?? id}><ha-icon class="dz-btn-icon" aria-hidden="true" .icon=${n.iconName}></ha-icon><span class="dz-btn-name">${n.name}</span><span class="dz-step-now">${n.word ?? ''}</span><button class="dz-step-btn" aria-label=${lower} ?disabled=${off}
-    @click=${off ? nothing : () => a.setTemperature(id, down)} @keydown=${off ? nothing : key}>−</button><span class="dz-step-val">${n.reading?.text ?? '–'}</span><button class="dz-step-btn" aria-label=${raise} ?disabled=${off}
+    @click=${off ? nothing : () => a.setTemperature(id, down)} @keydown=${off ? nothing : key}>−</button><span class="dz-step-val" aria-live="polite">${n.reading?.text ?? '–'}</span><button class="dz-step-btn" aria-label=${raise} ?disabled=${off}
     @click=${off ? nothing : () => a.setTemperature(id, up)} @keydown=${off ? nothing : key}>+</button></div>`;
 }
 

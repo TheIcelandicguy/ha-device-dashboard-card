@@ -37,6 +37,11 @@ export interface RoleLabels {
    *  'Lower' / 'Raise' when absent. */
   lower?: string;
   raise?: string;
+  /** A warm–cool slider is named "<light> <colourTemp>"; 'colour temperature'
+   *  when absent. */
+  colourTemp?: string;
+  /** What a dimming button's description says: that arrow keys dim it. */
+  dimHint?: string;
 }
 
 export const ENGLISH_ROLE_LABELS: RoleLabels = Object.freeze({

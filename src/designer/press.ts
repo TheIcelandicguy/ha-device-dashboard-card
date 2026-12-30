@@ -34,8 +34,12 @@ type StatesLike = Readonly<Record<string, StateLike | undefined>>;
 /** What a host lays over an entity's state until Home Assistant answers (or
  *  `PENDING_MS` passes): the light on or off, its brightness (1–100), its
  *  kelvin, a thermostat's setpoint; `held` while a dimming button is held, for
- *  its held look. */
-export interface Pending { on?: boolean; brightness?: number; kelvin?: number; temperature?: number; held?: true }
+ *  its held look. `at` is when the values were asked for and `heldAt` when the
+ *  hold (or a drag under it) last moved, both on the host's clock; the pending
+ *  functions below keep them. */
+export interface Pending { on?: boolean; brightness?: number; kelvin?: number; temperature?: number; held?: true; at?: number; heldAt?: number }
+/** The values a press asks for, without the bookkeeping. */
+export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature'>;
 export type PendingMap = Readonly<Record<string, Pending | undefined>>;
 
 const domainOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('.')));
@@ -99,6 +103,23 @@ export function kelvinRange(st: StateLike | undefined): [number, number] {
   return hi > lo ? [lo, hi] : [2000, 6500];
 }
 
+/** The warm–cool slider's stops: the range's two ends and every multiple of
+ *  `KELVIN_STEP` between them, warm to cool. A light whose range is not on
+ *  the 50s (2202–6535 K) still steps on the 50s, and both its ends can be set. */
+export function kelvinStops([lo, hi]: [number, number]): number[] {
+  const out = [lo];
+  for (let k = Math.floor(lo / KELVIN_STEP) * KELVIN_STEP + KELVIN_STEP; k < hi; k += KELVIN_STEP) out.push(k);
+  out.push(hi);
+  return out;
+}
+
+/** The stop nearest a kelvin (the first on a tie). */
+export function kelvinStopIndex(k: number, stops: readonly number[]): number {
+  let best = 0;
+  for (let i = 1; i < stops.length; i++) if (Math.abs(stops[i] - k) < Math.abs(stops[best] - k)) best = i;
+  return best;
+}
+
 /** Kelvin to the nearest `KELVIN_STEP`, inside the range. */
 export function nearestKelvin(k: number, [lo, hi]: [number, number]): number {
   return Math.max(lo, Math.min(hi, Math.round(k / KELVIN_STEP) * KELVIN_STEP));
@@ -119,7 +140,12 @@ export function stepTemp(target: number, delta: number, min = 5, max = 35): numb
  *  (`SETPOINT_STEP` when it reports none) inside its range. */
 export function nextSetpoint(target: number, dir: 1 | -1, r: { min?: number; max?: number; step?: number } = {}): number {
   const step = r.step !== undefined && r.step > 0 ? r.step : SETPOINT_STEP;
-  return stepTemp(target, dir * step, r.min, r.max);
+  const places = Math.min(4, (String(step).split('.')[1] ?? '').length);
+  // On the step's own grid, to its own decimals (0.25 stays 0.25, 0.1 loses its float noise).
+  const v = Number((Math.round((target + dir * step) / step) * step).toFixed(places));
+  const out = Math.max(r.min ?? 5, Math.min(r.max ?? 35, v));
+  // From outside the range a press never moves the other way.
+  return (dir > 0 && out < target) || (dir < 0 && out > target) ? target : out;
 }
 
 /** A button's entity cannot be pressed: missing, unavailable, or unknown (a
@@ -182,23 +208,102 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
 
 /** Whether Home Assistant's own state has answered a pending value, so the
  *  host can drop it before `PENDING_MS`: the entity gone, its on / off (and
- *  brightness within 1 %) as asked, its kelvin within 3 % (a bridge stores
- *  mireds, so what comes back is near, not equal), or its setpoint. A held
+ *  brightness within 1 %) as asked, its kelvin nearer than half a stop,
+ *  `KELVIN_STEP / 2` (a bridge stores mireds, so what comes back is near, not
+ *  equal, and the stop beside it is not an answer), or its setpoint. A held
  *  look alone is never answered by a state. */
 export function pendingSettled(entityId: string, p: Pending, st: StateLike | undefined): boolean {
+  if (!hasValues(p)) return false;
   if (!st) return true;
+  // Every value the entry holds must be answered, not just one of them: a
+  // kelvin asked for with `on: true` is not answered by a light that is on.
   const a = st.attributes ?? {};
-  if (p.on !== undefined || p.brightness !== undefined) {
-    const want = p.on ?? true;
-    const isOn = domainOf(entityId) === 'climate' ? st.state !== 'off' : st.state === 'on';
-    if (isOn === want && (p.brightness === undefined || Math.abs(brightnessPct(st) - p.brightness) <= 1)) return true;
-  }
-  if (p.kelvin !== undefined && st.state === 'on') {
+  const isOn = domainOf(entityId) === 'climate' ? st.state !== 'off' : st.state === 'on';
+  if (p.on !== undefined && isOn !== p.on) return false;
+  if (p.brightness !== undefined && !(st.state === 'on' && Math.abs(brightnessPct(st) - p.brightness) <= 1)) return false;
+  if (p.kelvin !== undefined) {
     const k = finite(a.color_temp_kelvin);
-    if (k !== undefined && Math.abs(k - p.kelvin) <= p.kelvin * 0.03) return true;
+    if (st.state !== 'on' || k === undefined || Math.abs(k - p.kelvin) >= KELVIN_STEP / 2) return false;
   }
-  if (p.temperature !== undefined && finite(a.temperature) === p.temperature) return true;
-  return false;
+  if (p.temperature !== undefined && finite(a.temperature) !== p.temperature) return false;
+  return true;
+}
+
+const hasValues = (p: Pending | undefined): boolean =>
+  !!p && (p.on !== undefined || p.brightness !== undefined || p.kelvin !== undefined || p.temperature !== undefined);
+
+/** An entry with only what is left of it, or undefined when nothing is. */
+function entryOf(values: PendingValues | undefined, at: number | undefined, heldAt: number | undefined): Pending | undefined {
+  const e: Pending = {};
+  if (values && hasValues(values)) {
+    for (const k of ['on', 'brightness', 'kelvin', 'temperature'] as const) if (values[k] !== undefined) (e as Record<string, unknown>)[k] = values[k];
+    if (at !== undefined) e.at = at;
+  }
+  if (heldAt !== undefined) { e.held = true; e.heldAt = heldAt; }
+  return Object.keys(e).length ? e : undefined;
+}
+
+const sameValues = (a: Pending | undefined, b: PendingValues): boolean =>
+  !!a && a.on === b.on && a.brightness === b.brightness && a.kelvin === b.kelvin && a.temperature === b.temperature;
+
+function withEntry(map: PendingMap, id: string, e: Pending | undefined): PendingMap {
+  const out: Record<string, Pending | undefined> = { ...map };
+  if (e) out[id] = e; else delete out[id];
+  return out;
+}
+
+/**
+ * The pending bookkeeping a host keeps, as pure functions over an immutable
+ * map, so the main card and the panel card hold only the map and one timer.
+ * Each returns the same map when nothing changed, so a host that stores the
+ * result redraws only on a change.
+ *
+ * `pendingAsk`: a press asked for these values at `now` — they replace the
+ * entity's last ones; a held look stays (and counts as moved now).
+ */
+export function pendingAsk(map: PendingMap, entityId: string, values: PendingValues, now: number): PendingMap {
+  const cur = map[entityId];
+  if (sameValues(cur, values)) return map;
+  return withEntry(map, entityId, entryOf(values, now, cur?.held ? now : undefined));
+}
+
+/** A dimming button's held look on (`held` true, at `now`) or off. */
+export function pendingHold(map: PendingMap, entityId: string, held: boolean, now: number): PendingMap {
+  const cur = map[entityId];
+  if (held === (cur?.held === true) && !held) return map;
+  if (held && cur?.held) return map;
+  return withEntry(map, entityId, entryOf(cur, cur?.at, held ? now : undefined));
+}
+
+/** What is left at `now` over these states: values Home Assistant has answered
+ *  (`pendingSettled`) or asked for `PENDING_MS` ago or more go; a held look goes
+ *  `PENDING_MS` after it last moved (a safety net: its release ends it), never
+ *  because of a state. */
+export function pendingSettle(map: PendingMap, states: StatesLike, now: number): PendingMap {
+  let out: PendingMap = map;
+  for (const id of Object.keys(map)) {
+    const p = map[id];
+    if (!p) { out = withEntry(out, id, undefined); continue; }
+    const valuesGo = hasValues(p) && ((p.at ?? -Infinity) + PENDING_MS <= now || pendingSettled(id, p, states[id]));
+    const heldGoes = p.held === true && (p.heldAt ?? -Infinity) + PENDING_MS <= now;
+    if (!valuesGo && !heldGoes) continue;
+    out = withEntry(out, id, entryOf(valuesGo ? undefined : p, p.at, p.held && !heldGoes ? p.heldAt : undefined));
+  }
+  return out;
+}
+
+/** When the host's one timer should next run `pendingSettle`: the earliest
+ *  time a value or a held look runs out; undefined when nothing is pending. */
+export function pendingNextExpiry(map: PendingMap): number | undefined {
+  let t: number | undefined;
+  for (const id of Object.keys(map)) {
+    const p = map[id];
+    if (!p) continue;
+    for (const at of [hasValues(p) ? p.at : undefined, p.held ? p.heldAt : undefined]) {
+      if (at !== undefined && (t === undefined || at + PENDING_MS < t)) t = at + PENDING_MS;
+    }
+  }
+  return t;
 }
 
 /** One press on a button so far. `dim` is whether a hold may dim it (a
@@ -254,6 +359,27 @@ export function pressMove(press: Press, m: { x: number; y: number; now: number; 
 export function pressEnd(press: Press): { tap: boolean; send?: number } {
   if (press.held) return { tap: false, ...(press.pct !== undefined && press.pct !== press.sent ? { send: press.pct } : {}) };
   return { tap: !press.moved };
+}
+
+/** A held drag resting on a value not sent yet: send it now (the trailing send
+ *  `gestures.ts` schedules `SEND_MS` after the last). Nothing otherwise. */
+export function pressFlush(press: Press, now: number): { press: Press; send?: number } {
+  if (!press.held || press.pct === undefined || press.pct === press.sent) return { press };
+  return { press: { ...press, sent: press.pct, sentAt: now }, send: press.pct };
+}
+
+/** A key held down or a slider dragged: the last value sent and when. */
+export interface Throttle { sent?: number; at: number }
+
+/** One value from a key or a slider: `send` it now (the first at once, then at
+ *  most every `SEND_MS`; a `final` one always, unless it was the last sent),
+ *  or wait `waitMs` and send the latest then, so the last value always goes. */
+export function throttleStep(t: Throttle | undefined, value: number, now: number, final: boolean):
+  { t: Throttle; send: boolean; waitMs?: number } {
+  const at = t?.at ?? 0;
+  if (sendDue(value, t?.sent, at, now, final)) return { t: { sent: value, at: now }, send: true };
+  const base: Throttle = t ?? { at };
+  return value === base.sent ? { t: base, send: false } : { t: base, send: false, waitMs: Math.max(0, SEND_MS - (now - at)) };
 }
 
 /** Whether a slider's value is due to be sent: not the last one sent, and

@@ -9134,7 +9134,8 @@ try {
         JSON.stringify(S0) === before, o['sensor.stofa_afl'] === S0['sensor.stofa_afl'],
       ], ['on', 128, 4000, 'color_temp', 22.5, 'heat', 'on', false, true, true]);
       eq('…the same states object when nothing is pending', [pr.overlayPending(S0, undefined) === S0, pr.overlayPending(S0, {}) === S0], [true, true]);
-      eq('pendingSettled: on / off as asked (brightness within 1 %), kelvin within 3 %, the setpoint, a gone entity; a held look never', [
+      eq('pendingSettled: on / off as asked (brightness within 1 %), kelvin nearer than half a stop (3020 for 3000 is, 3050 is the next stop), the setpoint, a gone entity; a held look never', [
+        pr.pendingSettled('light.stofa_loft', { kelvin: 3020 }, S0['light.stofa_loft']),
         pr.pendingSettled('light.stofa_loft', { on: true, brightness: 50 }, S0['light.stofa_loft']),
         pr.pendingSettled('light.stofa_loft', { on: true, brightness: 80 }, S0['light.stofa_loft']),
         pr.pendingSettled('light.stofa_loft', { on: false }, S0['light.stofa_loft']),
@@ -9144,7 +9145,7 @@ try {
         pr.pendingSettled('climate.herbergi_ofn', { on: true }, S0['climate.herbergi_ofn']),
         pr.pendingSettled('light.engin', { on: true }, undefined),
         pr.pendingSettled('switch.herbergi_golfhiti', { held: true }, S0['switch.herbergi_golfhiti']),
-      ], [true, false, false, true, false, true, true, true, false]);
+      ], [true, true, false, false, false, false, true, true, true, false]);
     }
 
     // expandFree on a panel: fill, blanks, the list block, sum, digits, the fit canvas.
@@ -9207,7 +9208,7 @@ try {
       [kel.type, kel.of, kel.min, kel.max, kel.reading.value, kel.reading.text, kel.label, kel.entityId],
       [stp.type, stp.reading.text, stp.reading.value, stp.word, stp.step, stp.min, stp.max, stp.stepLabels, stp.reading.on, stp.look],
       [bri.type, bri.of, bri.role, bri.reading.value, bri.reading.text],
-    ], [['slider', 'color_temp', 2200, 6500, 3000, '3000 K', 'Stofa loft', 'light.stofa_loft'],
+    ], [['slider', 'color_temp', 2200, 6500, 3000, '3000 K', 'Stofa loft colour temperature', 'light.stofa_loft'],
       ['stepper', '21.0°', 21, '19.5°', 0.5, 7, 26, ['Lower Herbergi ofn', 'Raise Herbergi ofn'], true, 'heat'],
       ['slider', 'brightness', 'brightness', 50, '50%']]);
     {
@@ -9275,7 +9276,7 @@ try {
       const fx = xp.expandFree(ft2, S0, { fill: FILL });
       eq('…drawn on a free tile: no fit (a tile canvas keeps square cells and its own rows), the part\'s name and icon over the entity\'s, a fill ignored', [
         ft2.ok, fx.root.fit, fx.root.rows, fx.root.children.map(c => [c.type, c.name ?? c.label, c.iconName ?? null, c.word ?? null]),
-      ], [true, undefined, 6, [['button', 'Stofa loft', 'mdi:lightbulb', '50%'], ['button', 'Kvöldið', 'mdi:weather-night', null], ['stepper', 'Stofa ofn', 'mdi:radiator', ''], ['slider', 'light.stofa_loft', null, null]]]);
+      ], [true, undefined, 6, [['button', 'Stofa loft', 'mdi:lightbulb', '50%'], ['button', 'Kvöldið', 'mdi:weather-night', null], ['stepper', 'Stofa ofn', 'mdi:radiator', ''], ['slider', 'light.stofa_loft colour temperature', null, null]]]);
       const S = { 'sensor.uti_hiti': { state: '-3.5', attributes: { unit_of_measurement: '°C' } }, 'switch.uti_ljos': { state: 'on', attributes: { friendly_name: 'Úti ljós' } } };
       const plain = dc.compileDesign(F({ type: 'column', children: [{ type: 'text', text: 'Úti' }, row({ type: 'value', entity: 'sensor.uti_hiti' }, { type: 'toggle', entity: 'switch.uti_ljos' }, { type: 'value', entity: 'sensor.engin' })] }));
       const plainCanvas = dc.compileDesign(F({ type: 'canvas', children: [{ type: 'value', entity: 'sensor.uti_hiti', at: at(1, 1, 4, 1) }] }));
@@ -9300,7 +9301,7 @@ try {
         && html.includes('grid-template-columns:repeat(2, minmax(0, 1fr))') && (html.match(/class=dz-cv-cell/g) ?? []).length === 4 + 2 + 2, html.match(/dz-cv-list[^>]*>/)?.[0]);
       const b = q({ root: btn(0), bound: 0, tileStyle: {} });
       ok('…a dimming button is a <button> with dz-button dz-btn dz-on dz-dim, aria-pressed true, its fill as --dz-fill, icon, name and word',
-        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true ?disabled=false')
+        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true aria-description=Arrow keys change the brightness. ?disabled=false')
         && b.includes('.icon=mdi:lightbulb') && b.includes('<span class=dz-btn-name>Ljós</span>') && b.includes('<span class=dz-btn-word>50%</span>'), b);
       const g = q({ root: btn(3), bound: 0, tileStyle: {} });
       ok('…a gone one is dz-unavailable and disabled', g.includes('dz-unavailable') && g.includes('?disabled=true'), g);
@@ -9311,14 +9312,118 @@ try {
       const s = q({ root: stp, bound: 0, tileStyle: {} });
       ok('…a stepper is a group named by its thermostat, its − and + buttons named, the setpoint between them',
         s.includes('class=dz-stepper dz-heat dz-on ') && s.includes('role=group aria-label=Herbergi ofn>') && s.includes('aria-label=Lower Herbergi ofn ')
-        && s.includes('aria-label=Raise Herbergi ofn ') && s.includes('<span class=dz-step-val>21.0°</span>') && s.includes('<span class=dz-step-now>19.5°</span>'), s);
+        && s.includes('aria-label=Raise Herbergi ofn ') && s.includes('<span class=dz-step-val aria-live=polite>21.0°</span>') && s.includes('<span class=dz-step-now>19.5°</span>'), s);
       const k = q({ root: kel, bound: 0, tileStyle: {} });
-      ok('…the warm–cool slider is a range input from 2200 to 6500 in steps of 50, at 3000, with its kelvin as text',
-        k.includes('<input type=range class=dz-slider dz-kelvin ') && k.includes('min=2200 max=6500 step=50') && k.includes('.value=3000')
-        && k.includes('aria-valuetext=3000 K') && k.includes('aria-label=Stofa loft'), k);
+      ok('…the warm–cool slider is a range input over the stops of 2200–6500 (0 to 86, one a step), at 3000 (stop 16), with its kelvin as text',
+        k.includes('<input type=range class=dz-slider dz-kelvin ') && k.includes('min=0 max=86 step=1') && k.includes('.value=16')
+        && k.includes('aria-valuetext=3000 K') && k.includes('aria-label=Stofa loft colour temperature'), k);
       const fx = q(xp.expandFree(dc.compileDesign({ free: true, root: { type: 'canvas', children: [
         { type: 'button', entity: 'light.stofa_loft', at: at(1, 1, 4, 3) }] } }), S0));
       ok('…a tile canvas holding them keeps its square rows and no fit class', fx.includes('calc(100cqw / 12)') && !/dz-fit|dz-cv-fit/.test(fx) && fx.includes('dz-cv-item dz-cv-button'), fx);
+    }
+    // ── A pending entry is answered only when every value it holds is ──
+    {
+      const L = (state, a = {}) => ({ state, attributes: { supported_color_modes: ['color_temp'], ...a } });
+      eq('pendingSettled with the shapes the host stores: { on: true, kelvin } waits for the kelvin (the stop beside it is no answer), { on: true, brightness } for the brightness; every value present must be answered', [
+        pr.pendingSettled('light.x', { on: true, kelvin: 4500 }, L('on', { color_temp_kelvin: 3000 })),
+        pr.pendingSettled('light.x', { on: true, kelvin: 4500 }, L('on', { color_temp_kelvin: 4480 })),
+        pr.pendingSettled('light.x', { on: true, kelvin: 2950 }, L('on', { color_temp_kelvin: 3000 })),
+        pr.pendingSettled('light.x', { on: true, kelvin: 4500 }, L('off', { color_temp_kelvin: 4500 })),
+        pr.pendingSettled('light.x', { on: true, brightness: 50 }, L('on', { brightness: 200 })),
+        pr.pendingSettled('light.x', { on: true, brightness: 50 }, L('on', { brightness: 128 })),
+        pr.pendingSettled('light.x', { on: false }, L('off')),
+        pr.pendingSettled('climate.y', { temperature: 21.5 }, { state: 'heat', attributes: { temperature: 21 } }),
+        pr.pendingSettled('light.x', { on: true, kelvin: 4500, held: true }, L('on', { color_temp_kelvin: 4500 })),
+        pr.pendingSettled('light.x', { held: true }, L('on')),
+      ], [false, true, false, false, false, true, true, false, true, false]);
+    }
+    // ── The pending bookkeeping a host keeps, as pure functions ──
+    {
+      const L = (state, a = {}) => ({ state, attributes: { supported_color_modes: ['color_temp', 'brightness'], ...a } });
+      const S = { 'light.x': L('on', { brightness: 128, color_temp_kelvin: 3000 }), 'climate.y': { state: 'heat', attributes: { temperature: 21 } } };
+      const m0 = {};
+      const m1 = pr.pendingAsk(m0, 'light.x', { on: true, kelvin: 4500 }, 1000);
+      const m1b = pr.pendingAsk(m1, 'light.x', { on: true, kelvin: 4500 }, 1100);
+      const m2 = pr.pendingHold(m1, 'light.x', true, 1200);
+      const m3 = pr.pendingAsk(m2, 'light.x', { on: true, brightness: 70 }, 1300);
+      eq('pendingAsk: the values asked replace the last, a held look stays; the same map when nothing changes; pendingHold sets and clears the look', [
+        m0 !== m1, m1['light.x'].kelvin, m1b === m1, m2['light.x'].held, m3['light.x'].kelvin, m3['light.x'].brightness, m3['light.x'].held,
+        pr.pendingHold(m2, 'light.x', true, 1250) === m2, pr.pendingHold(m1, 'light.x', false, 1250) === m1,
+        pr.pendingHold(m3, 'light.x', false, 1400)['light.x'].held, pr.pendingHold(pr.pendingHold({}, 'light.z', true, 0), 'light.z', false, 1)['light.z'],
+        JSON.stringify(m0),
+      ], [true, 4500, true, true, undefined, 70, true, true, true, undefined, undefined, '{}']);
+      const s1 = pr.pendingSettle(m1, S, 1500);
+      const s2 = pr.pendingSettle(m1, { ...S, 'light.x': L('on', { color_temp_kelvin: 4500 }) }, 1500);
+      const s3 = pr.pendingSettle(m1, S, 1000 + pr.PENDING_MS);
+      const held = pr.pendingHold({}, 'light.x', true, 1000);
+      eq('pendingSettle: kept while Home Assistant has not answered (the same map), gone once it has, or PENDING_MS after it was asked; a held look ends PENDING_MS after the last hold or drag, never by a state',
+        [s1 === m1, s2['light.x'], s3['light.x'], pr.pendingSettle(held, S, 4999) === held, pr.pendingSettle(held, S, 5000)['light.x'],
+          pr.pendingSettle(pr.pendingAsk(held, 'light.x', { on: true, brightness: 50 }, 4000), S, 6000)['light.x']?.held, pr.pendingSettle({}, S, 9) !== undefined],
+        [true, undefined, undefined, true, undefined, true, true]);
+      eq('pendingNextExpiry: the earliest time something must go, undefined when nothing is pending',
+        [pr.pendingNextExpiry({}), pr.pendingNextExpiry(m1), pr.pendingNextExpiry(pr.pendingAsk(m1, 'climate.y', { temperature: 22 }, 500)), pr.pendingNextExpiry(held)],
+        [undefined, 1000 + pr.PENDING_MS, 500 + pr.PENDING_MS, 1000 + pr.PENDING_MS]);
+    }
+    // ── The warm–cool slider's stops: multiples of 50 inside the light's range, its ends reachable ──
+    eq('kelvinStops: the range\'s ends and every multiple of 50 between; kelvinStopIndex the nearest', [
+      pr.kelvinStops([2202, 6535]).slice(0, 3), pr.kelvinStops([2202, 6535]).slice(-3), pr.kelvinStops([2202, 6535]).length,
+      pr.kelvinStops([2200, 6500]).length, pr.kelvinStops([2200, 6500])[0], pr.kelvinStops([2200, 6500]).at(-1),
+      pr.kelvinStops([2202, 6535]).slice(1, -1).every(k => k % 50 === 0),
+      pr.kelvinStopIndex(3000, pr.kelvinStops([2202, 6535])), pr.kelvinStopIndex(9000, pr.kelvinStops([2202, 6535])), pr.kelvinStopIndex(2210, pr.kelvinStops([2202, 6535])),
+    ], [[2202, 2250, 2300], [6450, 6500, 6535], 88, 87, 2200, 6500, true, 16, 87, 0]);
+    // ── A key repeat or a resting drag: throttled, with the last value always sent ──
+    {
+      const t1 = pr.throttleStep(undefined, 60, 1000, false);
+      const t2 = pr.throttleStep(t1.t, 70, 1050, false);
+      const t3 = pr.throttleStep(t2.t, 70, 1210, false);
+      const t4 = pr.throttleStep(t3.t, 70, 1300, true);
+      const t5 = pr.throttleStep(t3.t, 80, 1300, true);
+      eq('throttleStep: the first value sent at once; the next within SEND_MS waits, with how long to wait for the trailing send; a final value sent unless it was the last',
+        [t1.send, t2.send, t2.waitMs, t3.send, t4.send, t4.waitMs, t5.send], [true, false, 150, true, false, undefined, true]);
+      const h = pr.pressHold(pr.pressBegin({ x: 0, y: 100, now: 0, dim: true, on: true, pct: 50 }), 400).press;
+      const m1 = pr.pressMove(h, { x: 0, y: 90, now: 500, height: 100 });
+      const m2 = pr.pressMove(m1.press, { x: 0, y: 80, now: 550, height: 100 });
+      eq('pressFlush: a held drag resting on a value not sent yet sends it; nothing when it was sent or the press is not held',
+        [m2.send, pr.pressFlush(m2.press, 700).send, pr.pressFlush(pr.pressFlush(m2.press, 700).press, 800).send, pr.pressFlush(m1.press, 700).send,
+          pr.pressFlush(pr.pressBegin({ x: 0, y: 0, now: 0, dim: true, on: true, pct: 50 }), 10).send],
+        [false, 70, undefined, undefined, undefined]);
+    }
+    eq('nextSetpoint keeps to the thermostat\'s own step (a 0.25 grid stays on it) and never moves the other way from outside its range', [
+      pr.nextSetpoint(21, 1, { step: 0.25 }), pr.nextSetpoint(21.25, -1, { step: 0.25 }), pr.nextSetpoint(0.1, 1, { step: 0.1, min: 0 }),
+      pr.nextSetpoint(10, -1, { min: 16 }), pr.nextSetpoint(40, 1, { max: 30 }), pr.nextSetpoint(40, -1, { max: 30 }),
+    ], [21.25, 21, 0.2, 10, 40, 30]);
+    {
+      // A fill of the wrong kind draws nothing; a list fill is capped.
+      const KB = { ofn: { kind: 'climate' }, adal: { kind: 'light' }, lights: { kind: 'light', list: true } };
+      const kd = dc.compileDesign({ name: 'Herbergi', panel: true, screen: { width: 464, height: 404 }, blanks: KB, root: { type: 'canvas', children: [
+        { type: 'stepper', blank: 'ofn', at: at(1, 1, 12, 1) },
+        { type: 'button', blank: 'adal', at: at(1, 2, 4, 2) },
+        { type: 'slider', of: 'brightness', blank: 'adal', at: at(1, 4, 12, 1) },
+        { type: 'slider', of: 'color_temp', blank: 'adal', at: at(1, 5, 12, 1) },
+        { type: 'each', of: 'lights', at: at(1, 6, 12, 4), children: [{ type: 'button', blank: 'item' }] },
+      ] } });
+      ok('the kind check panel validates', kd.ok, JSON.stringify(kd.errors));
+      const wrong = xp.expandFree(kd, { ...S0, 'lock.dyr': { state: 'locked', attributes: {} } }, { fill: { ofn: 'light.stofa_loft', adal: 'lock.dyr', lights: ['lock.dyr', 'light.stofa_lampi'] } });
+      const many = xp.expandFree(kd, S0, { fill: { lights: Array.from({ length: 500 }, (_, i) => `light.ljos_${i}`) } });
+      eq('a stepper filled with a light, a button with a lock, a brightness or warm–cool slider with a lock draw nothing; a list of 500 draws the first MAX_FILL_ITEMS (40)', [
+        wrong.root.children.map(c => c.path), wrong.root.children.find(c => c.path === 'root.children.4').children.map(c => c.children.length),
+        xp.MAX_FILL_ITEMS, many.root.children.find(c => c.path === 'root.children.4').children.length,
+      ], [['root.children.4'], [0, 1], 40, 40]);
+    }
+    {
+      // Words a screen reader needs.
+      const kx = xp.expandFree(cp, S0, { fill: FILL, labels: { ...rl.ENGLISH_ROLE_LABELS, colourTemp: 'colour temperature', dimHint: 'Arrow keys change the brightness.' } });
+      const kel2 = kx.root.children.find(c => c.path === 'root.children.7');
+      const k2 = draw({ root: kel2, bound: 0, tileStyle: {} }).replace(/"/g, '');
+      const lb = kx.root.children.find(c => c.path === 'root.children.4').children[0].children[0];
+      const b2 = draw({ root: lb, bound: 0, tileStyle: {} }).replace(/"/g, '');
+      const st2 = draw({ root: kx.root.children.find(c => c.path === 'root.children.8'), bound: 0, tileStyle: {} }).replace(/"/g, '');
+      const odd = xp.expandFree(cp, { ...S0, 'light.stofa_loft': { ...S0['light.stofa_loft'], attributes: { ...S0['light.stofa_loft'].attributes, min_color_temp_kelvin: 2202, max_color_temp_kelvin: 6535, color_temp_kelvin: 6535 } } }, { fill: FILL });
+      const ko = draw({ root: odd.root.children.find(c => c.path === 'root.children.7'), bound: 0, tileStyle: {} }).replace(/"/g, '');
+      ok('the warm–cool slider is named "<light> colour temperature" and steps over its stops (0 – 86 on 2200–6500, at 3000 the 16th); a dimming button says arrow keys dim it; the setpoint is a polite live region',
+        k2.includes(' colour temperature aria-valuetext') && k2.includes('min=0 max=86 step=1') && k2.includes('.value=16') && k2.includes('aria-valuetext=3000 K')
+        && b2.includes('aria-description=Arrow keys change the brightness.') && st2.includes('<span class=dz-step-val aria-live=polite>21.0°</span>'), [k2, b2, st2].join('\n'));
+      ok('…on a 2202–6535 K light at 6535 K the slider is at its last stop, 87, and says 6535 K', ko.includes('min=0 max=87 step=1') && ko.includes('.value=87') && ko.includes('aria-valuetext=6535 K'), ko);
     }
     eq('the main card redraws on a pending value at once (_designPending is local state)', up.LOCAL_RENDER_KEYS.includes('_designPending'), true);
   }

@@ -289,6 +289,8 @@ export const EN: Translations = {
   'design.online': 'Online',
   'design.lower': 'Lower',
   'design.raise': 'Raise',
+  'design.colour_temp': 'colour temperature',
+  'design.dim_hint': 'Arrow keys change the brightness.',
   'design.offline': 'Offline',
   'design.up_to_date': 'Up to date',
   'design.update': 'Update',
