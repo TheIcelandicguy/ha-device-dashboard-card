@@ -7373,6 +7373,10 @@ try {
       [pt.tabByKey('parts', 'ArrowRight', { alt: true }), pt.tabByKey('parts', 'ArrowLeft', { ctrl: true }),
         pt.tabByKey('parts', 'End', { meta: true }), pt.tabByKey('parts', 'ArrowDown'), pt.tabByKey('parts', 'Enter')],
       [undefined, undefined, undefined, undefined, undefined]);
+    eq('a panel has a Blanks tab after Settings; arrows walk it, a tile design never reaches it', [pt.tabsFor(true).map(t => t.id), pt.tabsFor(false) === pt.DZ_TABS,
+      pt.tabByKey('settings', 'ArrowRight', {}, pt.tabsFor(true)), pt.tabByKey('preview', 'ArrowLeft', {}, pt.tabsFor(true)), pt.tabByKey('settings', 'ArrowRight'),
+      pt.tabAfter('parts', { kind: 'choose', tab: 'blanks' })],
+    [['parts', 'outline', 'settings', 'blanks', 'preview'], true, 'blanks', 'blanks', 'preview', 'blanks']);
     eq('wide: every panel shows, whatever the tab', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', false)), [true, true, true, true]);
     eq('narrow: only the chosen tab\'s panel', pt.DZ_TABS.map(t => pt.panelShown(t.id, 'outline', true)), [false, true, false, false]);
     eq('fieldScrollDelta: a field already between the sticky tile and the keyboard stays put',
@@ -10796,6 +10800,9 @@ try {
     eq('no room: the design and an empty use', [pb.roomStart(hass, '', 'Nýtt', { width: 464, height: 404 }).use, pb.roomStart(undefined, 'stofa', 'Nýtt', { width: 464, height: 404 }).use],
       [{ name: 'Nýtt', fill: {} }, { name: 'Nýtt', fill: {} }]);
     eq('the Room start\'s YAML for its use parses back to the card config', yaml.load(pm.panelYaml(start.design, start.use)), pm.panelCardConfig(start.design, start.use));
+
+    eq('heatingOffers alone, and what each kind is filled from, by name', [pb.heatingOffers(hass), pb.kindEntities(hass.states, 'scene'), pb.kindEntities(hass.states, 'switch').map(e => e.id), pb.kindEntities(hass.states, 'text')],
+      [['switch.herbergi_golfhiti'], [{ id: 'scene.stofa_kvold', label: 'Kvöld' }], ['switch.herbergi_golfhiti'], []]);
 
     // Pages.
     const pg = pb.addPage(base, 'Lýsing');

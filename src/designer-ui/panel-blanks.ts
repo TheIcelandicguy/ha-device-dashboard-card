@@ -461,6 +461,29 @@ const SENSOR_CLASSES: ReadonlyArray<[RegExp, string]> = [
 const HEATING = /hiti|heat|floor/i;
 const HEATING_DOMAINS = new Set(['switch', 'climate', 'input_boolean']);
 
+/** What a heating blank is offered: every switch, thermostat or boolean in
+ *  the house whose id or friendly name has hiti, heat or floor, by id. */
+export function heatingOffers(hass: Hasslike | undefined): string[] {
+  const states = hass?.states ?? {};
+  return Object.keys(states).sort().filter(id => HEATING_DOMAINS.has(domainOf(id))
+    && (HEATING.test(id) || HEATING.test(String(states[id]?.attributes?.friendly_name ?? ''))));
+}
+
+/** The domains a blank of each kind is filled from. */
+export const KIND_DOMAINS: Readonly<Record<BlankKind, readonly string[]>> = {
+  light: ['light'], switch: ['switch', 'input_boolean', 'fan'], heating: ['switch', 'climate', 'input_boolean', 'light'],
+  climate: ['climate'], sensor: ['sensor'], scene: ['scene', 'script'], text: [],
+};
+
+/** The entities a blank of `kind` can be filled with: those of its domains
+ *  Home Assistant has, each with its friendly name (else its id), by name. */
+export function kindEntities(states: Hasslike['states'] | undefined, kind: BlankKind): Array<{ id: string; label: string }> {
+  const domains = KIND_DOMAINS[kind] ?? [];
+  return Object.keys(states ?? {}).filter(id => domains.includes(domainOf(id)))
+    .map(id => { const n = states![id]?.attributes?.friendly_name; return { id, label: typeof n === 'string' && n.trim() ? n : id }; })
+    .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
+}
+
 /** A fill and the offers made for it. */
 export interface RoomFill { fill: Record<string, FillValue>; offered: Record<string, string[]> }
 
@@ -489,8 +512,7 @@ export function roomFill(hass: Hasslike | undefined, area: string | undefined, d
     && lightDevices.has(hass.entities?.[id]?.device_id));
   const scenes = here.filter(id => domainOf(id) === 'scene');
   const climates = here.filter(id => domainOf(id) === 'climate');
-  const heating = ids.filter(id => HEATING_DOMAINS.has(domainOf(id))
-    && (HEATING.test(id) || HEATING.test(String(states[id]?.attributes?.friendly_name ?? ''))));
+  const heating = heatingOffers(hass);
   const roomName = hass.areas?.[area]?.name;
   for (const [name, b] of Object.entries(blanks)) {
     const label = `${name} ${b.label ?? ''}`;

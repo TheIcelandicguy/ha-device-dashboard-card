@@ -79,8 +79,9 @@ export interface PrivateDesign {
   kind?: 'panel';
   /** A panel's record only: its name as the list shows it. */
   name?: string;
-  /** A panel's record only: where it is used, carried untouched — this code
-   *  never reads or changes it. */
+  /** A panel's record only: its uses (`{ name, fill }`, read by `usesFrom`),
+   *  carried untouched until they are edited; an entry that is not a use is
+   *  kept after them. */
   uses?: unknown;
   /** A panel's record only: any other key it was stored with, carried through
    *  a save untouched (`panelRecordExtras`). */

@@ -1491,7 +1491,18 @@ A panel stored with no usable screen is drawn on 464 × 404
 `kind: 'panel'`, the name and a `uses` this code never reads, carried through
 every save as it was — as is any other key an entry holds. An entry there whose
 design is not a panel is not listed and is left where it is. The two keys are
-judged apart: one that cannot be read makes only its own designs "unread". The list has a *My panels* section (Open, Duplicate,
+judged apart: one that cannot be read makes only its own designs "unread".
+Once uses are edited they are written as `uses` (`{ name, fill }`), a stored entry
+that is not one kept after them. A panel's uses ride in the shell's undo history
+with its design (a `WeakMap` from each design object to its uses), so a fill edit
+is an edit like any other. The workbench's top line has **Shown as**, the use
+whose fill the workbench and Preview draw (`panelBenchConfig(design, fill)`),
+with New use (Empty or from a room by `roomFill`), Rename and Delete; the
+blanks and that use's fill are edited in `src/designer-ui/blanks-panel.ts`
+(`hdd-dz-blanks`), a block after Settings and on a phone a Blanks tab. Parts
+has a Repeating block over a list blank, and a part's Reads on a panel picks an
+entity, a blank, each item of its list, a total of a sensor list, or a new blank.
+Use on a display picks the use whose YAML it shows. The list has a *My panels* section (Open, Duplicate,
 Delete); a panel is never published and has no row under *On this dashboard*.
 A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
 

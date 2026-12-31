@@ -18,11 +18,13 @@ import { HddDesigner } from './designer';
 import { HddDzWorkbench } from './workbench';
 import { HddDzSettings } from './settings-panel';
 import { HddDzPreview } from './preview-pane';
+import { HddDzBlanks } from './blanks-panel';
 
-export { HddDesigner, HddDzWorkbench, HddDzSettings, HddDzPreview };
+export { HddDesigner, HddDzWorkbench, HddDzSettings, HddDzPreview, HddDzBlanks };
 
 // The workbench, its settings panel and the preview before the shell, so the
 // shell's first render already finds them.
+if (!customElements.get('hdd-dz-blanks')) customElements.define('hdd-dz-blanks', HddDzBlanks);
 if (!customElements.get('hdd-dz-settings')) customElements.define('hdd-dz-settings', HddDzSettings);
 if (!customElements.get('hdd-dz-workbench')) customElements.define('hdd-dz-workbench', HddDzWorkbench);
 if (!customElements.get('hdd-dz-preview')) customElements.define('hdd-dz-preview', HddDzPreview);

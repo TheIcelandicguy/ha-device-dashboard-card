@@ -508,11 +508,13 @@ export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): st
     case 'row': return 'Row';
     case 'column': return 'Column';
     case 'grid': return 'Grid';
-    case 'each': return 'Per channel';
+    case 'each': return typeof node.of === 'string' && node.of !== 'channels' ? 'Repeating block' : 'Per channel';
     case 'canvas': return 'Canvas';
     case 'spacer': return 'Space';
     case 'text': {
       if (node.source && node.source in SOURCE_LABELS) return SOURCE_LABELS[node.source];
+      // A panel's Text reading a blank, with no words of its own.
+      if (node.blank !== undefined && node.text === undefined) return 'Text';
       const t = String(node.text ?? '');
       return `Text “${t.length > 18 ? `${t.slice(0, 17)}…` : t}”`;
     }

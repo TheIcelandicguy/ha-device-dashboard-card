@@ -440,7 +440,15 @@ Parts `panelPaletteItems`; settings for Button / Slider / Stepper / Value and,
 with nothing selected, Panel (Screen via `withScreen`, Background, Padding). No
 Publish, Use on or Show on dashboard: **Use on a display** in Publish's place
 shows `panelYaml` of the current draft to Copy (clipboard, else select +
-`execCommand('copy')`). Pages and blanks kept, edited in YAML.
+`execCommand('copy')`), with a use picker (`#dz-display-use`) when there are uses.
+Uses ride in the shell's history with the design (a `WeakMap` per design
+object); **Shown as** (`#dz-use`) picks the use drawn
+(`panelBenchConfig(design, fill)`), New use (Empty / a room), Rename, Delete;
+`blanks-panel.ts` (`hdd-dz-blanks`, after Settings, a Blanks tab on a phone:
+`PANEL_TABS`) edits the Fill and the blanks, refusals set back and said; Reads
+on a panel (`#dz-set-reads-how`) is an entity, a blank, each item, a total, or
+New blank… (`hdd-dz-new-blank`); Parts' Repeating block. Pages kept, edited in
+YAML.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

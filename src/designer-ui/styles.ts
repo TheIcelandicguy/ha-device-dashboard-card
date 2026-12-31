@@ -243,6 +243,9 @@ export const designerStyles = css`
     font: 11px/1.45 var(--mono); white-space: pre; overflow: auto;
   }
   .useon.display .note { margin: 6px 0 0; }
+  .display-use { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 12px; color: var(--t2); }
+  .display-use select { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px; }
+  dialog.narrow .display-use select { min-height: 40px; }
   .display-acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
   .display-acts .done { margin-top: 0; width: auto; }
   .display-acts .copy-done { margin: 0; font-size: 12px; }
@@ -280,6 +283,17 @@ export const workbenchStyles = css`
   .side { border-left: 1px solid var(--border2); background: var(--s1); }
   h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
   .side h3 + * { margin-bottom: 14px; }
+  .blanks-panel { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border2); }
+  :host([narrow]) .blanks-panel { margin-top: 0; padding-top: 0; border-top: 0; }
+  .use-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; }
+  .use-pick select { min-width: 120px; }
+  .use-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; padding: 8px; border: 1px solid var(--border2); border-radius: 6px; font-size: 13px; }
+  .use-form .note { flex-basis: 100%; margin: 0; }
+  .use-form input { min-width: 0; flex: 1 1 120px; }
+  .repeat { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .repeat-ask { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border2); border-radius: 6px; }
+  .repeat-ask .note { margin: 0; }
+  :host([narrow]) :is(.use-pick, .use-form, .repeat-ask) :is(button, select, input) { min-height: 40px; }
   h4 { margin: 10px 0 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--t2); }
   ul { list-style: none; margin: 0; padding: 0; }
   .palette li + li { margin-top: 4px; }

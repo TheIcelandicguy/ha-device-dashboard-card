@@ -660,11 +660,30 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   beside `uses` kept through a Save, a `go` button with no Look and Use on a
   display's error line; a panel, a tile design and the panel again in one
   session (history, selection, card, Parts, the bar and the store each Save
-  writes), Duplicate from the list; and a 4000 × 4000 screen on a phone inside
-  the column. `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
+  writes), Duplicate from the list (the uses copied); and a 4000 × 4000 screen on a phone inside
+  the column. Then blanks and uses (`PB_STORE`: the YAML panel with uses Eldhús
+  and Gangur): Shown as (the uses, the workbench's and Preview's fill, a choice
+  no edit), the untouched panel saved byte for byte with its uses, New use from
+  Stofa by Enter and Empty, Rename refused and taken, Delete asked (Escape keeps
+  it); the Blanks panel in the side column (its rows, Tab through a row, a label
+  one edit, a kind, an unticked List and a Remove refused and set back with the
+  reader named, the name `item` refused, a rename carrying the part and every
+  use in one undo step, Add a blank focusing its label); Reads to Own text and
+  back (JSON compared with keys sorted) and New blank… (one edit, one Undo); a
+  Repeating block made on a blank panel with its list, its Repeats and Columns
+  (9 set to 6), the "Blanks are empty" line, 1, 4 and 7 lights added drawing 1, 4
+  and 7 cells, an item moved Up (focus kept; Enter on the first saying why),
+  named, and an entity of another kind refused; Undo and Redo across a design
+  edit and a fill edit; Total of a sensor list; Save and reopen equal and
+  Duplicate with uses; Use on a display's use picker, each use's YAML parsed back
+  equal to the panel card's config and its "For <use>." line; and the Blanks tab
+  at 412, 360 and 320 px (five tabs, the panel alone, 40 px controls, nothing past
+  the screen). `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
   New design with Panel chosen (`-new`) and with Free tile chosen (`-new-free`),
-  a panel at 1280×800 (`''`), Use on a display open (`-display`) and a panel on
-  a phone (`-phone`).
+  a panel at 1280×800 (`''`), Use on a display open (`-display`), a panel on
+  a phone (`-phone`), the Blanks block (`-blanks`), its Fill (`-fill`), Use on a
+  display with its use picker (`-display-uses`) and the phone's Blanks tab
+  (`-blanks-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1317,7 +1336,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `MAX_PANEL_PAGES`), `renamePageTitle`, `removePage` (refused while
   `pageOpeners` finds a `go` or `more` naming it), `pageNames`, `pageTitle`,
   `pageRoot` / `withPageRoot`, `goChoices` (Nothing, the other pages, Back off
-  the main page) and `moreChoices`.
+  the main page) and `moreChoices`. For the Fill: `KIND_DOMAINS` (what each
+  blank kind is filled from: a heating blank a switch, thermostat, boolean or
+  light; a scene a scene or script; a text nothing), `kindEntities(states,
+  kind)` (those entities by name) and `heatingOffers(hass)`.
+- `src/designer-ui/blanks-panel.ts` — `hdd-dz-blanks`, a panel's **Fill** and
+  **Blanks**, a third block in the workbench's side column after Settings (on
+  the phone layout the Blanks tab, after Settings: `PANEL_TABS` / `tabsFor`
+  in `phone-tabs.ts`; a tile design keeps its four). Fill is for the use
+  shown: a text blank's text field, a single blank's entity field (a
+  `<datalist>` of `kindEntities`; an id not of the kind refused, "Pick a
+  light from the list."), a list blank's items (entity, Name, Icon — an icon
+  name or refused —, Up, Down, Remove; Up on the first and Down on the last
+  `aria-disabled`, saying why; Add), and a heating list's `heatingOffers`
+  unticked. Blanks: a row per blank (label, kind, List, the name, Remove) and
+  Add a blank (its label focused). Each change is one `hdd-dz-edit { design,
+  uses? }` (a rename carries the uses with the key renamed) or `hdd-dz-uses {
+  uses }`, one undo step; a refused one is set back and its reason said in
+  `.blanks-why`, emptied first so a repeat is said again. Focus after an
+  edit waits for the element to be drawn.
 - `src/designer-ui/panel-model.ts` — panels in the designer, pure, tested by
   `npm run test:card`: `PANEL_SCREENS` (the 4" Wall Display 464 × 404, with Home
   Assistant's header 464 × 348, Custom), `screenSide` (a Custom side: whole px,
@@ -1342,7 +1379,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   'panel'` whose design has `panel: true` (any other entry there is left where it
   is and not listed), the name, and `uses` and every other key the entry was
   stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
-  `prototype`) carried untouched through a save; listed under *My panels*
+  `prototype`) carried untouched through a save — `uses` too, unless the
+  uses were edited: then the uses (`{ name, fill }`) and after them any stored
+  entry that is not one; listed under *My panels*
   (Open, Duplicate, Delete), never published. The two keys are read and judged
   apart: a panel key that cannot be read makes only panels "account unread"
   (`_panelAccountRead`). Every save picks its store from the kind open when it
@@ -1361,8 +1400,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   invalid design gets `displayErrorLine` above the box (`.display-bad`), the
   YAML still shown. The workbench and Preview mount `hdd-room-panel` by tag through
   `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
-  card is the card bundle's, never imported) with `panelBenchConfig` (`{ type,
-  design, fill: {}, height }`), inert, at the screen's pixels inside a
+  card is the card bundle's, never imported) with `panelBenchConfig(design, fill?)` (`{ type,
+  design, fill, height }`: the shown use's fill through `cleanFill`, else
+  `{}`), inert, at the screen's pixels inside a
   `.panel-frame` sized to `panelScale` (the room's width, and on a phone at most
   40 % of the window's height less 96 px, at least 120 px; floored to a
   hundredth, never under 0.01, so a 4000 px screen stays in a phone's column): a CSS `transform: scale()` from the top
@@ -1507,6 +1547,29 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
   drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
+- **A panel's uses ride in the undo history with its design.** The shell keeps
+  a `WeakMap` from each design object it holds to that step's uses; a uses
+  edit pushes a shallow copy of the design mapped to the new uses, so Undo,
+  Redo, the unsaved state, Save, the leave prompt and a forced close treat a
+  fill edit as any edit. The use shown is the shell's (`_useIdx`, clamped to
+  the uses), and choosing one is no edit. The workbench's top line has **Shown
+  as** (`#dz-use`: the uses by name, No use with none, New use…), Rename and
+  Delete (asked first, Escape keeps it); New use asks a name and From (Empty, or
+  a room by `panelRooms`, filled by `roomFill`) and `addUse`s it, shown;
+  `renameUse` refusals said under the tile. With blanks and no use the line
+  under the tile is "Blanks are empty. Make a use to fill them." (`BLANKS_EMPTY`).
+  Parts on a panel ends with **Repeating block**: added at once over the one
+  list blank, else a picker (no list: a kind, making a list blank labelled
+  "Lights" and so on, in the same edit; several: which), placed at
+  `firstFree` at `REPEAT_SIZE`. Its settings are Repeats (the list blanks)
+  and Columns (`columnsPatch`); `nodeLabel` names it "Repeating block". A
+  part's Reads on a panel (`#dz-set-reads-how`) is This entity… (Own text on a
+  Text or Label), Each item of the list it repeats inside, A blank, a value's
+  Total of a list (`readsBlankChoices`) and New blank… (`hdd-dz-new-blank`:
+  `addBlank` of the part's first kind labelled after it, and the part reading
+  it, one edit), each a `readsPatch`; an entity is then picked in Entity. Use on
+  a display has `#dz-display-use` (absent with no uses), the YAML for that use
+  and "For <use>. Paste it…". Duplicate copies the uses.
 - `src/room-panel.ts` — `custom:hdd-room-panel`, the panel card: one room on
   one small wall display, a host of the design engine. `setConfig` throws only
   for a config that is not an object; `panelSource` gives the design and fill

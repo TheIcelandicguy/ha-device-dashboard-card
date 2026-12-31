@@ -330,11 +330,12 @@ export function digitsPatch(raw: string): { digits?: number } {
   return { digits: Math.max(0, Math.min(2, Math.round(v))) };
 }
 
-/** What the workbench and Preview hand the panel card: the design, no fill (a
- *  blank draws nothing), and the screen's height, so its rows are the screen's.
- *  The card is drawn the screen's width (`screen.width` px). */
-export function panelBenchConfig(design: TileDesign): Record<string, unknown> {
-  return { type: PANEL_CARD_TYPE, design, fill: {}, height: screenOf(design).height };
+/** What the workbench and Preview hand the panel card: the design, the chosen
+ *  use's fill (none: a blank draws nothing; keys of blanks gone dropped), and
+ *  the screen's height, so its rows are the screen's. The card is drawn the
+ *  screen's width (`screen.width` px). */
+export function panelBenchConfig(design: TileDesign, fill?: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return { type: PANEL_CARD_TYPE, design, fill: fill ? cleanFill(design, fill) : {}, height: screenOf(design).height };
 }
 
 /** The scale a panel is drawn at to fit `width` (and, when given, `height`)

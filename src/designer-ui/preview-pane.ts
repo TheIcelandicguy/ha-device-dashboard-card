@@ -95,6 +95,8 @@ export class HddDzPreview extends LitElement {
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
   @property({ attribute: false }) designId?: string;
+  /** A panel's chosen use's fill, which the panel card draws with. */
+  @property({ attribute: false }) fill?: Readonly<Record<string, unknown>>;
   /** False while the phone layout shows another tab. */
   @property({ attribute: false }) shown = true;
 
@@ -231,7 +233,7 @@ export class HddDzPreview extends LitElement {
     const ids = this._shown.map(d => d.device_id);
     const free = isFree(design);
     const drawing = isPanel(design)
-      ? syncCard(host, this._cs, () => panelBenchConfig(design!), { key: [design], hass: this.hass, tag: PANEL_TAG })
+      ? syncCard(host, this._cs, () => panelBenchConfig(design!, this.fill), { key: [design, this.fill], hass: this.hass, tag: PANEL_TAG })
       : free
       ? syncCard(host, this._cs, () => previewConfigFree(this.config, design!, { narrow: false }),
         { key: [design, this.config, 'free'], hass: this.hass })

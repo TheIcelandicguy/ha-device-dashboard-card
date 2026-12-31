@@ -1977,8 +1977,24 @@ are off until ticked.
 Panels are kept in a list of their own, *My panels*. A panel is not published to
 the dashboard you are editing: **Use on a display** shows its card config as
 YAML, with a Copy button. Paste it as the only card of a view of type Panel on
-the display's dashboard; unsaved changes are included in what it shows. Blanks
-and pages are written in YAML for now, and the designer keeps them as they are.
+the display's dashboard; unsaved changes are included in what it shows. With
+uses it asks which, and says "For Stofa." before the paste line. Pages are written
+in YAML for now, and the designer keeps them as they are.
+
+A *blank* is a gap in the design that a *use* fills: one panel design can serve
+Stofa, Eldhús and Herbergi, each a use. **Shown as**, above the panel, picks the
+use the workbench and Preview draw; **New use…** makes one, empty or filled from
+a room, and Rename and Delete change the one shown. The **Blanks** block, under
+Settings (on a phone, the Blanks tab), has the shown use's **Fill** — an entity
+for each blank, a text for a text blank, and a list's items with their order,
+names and icons — and the blanks themselves: each one's label, kind, List and
+name, Remove and **Add a blank**. A change a part would not survive (a kind it
+cannot read, a blank it reads removed) is refused and the reason said. A part's
+**Reads** chooses an entity, a blank, each item of the list it repeats in, the
+total of a sensor list, or **New blank…**, which makes a blank for it. Parts has
+a **Repeating block**: one part for each item of a list blank, in an even grid.
+Every change, a fill included, is one undo step and saved with the panel;
+Duplicate copies the uses.
 
 ## Visual editor
 

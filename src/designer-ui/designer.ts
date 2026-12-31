@@ -76,7 +76,7 @@ import {
   DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
   screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
-import { roomStart } from './panel-blanks';
+import { roomStart, usesFrom, type Use } from './panel-blanks';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
@@ -145,6 +145,16 @@ export class HddDesigner extends LitElement {
   @state() private _displayCopy = '';
   /** The YAML `_displayCopy` is about: once an edit changes it, the line goes. */
   private _displayCopyOf?: string;
+  /** A panel's uses, by the design object each history step holds: a fill
+   *  edit is a step of its own (a shallow copy of the design), so undo, redo,
+   *  unsaved and Save see the uses as they see the design. */
+  private _usesOf = new WeakMap<TileDesign, Use[]>();
+  /** The uses as opened: while they are current, Save writes the stored ones back as they were. */
+  private _usesOpened?: Use[];
+  /** The use the workbench and Preview draw with (an index into the uses). */
+  @state() private _useIdx = 0;
+  /** The use Use on a display shows. */
+  @state() private _displayUse = 0;
   @state() private _deviceQuery = '';
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
@@ -443,7 +453,21 @@ export class HddDesigner extends LitElement {
   /** A panel record's own fields beside the design: its name, and `uses` and
    *  any other key it was opened with (`panelRecordExtras`), as they were. */
   private _panelExtra(design: TileDesign): Partial<PrivateDesign> {
-    return { ...this._panelKept, kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+    const uses = this._usesFor(design);
+    if (uses === this._usesOpened) return { ...this._panelKept, kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+    // Entries stored as uses that are not one (another version's) are kept after them.
+    const kept = Array.isArray(this._panelKept.uses) ? this._panelKept.uses.filter(u => usesFrom([u]).length === 0) : [];
+    return { ...this._panelKept, uses: [...uses, ...kept], kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+  }
+
+  /** The uses a history step holds (none on a tile design). */
+  private _usesFor(design: TileDesign | undefined): Use[] {
+    return (design && this._usesOf.get(design)) ?? [];
+  }
+
+  /** The chosen use's index, within the uses (-1 with none). */
+  private _useAt(uses: readonly Use[], i: number): number {
+    return uses.length ? Math.max(0, Math.min(uses.length - 1, i)) : -1;
   }
 
   /** Whether the account was read for the store a design of this kind lives in. */
@@ -546,6 +570,10 @@ export class HddDesigner extends LitElement {
     this._id = p.id;
     this._panelOpen = isPanel(p.design);
     this._panelKept = this._panelOpen ? panelRecordExtras(p) : {};
+    this._usesOpened = this._panelOpen ? usesFrom(p.uses) : [];
+    this._usesOf.set(p.design, this._usesOpened);
+    this._useIdx = 0;
+    this._displayUse = 0;
     // A dashboard id that cannot be published to (`constructor`) is not one to
     // publish back to: Publish then goes under the design's own id.
     this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
@@ -675,11 +703,12 @@ export class HddDesigner extends LitElement {
   }
 
   /** A copy of a saved panel under a fresh id, named "<name> (copy)", stored
-   *  create-only; where it is used (`uses`) is not copied. */
+   *  create-only, with its uses as they were stored. */
   private async _duplicatePanel(p: PrivateDesign): Promise<void> {
     const name = `${designName(p.design, p.id)} (copy)`;
     const design = { ...(JSON.parse(JSON.stringify(p.design)) as TileDesign), name };
-    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._panelAccountRead), design, updated: new Date().toISOString(), kind: 'panel', name };
+    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._panelAccountRead), design, updated: new Date().toISOString(), kind: 'panel', name,
+      ...(p.uses !== undefined ? { uses: JSON.parse(JSON.stringify(p.uses)) as unknown } : {}) };
     this._busy = true;
     try {
       const r = await this._storeNew(entry, true);
@@ -723,18 +752,19 @@ export class HddDesigner extends LitElement {
 
   /** One edit from the workbench (or the name field). An edit that changes
    *  nothing is not an undo step; one that breaks a valid design is refused. */
-  private _applyEdit(edit: TileDesign): void {
+  private _applyEdit(edit: TileDesign, uses?: Use[]): void {
     const h = this._history;
     if (!h) return;
     const cur = h.current();
     if (edit === cur) return;
+    const usesNow = uses ?? this._usesFor(cur);
     // `own_only` follows the fixed entities in the same step (`withOwnOnly`):
     // an absent key set while they all belong to one device, `true` dropped
     // when none is left, anything else as it is. Compared with the
     // current design under the same rule, so a design saved before the key
     // existed gains it with its next real edit and no edit of its own.
     const next = this._ownOnly(edit);
-    if (JSON.stringify(next) === JSON.stringify(this._ownOnly(cur))) return;
+    if (JSON.stringify(next) === JSON.stringify(this._ownOnly(cur)) && JSON.stringify(usesNow) === JSON.stringify(this._usesFor(cur))) return;
     const vn = validateDesign(next), vc = validateDesign(cur);
     if ('errors' in vn && !('errors' in vc)) {
       this._say('That change would make the design invalid, so it was not made.', true);
@@ -744,9 +774,34 @@ export class HddDesigner extends LitElement {
     // be repaired, renamed and restyled here, never made worse.
     const worse = 'errors' in vn && 'errors' in vc ? invalidEditRefusal(vc.errors, vn.errors) : undefined;
     if (worse) { this._say(worse, true); return; }
+    this._usesOf.set(next, usesNow);
     h.push(next);
     this._rev++;
   }
+
+  /** A change to a panel's uses or a fill: one undo step, the design as it
+   *  is (a shallow copy, so the step is its own). `index`, the use to show. */
+  private _applyUses(uses: Use[], index?: number): void {
+    const h = this._history;
+    if (!h) return;
+    if (index !== undefined) this._useIdx = index;
+    const cur = h.current();
+    if (JSON.stringify(uses) === JSON.stringify(this._usesFor(cur))) return;
+    const next = { ...cur };
+    this._usesOf.set(next, uses);
+    h.push(next);
+    this._rev++;
+  }
+
+  private _onUses = (e: Event): void => {
+    const d = (e as CustomEvent<{ uses?: Use[]; index?: number }>).detail;
+    if (Array.isArray(d?.uses)) this._applyUses(d.uses, d.index);
+  };
+
+  private _onUse = (e: Event): void => {
+    const i = (e as CustomEvent<{ index?: number }>).detail?.index;
+    if (typeof i === 'number') this._useIdx = i;
+  };
 
   /** Before a Save or a Publish: a design opened without the `own_only` its
    *  fixed entities call for (saved before the key existed) gets it in place,
@@ -760,6 +815,7 @@ export class HddDesigner extends LitElement {
     const cur = h.current();
     const next = this._ownOnly(cur);
     if (next === cur) return () => undefined;
+    this._usesOf.set(next, this._usesFor(cur));
     h.replace(next); this._rev++;
     return () => { if (this._history === h && h.current() === next) { h.replace(cur); this._rev++; } };
   }
@@ -770,8 +826,9 @@ export class HddDesigner extends LitElement {
   }
 
   private _onWorkbenchEdit = (e: Event): void => {
-    const d = (e as CustomEvent<{ design?: TileDesign } | undefined>).detail?.design;
-    if (d && typeof d === 'object') this._applyEdit(d);
+    const detail = (e as CustomEvent<{ design?: TileDesign; uses?: Use[] } | undefined>).detail;
+    const d = detail?.design;
+    if (d && typeof d === 'object') this._applyEdit(d, Array.isArray(detail?.uses) ? detail.uses : undefined);
   };
 
   private _rename(value: string): void {
@@ -1482,15 +1539,22 @@ export class HddDesigner extends LitElement {
    *  (and said), in a read-only box; Copy, and the line on where to paste it. */
   private _displayPanel(design: TileDesign): TemplateResult | typeof nothing {
     if (!this._useOnOpen) return nothing;
-    const yaml = panelYaml(design);
+    const uses = this._usesFor(design);
+    const at = this._useAt(uses, this._displayUse);
+    const use = at >= 0 ? uses[at] : undefined;
+    const yaml = panelYaml(design, use);
     const bad = displayErrorLine(design);
     const said = this._displayCopyOf === yaml ? this._displayCopy : '';
     return html`
       <div class="useon display" id="dz-display" role="group" aria-label=${USE_ON_DISPLAY}>
         ${bad ? html`<p class="note warn display-bad" id="dz-display-bad">${bad}</p>` : nothing}
+        ${uses.length ? html`<div class="field display-use"><label for="dz-display-use">Use</label>
+          <select id="dz-display-use" @change=${(e: Event) => { this._displayUse = Number((e.target as HTMLSelectElement).value); this._displayCopy = ''; }}>
+            ${uses.map((u, i) => html`<option value=${String(i)} ?selected=${i === at}>${u.name}</option>`)}
+          </select></div>` : nothing}
         <textarea class="display-yaml" readonly spellcheck="false" aria-label="Card config" aria-describedby=${bad ? 'dz-display-bad dz-display-paste' : 'dz-display-paste'}
           rows=${Math.min(14, yaml.split('\n').length)} .value=${yaml}></textarea>
-        <p class="note display-paste" id="dz-display-paste">${DISPLAY_PASTE}</p>
+        <p class="note display-paste" id="dz-display-paste">${use ? `For ${use.name}. ` : ''}${DISPLAY_PASTE}</p>
         ${this._dirty() ? html`<p class="note display-unsaved">${DISPLAY_UNSAVED}</p>` : nothing}
         <div class="display-acts">
           <button type="button" class="primary copy" @click=${() => { void this._copyDisplay(yaml); }}>Copy</button>
@@ -1560,13 +1624,16 @@ export class HddDesigner extends LitElement {
     const narrow = this._narrow;
     const collapsed = narrow && this._sheet;
     const shown = liveAllowed(this._tab, narrow, collapsed);
+    const uses = this._usesFor(design);
+    const at = this._useAt(uses, this._useIdx);
     return html`
-      <div class="workbench ${collapsed ? 'collapsed' : ''}" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}>
+      <div class="workbench ${collapsed ? 'collapsed' : ''}" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}
+        @hdd-dz-uses=${this._onUses} @hdd-dz-use=${this._onUse}>
         ${ready ? html`
           <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed}></hdd-dz-workbench>
+            .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed} .uses=${uses} .useIndex=${at}></hdd-dz-workbench>
           ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .designId=${this._id} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
+            .designId=${this._id} .fill=${at >= 0 ? uses[at].fill : undefined} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
             id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.
             The design can still be named, saved, published and put to use.</p></div>`}

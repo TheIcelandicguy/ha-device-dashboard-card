@@ -39,8 +39,19 @@ scene or script into a button. Each part has its settings (a button's name,
 icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
 slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
 Background and Padding, where a smaller screen is refused while a part would
-fall off it. Preview shows the panel with Live controls. Pages and blanks are
-edited in YAML for now and kept through every edit.
+fall off it. Preview shows the panel with Live controls. Pages are edited in
+YAML for now and kept through every edit.
+
+Blanks and uses are edited in the designer. **Shown as**, above the panel, picks
+the use the workbench and Preview draw, makes a new one (empty or from a room),
+renames or deletes it. The **Blanks** block after Settings (a Blanks tab on a
+phone) fills the shown use — an entity per blank, a text, a list's items in
+order with a name and icon each, heating offered unticked — and edits the
+blanks: label, kind, List, name, Remove, Add a blank, a change a part would not
+survive refused with its reason. A part's Reads picks an entity, a blank, each
+item of its list, a sensor list's total or a new blank, and Parts has a
+Repeating block over a list. Each change is one undo step; Save keeps the uses
+and Duplicate copies them. Use on a display asks which use and gives its YAML.
 
 A panel is put on a display with **Use on a display**, where Publish stands for
 a tile design: the panel card's config as YAML, as the design is now (unsaved

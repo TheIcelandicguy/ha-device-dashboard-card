@@ -144,7 +144,7 @@ import {
   type Direction, type LayoutMark, type LayoutSlot, type MoveButton, type MoveDir,
 } from './bench-model';
 import {
-  DRAG_START, DZ_TABS, HOLD_MS, fieldScrollDelta, handleGesture, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
+  DRAG_START, HOLD_MS, tabsFor, fieldScrollDelta, handleGesture, panelShown, paletteClickAdds, partPress, pressAfterMove, pressBlocksScroll, pressNeedsHold, pressRelease, tabByKey,
   type DzTab, type PressState, type TabEvent,
 } from './phone-tabs';
 import {
@@ -160,12 +160,20 @@ import {
 import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
 import {
   PANEL_CONTROLS_HEADING, PANEL_PRESS_DOMAINS, isPanel, pagesLine, panelBenchConfig, panelFromItems, panelPaletteItems, panelPaletteNote, panelPicks,
-  panelReads, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen,
+  panelReads, panelRooms, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen, type RoomRegistry,
 } from './panel-model';
+import {
+  KIND_WORDS, REPEAT_SIZE, addBlank, kindEntities, addUse, blankLabel, readsPatch, removeUse, renameUse, repeatPart, roomFill, type Use,
+} from './panel-blanks';
+import type { BlankKind } from '../types';
+import { BLANK_KINDS } from '../designer/validate';
 import type { PanelScreen } from '../types';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
+
+/** The line under a panel with blanks and no use to fill them. */
+export const BLANKS_EMPTY = 'Blanks are empty. Make a use to fill them.';
 
 interface Drag {
   kind: 'new' | 'move';
@@ -317,6 +325,13 @@ export class HddDzWorkbench extends LitElement {
   @property({ type: Boolean, reflect: true }) narrow = false;
   /** The phone layout's tab (the shell's state). */
   @property({ attribute: false }) tab: DzTab = 'parts';
+  /** A panel's uses (the shell's, as its history holds them), and the one shown. */
+  @property({ attribute: false }) uses: Use[] = [];
+  @property({ attribute: false }) useIndex = -1;
+  /** Shown as's open form: a new use, a rename of the shown one, or its delete asked. */
+  @state() private _useForm?: 'new' | 'rename' | 'delete';
+  /** Repeating block pressed with no single list blank to repeat: what to ask. */
+  @state() private _repeatAsk?: 'make' | 'which';
   /** Phone layout: the panels are hidden under the handle (the shell's `sheetAfter`). */
   @property({ type: Boolean, reflect: true }) collapsed = false;
 
@@ -781,7 +796,7 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onTabKey = (e: KeyboardEvent): void => {
-    const next = tabByKey(this.tab, e.key, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey });
+    const next = tabByKey(this.tab, e.key, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey }, tabsFor(this._panel));
     if (!next) return;   // Alt+Arrow and the rest go on to the bench's keys
     e.preventDefault();
     this._focusTab = next;
@@ -824,8 +839,8 @@ export class HddDzWorkbench extends LitElement {
     const design = this._drawnDesign(), id = this._deviceId;
     const free = isFree(design), panel = isPanel(design);
     const drawn = await syncCard(design && id ? host : null, this._cs,
-      () => (panel ? panelBenchConfig(design!) : free ? benchConfigFree(this.config, design!) : benchConfig(this.config, id, design!)),
-      { key: [design, panel ? undefined : this.config, id], hass: this.hass, again: !this._settled, tag: panel ? PANEL_TAG : undefined });
+      () => (panel ? panelBenchConfig(design!, this._fill) : free ? benchConfigFree(this.config, design!) : benchConfig(this.config, id, design!)),
+      { key: [design, panel ? this._fill : this.config, id], hass: this.hass, again: !this._settled, tag: panel ? PANEL_TAG : undefined });
     if (!drawn) return;
     this._refreshRects();
     this._readTheme();
@@ -1829,6 +1844,7 @@ export class HddDzWorkbench extends LitElement {
             ${list.length ? html`<ul role="list">${list.map(part)}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
+        ${panel ? this._renderRepeat() : nothing}
         ${free && !panel ? this._renderInfo(part) : nothing}
         ${free ? this._renderFrom(part) : nothing}
         ${sensors.length && !free ? html`
@@ -1841,6 +1857,152 @@ export class HddDzWorkbench extends LitElement {
       </section>`;
   }
 
+  /** The chosen use's fill (none: the panel draws its blanks empty). */
+  private get _fill(): Use['fill'] | undefined {
+    return this.useIndex >= 0 ? this.uses[this.useIndex]?.fill : undefined;
+  }
+
+  private _sendUses(uses: Use[], index?: number): void {
+    this.dispatchEvent(new CustomEvent('hdd-dz-uses', { detail: { uses, ...(index !== undefined ? { index } : {}) }, bubbles: true, composed: true }));
+  }
+
+  /** The list blank the part at `path` repeats inside (its nearest Repeating block's `of`). */
+  private _listOf(path: string): string | undefined {
+    const d = this.design;
+    if (!d) return undefined;
+    for (let p: string | undefined = parentOf(path); p !== undefined; p = parentOf(p)) {
+      const n = nodeAt(d, p);
+      if (n?.type === 'each' && typeof n.of === 'string' && n.of !== 'channels') return n.of;
+    }
+    return undefined;
+  }
+
+  /** Reads' New blank…: a blank of the part's kind, labelled after it, and the
+   *  part reading it, in one edit. */
+  private _onNewBlank = (e: Event): void => {
+    const d = (e as CustomEvent<{ path?: string; kind?: BlankKind; label?: string }>).detail;
+    if (!this.design || !d?.path || !d.kind) return;
+    e.stopPropagation();
+    const node = nodeAt(this.design, d.path);
+    if (!node) return;
+    const a = addBlank(this.design, { kind: d.kind, label: d.label });
+    if (!a.ok || !a.name) { this._refuse(a.ok ? NO_CHANGE : a.reason); return; }
+    this._commit(updateNode(a.design, d.path, readsPatch(node, { blank: a.name })), d.path,
+      () => `${blankLabel(a.design, a.name!)} blank added and read`);
+  };
+
+  /** Shown as: the uses by name, New use…, and the shown use's Rename and
+   *  Delete, each opening its form on the line under it. */
+  private _renderUses(): TemplateResult {
+    const uses = this.uses, at = this.useIndex, form = this._useForm;
+    const cur = at >= 0 ? uses[at] : undefined;
+    return html`
+      <div class="use-pick">
+        <label for="dz-use">Shown as</label>
+        <select id="dz-use" @change=${(e: Event) => {
+          const sel = e.target as HTMLSelectElement;
+          if (sel.value === 'new') { sel.value = at >= 0 ? String(at) : ''; this._useForm = 'new'; this._focusUse('#dz-use-name'); return; }
+          this._useForm = undefined;
+          this.dispatchEvent(new CustomEvent('hdd-dz-use', { detail: { index: Number(sel.value) }, bubbles: true, composed: true }));
+        }}>
+          ${uses.length ? nothing : html`<option value="" selected>No use</option>`}
+          ${uses.map((u, i) => html`<option value=${String(i)} ?selected=${i === at} .selected=${live(i === at)}>${u.name}</option>`)}
+          <option value="new">New use…</option>
+        </select>
+        ${cur ? html`<button type="button" class="use-rename" @click=${() => { this._useForm = 'rename'; this._focusUse('#dz-use-name'); }}>Rename</button>
+          <button type="button" class="use-delete" @click=${() => { this._useForm = 'delete'; this._focusUse('.use-form .cancel'); }}>Delete</button>` : nothing}
+      </div>
+      ${form ? this._renderUseForm(form, cur) : nothing}`;
+  }
+
+  private _focusUse(sel: string): void {
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(sel)?.focus());
+  }
+
+  private _closeUseForm(focus = '#dz-use'): void {
+    this._useForm = undefined;
+    this._focusUse(focus);
+  }
+
+  private _renderUseForm(form: 'new' | 'rename' | 'delete', cur: Use | undefined): TemplateResult {
+    const keys = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this._closeUseForm(); } };
+    if (form === 'delete' && cur) {
+      return html`
+        <div class="use-form" role="group" aria-label="Delete use" @keydown=${keys}>
+          <p class="note">Delete the use ${cur.name}? A display that has its config pasted keeps showing it.</p>
+          <button type="button" class="danger confirm" @click=${() => { this._closeUseForm(); this._sendUses(removeUse(this.uses, this.useIndex), Math.max(0, this.useIndex - 1)); }}>Delete</button>
+          <button type="button" class="cancel" @click=${() => this._closeUseForm()}>Cancel</button>
+        </div>`;
+    }
+    const rename = form === 'rename' && !!cur;
+    const rooms = panelRooms(this.hass as unknown as RoomRegistry);
+    const go = (): void => {
+      const name = (this.renderRoot.querySelector<HTMLInputElement>('#dz-use-name')?.value ?? '').trim();
+      if (rename) {
+        const r = renameUse(this.uses, this.useIndex, name);
+        if (!r.ok) { this._refuse(r.reason); return; }
+        this._closeUseForm();
+        this._sendUses(r.uses);
+        return;
+      }
+      const area = this.renderRoot.querySelector<HTMLSelectElement>('#dz-use-room')?.value ?? '';
+      const room = rooms.find(a => a.id === area);
+      const fill = area ? roomFill(this.hass as never, area, this.design!).fill : {};
+      const next = addUse(this.uses, name || room?.name || '', fill);
+      this._closeUseForm();
+      this._sendUses(next, next.length - 1);
+    };
+    return html`
+      <form class="use-form" aria-label=${rename ? 'Rename use' : 'New use'} @keydown=${keys} @submit=${(e: Event) => { e.preventDefault(); go(); }}>
+        <label for="dz-use-name">Name</label>
+        <input id="dz-use-name" type="text" autocomplete="off" .value=${rename ? cur!.name : ''} placeholder=${rename ? '' : 'The room\'s name'}>
+        ${rename ? nothing : html`<label for="dz-use-room">From</label>
+          <select id="dz-use-room"><option value="">Empty</option>${rooms.map(a => html`<option value=${a.id}>A room: ${a.name}</option>`)}</select>`}
+        <button type="submit" class="primary make">${rename ? 'Rename' : 'Make'}</button>
+        <button type="button" class="cancel" @click=${() => this._closeUseForm()}>Cancel</button>
+      </form>`;
+  }
+
+  /** Parts' Repeating block: added at once when there is one list blank; with
+   *  none it offers to make one (a kind picker), with several it asks which. */
+  private _renderRepeat(): TemplateResult {
+    const lists = Object.entries(this.design?.blanks ?? {}).filter(([, b]) => b?.list === true);
+    const ask = this._repeatAsk;
+    const add = (name: string, kind: BlankKind, design = this.design!): void => {
+      this._repeatAsk = undefined;
+      const at = firstFree(design, REPEAT_SIZE.w, REPEAT_SIZE.h);
+      if (!at) { this._refuse(FULL); return; }
+      if (this._commit(placePart(design, repeatPart(name, kind), at), undefined, () => `Repeating block over ${blankLabel(design, name)} added`)) this._tabEvent({ kind: 'add' });
+    };
+    return html`
+      <div class="repeat">
+        <button type="button" class="part repeat-block" aria-expanded=${ask ? 'true' : 'false'}
+          @click=${() => {
+            if (lists.length === 1) { add(lists[0][0], lists[0][1].kind); return; }
+            this._repeatAsk = ask ? undefined : lists.length ? 'which' : 'make';
+            this._focusUse('.repeat-ask select');
+          }}>Repeating block</button>
+        ${ask ? html`
+          <div class="repeat-ask" role="group" aria-label=${ask === 'make' ? 'Make a list to repeat' : 'Which list it repeats'}
+            @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this._repeatAsk = undefined; this._focusUse('.repeat-block'); } }}>
+            <p class="note">${ask === 'make' ? 'A repeating block shows a part for each item of a list blank. Make one of:' : 'Repeats:'}</p>
+            <select aria-label=${ask === 'make' ? 'Kind of the new list' : 'The list it repeats'}>
+              ${ask === 'make' ? BLANK_KINDS.map(k => html`<option value=${k}>${KIND_WORDS[k]}</option>`)
+                : lists.map(([n]) => html`<option value=${n}>${blankLabel(this.design!, n)}</option>`)}
+            </select>
+            <button type="button" class="primary repeat-add" @click=${(e: Event) => {
+              const v = ((e.currentTarget as HTMLElement).parentElement!.querySelector('select') as HTMLSelectElement).value;
+              if (ask === 'which') { const b = this.design!.blanks![v]; if (b) add(v, b.kind); return; }
+              const kind = v as BlankKind;
+              const a = addBlank(this.design!, { kind, label: `${KIND_WORDS[kind]}s`, list: true });
+              if (!a.ok || !a.name) { this._refuse(a.ok ? NO_CHANGE : a.reason); return; }
+              add(a.name, kind, a.design);
+            }}>Add</button>
+            <button type="button" class="repeat-cancel" @click=${() => { this._repeatAsk = undefined; this._focusUse('.repeat-block'); }}>Cancel</button>
+          </div>` : nothing}
+      </div>`;
+  }
+
   private _renderPicker(): TemplateResult {
     const list = this._kindDevices;
     if (this._panel) {
@@ -1851,7 +2013,8 @@ export class HddDzWorkbench extends LitElement {
           <p class="note panel-bench">${screenText(screen)}${scaled || this._full ? html` · shown at <span class="panel-scale">${scaleText(this._scale)}</span>` : nothing}</p>
           ${scaled || this._full ? html`<label class="layout-switch full-switch"><input type="checkbox" id="dz-panel-full" .checked=${this._full}
             @change=${this._onFull}>100 %</label>` : nothing}
-        </div>`;
+        </div>
+        ${this._renderUses()}`;
     }
     if (this._free) {
       return html`
@@ -2073,10 +2236,24 @@ export class HddDzWorkbench extends LitElement {
     // their kind Home Assistant has (`panelReads`).
     const pr = this._panel && n ? this._panelReadsFor(n.type, n.type === 'slider' ? n.of : undefined, n.entity) : undefined;
     const lists = !pr && n?.entity ? this._reg.addable(this.hass, this._reg.ownerOf(this.hass, n.entity)) : NO_ADDABLE;
-    const list = pr ?? readsListFor(lists, n?.type) ?? [];
+    // A panel's value or bar reading a blank: This entity… starts on a sensor.
+    const loose = !pr && this._panel && n && !n.entity && (n.type === 'value' || n.type === 'bar') ? this._panelSensors() : undefined;
+    const list = pr ?? loose ?? readsListFor(lists, n?.type) ?? [];
     if (this._freeReadsMemo?.list !== list) this._freeReadsMemo = { list, own: new Set(list.map(e => e.entityId)) };
     return this._freeReadsMemo;
   }
+
+  /** Every sensor Home Assistant has, by name, the same list while the states are. */
+  private _panelSensors(): DeviceSensor[] {
+    const states = this.hass?.states;
+    const had = this._sensorsAll;
+    if (had && had.states === states) return had.list;
+    const list = kindEntities(states as never, 'sensor').map(e => ({ entityId: e.id, label: e.label, diagnostic: false, numeric: true }));
+    this._sensorsAll = { states, list };
+    return list;
+  }
+
+  private _sensorsAll?: { states: unknown; list: DeviceSensor[] };
 
   /** `panelReads` for a part of `type` (a slider's by what it sets, `of`; the
    *  entity it reads, `current`, kept), the same list while the states are. */
@@ -2162,6 +2339,7 @@ export class HddDzWorkbench extends LitElement {
     const status = this._tileStatus();
     const hasTile = (this._free || this._kindDevices.length > 0) && cardDefined(this._panel ? PANEL_TAG : undefined);
     const pages = this._panel ? pagesLine(this.design) : undefined;
+    const empty = this._panel && !this.uses.length && Object.keys(this.design?.blanks ?? {}).length ? BLANKS_EMPTY : undefined;
     // The tile stays one cell wide here; a wider design says how wide it is.
     const wide = hasTile && !this._free ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
     const { tied, foreign } = this._tiedNotes();
@@ -2189,6 +2367,7 @@ export class HddDzWorkbench extends LitElement {
           in the list adds it.</p>`}
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
         ${pages ? html`<p class="note tile-status panel-pages" role="status">${pages}</p>` : nothing}
+        ${empty ? html`<p class="note tile-status blanks-empty" role="status">${empty}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
         ${tied ? html`<p class="note tile-status tile-tied" role="status">${tied}</p>` : nothing}
         ${foreign ? html`<p class="note warn tile-status tile-foreign" role="status">${foreign}</p>` : nothing}
@@ -2344,7 +2523,8 @@ export class HddDzWorkbench extends LitElement {
     const narrow = this.narrow, shut = this.collapsed;
     return html`
       <section class="side" aria-label="Outline and settings"
-        ?hidden=${!panelShown('outline', this.tab, narrow, shut) && !panelShown('settings', this.tab, narrow, shut)}>
+        ?hidden=${!panelShown('outline', this.tab, narrow, shut) && !panelShown('settings', this.tab, narrow, shut)
+          && !(this._panel && panelShown('blanks', this.tab, narrow, shut))}>
         <div class="outline-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-outline' : nothing}
           aria-labelledby=${narrow ? 'dz-tab-outline' : nothing}
           ?hidden=${!panelShown('outline', this.tab, narrow, shut)}>
@@ -2369,10 +2549,17 @@ export class HddDzWorkbench extends LitElement {
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
           .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
           .rows=${this._rows ?? 0} .states=${this._panel ? this.hass?.states : undefined}
+          .design=${this._panel ? this.design : undefined} .listOf=${this._panel && sel ? this._listOf(sel) : undefined}
+          @hdd-dz-new-blank=${this._onNewBlank}
           @hdd-dz-screen=${this._onScreen}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>
+        ${this._panel ? html`
+        <div class="blanks-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-blanks' : nothing}
+          aria-labelledby=${narrow ? 'dz-tab-blanks' : nothing} ?hidden=${!panelShown('blanks', this.tab, narrow, shut)}>
+          <hdd-dz-blanks .design=${this.design} .uses=${this.uses} .useIndex=${this.useIndex} .hass=${this.hass} ?narrow=${narrow}></hdd-dz-blanks>
+        </div>` : nothing}
       </section>`;
   }
 
@@ -2431,12 +2618,12 @@ export class HddDzWorkbench extends LitElement {
     return html`
       <div class="sheet-bar">
       <button type="button" class="sheet-handle" aria-expanded=${open ? 'true' : 'false'}
-        aria-controls="dz-panel-parts dz-panel-outline dz-panel-settings" aria-label=${open ? 'Hide panel' : 'Show panel'}
+        aria-controls=${this._panel ? 'dz-panel-parts dz-panel-outline dz-panel-settings dz-panel-blanks' : 'dz-panel-parts dz-panel-outline dz-panel-settings'} aria-label=${open ? 'Hide panel' : 'Show panel'}
         title=${open ? 'Hide panel' : 'Show panel'}
         @pointerdown=${this._onHandleDown} @pointermove=${this._onHandleMove} @pointerup=${this._onHandleUp}
         @pointercancel=${this._onHandleCancel} @click=${this._onHandleClick}></button>
       <div class="tabs" role="tablist" aria-label="Designer panels" @keydown=${this._onTabKey}>
-        ${DZ_TABS.map(t => html`<button type="button" role="tab" id="dz-tab-${t.id}" data-tab=${t.id}
+        ${tabsFor(this._panel).map(t => html`<button type="button" role="tab" id="dz-tab-${t.id}" data-tab=${t.id}
           aria-selected=${t.id === this.tab ? 'true' : 'false'} tabindex=${t.id === this.tab ? 0 : -1}
           aria-controls=${t.id === 'preview' ? nothing : `dz-panel-${t.id}`}
           @click=${() => this._tabEvent({ kind: 'choose', tab: t.id })}>${t.label}</button>`)}

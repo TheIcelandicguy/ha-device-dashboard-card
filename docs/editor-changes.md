@@ -11,6 +11,35 @@ difference.
 
 ---
 
+## Unreleased — a panel's blanks and uses in the designer
+
+`check:designer`'s test page (fake `hass`, invented Icelandic names). Before and
+after from `npm run check:designer -- --panel-only --panel-shot <name{v}.png>`:
+a panel at 1280 × 800 with its button selected (`''`) and the same panel on a
+412 px phone (`-phone`), the bundle before the change and after it.
+
+| Before | After |
+|---|---|
+| ![Before: the panel workbench, the button's settings with Reads](images/editor/v1.8.0-panel-blanks-before.png) | ![After: Shown as above the panel, Repeating block in Parts, Reads then Entity in Settings, and Fill and Blanks under Settings](images/editor/v1.8.0-panel-blanks-after.png) |
+| ![Before: the panel on a phone, four tabs](images/editor/v1.8.0-panel-blanks-phone-before.png) | ![After: the panel on a phone, Shown as above it and a fifth tab, Blanks](images/editor/v1.8.0-panel-blanks-phone-after.png) |
+
+**What to look at:** **Shown as** above the panel, the use whose fill it draws,
+with Rename and Delete once there is one (here none: No use). Parts ends with
+**Repeating block**. A part's **Reads** now says how it reads — This entity…, a
+blank, each item, a total, or New blank… — and the entity picker under it is
+called **Entity**. Under Settings (on the phone, the new **Blanks** tab after
+Settings) come the shown use's **Fill** and the **Blanks**. Nothing else moved.
+
+The new block, on the YAML panel with two uses (`-blanks`, `-fill`), its phone
+tab (`-blanks-phone`) and Use on a display's use picker (`-display-uses`):
+
+| Blanks | Fill |
+|---|---|
+| ![The Blanks block: a row per blank with its label, kind, List, name and Remove, and Add a blank](images/editor/v1.8.0-panel-blanks-rows.png) | ![The Fill for Eldhús: the room name, and the lights list with each item's entity, name, icon, Up, Down and Remove, and Add](images/editor/v1.8.0-panel-blanks-fill.png) |
+| ![On a phone: the Blanks tab, the Fill in 40 px controls](images/editor/v1.8.0-panel-blanks-tab-phone.png) | ![Use on a display: Use, a picker of the uses, the YAML for Gangur, "For Gangur. Paste it…"](images/editor/v1.8.0-panel-blanks-display.png) |
+
+---
+
 ## v1.8.0 — the tile designer: New design makes a panel
 
 `check:designer`'s test page (fake `hass`, invented Icelandic names), New design
