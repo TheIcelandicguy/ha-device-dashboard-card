@@ -1492,8 +1492,11 @@ A panel stored with no usable screen is drawn on 464 × 404
 every save as it was — as is any other key an entry holds. An entry there whose
 design is not a panel is not listed and is left where it is. The two keys are
 judged apart: one that cannot be read makes only its own designs "unread".
-Once uses are edited they are written as `uses` (`{ name, fill }`), a stored entry
-that is not one kept after them. A panel's uses ride in the shell's undo history
+Once uses are edited they are written as `uses` (`usesOut`: each `{ name, fill }`
+with any other key it was stored with, then a stored entry that is not one, or a
+`uses` that is not a list, kept as it was). `roomFill` leaves out what
+`offerable` refuses (hidden, disabled, config or diagnostic, unavailable), and a
+text blank is never a list. A panel's uses ride in the shell's undo history
 with its design (a `WeakMap` from each design object to its uses), so a fill edit
 is an edit like any other. The workbench's top line has **Shown as**, the use
 whose fill the workbench and Preview draw (`panelBenchConfig(design, fill)`),
@@ -1532,8 +1535,9 @@ and the uses ride along. A page's Title and Remove page head its settings; a
 button's Opens (`opensPatch`) makes it turn to a page or go Back, and More box
 (where `fillsBox`) adds a corner box opening one. Preview follows the page and
 has its own strip, which sets the panel card's public `page`: an inert card
-holds that page; a card never given one, a display, is unchanged, and every
-turn says `hdd-panel-page`.
+holds that page, and an edit keeps the page shown while the design has it; a
+card never given one, a display, is unchanged, and every turn says
+`hdd-panel-page`.
 
 ### Needs attention
 

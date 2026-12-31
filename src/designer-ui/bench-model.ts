@@ -569,27 +569,30 @@ export function outlineOf(design: TileDesign | undefined, names?: EntityNames): 
 
 /** The node at `path` and its ancestors, root first ("Tile › Row › Value");
  *  empty when the path is not in the design. */
-export function crumbsOf(design: TileDesign | undefined, path: string, names?: EntityNames): Array<{ path: string; label: string }> {
+export function crumbsOf(design: TileDesign | undefined, path: string, names?: EntityNames, page?: string): Array<{ path: string; label: string }> {
   if (!design || !nodeAt(design, path)) return [];
   const chain: string[] = [];
   for (let p: string | undefined = path; p !== undefined; p = parentOf(p)) chain.unshift(p);
-  return chain.map((p, i) => ({ path: p, label: i === 0 ? rootName(design) : nodeLabel(nodeAt(design, p), names) }));
+  return chain.map((p, i) => ({ path: p, label: i === 0 ? rootName(design, page) : nodeLabel(nodeAt(design, p), names) }));
 }
 
 /** What the outline and the breadcrumb call the design's root: Panel on a
- *  panel, else Tile. */
-export function rootName(design: TileDesign | undefined): string {
-  return design?.panel === true ? 'Panel' : 'Tile';
+ *  panel, "Page · <title>" while one of its pages (`page`) is shown, else Tile. */
+export function rootName(design: TileDesign | undefined, page?: string): string {
+  if (design?.panel !== true) return 'Tile';
+  const p = page && design.pages && Object.prototype.hasOwnProperty.call(design.pages, page) ? design.pages[page] : undefined;
+  if (!p) return 'Panel';
+  return `Page · ${typeof p.title === 'string' && p.title ? p.title : page}`;
 }
 
 /** The breadcrumb the workbench shows: the selection's crumbs, or — with
  *  nothing selected, which shows the Tile settings — the one crumb "Tile" with
  *  no path. Never empty while a design is open, so the crumb a person pressed
  *  is still there (and keeps focus) after it clears the selection. */
-export function breadcrumb(design: TileDesign | undefined, selected: string | undefined, names?: EntityNames): Array<{ path: string; label: string }> {
+export function breadcrumb(design: TileDesign | undefined, selected: string | undefined, names?: EntityNames, page?: string): Array<{ path: string; label: string }> {
   if (!design) return [];
-  const crumbs = selected ? crumbsOf(design, selected, names) : [];
-  return crumbs.length ? crumbs : [{ path: '', label: rootName(design) }];
+  const crumbs = selected ? crumbsOf(design, selected, names, page) : [];
+  return crumbs.length ? crumbs : [{ path: '', label: rootName(design, page) }];
 }
 
 // ── settings ────────────────────────────────────────────────────────────────

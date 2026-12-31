@@ -256,12 +256,15 @@ export class HddDzPreview extends LitElement {
         { key: [design, this.config, ids.join('\n')], hass: this.hass });
     // The card exists by now (syncCard creates it before it first waits).
     if (this._cs.card) this._cs.card.inert = !this._live;
-    // A panel card shows the strip's page (`page`, held while it is inert), and
-    // says when a press turned it, so the strip follows.
+    // A panel card shows the strip's page (`page`, held while it is inert; an
+    // edit keeps it while Live controls is on), and says when a press turned
+    // it, so the strip follows. Set on a card's first sight too, the main page
+    // included, so the card knows from the start it is the designer's copy.
     const pc = this._cs.card as (HTMLElement & { page?: string }) | undefined;
     if (pc && isPanel(design) && pc.localName === PANEL_TAG) {
-      if (!this._pageHeard.has(pc)) { pc.addEventListener('hdd-panel-page', this._onCardPage); this._pageHeard.add(pc); }
-      if (pc.page !== this._page) pc.page = this._page;
+      const fresh = !this._pageHeard.has(pc);
+      if (fresh) { pc.addEventListener('hdd-panel-page', this._onCardPage); this._pageHeard.add(pc); }
+      if (fresh || pc.page !== this._page) pc.page = this._page;
     }
     const drawn = await drawing;
     if (!drawn || free) return;

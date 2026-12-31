@@ -14,7 +14,9 @@ brightness slider ("Birta Off"), not "1 %". The colour slider keeps a
 saturation just set, 0 included, rather than jumping to 100. The saturation
 slider of a light showing white or a colour temperature reads 0, and its first
 move starts from the colour strip's start (hue 0) rather than tinting the light
-with its white point's orange.
+with its white point's orange. A drag let go where the last one ended, a
+touch that is cancelled, and a release whose `change` comes late each still
+send the value let go at, once.
 
 ### Design a panel in the tile designer
 
@@ -24,8 +26,15 @@ Assistant's header (464 × 348) or a Custom size, then start from *Room* or
 *Blank*. Room lays out a title, the temperature, humidity and total power, the
 lights and the heating as blanks, with a first use filled from the room you
 pick: its name, readings, lights and the power sensors on their devices (never a
-wall display's own relay, a WLED main light or a camera's light). Heating found
-by name in any room is offered rather than filled. Panels are kept in a list of their own, *My panels*, with
+wall display's own relay, a WLED main light or a camera's light, and nothing
+hidden, disabled, a config or diagnostic entity, or unavailable; a light group
+stays while its hidden members go). Heating found by name in any room is offered
+rather than filled, by the same rule. A short screen still gets a valid Room
+start: the lights get at least one row. A text blank cannot be a list; removing a
+blank takes its fill from every use in the same step; a use's keys the designer
+does not know, and stored uses it cannot read, are kept as they were. With Live
+controls on, an edit keeps the Preview on the page it shows, and on a page the
+outline and breadcrumb name it "Page · <title>". Panels are kept in a list of their own, *My panels*, with
 Open, Duplicate and Delete, under their own key in your Home Assistant user data
 (or this browser), apart from your tile designs.
 

@@ -163,11 +163,10 @@ import {
   panelReads, panelRooms, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen, type RoomRegistry,
 } from './panel-model';
 import {
-  KIND_WORDS, REPEAT_SIZE, addBlank, kindEntities, addUse, blankLabel, readsPatch, removeUse, renameUse, repeatPart, roomFill, type Use,
+  KIND_WORDS, LIST_KINDS, REPEAT_SIZE, addBlank, kindEntities, addUse, blankLabel, readsPatch, removeUse, renameUse, repeatPart, roomFill, type Use,
   addPage, pageNames, pageTitle, pageView, removePage, renamePageTitle,
 } from './panel-blanks';
 import type { BlankKind } from '../types';
-import { BLANK_KINDS } from '../designer/validate';
 import type { PanelScreen } from '../types';
 import { controlStyles, workbenchStyles } from './styles';
 
@@ -1902,8 +1901,17 @@ export class HddDzWorkbench extends LitElement {
   /** The whole design (the open page's view turned back), which a page's own
    *  edits and the Blanks panel work on. */
   private get _whole(): TileDesign | undefined {
-    return this.design ? pageView(this.design, this.page) : undefined;
+    if (!this.design) return undefined;
+    const m = this._wholeMemo;
+    if (m && m.view === this.design && m.page === this.page) return m.whole;
+    const whole = pageView(this.design, this.page);
+    this._wholeMemo = { view: this.design, page: this.page, whole };
+    return whole;
   }
+
+  /** `_whole` for the design and page it was last worked out for, so the
+   *  Blanks panel is handed the same object until either changes. */
+  private _wholeMemo?: { view: TileDesign; page: string; whole: TileDesign };
 
   /** A panel's pages: Main, each page by title, and + Page. The page pressed
    *  is drawn and edited (`hdd-dz-page { page }`, the shell's). */
@@ -2036,9 +2044,10 @@ export class HddDzWorkbench extends LitElement {
   }
 
   /** Parts' Repeating block: added at once when there is one list blank; with
-   *  none it offers to make one (a kind picker), with several it asks which. */
+   *  none it offers to make one (a kind picker, every kind but text), with
+   *  several it asks which. A text list (YAML) is never offered: nothing fills it. */
   private _renderRepeat(): TemplateResult {
-    const lists = Object.entries(this.design?.blanks ?? {}).filter(([, b]) => b?.list === true);
+    const lists = Object.entries(this.design?.blanks ?? {}).filter(([, b]) => b?.list === true && LIST_KINDS.includes(b.kind));
     const ask = this._repeatAsk;
     const add = (name: string, kind: BlankKind, design = this.design!): void => {
       this._repeatAsk = undefined;
@@ -2059,7 +2068,7 @@ export class HddDzWorkbench extends LitElement {
             @keydown=${(e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this._repeatAsk = undefined; this._focusUse('.repeat-block'); } }}>
             <p class="note">${ask === 'make' ? 'A repeating block shows a part for each item of a list blank. Make one of:' : 'Repeats:'}</p>
             <select aria-label=${ask === 'make' ? 'Kind of the new list' : 'The list it repeats'}>
-              ${ask === 'make' ? BLANK_KINDS.map(k => html`<option value=${k}>${KIND_WORDS[k]}</option>`)
+              ${ask === 'make' ? LIST_KINDS.map(k => html`<option value=${k}>${KIND_WORDS[k]}</option>`)
                 : lists.map(([n]) => html`<option value=${n}>${blankLabel(this.design!, n)}</option>`)}
             </select>
             <button type="button" class="primary repeat-add" @click=${(e: Event) => {
@@ -2400,7 +2409,7 @@ export class HddDzWorkbench extends LitElement {
     const sel = this._sel;
     // With nothing selected the one crumb "Tile" (the Tile settings), so the
     // crumb a person pressed to get there is still there, focused and current.
-    const crumbs = breadcrumb(this.design, sel, this._names);
+    const crumbs = breadcrumb(this.design, sel, this._names, this.page);
     const canvas = this._canvas;
     const drawn = canvas ? this._canvasRects(this._rects) : this._rects;
     const resizing = this._resizing;
@@ -2590,7 +2599,7 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderSide(): TemplateResult {
     const sel = this._sel;
-    const rows = this._canvas ? canvasOutline(this.design, this._names) : outlineOf(this.design, this._names);
+    const rows = this._canvas ? canvasOutline(this.design, this._names, this.page) : outlineOf(this.design, this._names);
     const narrow = this.narrow, shut = this.collapsed;
     return html`
       <section class="side" aria-label="Outline and settings"

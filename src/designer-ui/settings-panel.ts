@@ -352,7 +352,9 @@ export class HddDzSettings extends LitElement {
    *  blank of a kind it reads, a value's Total of a list, New blank… — and,
    *  under it, `fixed` for an entity (or the Text field). Each pick is one
    *  patch; New blank… asks the workbench (`hdd-dz-new-blank`), which adds
-   *  the blank and reads it in one edit. A pick refused is set back. */
+   *  the blank and reads it in one edit. A pick refused is set back, and one
+   *  taken shows (the select's value bound with `live`, as Opens is: a select
+   *  once picked from no longer follows its options' `selected`). */
   private _panelReads(n: DesignNode, fixed: () => TemplateResult | typeof nothing): TemplateResult {
     const d = this.design;
     const texty = n.type === 'text' || n.type === 'badge';
@@ -386,7 +388,7 @@ export class HddDzSettings extends LitElement {
     return html`
       <div class="field">
         <label for="dz-set-reads-how">Reads</label>
-        <select id="dz-set-reads-how" data-value=${cur} @change=${(e: Event) => pick(e.target as HTMLSelectElement)}>
+        <select id="dz-set-reads-how" data-value=${cur} .value=${live(cur)} @change=${(e: Event) => pick(e.target as HTMLSelectElement)}>
           ${known ? nothing : html`<option value=${cur} selected>${n.blank ?? n.sum ?? 'Nothing'}</option>`}
           ${texty ? html`<option value="own" ?selected=${cur === 'own'}>Own text</option>`
             : html`<option value="entity" ?selected=${cur === 'entity'} ?disabled=${!this.sensors.length && cur !== 'entity'}>This entity…</option>`}

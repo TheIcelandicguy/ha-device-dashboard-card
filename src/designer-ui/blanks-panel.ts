@@ -15,6 +15,10 @@
  *   full: true, uses? }` (a rename
  *   carries the uses with the fill key renamed); a refused one sets its control
  *   back and says the reason in the status line, said again when it is the same.
+ *   A removal carries the uses with the blank's fill key gone, so one undo
+ *   brings both back. A text blank is never made a list (its List is
+ *   `aria-disabled`, saying why); one written so in YAML is left as it is, its
+ *   Fill a line saying it is not filled here.
  *
  * Holds no design or uses of its own: what it draws is what it is given.
  */
@@ -27,7 +31,7 @@ import type { HomeAssistant } from 'custom-card-helpers';
 import { BLANK_KINDS, ICON_NAME, MAX_BLANKS } from '../designer/validate';
 import type { FillItem } from '../designer/expand';
 import {
-  KIND_WORDS, addBlank, blankLabel, heatingOffers, kindEntities, moveFillItem, removeBlank, renameBlank, renameBlankInUses,
+  KIND_WORDS, TEXT_LIST_WHY, addBlank, blankLabel, heatingOffers, kindEntities, moveFillItem, removeBlank, removeBlankInUses, renameBlank, renameBlankInUses,
   setBlankKind, setBlankLabel, setBlankList, setFill, type Use,
 } from './panel-blanks';
 import type { EditResult } from './model';
@@ -115,6 +119,9 @@ export class HddDzBlanks extends LitElement {
     const id = `dz-fill-${name}`;
     const label = blankLabel(this.design!, name);
     const v = use.fill[name];
+    if (b.kind === 'text' && b.list) {
+      return html`<p class="note fill-blank fill-text-list" data-blank=${name}>${label}: a list of texts is not filled here.</p>`;
+    }
     if (b.kind === 'text' && !b.list) {
       return html`
         <div class="field fill-blank" data-blank=${name}>
@@ -212,6 +219,8 @@ export class HddDzBlanks extends LitElement {
 
   private _renderRow(name: string, b: BlankDef): TemplateResult {
     const label = blankLabel(this.design!, name);
+    // A text blank cannot be made a list; one that is (YAML) can stop being one.
+    const noList = b.kind === 'text' && b.list !== true;
     return html`
       <li class="blank-row" data-blank=${name}>
         <input class="blank-label" type="text" autocomplete="off" aria-label="Label of ${label}" placeholder=${name} .value=${live(b.label ?? '')}
@@ -221,7 +230,9 @@ export class HddDzBlanks extends LitElement {
           ${BLANK_KINDS.map(k => html`<option value=${k} ?selected=${k === b.kind} .selected=${live(k === b.kind)}>${KIND_WORDS[k]}</option>`)}
         </select>
         <label class="blank-list-l"><input class="blank-list" type="checkbox" .checked=${live(b.list === true)}
+          aria-disabled=${noList ? 'true' : nothing} aria-describedby=${noList ? `dz-blank-list-why-${name}` : nothing}
           @change=${(e: Event) => this._edit(setBlankList(this.design!, name, (e.target as HTMLInputElement).checked))}>List</label>
+        ${noList ? html`<span class="sr" id="dz-blank-list-why-${name}">${TEXT_LIST_WHY}</span>` : nothing}
         <input class="blank-name" type="text" autocomplete="off" spellcheck="false" aria-label="Name of ${label}" .value=${live(name)}
           @change=${(e: Event) => {
             const to = (e.target as HTMLInputElement).value.trim();
@@ -230,7 +241,7 @@ export class HddDzBlanks extends LitElement {
             this._edit(r, r.ok ? renameBlankInUses(this.uses, name, to) : undefined);
           }}>
         <button type="button" class="blank-remove" aria-label="Remove ${label}"
-          @click=${() => { if (this._edit(removeBlank(this.design!, name))) this._focusAfter = '.blank-add-btn'; }}>Remove</button>
+          @click=${() => { if (this._edit(removeBlank(this.design!, name), removeBlankInUses(this.uses, name))) this._focusAfter = '.blank-add-btn'; }}>Remove</button>
       </li>`;
   }
 
@@ -289,6 +300,7 @@ export class HddDzBlanks extends LitElement {
     .blank-name { grid-column: 1 / 3; font-family: var(--mono); font-size: 10px !important; color: var(--t2); }
     .blank-list-l { display: flex; gap: 4px; align-items: center; }
     .blank-list { width: 16px; height: 16px; margin: 0; }
+    .blank-list[aria-disabled='true'] { opacity: 0.45; }
     .blank-remove { color: var(--red); }
     .blank-add { display: flex; gap: 6px; }
     .blank-add select { flex: 1; }

@@ -421,10 +421,14 @@ Custom 200–4000 px a side via `screenSide`) and a start (`starterPanel`: Room 
 `roomDesign` in `panel-blanks.ts`, blanks title / temperature / humidity / power /
 lights / heating, with a first use filled from the picked room by `roomFill`
 (lights less `leftOutOfRoom`: a Wall Display's relay, a WLED main, a camera's
-light; heating offered by name, not filled) — or Blank). The same file holds the
+light; nothing `offerable` refuses — hidden, disabled, config / diagnostic,
+unavailable —; heating offered by name, not filled; valid at every row count
+4–48) — or Blank). The same file holds the
 blanks, uses and pages edits (`addBlank`, `renameBlank`, `setBlankKind` /
-`setBlankList` / `setBlankLabel`, `removeBlank` refused with the reader named,
-`readsBlankChoices` / `readsPatch`, `repeatPart`, `addUse` …, `cleanFill`,
+`setBlankList` / `setBlankLabel` (a text blank never a list, `TEXT_LIST_WHY`),
+`removeBlank` refused with the reader named and `removeBlankInUses`,
+`readsBlankChoices` / `readsPatch`, `repeatPart`, `addUse` …, `usesFrom` /
+`usesOut` (unknown keys and unreadable stored uses kept), `cleanFill`,
 `addPage` / `removePage`). A panel
 stored with no usable screen draws on 464 × 404 (`screenOf`). Stored apart from tile
 designs by `createPanelStore` (`store.ts`, key `ha_device_dashboard_panels`,
@@ -454,8 +458,8 @@ page add / title / remove), so canvas edits are unchanged on a page; a page's
 Title and Remove page head its settings; a button's Opens (`opensPatch`:
 `go` a page or Back, or Nothing) and More box (`fillsBox`, `moreChoices(design,
 on)`). Preview follows with its own strip through the panel card's public
-`page` (held while inert; a display never sets it; `hdd-panel-page` on each
-turn).
+`page` (held while inert, and over an edit while the design has it; a display
+never sets it; `hdd-panel-page` on each turn).
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

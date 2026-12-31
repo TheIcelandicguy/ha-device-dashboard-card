@@ -671,6 +671,56 @@ async function runOn(b, port) {
     await p.evaluate(`(window.__card.inert = false, 1)`);
     return { ...d, keys, span, keyEnd, inertCalls: inert.sent.length };
   };
+  /** A brightness slider (`el`) by touch: dragged and lifted, then dragged and
+   *  cancelled (a `touchCancel`); then, by script, a pointer press whose
+   *  release ends on the value the one before ended on (the light moved in
+   *  between) and whose `change` comes after the release's own moment has
+   *  passed (a browser that fires it a task later). Each one's calls and the
+   *  value the thumb was let go at. */
+  const brightnessEdges = async (p, el) => {
+    const calls = () => J(p, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const reset = () => p.evaluate(`(window.__calls.length = 0, 1)`);
+    const touch = (type, pts) => p.S('Input.dispatchTouchEvent', { type, touchPoints: pts });
+    const tdrag = async (end) => {
+      const r = await J(p, `(() => { const s = ${el}; s.scrollIntoView({ block: 'center' }); const b = s.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; })()`);
+      const y = r.t + r.h / 2;
+      // The value the thumb is let go at is the last one the input reported:
+      // read from the event, since the last one comes a frame after its move.
+      await p.evaluate(`(() => { const s = ${el}; window.__lastIn = null; window.__inRec = e => { window.__lastIn = e.target.value; }; s.addEventListener('input', window.__inRec); return 1; })()`);
+      await touch('touchStart', [{ x: r.l + r.w * 0.85, y }]);
+      for (let i = 1; i <= 10; i++) { await sleep(30); await touch('touchMove', [{ x: r.l + r.w * (0.85 - 0.45 * i / 10), y }]); }
+      await sleep(120);   // the last move's input comes a frame later
+      const at = Number(await J(p, `(() => { ${el}.removeEventListener('input', window.__inRec); return window.__lastIn; })()`));
+      await touch(end, []);
+      await sleep(300);
+      return { at, sent: await calls() };
+    };
+    await sleep(4300); await reset();
+    const lifted = await tdrag('touchEnd');
+    await sleep(4300); await reset();
+    const cancelled = await tdrag('touchCancel');
+    await sleep(4300);
+    // Pressed and let go at 40 (the change before the release), then again,
+    // moved and back to 40, its change after the release's moment.
+    const press = (id, steps, lateChange) => p.evaluate(`(async () => { const s = ${el};
+      s.dispatchEvent(new PointerEvent('pointerdown', { pointerId: ${id}, pointerType: 'mouse', button: 0, isPrimary: true, bubbles: true, composed: true }));
+      for (const v of ${JSON.stringify(steps)}) { s.value = String(v); s.dispatchEvent(new Event('input', { bubbles: true, composed: true })); }
+      if (!${lateChange}) s.dispatchEvent(new Event('change', { bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: ${id}, pointerType: 'mouse', button: 0, isPrimary: true, bubbles: true }));
+      await new Promise(r => setTimeout(r, 60));
+      if (${lateChange}) s.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+    await press(77, [55, 40], false);
+    await reset();
+    await press(78, [60, 40], true);
+    const late = await calls();
+    return { lifted, cancelled, late };
+  };
+  /** `brightnessEdges`' verdict for `entity`: one call each, with the value let go at. */
+  const oneCallEachEdge = (r, entity) => {
+    const one = (sent, v) => JSON.stringify(sent) === JSON.stringify([['light', 'turn_on', { entity_id: entity, brightness_pct: v }]]);
+    return one(r.lifted.sent, r.lifted.at) && one(r.cancelled.sent, r.cancelled.at) && one(r.late, 40);
+  };
   /** `brightnessRelease`'s verdict for `entity`. */
   const oneCallPerRelease = (r, entity) => r.mid === 0 && r.rested[0] === r.before[0] && r.rested[1] === r.before[1]
     && JSON.stringify(r.sent) === JSON.stringify([['light', 'turn_on', { entity_id: entity, brightness_pct: Number(r.before[0]) }]])
@@ -3041,10 +3091,23 @@ async function runOn(b, port) {
       const liveSet = { page: await pageOf(pq), long: await J(pq, `window.__liveLong()`) };
       await pq.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
       const liveCfg = await pageOf(pq);
-      check('…no longer inert, it is a display again: the idle timer runs (60 s) and turns it to the main page; page set while not inert turns it once, and a new config returns to the main page',
-        live.page === 'vifta' && JSON.stringify(live.long) === '[60000]' && after === '' && liveSet.page === 'litur' && JSON.stringify(liveSet.long) === '[60000]' && liveCfg === '',
+      check('…no longer inert, it is a display again: the idle timer runs (60 s) and turns it to the main page; page set while not inert turns it once; a new config (an edit in the designer) keeps the page it shows while the design has it',
+        live.page === 'vifta' && JSON.stringify(live.long) === '[60000]' && after === '' && liveSet.page === 'litur' && JSON.stringify(liveSet.long) === '[60000]' && liveCfg === 'litur',
         JSON.stringify({ live, after, liveSet, liveCfg }));
-      check('…each turn says so (hdd-panel-page with the page), whatever turned it', JSON.stringify(await J(pq, `window.__turns`)) === JSON.stringify(['litur', '', 'vifta', '', 'litur', '']),
+      // Turned by a press while not inert (Live controls on), then made inert
+      // again (Live controls off): that page holds over a new config.
+      await pq.evaluate(`(window.__card.page = '', window.__card.updateComplete.then(() => 1))`);
+      await click(pq, await J(pq, `window.__center(window.__part('${RO}').parentElement.querySelector('.dz-more'))`));
+      await sleep(200);
+      const pressed = await pageOf(pq);
+      await pq.evaluate(`(window.__card.inert = true, window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
+      const pressedCfg = { page: await pageOf(pq), long: await J(pq, `window.__liveLong()`) };
+      const noLitur = { ...CFG, design: { ...PD, root: { ...PD.root, children: PD.root.children.map(c => ({ ...c, more: undefined })) }, pages: { vifta: PD.pages.vifta } } };
+      await pq.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(noLitur))})), window.__card.updateComplete.then(() => 1))`);
+      const goneCfg = await pageOf(pq);
+      check('…a page turned by a press while not inert, then made inert: a new config keeps it, with no idle timer; a config without that page shows the main one',
+        pressed === 'litur' && pressedCfg.page === 'litur' && pressedCfg.long.length === 0 && goneCfg === '', JSON.stringify({ pressed, pressedCfg, goneCfg }));
+      check('…each turn says so (hdd-panel-page with the page), whatever turned it', JSON.stringify(await J(pq, `window.__turns`)) === JSON.stringify(['litur', '', 'vifta', '', 'litur', '', 'litur', '']),
         JSON.stringify(await J(pq, `window.__turns`)));
       await pq.close();
 
@@ -3259,6 +3322,9 @@ async function runOn(b, port) {
       const rel = await brightnessRelease(pn, `window.__part('root.children.0')`, `window.__part('root.children.0').parentElement.querySelector(':scope > .dz-cap')?.textContent ?? null`);
       check('…a brightness slider dragged and let go makes exactly one call, on the release (none mid-drag); a thumb resting 4.6 s mid-drag keeps its value and caption, and the release sends that value; ten ArrowRight repeats send one call at once, then at most one every 200 ms and the last, where the thumb ended; an inert panel calls nothing',
         oneCallPerRelease(rel, 'light.stofa_ljos_1'), JSON.stringify(rel));
+      const edges = await brightnessEdges(pn, `window.__part('root.children.0')`);
+      check('…by touch, dragged and lifted, and dragged and cancelled: one call each, the value the thumb was let go at; a release ending where the one before ended, its change coming after the release: one call, that value',
+        oneCallEachEdge(edges, 'light.stofa_ljos_1'), JSON.stringify(edges));
       await pn.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
       await pn.evaluate(`(window.__part('root.children.2').focus(), 1)`);
       await keyP(pn, 'ArrowLeft');
@@ -3379,6 +3445,9 @@ async function runOn(b, port) {
     const frel = await brightnessRelease(pf, `window.__part('root.children.3')`, `window.__cap('root.children.3')`);
     check('…its brightness slider dragged and let go makes exactly one call, on the release (none mid-drag); a thumb resting 4.6 s keeps its value and caption, the release sending that value; ten ArrowRight repeats send one call at once, then at most one every 200 ms and the last, where the thumb ended; an inert card calls nothing',
       oneCallPerRelease(frel, 'light.stofa_litur'), JSON.stringify(frel));
+    const fedges = await brightnessEdges(pf, `window.__part('root.children.3')`);
+    check('…by touch, dragged and lifted, and dragged and cancelled: one call each, the value the thumb was let go at; a release ending where the one before ended, its change coming after the release: one call, that value',
+      oneCallEachEdge(fedges, 'light.stofa_litur'), JSON.stringify(fedges));
     await pf.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
     await key('root.children.0', 'ArrowLeft');
     check('…an inert card\'s saturation slider calls nothing', (await calls()).length === 0, JSON.stringify(await calls()));

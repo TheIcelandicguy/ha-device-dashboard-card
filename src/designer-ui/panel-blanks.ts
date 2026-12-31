@@ -36,7 +36,8 @@ import { finish, nodeAt, type EditResult } from './model';
 type Hasslike = {
   areas?: Record<string, { area_id?: string; name?: string } | undefined>;
   devices?: Record<string, { area_id?: string | null; model?: string | null; model_id?: string | null } | undefined>;
-  entities?: Record<string, { device_id?: string | null; area_id?: string | null; platform?: string } | undefined>;
+  entities?: Record<string, { device_id?: string | null; area_id?: string | null; platform?: string; hidden?: boolean; hidden_by?: string | null;
+    disabled_by?: string | null; entity_category?: string | null } | undefined>;
   states?: Record<string, { state: string; attributes: Record<string, any> } | undefined>;
 };
 
@@ -52,6 +53,11 @@ export const KIND_WORDS: Readonly<Record<BlankKind, string>> = {
 /** Why a typed blank or page name was refused. */
 export const BLANK_NAME_WHY = 'A name is a lower-case word: a letter, then letters, digits or _.';
 const GONE_BLANK = 'That blank is not there any more.';
+/** Why a text blank is never a list: nothing fills a list of words. */
+export const TEXT_LIST_WHY = 'A text blank cannot be a list.';
+/** The kinds a list blank (and a repeating block over one) can be: every kind
+ *  but text. */
+export const LIST_KINDS: readonly BlankKind[] = (['light', 'switch', 'heating', 'climate', 'sensor', 'scene', 'text'] as BlankKind[]).filter(k => k !== 'text');
 const GONE_PAGE = 'That page is not there any more.';
 
 /** Text folded to a name's letters: accents off, þ ð æ ö spelled out. */
@@ -102,6 +108,7 @@ function withBlanks(design: TileDesign, blanks: Record<string, BlankDef>): TileD
 export function addBlank(design: TileDesign, opts: { kind: BlankKind; label?: string; list?: boolean }): EditResult & { name?: string } {
   const blanks = blanksOf(design);
   if (Object.keys(blanks).length >= MAX_BLANKS) return { ok: false, reason: `A panel has at most ${MAX_BLANKS} blanks.` };
+  if (opts.list && opts.kind === 'text') return { ok: false, reason: TEXT_LIST_WHY };
   const label = cut(opts.label ?? '') || KIND_WORDS[opts.kind] || 'Blank';
   const name = blankName(label, Object.keys(blanks));
   const def: BlankDef = { kind: opts.kind, label, ...(opts.list ? { list: true } : {}) };
@@ -228,16 +235,30 @@ export function renameBlank(design: TileDesign, from: string, to: string): EditR
   return finish(next, undefined, design);
 }
 
-/** A panel's use: a name and what it fills the blanks with. */
-export interface Use { name: string; fill: Record<string, FillValue> }
+/** A panel's use: a name and what it fills the blanks with. Any other key a
+ *  stored use carries (another version's) rides along, untouched. */
+export interface Use { name: string; fill: Record<string, FillValue>; [other: string]: unknown }
 
-/** The uses with fill key `from` renamed `to`; the same array when none has it. */
+/** The uses with fill key `from` renamed `to`; the same array when none has
+ *  it. A key `to` left over from a blank gone before gives way to the renamed
+ *  blank's fill. */
 export function renameBlankInUses(uses: readonly Use[], from: string, to: string): Use[] {
   if (!uses.some(u => own(u.fill, from))) return uses as Use[];
   return uses.map(u => {
     if (!own(u.fill, from)) return u;
     const fill: Record<string, FillValue> = {};
-    for (const [k, v] of Object.entries(u.fill)) fill[k === from ? to : k] = v;
+    for (const [k, v] of Object.entries(u.fill)) if (k !== to) fill[k === from ? to : k] = v;
+    return { ...u, fill };
+  });
+}
+
+/** The uses without fill key `name` (a blank removed); the same array when
+ *  none has it. */
+export function removeBlankInUses(uses: readonly Use[], name: string): Use[] {
+  if (!uses.some(u => own(u.fill, name))) return uses as Use[];
+  return uses.map(u => {
+    if (!own(u.fill, name)) return u;
+    const { [name]: _gone, ...fill } = u.fill;
     return { ...u, fill };
   });
 }
@@ -252,19 +273,23 @@ export function setBlankLabel(design: TileDesign, name: string, label: string): 
   return finish(withBlanks(design, { ...blanks, [name]: def }), undefined, design);
 }
 
-/** Blank `name` of `kind`: refused while a part that cannot read that kind reads it. */
+/** Blank `name` of `kind`: refused while a part that cannot read that kind
+ *  reads it, and text for a list. */
 export function setBlankKind(design: TileDesign, name: string, kind: BlankKind): EditResult {
   const blanks = blanksOf(design);
   if (!own(blanks, name)) return { ok: false, reason: GONE_BLANK };
+  if (kind === 'text' && blanks[name].list === true && blanks[name].kind !== 'text') return { ok: false, reason: TEXT_LIST_WHY };
   const bad = misfit(design, name, kind, blanks[name].list === true);
   if (bad) return { ok: false, reason: readBy(design, name, bad) };
   return finish(withBlanks(design, { ...blanks, [name]: { ...blanks[name], kind } }), undefined, design);
 }
 
-/** Blank `name` a list or not: refused while a part reads it the other way. */
+/** Blank `name` a list or not: refused while a part reads it the other way,
+ *  and a text blank made a list (one written so in YAML may stop being one). */
 export function setBlankList(design: TileDesign, name: string, list: boolean): EditResult {
   const blanks = blanksOf(design);
   if (!own(blanks, name)) return { ok: false, reason: GONE_BLANK };
+  if (list && blanks[name].kind === 'text') return { ok: false, reason: TEXT_LIST_WHY };
   const bad = misfit(design, name, blanks[name].kind, list);
   if (bad) return { ok: false, reason: readBy(design, name, bad) };
   const { list: _old, ...rest } = blanks[name];
@@ -407,17 +432,31 @@ export function cleanFill(design: TileDesign, fill: Readonly<Record<string, unkn
   return out;
 }
 
-/** Uses as stored, read leniently: each a named object; a fill that is not
- *  an object is empty. Anything else is left out. */
+/** Whether a stored entry reads as a use: an object with a string `name`
+ *  and, when it has one, a `fill` that is an object (not a list). */
+function isUseEntry(u: unknown): u is { name: string; fill?: Record<string, FillValue> } {
+  if (!u || typeof u !== 'object' || Array.isArray(u) || typeof (u as Use).name !== 'string') return false;
+  const f = (u as { fill?: unknown }).fill;
+  return f === undefined || (!!f && typeof f === 'object' && !Array.isArray(f));
+}
+
+/** Uses as stored, read leniently: each entry `isUseEntry` takes, every key it
+ *  has kept (a missing fill is empty). Anything else, and a stored value that
+ *  is not a list, is no use — `usesOut` keeps it. */
 export function usesFrom(raw: unknown): Use[] {
   if (!Array.isArray(raw)) return [];
   const out: Use[] = [];
-  for (const u of raw) {
-    if (!u || typeof u !== 'object' || typeof (u as Use).name !== 'string') continue;
-    const f = (u as { fill?: unknown }).fill;
-    out.push({ name: (u as Use).name, fill: f && typeof f === 'object' && !Array.isArray(f) ? { ...(f as Record<string, FillValue>) } : {} });
-  }
+  for (const u of raw) if (isUseEntry(u)) out.push({ ...u, name: u.name, fill: { ...(u.fill ?? {}) } });
   return out;
+}
+
+/** What is stored as `uses` once the uses were edited: `uses`, then whatever
+ *  the stored value held that is no use, as it was — the entries of a list
+ *  `usesFrom` left out, or a stored value that is not a list, whole, as the
+ *  last entry. Nothing stored is dropped. */
+export function usesOut(stored: unknown, uses: readonly Use[]): unknown[] {
+  const kept = stored === undefined ? [] : Array.isArray(stored) ? stored.filter(u => !isUseEntry(u)) : [stored];
+  return [...uses, ...kept];
 }
 
 // ── A room's fill ───────────────────────────────────────────────────────────
@@ -455,6 +494,14 @@ export function leftOutOfRoom(id: string, hass: Hasslike): boolean {
 }
 
 const live = (s: { state: string } | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
+const numeric = (s: { state: string } | undefined): boolean => !!s && String(s.state).trim() !== '' && Number.isFinite(Number(s.state));
+/** Whether a room may offer an entity: not hidden, not disabled, and not a
+ *  device's settings or diagnostics (`entity_category`) — a light group's
+ *  hidden members, a switch's status light. One with no registry entry is. */
+function offerable(hass: Hasslike, id: string): boolean {
+  const e = hass.entities?.[id];
+  return !e || (!e.hidden && !e.hidden_by && !e.disabled_by && !e.entity_category);
+}
 /** The device classes a single sensor blank is filled by, from its name or label. */
 const SENSOR_CLASSES: ReadonlyArray<[RegExp, string]> = [
   [/temp|hiti/i, 'temperature'], [/humid|raki/i, 'humidity'], [/power|afl/i, 'power'],
@@ -464,10 +511,11 @@ const HEATING = /hiti|heat|floor/i;
 const HEATING_DOMAINS = new Set(['switch', 'climate', 'input_boolean']);
 
 /** What a heating blank is offered: every switch, thermostat or boolean in
- *  the house whose id or friendly name has hiti, heat or floor, by id. */
+ *  the house whose id or friendly name has hiti, heat or floor, by id; none
+ *  hidden, disabled, or a device's settings or diagnostics. */
 export function heatingOffers(hass: Hasslike | undefined): string[] {
   const states = hass?.states ?? {};
-  return Object.keys(states).sort().filter(id => HEATING_DOMAINS.has(domainOf(id))
+  return Object.keys(states).sort().filter(id => HEATING_DOMAINS.has(domainOf(id)) && (!hass || offerable(hass, id))
     && (HEATING.test(id) || HEATING.test(String(states[id]?.attributes?.friendly_name ?? ''))));
 }
 
@@ -492,13 +540,15 @@ export interface RoomFill { fill: Record<string, FillValue>; offered: Record<str
 /**
  * A fill of `design`'s blanks from room `area`, by each blank's kind: a text
  * the room's name; a single sensor named or labelled temperature / humidity /
- * power (also hiti, raki, afl) its first sensor of that device class; a light
- * list the room's lights (by id, `leftOutOfRoom` ones not), one light the
- * first; a sensor list the power sensors on those lights' devices; a scene list
+ * power (also hiti, raki, afl) its first sensor of that device class reading a
+ * number; a light list the room's lights (by id, `leftOutOfRoom` ones not),
+ * one light the first; a sensor list the power sensors reading a number on
+ * those lights' devices, in the room; a scene list
  * the room's scenes, one scene the first; a thermostat the room's first;
  * heating never filled, but every switch, thermostat or boolean in the house
- * named hiti, heat or floor offered in `offered`. Reads the registries and
- * states directly; nothing without a room.
+ * named hiti, heat or floor offered in `offered`. Nothing hidden, disabled, or
+ * a device's settings or diagnostics (`entity_category`) is taken or offered.
+ * Reads the registries and states directly; nothing without a room.
  */
 export function roomFill(hass: Hasslike | undefined, area: string | undefined, design: TileDesign): RoomFill {
   const fill: Record<string, FillValue> = {};
@@ -507,11 +557,11 @@ export function roomFill(hass: Hasslike | undefined, area: string | undefined, d
   if (!hass || !area) return { fill, offered };
   const states = hass.states ?? {};
   const ids = Object.keys(states).sort();
-  const here = ids.filter(id => roomOf(hass, id) === area && live(states[id]));
+  const here = ids.filter(id => roomOf(hass, id) === area && live(states[id]) && offerable(hass, id));
   const lights = here.filter(id => domainOf(id) === 'light' && !leftOutOfRoom(id, hass));
   const lightDevices = new Set(lights.map(id => hass.entities?.[id]?.device_id).filter(Boolean));
-  const power = ids.filter(id => domainOf(id) === 'sensor' && states[id]?.attributes?.device_class === 'power'
-    && lightDevices.has(hass.entities?.[id]?.device_id));
+  const power = here.filter(id => domainOf(id) === 'sensor' && states[id]?.attributes?.device_class === 'power'
+    && numeric(states[id]) && lightDevices.has(hass.entities?.[id]?.device_id));
   const scenes = here.filter(id => domainOf(id) === 'scene');
   const climates = here.filter(id => domainOf(id) === 'climate');
   const heating = heatingOffers(hass);
@@ -526,7 +576,7 @@ export function roomFill(hass: Hasslike | undefined, area: string | undefined, d
     if (b.kind === 'sensor' && b.list) { fill[name] = power; continue; }
     if (b.kind === 'sensor') {
       const cls = SENSOR_CLASSES.find(([re]) => re.test(label))?.[1];
-      const hit = cls && here.find(id => domainOf(id) === 'sensor' && states[id]?.attributes?.device_class === cls);
+      const hit = cls && here.find(id => domainOf(id) === 'sensor' && states[id]?.attributes?.device_class === cls && numeric(states[id]));
       if (hit) fill[name] = hit;
     }
   }
@@ -540,10 +590,12 @@ export function roomFill(hass: Hasslike | undefined, area: string | undefined, d
  * wide), the temperature and humidity and the total of the power list beside
  * it, 2 wide each, the lights a repeating block of dimming buttons filling the
  * rows down to the last two, and the heating a repeating block of heat buttons
- * on those.
+ * on those. On a screen of 4 rows (a wide, low one) the heating gets the last
+ * row alone, so the lights keep one: valid on every screen, 4 rows to 48.
  */
 export function roomDesign(name: string, screen: PanelScreen): TileDesign {
   const rows = panelRows(screen);
+  const heatH = rows >= 5 ? 2 : 1;
   const at = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
   return {
     name, panel: true, screen: { width: screen.width, height: screen.height },
@@ -557,8 +609,8 @@ export function roomDesign(name: string, screen: PanelScreen): TileDesign {
       { type: 'value', blank: 'temperature', digits: 1, at: at(7, 1, 2, 2) },
       { type: 'value', blank: 'humidity', digits: 0, at: at(9, 1, 2, 2) },
       { type: 'value', sum: 'power', digits: 0, at: at(11, 1, 2, 2) },
-      { ...repeatPart('lights', 'light'), at: at(1, 3, 12, rows - 4) },
-      { ...repeatPart('heating', 'heating'), at: at(1, rows - 1, 12, 2) },
+      { ...repeatPart('lights', 'light'), at: at(1, 3, 12, rows - 2 - heatH) },
+      { ...repeatPart('heating', 'heating'), at: at(1, rows - heatH + 1, 12, heatH) },
     ] },
   };
 }

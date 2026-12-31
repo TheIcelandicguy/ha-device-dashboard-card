@@ -3280,6 +3280,8 @@ const pickPath = (p, path) => click(p, WR, `.outline [data-path="${path}"]`);
 const sortedJson = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const selectTo = (p, root, sel, value) => setInput(p, root, sel, value, 'change');
 const benchCells = (p) => p.evaluate(`${WR}.querySelector('hdd-room-panel').shadowRoot.querySelectorAll('.dz-cv-list .dz-cv-cell').length`);
+/** What the Reads select shows: its value and the shown option's words. */
+const readsShown = (p) => p.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-reads-how'); return s ? s.value + '|' + (s.selectedOptions[0]?.textContent.trim() ?? '') : null; })()`);
 
 async function panelBlanks() {
   const yamlLoad = createRequire(import.meta.url)('js-yaml').load;
@@ -3382,6 +3384,24 @@ async function panelBlanks() {
   check('Add a blank: a Scene blank, its label focused', ab.blanks.scene?.kind === 'scene' && (await w.evaluate(`(${DEEP})?.className`)) === 'blank-label', JSON.stringify(ab.blanks));
   await click(w, BL, '.blank-row[data-blank="scene"] .blank-remove');
   check('…and removed, read by nothing', !(await design(w)).blanks.scene);
+  const tlist = await w.evaluate(`(() => { const c = ${BL}.querySelector('.blank-row[data-blank="heiti"] .blank-list'); const id = c.getAttribute('aria-describedby');
+    return { dis: c.getAttribute('aria-disabled'), why: id ? ${BL}.getElementById(id)?.textContent.trim() : null }; })()`);
+  await w.evaluate(`(() => { ${BL}.querySelector('.blank-row[data-blank="heiti"] .blank-list').click(); return 1; })()`); await w.evaluate(settle);
+  check('a text blank\'s List is unavailable, saying why; pressed, nothing changes and the reason is said',
+    tlist.dis === 'true' && tlist.why === 'A text blank cannot be a list.' && (await design(w)).blanks.heiti.list === undefined
+    && !(await w.evaluate(`${BL}.querySelector('.blank-row[data-blank="heiti"] .blank-list').checked`)) && (await why()) === 'A text blank cannot be a list.', JSON.stringify({ tlist, why: await why() }));
+  await selectTo(w, BL, '#dz-blank-add-kind', 'text');
+  await click(w, BL, '.blank-add-btn');
+  await setInput(w, BL, '#dz-fill-text', 'Hæ', 'change');
+  const fillHas = (await usesNow(w))[0].fill.text;
+  const dT = sortedJson(await design(w)), uT = JSON.stringify(await usesNow(w));
+  await click(w, BL, '.blank-row[data-blank="text"] .blank-remove');
+  const goneD = await design(w), goneU = await usesNow(w);
+  await w.evaluate(`(${R}.querySelector('.undo').click(), 1)`); await w.evaluate(settle);
+  const backT = [sortedJson(await design(w)) === dT, JSON.stringify(await usesNow(w)) === uT];
+  check('a blank filled in a use, removed: its key goes from every use in the same edit, and one Undo brings back both',
+    fillHas === 'Hæ' && !goneD.blanks.text && goneU.every(u => !('text' in u.fill)) && backT.every(Boolean), JSON.stringify({ fillHas, goneU, backT }));
+  await click(w, BL, '.blank-row[data-blank="text"] .blank-remove');
 
   section('panels: Reads to a blank and back, New blank');
   await pickPath(w, 'root.children.0');
@@ -3390,16 +3410,43 @@ async function panelBlanks() {
   const before = sortedJson(await design(w));
   await selectTo(w, SET, '#dz-set-reads-how', 'own');
   const own = (await design(w)).root.children[0];
-  check('…Own text: the part has text and no blank', own.text === 'Text' && own.blank === undefined && await w.evaluate(`!!${SET}.querySelector('#dz-set-text')`), JSON.stringify(own));
+  const shownOwn = await readsShown(w);
+  check('…Own text: the part has text and no blank, and Reads shows Own text', own.text === 'Text' && own.blank === undefined && await w.evaluate(`!!${SET}.querySelector('#dz-set-text')`)
+    && shownOwn === 'own|Own text', JSON.stringify({ own, shownOwn }));
   await selectTo(w, SET, '#dz-set-reads-how', 'blank:heiti');
-  check('…and back to the blank: the design as before (JSON compared, keys in order)', sortedJson(await design(w)) === before, JSON.stringify((await design(w)).root.children[0]));
+  const shownBack = await readsShown(w);
+  check('…and back to the blank: the design as before (JSON compared, keys in order), Reads showing it', sortedJson(await design(w)) === before && shownBack === 'blank:heiti|A blank: Heiti',
+    JSON.stringify({ p: (await design(w)).root.children[0], shownBack }));
+  // Back and forth again on the same select: each option has been picked once
+  // already, which is when a select stops following its options' `selected`.
+  const trips = [];
+  for (const v of ['own', 'blank:heiti', 'own', 'blank:heiti']) {
+    await selectTo(w, SET, '#dz-set-reads-how', v);
+    trips.push(await readsShown(w));
+  }
+  check('…picked back and forth twice more, Reads shows each pick',
+    JSON.stringify(trips) === JSON.stringify(['own|Own text', 'blank:heiti|A blank: Heiti', 'own|Own text', 'blank:heiti|A blank: Heiti'])
+    && sortedJson(await design(w)) === before, JSON.stringify(trips));
+  // And as a person picks: the arrow keys on the focused select.
+  const keyTrips = [];
+  for (const v of ['own', 'blank:heiti', 'own', 'blank:heiti']) {
+    const at = await w.evaluate(`(() => { const s = ${SET}.querySelector('#dz-set-reads-how'); s.focus(); const vs = [...s.options].map(o => o.value); return [vs.indexOf(s.value), vs.indexOf(${JSON.stringify(v)})]; })()`);
+    const d = at[1] - at[0];
+    for (let i = 0; i < Math.abs(d); i++) await w.key(d > 0 ? 'ArrowDown' : 'ArrowUp', d > 0 ? 'ArrowDown' : 'ArrowUp', d > 0 ? 40 : 38);
+    await w.evaluate(settle);
+    keyTrips.push(await readsShown(w) + '|' + JSON.stringify((await design(w)).root.children[0].blank ?? null));
+  }
+  check('…picked by the arrow keys, Reads shows each pick and the part reads it',
+    JSON.stringify(keyTrips) === JSON.stringify(['own|Own text|null', 'blank:heiti|A blank: Heiti|"heiti"', 'own|Own text|null', 'blank:heiti|A blank: Heiti|"heiti"']),
+    JSON.stringify(keyTrips));
   await pickPath(w, 'root.children.2');
   await selectTo(w, SET, '#dz-set-reads-how', 'new');
   const nb = await design(w);
   const nbName = nb.root.children[2].blank;
-  check('a Button\'s New blank…: a light blank labelled after the part, and the button reading it, in one edit',
-    !!nbName && nb.blanks[nbName]?.kind === 'light' && !nb.blanks[nbName].list && typeof nb.blanks[nbName].label === 'string' && nb.root.children[2].entity === undefined,
-    JSON.stringify({ b: nb.blanks, p: nb.root.children[2] }));
+  const shownNew = await readsShown(w);
+  check('a Button\'s New blank…: a light blank labelled after the part, and the button reading it, in one edit; Reads showing it',
+    !!nbName && nb.blanks[nbName]?.kind === 'light' && !nb.blanks[nbName].list && typeof nb.blanks[nbName].label === 'string' && nb.root.children[2].entity === undefined
+    && shownNew === `blank:${nbName}|A blank: ${nb.blanks[nbName]?.label}`, JSON.stringify({ b: nb.blanks, p: nb.root.children[2], shownNew }));
   await w.evaluate(`(${R}.querySelector('.undo').click(), 1)`); await w.evaluate(settle);
   check('…one Undo takes both away', sortedJson(await design(w)) === before);
 
@@ -3415,7 +3462,7 @@ async function panelBlanks() {
     && JSON.stringify(await w.evaluate(`[...${WR}.querySelectorAll('#dz-use option')].map(o => o.textContent.trim())`)) === JSON.stringify(['No use', 'New use…']));
   await click(w, WR, '.repeat-block');
   const ra = await w.evaluate(`(() => { const a = ${WR}.querySelector('.repeat-ask'); return { ask: a?.getAttribute('aria-label'), opts: [...(a?.querySelectorAll('option') ?? [])].map(o => o.value), focus: (${DEEP})?.tagName }; })()`);
-  check('Repeating block with no list: it offers to make one, a kind picker focused', ra.ask === 'Make a list to repeat' && ra.opts.join() === 'light,switch,heating,climate,sensor,scene,text' && ra.focus === 'SELECT', JSON.stringify(ra));
+  check('Repeating block with no list: it offers to make one, a kind picker focused, every kind but text', ra.ask === 'Make a list to repeat' && ra.opts.join() === 'light,switch,heating,climate,sensor,scene' && ra.focus === 'SELECT', JSON.stringify(ra));
   await click(w, WR, '.repeat-add');
   const rb = await design(w);
   const each = rb.root.children.find(c => c.type === 'each');
@@ -3486,8 +3533,9 @@ async function panelBlanks() {
     const vo = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-reads-how option')].map(o => o.value + ':' + o.textContent.trim())`);
     await selectTo(w, SET, '#dz-set-reads-how', `sum:${sb}`);
     const vv = (await design(w)).root.children[vi];
-    check('a value\'s Reads offers Total of a sensor list; picked, it reads the sum and no entity', vo.some(o => o.startsWith(`sum:${sb}:Total of `)) && vv.sum === sb && vv.entity === undefined,
-      JSON.stringify({ vo, vv, blanks: (await design(w)).blanks }));
+    const shownSum = await readsShown(w);
+    check('a value\'s Reads offers Total of a sensor list; picked, it reads the sum and no entity, and Reads shows it', vo.some(o => o.startsWith(`sum:${sb}:Total of `)) && vv.sum === sb && vv.entity === undefined
+      && shownSum?.startsWith(`sum:${sb}|Total of `), JSON.stringify({ vo, vv, shownSum, blanks: (await design(w)).blanks }));
   } else check('a value added from Parts', false, JSON.stringify({ valueBtn, kinds: dv.root.children.map(c => c.type), said: await text(w, WR, '.refusal'), parts: await w.evaluate(`[...${WR}.querySelectorAll('.palette .part')].map(x => x.textContent.trim() + (x.getAttribute('aria-disabled') ? '!' : ''))`) }));
   // Save and reopen equal; Duplicate copies the uses.
   const dS = JSON.stringify(await design(w)), uS = JSON.stringify(await usesNow(w));
@@ -3554,6 +3602,81 @@ async function panelBlanks() {
   }
 }
 
+// ── panels: a YAML text list, uses of shapes another version wrote, a low screen ──
+
+/** A panel written in YAML with a text list blank and a repeating block over it. */
+const PANEL_TEXTS = { name: 'Orð', panel: true, screen: { width: 464, height: 404 },
+  blanks: { ord: { kind: 'text', list: true, label: 'Orð' }, heiti: { kind: 'text', label: 'Heiti' } },
+  root: { type: 'canvas', children: [
+    { type: 'text', blank: 'heiti', at: { x: 1, y: 1, w: 12, h: 1 } },
+    { type: 'each', of: 'ord', children: [{ type: 'text', blank: 'item' }], at: { x: 1, y: 2, w: 12, h: 4 } }] } };
+const ODD_STORE = { version: 1, designs: [
+  { id: 'ord', name: 'Orð', kind: 'panel', design: PANEL_TEXTS, updated: T, uses: [{ name: 'Stofa', fill: { heiti: 'Stofa', ord: ['a', 'b'] }, skjar: 'veggur-stofa' }] },
+  { id: 'skrytid', name: 'Skrýtið', kind: 'panel', design: { ...PANEL_TEXTS, name: 'Skrýtið' }, updated: T, uses: { gamalt: true } }] };
+
+async function panelOdd() {
+  section('panels: a text list written in YAML, odd stored uses, a low screen');
+  const panelsOf = (pg) => pg.evaluate(`JSON.stringify(window.__userData[${JSON.stringify(PANEL_KEY)}] ?? null)`).then(JSON.parse);
+  const w = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(w);
+  await w.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(ODD_STORE)}; return 1; })()`);
+  await openDesigner(w);
+  await click(w, R, '.panels .row[data-id="ord"] .open'); await sleep(300); await w.evaluate(settle);
+  const tl = await w.evaluate(`(() => { const b = ${BL}; const row = (n) => b.querySelector('.blank-row[data-blank="' + n + '"] .blank-list');
+    return { note: b.querySelector('.fill-text-list')?.textContent.trim(), editor: !!b.querySelector('.fill-blank[data-blank="ord"] .fill-add'),
+      ordList: [row('ord').checked, row('ord').getAttribute('aria-disabled')], heitiList: row('heiti').getAttribute('aria-disabled') }; })()`);
+  check('a YAML text list opens: its Fill a line saying it is not filled here, its List ticked and available (it can stop being one), a single text\'s List unavailable',
+    tl.note === 'Orð: a list of texts is not filled here.' && !tl.editor && tl.ordList[0] === true && tl.ordList[1] === null && tl.heitiList === 'true', JSON.stringify(tl));
+  await click(w, WR, '.repeat-block');
+  const ra = await w.evaluate(`${WR}.querySelector('.repeat-ask')?.getAttribute('aria-label') ?? null`);
+  check('…Repeating block does not offer the text list: it asks to make a list', ra === 'Make a list to repeat', ra);
+  await click(w, WR, '.repeat-cancel');
+  await click(w, R, 'header .save'); await w.evaluate(settle);
+  const s0 = (await panelsOf(w)).designs.find(d => d.id === 'ord');
+  check('…saved untouched: its design and uses byte for byte', JSON.stringify(s0.design) === JSON.stringify(PANEL_TEXTS) && JSON.stringify(s0.uses) === JSON.stringify(ODD_STORE.designs[0].uses),
+    JSON.stringify(s0));
+  await setInput(w, BL, '#dz-fill-heiti', 'Stofan', 'change');
+  await click(w, R, 'header .save'); await w.evaluate(settle);
+  const s1 = (await panelsOf(w)).designs.find(d => d.id === 'ord');
+  check('…a fill edited and saved: the use\'s own other keys kept, its text list fill as it was', JSON.stringify(s1.uses) === JSON.stringify([{ name: 'Stofa', fill: { heiti: 'Stofan', ord: ['a', 'b'] }, skjar: 'veggur-stofa' }]),
+    JSON.stringify(s1.uses));
+  // Stored uses that are not a list: no uses shown, kept as they are.
+  await click(w, R, '.back'); await w.evaluate(settle);
+  await click(w, R, '.panels .row[data-id="skrytid"] .open'); await sleep(300); await w.evaluate(settle);
+  const opts = await w.evaluate(`[...${WR}.querySelectorAll('#dz-use option')].map(o => o.textContent.trim())`);
+  await click(w, R, 'header .save'); await w.evaluate(settle);
+  const s2 = (await panelsOf(w)).designs.find(d => d.id === 'skrytid');
+  check('stored uses that are not a list: no use shown; saved untouched, kept as they are', JSON.stringify(opts) === JSON.stringify(['No use', 'New use…']) && JSON.stringify(s2.uses) === JSON.stringify({ gamalt: true }),
+    JSON.stringify({ opts, uses: s2.uses }));
+  await selectTo(w, WR, '#dz-use', 'new');
+  await setInput(w, WR, '#dz-use-name', 'Ný');
+  await click(w, WR, '.use-form .make');
+  await click(w, R, 'header .save'); await w.evaluate(settle);
+  const s3 = (await panelsOf(w)).designs.find(d => d.id === 'skrytid');
+  check('…a use made and saved: the new use, then what was stored, whole, after it', JSON.stringify(s3.uses) === JSON.stringify([{ name: 'Ný', fill: {} }, { gamalt: true }]), JSON.stringify(s3.uses));
+  check('no page error and no service call', w.errors.length === 0 && (await actuations(w)).length === 0, JSON.stringify(w.errors));
+  await w.close();
+
+  // A Custom screen of 4 rows (1280 × 400): the Room start is a valid design.
+  const lo = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(lo);
+  await openDesigner(lo);
+  await click(lo, R, '.new-design');
+  await setInput(lo, R, '#dz-new-name', 'Lágur');
+  await click(lo, R, 'input[name="dz-for"][value="panel"]');
+  await click(lo, R, 'input[name="dz-panel-screen"][value="custom"]');
+  await setInput(lo, R, '#dz-panel-w', '1280', 'change');
+  await setInput(lo, R, '#dz-panel-h', '400', 'change');
+  await click(lo, R, 'input[name="dz-panel-start"][value="room"]');
+  await click(lo, R, '.create'); await sleep(300); await lo.evaluate(settle);
+  const ld = await design(lo);
+  const errChip = await lo.evaluate(`[...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent))`);
+  check('a Room start on a 1280 × 400 screen (4 rows): no error, the lights a row and the heating the last', !errChip && JSON.stringify(ld.screen) === JSON.stringify({ width: 1280, height: 400 })
+    && JSON.stringify(ld.root.children.slice(4).map(c => [c.of, c.at.y, c.at.h])) === JSON.stringify([['lights', 3, 1], ['heating', 4, 1]]), JSON.stringify({ errChip, at: ld.root?.children?.map(c => c.at) }));
+  check('…no page error', lo.errors.length === 0, JSON.stringify(lo.errors));
+  await lo.close();
+}
+
 // ── panels: pages ───────────────────────────────────────────────────────────
 
 async function panelPages() {
@@ -3602,6 +3725,16 @@ async function panelPages() {
   check('…Title typed: one edit, the strip renamed', (await whole(w)).pages.vifta.title === 'Vifta og ljós' && (await strip(w)).includes('Vifta og ljós*'), JSON.stringify(await strip(w)));
   await undo(w);
   check('…one Undo puts the title back, still on the page', (await whole(w)).pages.vifta.title === 'Vifta' && (await strip(w)).includes('Vifta*'));
+  // A fill edit is no design edit: on a page the workbench keeps its design
+  // object (so a drag or a resize going on is not let go), and draws the fill.
+  await w.evaluate(`(window.__wbDesign = ${WB}.design, 1)`);
+  await setInput(w, BL, '#dz-fill-title', 'Eldhúsið', 'change');
+  const sameObj = await w.evaluate(`${WB}.design === window.__wbDesign`);
+  check('…a fill edit on a page: one undo step, the workbench handed the same design, the card drawn with the new fill',
+    sameObj && (await usesNow(w))[0].fill.title === 'Eldhúsið' && JSON.parse(await benchFill(w)).title === 'Eldhúsið' && !(await w.evaluate(`${R}.querySelector('.undo').disabled`)),
+    JSON.stringify({ sameObj, fill: await benchFill(w) }));
+  await undo(w);
+  check('…its Undo: the fill as it was, the workbench still handed that design', (await usesNow(w))[0].fill.title === 'Eldhús' && await w.evaluate(`${WB}.design === window.__wbDesign`));
   // A part placed on the page lands there; the main page is untouched.
   await w.clickAt(await centre(w, `${WR}.querySelector('.part[data-part="text"]')`)); await w.evaluate(settle);
   const t1 = await whole(w);
@@ -3610,7 +3743,11 @@ async function panelPages() {
   await pickPath(w, 'root.children.1');
   await selectTo(w, SET, '#dz-set-reads-how', 'blank:title');
   const t2 = await whole(w);
-  check('…its Reads to the blank Room name: the part on the page reads it', t2.pages.vifta.root.children[1].blank === 'title' && t2.pages.vifta.root.children[1].text === undefined, JSON.stringify(t2.pages.vifta.root.children[1]));
+  const shownT2 = await readsShown(w);
+  check('…its Reads to the blank Room name: the part on the page reads it, Reads showing it', t2.pages.vifta.root.children[1].blank === 'title' && t2.pages.vifta.root.children[1].text === undefined
+    && shownT2 === 'blank:title|A blank: Room name', JSON.stringify({ p: t2.pages.vifta.root.children[1], shownT2 }));
+  const names2 = await w.evaluate(`(() => { const w = ${WR}; return { outline: w.querySelector('.outline .node')?.textContent.trim(), crumb: w.querySelector('.crumbs button')?.textContent.trim() }; })()`);
+  check('…on a page the outline\'s first row and the breadcrumb\'s first crumb name it: Page · Vifta', names2.outline === 'Page · Vifta' && names2.crumb === 'Page · Vifta', JSON.stringify(names2));
   // A repeating block on the page, drawn with the shown use's fill.
   await click(w, WR, '.crumbs button');
   await click(w, WR, '.repeat-block');
@@ -3712,6 +3849,11 @@ async function panelPages() {
   const backBtn = `${PCARD2}.shadowRoot.querySelector('[data-p="pages.vifta.root.children.0"]')`;
   await w.clickAt(await centre(w, backBtn)); await w.evaluate(settle);
   check('…Live controls off: a press on its Back button turns nothing', (await w.evaluate(`${PCARD2}.page`)) === 'vifta');
+  await w.evaluate(`(async () => { const b = ${backBtn}; const o = { pointerId: 91, pointerType: 'mouse', button: 0, isPrimary: true, bubbles: true, composed: true };
+    b.dispatchEvent(new PointerEvent('pointerdown', o)); b.dispatchEvent(new PointerEvent('pointerup', o)); b.click();
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })); await ${PCARD2}.updateComplete; return 1; })()`); await w.evaluate(settle);
+  check('…scripted presses on it (pointer down and up, click, Enter): no page turned, nothing called', (await w.evaluate(`${PCARD2}.page`)) === 'vifta' && (await actuations(w)).length === 0,
+    JSON.stringify({ page: await w.evaluate(`${PCARD2}.page`), calls: await actuations(w) }));
   await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
   await w.clickAt(await centre(w, backBtn)); await w.evaluate(settle);
   const pv2 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR) };
@@ -3719,6 +3861,11 @@ async function panelPages() {
   const pv3 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR) };
   check('…Live controls on: Back turns the preview card to the main page and a More box to Vifta, the strip following, nothing called',
     pv2.page === '' && pv2.strip[0] === 'Main*' && pv3.page === 'vifta' && pv3.strip[1] === 'Vifta*' && (await actuations(w)).length === 0, JSON.stringify({ pv2, pv3, calls: await actuations(w) }));
+  const padTo = async (v) => { await click(w, WR, '.crumbs button'); await setInput(w, SET, '#dz-set-tile-padding', String(v), 'change'); await w.evaluate(settle); };
+  await padTo(6);
+  const pv4 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR), pad: (await whole(w)).tile?.padding };
+  check('…an edit with Live controls on: the preview keeps showing Vifta', pv4.page === 'vifta' && pv4.strip[1] === 'Vifta*' && pv4.pad === 6, JSON.stringify(pv4));
+  await undo(w);
   await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
   // Save and reopen: the pages as made.
   const saved = JSON.stringify(await whole(w)), savedUses = JSON.stringify(await usesNow(w));
@@ -3727,6 +3874,16 @@ async function panelPages() {
   await click(w, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(200); await w.evaluate(settle);
   check('Save and reopen: the same design (its pages) and uses, the main page shown', JSON.stringify(await whole(w)) === saved && JSON.stringify(await usesNow(w)) === savedUses
     && (await strip(w))[0] === 'Main*' && saved !== JSON.stringify(opened), JSON.stringify(await strip(w)));
+  // Live controls on from the start: a More box pressed, Live controls off,
+  // then an edit: the preview stays on the page the press turned to.
+  await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
+  await w.clickAt(await centre(w, `${PCARD2}.shadowRoot.querySelector('[data-p="root.children.2"]').parentElement.querySelector('.dz-more')`)); await w.evaluate(settle);
+  const pv5 = await w.evaluate(`${PCARD2}.page`);
+  await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
+  await click(w, WR, '.crumbs button'); await setInput(w, SET, '#dz-set-tile-padding', '7', 'change'); await w.evaluate(settle);
+  const pv6 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR), inert: await w.evaluate(`${PCARD2}.inert`) };
+  check('…Live controls on from the start, a More box pressed, then off, then an edit: the preview stays on Vifta', pv5 === 'vifta' && pv6.page === 'vifta' && pv6.strip[1] === 'Vifta*' && pv6.inert === true,
+    JSON.stringify({ pv5, pv6 }));
   check('no page error and no service call', w.errors.length === 0 && (await actuations(w)).length === 0, JSON.stringify(w.errors));
   await w.close();
 
@@ -3757,7 +3914,7 @@ async function panelPages() {
 
 const browser = await launch();
 try {
-  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelPages(); } else {
+  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -9315,7 +9472,7 @@ try {
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelPages(); }
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); }
   }
 } finally {
   browser.close();

@@ -246,11 +246,24 @@ export function stripInput(e: Event, entityId: string, kind: 'hue' | 'saturation
  *  `pointerdown` to its `change` (or, when the value never moved, the
  *  pointer's release). */
 const gripped = new WeakSet<Element>();
+/** Where a held brightness slider's thumb was last moved to, not sent yet. */
+const dragged = new WeakMap<Element, number>();
+
+/** A held brightness slider let go at `v`: sent once, and the keys' rate
+ *  starts from it, so a `change` for the same value after it sends nothing. */
+function sendRelease(el: Element, entityId: string, v: number, a: DesignActions): void {
+  const r = rates.get(el);
+  if (r?.timer !== undefined) clearTimeout(r.timer);
+  rates.set(el, { t: { sent: v, at: now() }, latest: v });
+  a.dim(entityId, v, true);
+}
 
 /** A brightness slider's `pointerdown`: held, its pending value stays however
  *  long the thumb rests (`actions.grip`). Let go by the `change` that follows
- *  the release, or by the release itself a moment later when no `change`
- *  comes (the thumb never moved). */
+ *  the release, or by the release itself a moment later when no `change` has
+ *  come — then the thumb's last place is sent, if it moved: a browser may fire
+ *  that `change` a task later, a cancelled press none. The release sends the
+ *  last value exactly once either way. */
 export function sliderGrip(e: PointerEvent, entityId: string, a: DesignActions): void {
   const el = e.currentTarget as HTMLInputElement | null;
   if (!el || el.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
@@ -260,8 +273,15 @@ export function sliderGrip(e: PointerEvent, entityId: string, a: DesignActions):
     if (ev.pointerId !== e.pointerId) return;
     window.removeEventListener('pointerup', up, true);
     window.removeEventListener('pointercancel', up, true);
-    // The release's own `change` comes before this runs, and lets go itself.
-    setTimeout(() => { if (gripped.delete(el)) a.grip(entityId, false); }, 0);
+    // The release's own `change` usually comes before this runs, and sends and
+    // lets go itself; when it has not, the last place moved to is sent here.
+    setTimeout(() => {
+      if (!gripped.delete(el)) return;
+      const v = dragged.get(el);
+      dragged.delete(el);
+      if (v !== undefined) sendRelease(el, entityId, v, a);
+      a.grip(entityId, false);
+    }, 0);
   };
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', up, true);
@@ -277,14 +297,12 @@ export function brightnessInput(e: Event, entityId: string, a: DesignActions, fi
   const v = Number(el.value);
   if (!Number.isFinite(v)) return;
   if (gripped.has(el)) {
-    if (!final) { a.dim(entityId, v, false); return; }
+    if (!final) { dragged.set(el, v); a.dim(entityId, v, false); return; }
     // One call per release, whatever was sent before: the light may have
     // moved since. The keys' rate starts from it.
     gripped.delete(el);
-    const r = rates.get(el);
-    if (r?.timer !== undefined) clearTimeout(r.timer);
-    rates.set(el, { t: { sent: v, at: now() }, latest: v });
-    a.dim(entityId, v, true);
+    dragged.delete(el);
+    sendRelease(el, entityId, v, a);
     a.grip(entityId, false);
     return;
   }

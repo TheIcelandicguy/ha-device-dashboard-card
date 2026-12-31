@@ -1078,7 +1078,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     brightness` slider (`gestures.ts`' `sliderGrip` / `brightnessInput`) is
     `grip(id, true)` on `pointerdown`, `dim(id, v, false)` on each `input` and
     one `dim(id, v, true)` with `grip(id, false)` on the release's `change`, so a
-    drag is pending, redraws and sends once; by keys it is sent at most every
+    drag is pending, redraws and sends once; a release whose `change` does not
+    come (a cancelled touch, a value equal to the last, a `change` a task late)
+    sends the last value dragged to when the grip ends, once; by keys it is sent at most every
     `SEND_MS` with a trailing send (`throttleStep`); its thumb is `live`, so a
     value set back is drawn again, and its fill comes from the redraw alone.
     Off, its caption is the off word ("Birta Off"). Nothing in `render.ts`
@@ -1313,8 +1315,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   kind's word, `KIND_WORDS`, with none; refused past `MAX_BLANKS`),
   `renameBlank` (the key in its place and every `blank`, `sum` and each `of` on
   every page; refused for a name in use, `BLANK_NAME_WHY`, `item` or a reserved
-  one) with `renameBlankInUses`, `setBlankLabel`, `setBlankKind`, `setBlankList`
-  and `removeBlank` (refused while `blankReaders` — `blank`, `sum`, `each` and
+  one) with `renameBlankInUses` (a use's stale key under the new name
+  dropped, so the renamed fill wins), `setBlankLabel`, `setBlankKind`,
+  `setBlankList` (a text blank is never made a list, nor a list a text:
+  `TEXT_LIST_WHY`; `LIST_KINDS` is every kind but text, what a Repeating block
+  offers; a text list from YAML may stop being one) and `removeBlank`, with
+  `removeBlankInUses` (its key from every use, in the same edit; refused while `blankReaders` — `blank`, `sum`, `each` and
   `item` readers, with path and page — has one that could not read the result,
   "Lights is read by Button on the main page."; an empty `blanks` removed), each
   through `model.ts`'s `finish`. `readsKinds(part)` (a button light / switch /
@@ -1330,20 +1336,28 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   button), `REPEAT_SIZE` 12 × 6, `columnsPatch` (1–6, empty clears). Uses
   (`Use`: `{ name, fill }`): `addUse` (unique, case-insensitive; empty "Use N"),
   `renameUse`, `removeUse`, `setFill`, `moveFillItem`, `useNames`, `usesFrom` (a
-  stored list read leniently) and `cleanFill` (keys of blanks gone dropped; only
+  stored list read leniently: an entry with a string `name` and a `fill` that is
+  absent or a plain object, every other key kept on it; `Use` carries them),
+  `usesOut(stored, uses)` (what is saved: the uses, then the stored entries that
+  are not one, or a stored value that is not a list, as it was) and `cleanFill` (keys of blanks gone dropped; only
   on the way out, in `panelCardConfig`). `roomFill(hass, area, design)` (by
   kind: a text the room's name; a sensor named or labelled temperature /
   humidity / power — or hiti, raki, afl — its first of that class; a light list
   the room's lights, by id; a sensor list the power sensors on those lights'
   devices; scenes and a thermostat the room's; heating never filled but
   `offered`: every switch, thermostat or boolean in the house named hiti, heat
-  or floor; an empty list left out), whose lights skip `leftOutOfRoom` ones (a
+  or floor; an empty list left out; a single sensor's state a number; nothing
+  `offerable` refuses — hidden, disabled, `entity_category` config or
+  diagnostic, unavailable or unknown — so a group stays and its hidden members
+  go, and the power list is in-room, live and numeric), whose lights skip `leftOutOfRoom` ones (a
   device whose model says Wall Display or whose model id starts SAWD, a `wled`
   entity ending `_main` or named "… Main", a light on a device with a camera).
   `roomDesign(name, screen)` — blanks `title`, `temperature`, `humidity`,
   `power` (list), `lights` (list), `heating` (list); the title 6 × 2, the
   readings 2 × 2 (the power a `sum`), the lights a repeating block of dimming
-  buttons down to the last two rows, the heating one on them — and `roomStart`
+  buttons down to the last two rows, the heating one on them; on a screen of
+  4 rows the heating is one row high and the lights get one, so every row count
+  4–48 is valid — and `roomStart`
   (it and a first use named for the panel, filled by `roomFill`; no room, an
   empty fill). Pages: `addPage` (named by `blankName` from the title, never
   `back`; one Back button 12 wide on the last two rows; refused past
@@ -1402,8 +1416,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   is and not listed), the name, and `uses` and every other key the entry was
   stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
   `prototype`) carried untouched through a save — `uses` too, unless the
-  uses were edited: then the uses (`{ name, fill }`) and after them any stored
-  entry that is not one; listed under *My panels*
+  uses were edited: then `usesOut` (the uses, each with the keys it was stored
+  with, and after them any stored entry that is not one, or a `uses` that is
+  not a list, kept as it was; the designer shows no use for it until one is
+  made). A designer bundle older than this one drops `uses` on Duplicate; listed under *My panels*
   (Open, Duplicate, Delete), never published. The two keys are read and judged
   apart: a panel key that cannot be read makes only panels "account unread"
   (`_panelAccountRead`). Every save picks its store from the kind open when it
@@ -1458,7 +1474,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing selected the settings are headed `PANEL_HEADING` (Panel): Screen
   (`hdd-dz-screen`, `withScreen`; refused with the parts that would fall off and
   why, one undo step otherwise), Background and Padding; the outline's and
-  breadcrumb's root is Panel (`rootName`). **Pages:** a page strip under Shown
+  breadcrumb's root is Panel (`rootName`), on a page "Page · <title>". **Pages:** a page strip under Shown
   as (`.page-strip`: Main, each page by `pageTitle`, **+ Page** — `addPage`,
   the new page shown). The page shown is the shell's `_page` (not an edit; the
   main page again when another design opens or an undo takes the page away),
@@ -1468,7 +1484,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `full` — the Blanks panel, which is given the whole design, and a page added,
   retitled or removed — is the whole design already), keeping the view it was
   handed per design object (`_viewOf`) so the workbench gets back the object
-  its edit made; the uses ride with the design as for any edit. On a page with
+  its edit made; the uses ride with the design as for any edit, and a fill
+  edit (uses only) hands the workbench the same view (`_copyOf`), so a chosen
+  slot, a drag and the selection hold. On a page with
   nothing selected the settings start with the page's own: Title
   (`hdd-dz-page-title`, `renamePageTitle`) and Remove page
   (`hdd-dz-page-remove`, cancelable: refused with `removePage`'s reason in
@@ -1478,7 +1496,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   panel with pages its own strip (Main and the pages): it follows the
   workbench's page, the page pressed is set as the panel card's `page`, and
   with Live controls on a go button or a More box turns the card, which the
-  strip follows by `hdd-panel-page`.
+  strip follows by `hdd-panel-page`; an edit keeps the page it shows while the
+  design still has it. The Reads select's value is bound with `live`, so a
+  pick always shows.
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no
@@ -1644,8 +1664,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   The public `page` (the designer's) turns to a page at once (an unknown one is
   the main page); once it has been set, while the card is `inert` that page
   holds (`_held`): `setConfig`, reconnecting and the idle timer leave it, and
-  turning `inert` off makes it a display again, idle timer and all. A card
-  never given `page` — a display — is exactly as above. Every turn dispatches
+  turning `inert` off makes it a display again, idle timer and all, its page
+  then turned by a press or the idle timer as a display's, and a new config
+  keeps the page shown while the design has it (an edit in the designer with
+  Live controls on). A card never given `page` — a display — is exactly as above. Every turn dispatches
   `hdd-panel-page` (`detail: { page }`, not bubbling).
 - `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
   test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that

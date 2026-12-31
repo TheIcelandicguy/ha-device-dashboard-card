@@ -23,7 +23,9 @@
  *
  * `page`, set by the tile designer on its inert copies, asks for a page: it
  * turns there at once, and while the card is inert that page holds — a new
- * config, the card leaving the page and the idle timer leave it there. A card
+ * config, the card leaving the page and the idle timer leave it there. Not
+ * inert (Live controls on), it turns by press and idle as a display does, but
+ * a new config (an edit) keeps the page shown while the design has it. A card
  * never given `page` (a display) behaves as above. Every turn, however made,
  * is said as `hdd-panel-page` (`detail: { page }`), so the designer's page
  * strip can follow a press with Live controls on.
@@ -86,7 +88,9 @@ export class HddRoomPanel extends LitElement {
   private _frame: number | null = null;
   private _settle: number | null = null;
   private _idle: number | null = null;
-  /** The page `page` asked for; undefined until it is set (a display never sets it). */
+  /** On the designer's copies, the page to show: the one `page` asked for,
+   *  then whichever a press or the idle timer turned to. Undefined until `page`
+   *  is set (a display never sets it). */
   private _asked?: string;
 
   constructor() {
@@ -102,7 +106,7 @@ export class HddRoomPanel extends LitElement {
   get page(): string { return this._page; }
   set page(page: string) {
     this._asked = typeof page === 'string' ? page : '';
-    this._turn(this._pageFor(this._asked));
+    this._turn(this._pageFor(this._asked), true);
   }
 
   /** The asked-for page holds: the designer set `page` and the card is inert. */
@@ -121,16 +125,22 @@ export class HddRoomPanel extends LitElement {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid configuration');
     this._config = config;
     this._drawn = this._work(config);
-    this._turn(this._held ? this._pageFor(this._asked!) : '');
+    // A display starts on its main page. The designer's copy (an edit, Live
+    // controls on or off) stays on its page while the design has it.
+    this._turn(this._asked !== undefined ? this._pageFor(this._asked) : '', true);
     this._clearPending();
     this._measure();
   }
 
   /** Show a page (`''` the main one) and watch what it reads. The idle timer
-   *  runs while a page other than the main one is shown. */
-  private _turn(page: string): void {
+   *  runs while a page other than the main one is shown. On the designer's
+   *  copy a turn that was not asked for (a press, the idle timer) is the page
+   *  it then keeps; `asked` keeps the page asked for, which a design may have
+   *  only once its config comes. */
+  private _turn(page: string, asked = false): void {
     const was = this._page;
     this._page = page;
+    if (this._asked !== undefined && !asked) this._asked = page;
     const d = this._drawn;
     this._watched = d?.kind === 'panel' ? watchedIds(d.compiled.design, d.fill, page) : [];
     this._armIdle();

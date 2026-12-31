@@ -76,7 +76,7 @@ import {
   DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
   screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
-import { pageNames, pageView, roomStart, usesFrom, type Use } from './panel-blanks';
+import { pageNames, pageView, roomStart, usesFrom, usesOut, type Use } from './panel-blanks';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
@@ -160,6 +160,10 @@ export class HddDesigner extends LitElement {
   /** Each design's page as the workbench edits it (`pageView`), kept per design
    *  object so the workbench gets back the very object its edit made. */
   private _viewOf = new WeakMap<TileDesign, { page: string; view: TileDesign }>();
+  /** A step that changed only the uses (a fill edit), to the design it copies:
+   *  the workbench is handed that design's object, so a fill edit — no design
+   *  edit — keeps a chosen slot, a drag and a resize going on any page. */
+  private _copyOf = new WeakMap<TileDesign, TileDesign>();
   /** The use Use on a display shows. */
   @state() private _displayUse = 0;
   @state() private _deviceQuery = '';
@@ -464,9 +468,9 @@ export class HddDesigner extends LitElement {
   private _panelExtra(design: TileDesign): Partial<PrivateDesign> {
     const uses = this._usesFor(design);
     if (uses === this._usesOpened) return { ...this._panelKept, kind: 'panel', ...(design.name ? { name: design.name } : {}) };
-    // Entries stored as uses that are not one (another version's) are kept after them.
-    const kept = Array.isArray(this._panelKept.uses) ? this._panelKept.uses.filter(u => usesFrom([u]).length === 0) : [];
-    return { ...this._panelKept, uses: [...uses, ...kept], kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+    // What was stored as uses and is no use (another version's entries, or a
+    // value that is not a list) is kept after them (`usesOut`): nothing is dropped.
+    return { ...this._panelKept, uses: usesOut(this._panelKept.uses, uses), kind: 'panel', ...(design.name ? { name: design.name } : {}) };
   }
 
   /** The uses a history step holds (none on a tile design). */
@@ -800,6 +804,7 @@ export class HddDesigner extends LitElement {
     if (JSON.stringify(uses) === JSON.stringify(this._usesFor(cur))) return;
     const next = { ...cur };
     this._usesOf.set(next, uses);
+    this._copyOf.set(next, this._copyOf.get(cur) ?? cur);
     h.push(next);
     this._rev++;
   }
@@ -863,7 +868,8 @@ export class HddDesigner extends LitElement {
 
   /** `design` as the workbench edits it on `page` (`pageView`), the same object
    *  for the same design and page. */
-  private _viewFor(design: TileDesign, page: string): TileDesign {
+  private _viewFor(shown: TileDesign, page: string): TileDesign {
+    const design = this._copyOf.get(shown) ?? shown;
     if (!page) return design;
     const had = this._viewOf.get(design);
     if (had && had.page === page) return had.view;
