@@ -10426,8 +10426,6 @@ try {
       [false, 'Button, Button would be below the last row of a 464 × 348 px screen (9 rows). Move them up or make them smaller first.']);
     const moved = pm.withScreen(four, { width: 464, height: 404 });
     eq('a screen every part fits on is taken, the rest of the design as it was', [moved.ok, moved.design.screen, moved.design.root === four.root], [true, { width: 464, height: 404 }, true]);
-    eq('the pages line', [pm.pagesLine(room), pm.pagesLine(paged), pm.pagesLine({ ...room, pages: { a: {}, b: {} } })],
-      [undefined, 'This panel has 1 more page. Edit it in YAML for now.', 'This panel has 2 more pages. Edit them in YAML for now.']);
 
     const pp = pm.panelPicks(states);
     eq('Parts\' entities: the first of each kind', pp, { button: 'light.stofa_loft', dimmable: 'light.stofa_loft', warm: 'light.stofa_loft',
@@ -10823,6 +10821,43 @@ try {
     eq('Opens and More box choices', [pb.goChoices(base, ''), pb.goChoices(base, 'vifta'), pb.moreChoices(base)], [
       [{ value: '', label: 'Nothing' }, { value: 'vifta', label: 'Vifta' }], [{ value: '', label: 'Nothing' }, { value: 'back', label: 'Back' }],
       [{ value: '', label: 'None' }, { value: 'vifta', label: 'Vifta' }]]);
+    eq('…a More box never offers the page it is on', [pb.moreChoices(base, 'vifta'), pb.moreChoices(base, '')],
+      [[{ value: '', label: 'None' }], [{ value: '', label: 'None' }, { value: 'vifta', label: 'Vifta' }]]);
+
+    // A page seen as a design of its own: its root is the design's root, the main
+    // root waits in its place, so every canvas edit runs on it unchanged.
+    const pv = pb.pageView(base, 'vifta');
+    eq('pageView: the main page and a page not there are the design itself', [pb.pageView(base, '') === base, pb.pageView(base, 'nope') === base], [true, true]);
+    eq('…a page: its root the root, the main root in the page\'s place, its title and every other key kept, still valid',
+      [pv.root === base.pages.vifta.root, pv.pages.vifta.root === base.root, pv.pages.vifta.title, pv.blanks === base.blanks, pv.screen === base.screen, errorsOf(pv)],
+      [true, true, 'Vifta', true, true, []]);
+    eq('…seen again, the design as it was (the same roots, the same key order)', [JSON.stringify(pb.pageView(pv, 'vifta')) === JSON.stringify(base),
+      pb.pageView(pv, 'vifta').root === base.root, pb.pageView(pv, 'vifta').pages.vifta.root === base.pages.vifta.root], [true, true, true]);
+    const pvEdit = pb.pageView({ ...pv, root: { ...pv.root, children: [...pv.root.children, { type: 'text', text: 'Vifta', at: { x: 5, y: 1, w: 8, h: 1 } }] } }, 'vifta');
+    eq('…an edit made on the view lands on the page, the main page untouched', [pvEdit.pages.vifta.root.children.length, pvEdit.root === base.root, errorsOf(pvEdit)], [3, true, []]);
+    const renamed = pb.renameBlank(pv, 'lampi', 'ljos');
+    eq('…a blank renamed on the view follows on every page', renamed.ok && [pb.pageView(renamed.design, 'vifta').pages.vifta.root.children[0].blank, Object.keys(renamed.design.blanks).includes('ljos')],
+      ['ljos', true]);
+
+    eq('fillsBox: a part placed on the canvas (a block too), or an each\'s only part; nothing else', [
+      pb.fillsBox(base, 'root.children.3'), pb.fillsBox(base, 'root.children.2.children.0'), pb.fillsBox(base, 'root.children.2'),
+      pb.fillsBox({ ...base, root: { type: 'canvas', children: [{ type: 'row', at: { x: 1, y: 1, w: 6, h: 2 }, children: [{ type: 'button', entity: 'light.a' }] }] } }, 'root.children.0.children.0'),
+      pb.fillsBox({ ...base, root: { type: 'canvas', children: [{ type: 'each', of: 'lights', at: { x: 1, y: 1, w: 6, h: 2 }, children: [{ type: 'button', blank: 'item' }, { type: 'text', text: 'a' }] }] } }, 'root.children.0.children.0'),
+      pb.fillsBox(base, 'root'), pb.fillsBox(base, 'root.children.9'),
+    ], [true, true, true, false, false, false, false]);
+
+    const btn = { type: 'button', entity: 'light.a', dim: true, look: 'heat', more: 'vifta', name: 'Lampi', icon: 'mdi:lamp', at: { x: 1, y: 1, w: 4, h: 4 } };
+    eq('opensPatch: a page or Back takes away what a button that turns the page cannot have, keeping Name and Icon', [
+      pb.opensPatch(btn, 'vifta', 'light.b'), pb.opensPatch({ type: 'button', blank: 'lampi', effect: 'Regnbogi', cycle: true, data: { a: 1 } }, 'back'),
+    ], [
+      { ok: true, patch: { go: 'vifta', entity: undefined, blank: undefined, dim: undefined, look: undefined, effect: undefined, more: undefined, cycle: undefined, data: undefined } },
+      { ok: true, patch: { go: 'back', entity: undefined, blank: undefined, dim: undefined, look: undefined, effect: undefined, more: undefined, cycle: undefined, data: undefined } },
+    ]);
+    eq('…Nothing on a button that turns the page: it presses the first entity offered; with none, refused; on any other button nothing changes', [
+      pb.opensPatch({ type: 'button', go: 'back' }, '', 'light.b'), pb.opensPatch({ type: 'button', go: 'back' }, ''), pb.opensPatch(btn, '', 'light.b'),
+    ], [
+      { ok: true, patch: { go: undefined, entity: 'light.b' } }, { ok: false, reason: 'Home Assistant has nothing a button can press, so it keeps turning the page.' }, { ok: true, patch: {} },
+    ]);
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

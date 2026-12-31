@@ -435,13 +435,6 @@ export const PANEL_CONTROLS_HEADING = 'Controls';
 /** The full width of a panel's canvas: every part is placed in its 12 columns. */
 export const PANEL_COLUMNS = CANVAS_COLUMNS;
 
-/** "This panel has 2 more pages. Edit them in YAML for now." */
-export function pagesLine(design: TileDesign | undefined): string | undefined {
-  const n = design?.pages && typeof design.pages === 'object' ? Object.keys(design.pages).length : 0;
-  if (!n) return undefined;
-  return `This panel has ${n} more ${n === 1 ? 'page' : 'pages'}. Edit ${n === 1 ? 'it' : 'them'} in YAML for now.`;
-}
-
 /** Use on a display's lines. */
 export const USE_ON_DISPLAY = 'Use on a display';
 export const DISPLAY_PASTE = 'Paste it as the only card of a view of type Panel.';

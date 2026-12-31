@@ -1978,8 +1978,14 @@ Panels are kept in a list of their own, *My panels*. A panel is not published to
 the dashboard you are editing: **Use on a display** shows its card config as
 YAML, with a Copy button. Paste it as the only card of a view of type Panel on
 the display's dashboard; unsaved changes are included in what it shows. With
-uses it asks which, and says "For Stofa." before the paste line. Pages are written
-in YAML for now, and the designer keeps them as they are.
+uses it asks which, and says "For Stofa." before the paste line. A panel can have
+pages: the strip under the panel (Main, each page, **+ Page**) shows one, and
+everything placed while it shows goes on that page. With nothing selected a
+page's settings start with its Title and Remove page. A button's **Opens**
+setting turns it into a button that opens a page or goes Back, and **More
+box** puts a small box in a button's corner that opens a page while the button
+itself still switches its light. Preview has the same strip, and with Live
+controls on its buttons turn the pages as the display will.
 
 A *blank* is a gap in the design that a *use* fills: one panel design can serve
 Stofa, Eldhús and Herbergi, each a use. **Shown as**, above the panel, picks the

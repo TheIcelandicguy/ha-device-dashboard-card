@@ -39,8 +39,12 @@ scene or script into a button. Each part has its settings (a button's name,
 icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
 slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
 Background and Padding, where a smaller screen is refused while a part would
-fall off it. Preview shows the panel with Live controls. Pages are edited in
-YAML for now and kept through every edit.
+fall off it. Preview shows the panel with Live controls. A panel's pages are
+edited there too: a page strip (Main, the pages, + Page) shows one, a page's
+Title and Remove page head its settings, a button's Opens makes it open a page
+or go Back and More box adds a corner box that opens one, and Preview follows
+with its own strip. The panel card has a `page` property for this, which a
+display never sets: its pages turn and return exactly as before.
 
 Blanks and uses are edited in the designer. **Shown as**, above the panel, picks
 the use the workbench and Preview draw, makes a new one (empty or from a room),

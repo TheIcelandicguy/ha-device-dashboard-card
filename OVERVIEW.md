@@ -1523,8 +1523,17 @@ and the settings for Button, Slider, Stepper and Value come from
 no Publish, Use on or Show on dashboard on a panel; in Publish's place, **Use on
 a display** shows the panel card's config (`panelYaml` of the design as it is
 now, unsaved changes said) to copy and paste on the display's dashboard — the
-clipboard, or on plain http the selected text and `execCommand('copy')`. Pages and blanks are edited
-in YAML and kept through every edit; the workbench draws the main page.
+clipboard, or on plain http the selected text and `execCommand('copy')`. Blanks, uses and pages
+are edited in the designer. A page strip under Shown as (Main, the pages, + Page)
+turns the workbench to a page: the shell hands the workbench `pageView(design,
+page)` (`panel-blanks.ts`; the page's root swapped with the main one) and turns
+each edit back the same way, so every canvas edit works on a page unchanged,
+and the uses ride along. A page's Title and Remove page head its settings; a
+button's Opens (`opensPatch`) makes it turn to a page or go Back, and More box
+(where `fillsBox`) adds a corner box opening one. Preview follows the page and
+has its own strip, which sets the panel card's public `page`: an inert card
+holds that page; a card never given one, a display, is unchanged, and every
+turn says `hdd-panel-page`.
 
 ### Needs attention
 

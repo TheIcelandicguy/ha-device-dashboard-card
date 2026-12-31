@@ -447,8 +447,15 @@ object); **Shown as** (`#dz-use`) picks the use drawn
 `blanks-panel.ts` (`hdd-dz-blanks`, after Settings, a Blanks tab on a phone:
 `PANEL_TABS`) edits the Fill and the blanks, refusals set back and said; Reads
 on a panel (`#dz-set-reads-how`) is an entity, a blank, each item, a total, or
-New blank… (`hdd-dz-new-blank`); Parts' Repeating block. Pages kept, edited in
-YAML.
+New blank… (`hdd-dz-new-blank`); Parts' Repeating block. Pages: a strip under Shown
+as (Main, each page, + Page); the shell gives the workbench `pageView(design,
+page)` and maps each edit back (`full: true` edits are whole designs: Blanks,
+page add / title / remove), so canvas edits are unchanged on a page; a page's
+Title and Remove page head its settings; a button's Opens (`opensPatch`:
+`go` a page or Back, or Nothing) and More box (`fillsBox`, `moreChoices(design,
+on)`). Preview follows with its own strip through the panel card's public
+`page` (held while inert; a display never sets it; `hdd-panel-page` on each
+turn).
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

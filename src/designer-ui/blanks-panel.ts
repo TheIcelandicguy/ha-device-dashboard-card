@@ -10,7 +10,9 @@
  *   ticking one adds it. Each change is one `hdd-dz-uses { uses }`, one undo
  *   step in the shell.
  * - **Blanks**: a row per blank — its label, kind, List, name and Remove — and
- *   Add a blank. Each change is one `hdd-dz-edit { design, uses? }` (a rename
+ *   Add a blank. Blanks are the whole design's, shared by every page: it is
+ *   given the whole design, and each change is one `hdd-dz-edit { design,
+ *   full: true, uses? }` (a rename
  *   carries the uses with the fill key renamed); a refused one sets its control
  *   back and says the reason in the status line, said again when it is the same.
  *
@@ -73,7 +75,7 @@ export class HddDzBlanks extends LitElement {
   private _edit(r: EditResult, uses?: Use[]): boolean {
     if (!r.ok) { this._say(r.reason); return false; }
     this._say('');
-    this.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: r.design, ...(uses ? { uses } : {}) }, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: r.design, full: true, ...(uses ? { uses } : {}) }, bubbles: true, composed: true }));
     return true;
   }
 

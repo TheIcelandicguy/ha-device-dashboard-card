@@ -11,6 +11,32 @@ difference.
 
 ---
 
+## Unreleased — a panel's pages in the designer
+
+`check:designer`'s test page (fake `hass`, invented Icelandic names). Before and
+after from `npm run check:designer -- --pages-only --panel-shot <name{v}.png>`:
+the YAML panel with a page, its More box button selected, at 1280 × 800
+(`-pages`) and on a 412 px phone (`-pages-phone`), the bundle before the change
+and after it.
+
+| Before | After |
+|---|---|
+| ![Before: the panel workbench, "This panel has 1 more page. Edit it in YAML for now." under it, the button's settings without Opens or More box](images/editor/v1.8.0-panel-pages-before.png) | ![After: a page strip (Main, Vifta, + Page) under Shown as, Opens and More box in the button's settings, Preview's own strip of Main and Vifta, and no YAML line](images/editor/v1.8.0-panel-pages-after.png) |
+| ![Before: the panel on a phone](images/editor/v1.8.0-panel-pages-phone-before.png) | ![After: the panel on a phone, the page strip under Shown as in 40 px buttons](images/editor/v1.8.0-panel-pages-phone-after.png) |
+
+**What to look at:** the **page strip** under Shown as — Main, each page by its
+title, **+ Page** — where "This panel has 1 more page. Edit it in YAML for now."
+was. A button's settings gain **Opens** (Nothing, another page, Back on a page)
+and, for one that fills its box, **More box**. Preview has its own strip, which
+follows the workbench's page. Nothing else moved.
+
+A page shown, nothing selected (`-pages-page`): the page's own settings, Title
+and Remove page, above the Panel settings.
+
+![The Vifta page on the workbench: the strip with Vifta pressed, Page · Vifta with Title and Remove page above the Panel settings, Preview on Vifta too](images/editor/v1.8.0-panel-pages-page.png)
+
+---
+
 ## Unreleased — a panel's blanks and uses in the designer
 
 `check:designer`'s test page (fake `hass`, invented Icelandic names). Before and

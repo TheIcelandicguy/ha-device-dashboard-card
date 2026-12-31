@@ -76,7 +76,7 @@ import {
   DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
   screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
-import { roomStart, usesFrom, type Use } from './panel-blanks';
+import { pageNames, pageView, roomStart, usesFrom, type Use } from './panel-blanks';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
@@ -153,6 +153,13 @@ export class HddDesigner extends LitElement {
   private _usesOpened?: Use[];
   /** The use the workbench and Preview draw with (an index into the uses). */
   @state() private _useIdx = 0;
+  /** A panel's page the workbench draws and edits (`''` the main one). Not an
+   *  edit: it is not in the history, and it goes back to the main page when the
+   *  page is no longer in the design (an undo of its add) or another design opens. */
+  @state() private _page = '';
+  /** Each design's page as the workbench edits it (`pageView`), kept per design
+   *  object so the workbench gets back the very object its edit made. */
+  private _viewOf = new WeakMap<TileDesign, { page: string; view: TileDesign }>();
   /** The use Use on a display shows. */
   @state() private _displayUse = 0;
   @state() private _deviceQuery = '';
@@ -278,6 +285,8 @@ export class HddDesigner extends LitElement {
       this._configSeen = this.config;
       this._cfg = this.config;
     }
+    // A page the design no longer has (an undo of its add): the main page, for good.
+    if (this._page && !this._pageNow()) this._page = '';
   }
 
   protected firstUpdated(_changed: PropertyValues): void {
@@ -574,6 +583,7 @@ export class HddDesigner extends LitElement {
     this._usesOf.set(p.design, this._usesOpened);
     this._useIdx = 0;
     this._displayUse = 0;
+    this._page = '';
     // A dashboard id that cannot be published to (`constructor`) is not one to
     // publish back to: Publish then goes under the design's own id.
     this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
@@ -752,7 +762,7 @@ export class HddDesigner extends LitElement {
 
   /** One edit from the workbench (or the name field). An edit that changes
    *  nothing is not an undo step; one that breaks a valid design is refused. */
-  private _applyEdit(edit: TileDesign, uses?: Use[]): void {
+  private _applyEdit(edit: TileDesign, uses?: Use[]): TileDesign | undefined {
     const h = this._history;
     if (!h) return;
     const cur = h.current();
@@ -777,6 +787,7 @@ export class HddDesigner extends LitElement {
     this._usesOf.set(next, usesNow);
     h.push(next);
     this._rev++;
+    return next;
   }
 
   /** A change to a panel's uses or a fill: one undo step, the design as it
@@ -825,11 +836,41 @@ export class HddDesigner extends LitElement {
     return withOwnOnly(design, tieOf(design, this._fc.devices(this.hass, this._cfg ?? ({} as Config))));
   }
 
+  /** An edit from the workbench. On a page it was made on the page's view
+   *  (`pageView`), and is turned back into the whole design here, unless it says
+   *  it is `full` (the Blanks panel, a page added or removed). `page`, a page
+   *  to show once the edit is made. */
   private _onWorkbenchEdit = (e: Event): void => {
-    const detail = (e as CustomEvent<{ design?: TileDesign; uses?: Use[] } | undefined>).detail;
+    const detail = (e as CustomEvent<{ design?: TileDesign; uses?: Use[]; full?: boolean; page?: string } | undefined>).detail;
     const d = detail?.design;
-    if (d && typeof d === 'object') this._applyEdit(d, Array.isArray(detail?.uses) ? detail.uses : undefined);
+    if (!d || typeof d !== 'object') return;
+    const page = this._pageNow();
+    const whole = page && !detail?.full ? pageView(d, page) : d;
+    const next = this._applyEdit(whole, Array.isArray(detail?.uses) ? detail.uses : undefined);
+    if (next && page && !detail?.full) this._viewOf.set(next, { page, view: d });
+    if (next && typeof detail?.page === 'string') this._page = pageNames(next).includes(detail.page) ? detail.page : '';
   };
+
+  private _onPage = (e: Event): void => {
+    const page = (e as CustomEvent<{ page?: string }>).detail?.page;
+    if (typeof page === 'string') this._page = page;
+  };
+
+  /** The page shown, when the open design still has it; else the main page. */
+  private _pageNow(design = this._design): string {
+    return this._page && design && isPanel(design) && pageNames(design).includes(this._page) ? this._page : '';
+  }
+
+  /** `design` as the workbench edits it on `page` (`pageView`), the same object
+   *  for the same design and page. */
+  private _viewFor(design: TileDesign, page: string): TileDesign {
+    if (!page) return design;
+    const had = this._viewOf.get(design);
+    if (had && had.page === page) return had.view;
+    const view = pageView(design, page);
+    this._viewOf.set(design, { page, view });
+    return view;
+  }
 
   private _rename(value: string): void {
     this._nameDraft = undefined;
@@ -1626,13 +1667,14 @@ export class HddDesigner extends LitElement {
     const shown = liveAllowed(this._tab, narrow, collapsed);
     const uses = this._usesFor(design);
     const at = this._useAt(uses, this._useIdx);
+    const page = this._pageNow(design);
     return html`
       <div class="workbench ${collapsed ? 'collapsed' : ''}" @hdd-dz-edit=${this._onWorkbenchEdit} @hdd-dz-tab=${this._onTab}
-        @hdd-dz-uses=${this._onUses} @hdd-dz-use=${this._onUse}>
+        @hdd-dz-uses=${this._onUses} @hdd-dz-use=${this._onUse} @hdd-dz-page=${this._onPage}>
         ${ready ? html`
-          <hdd-dz-workbench .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+          <hdd-dz-workbench .design=${this._viewFor(design, page)} .page=${page} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
             .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed} .uses=${uses} .useIndex=${at}></hdd-dz-workbench>
-          ${preview ? html`<hdd-dz-preview .design=${design} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
+          ${preview ? html`<hdd-dz-preview .design=${design} .page=${page} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
             .designId=${this._id} .fill=${at >= 0 ? uses[at].fill : undefined} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
             id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`
         : html`<div class="placeholder"><p class="note">The editing surface is not part of this build yet.

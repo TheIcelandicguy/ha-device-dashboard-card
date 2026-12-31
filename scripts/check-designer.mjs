@@ -181,8 +181,11 @@ const EDITOR_SHOT = opt('--editor-shot');
 /** Only the panels' section (`--panel-only`); `--panel-shot <name{v}.png>` saves New design with Panel chosen
  *  (`-new`), a panel's workbench at 1280×800 (`''`) and on a phone (`-phone`), and Use on a display (`-display`); the
  *  Blanks panel (`-blanks`), its Fill (`-fill`), Use on a display with a use picker (`-display-uses`) and the phone's Blanks tab
- *  (`-blanks-phone`). */
+ *  (`-blanks-phone`); and pages: a button with a More box selected (`-pages`), a page with its settings (`-pages-page`) and the
+ *  phone (`-pages-phone`). */
 const PANEL_ONLY = args.includes('--panel-only');
+/** Only the panels' pages (`--pages-only`), a part of `--panel-only`. */
+const PAGES_ONLY = args.includes('--pages-only');
 const PANEL_SHOT = opt('--panel-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
@@ -2650,8 +2653,10 @@ async function panels() {
   const kept = JSON.parse(await stored(q)).designs[0];
   check('…saved untouched: the design, its blanks and pages, and uses, byte for byte',
     JSON.stringify(kept.design) === JSON.stringify(PANEL_YAML) && JSON.stringify(kept.uses) === JSON.stringify(PANEL_STORE.designs[0].uses) && kept.kind === 'panel', JSON.stringify({ ...kept, design: kept.design === undefined ? 'none' : JSON.stringify(kept.design) === JSON.stringify(PANEL_YAML) }));
-  check('…the workbench draws the main page and says how many more there are', (await text(q, WR, '.panel-pages')) === 'This panel has 1 more page. Edit it in YAML for now.'
-    && (await q.evaluate(`${WR}.querySelector('hdd-room-panel')?._page`)) === '', await text(q, WR, '.panel-pages'));
+  const strip = await q.evaluate(`[...${WR}.querySelectorAll('.page-strip button')].map(b => b.textContent.trim() + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
+  check('…the workbench draws the main page, its page strip Main (pressed), Vifta and + Page, no "Edit it in YAML" line',
+    JSON.stringify(strip) === JSON.stringify(['Main*', 'Vifta', '+ Page']) && !(await q.evaluate(`!!${WR}.querySelector('.panel-pages')`))
+    && (await q.evaluate(`${WR}.querySelector('hdd-room-panel')?._page`)) === '', JSON.stringify(strip));
   // An edit on the main page keeps the blanks and the page as they were.
   await click(q, WR, '.outline [data-path="root.children.2"]');
   await q.evaluate(`${WR}.querySelector('.outline [data-path="root.children.2"]').focus()`);
@@ -3549,11 +3554,210 @@ async function panelBlanks() {
   }
 }
 
+// ── panels: pages ───────────────────────────────────────────────────────────
+
+async function panelPages() {
+  const whole = (p) => p.evaluate(`JSON.parse(JSON.stringify(${D}._history.current()))`);
+  const strip = (p, root = WR) => p.evaluate(`[...${root}.querySelectorAll('.page-strip button')].map(b => b.textContent.trim() + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
+  const benchRoot = (p) => p.evaluate(`JSON.stringify(${WR}.querySelector('hdd-room-panel')?._config?.design?.root ?? null)`);
+  const PCARD2 = `${PR}.querySelector('hdd-room-panel')`;
+  const undo = (p) => p.evaluate(`(${R}.querySelector('.undo').click(), 1)`).then(() => p.evaluate(settle));
+  const redo = (p) => p.evaluate(`(${R}.querySelector('.redo').click(), 1)`).then(() => p.evaluate(settle));
+  section('panels: pages');
+  const w = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(w);
+  await w.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PB_STORE)}; return 1; })()`);
+  await openDesigner(w);
+  await click(w, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(300); await w.evaluate(settle);
+  // The pictures first: the same views before and after a change to them.
+  if (PANEL_SHOT) {
+    await pickPath(w, 'root.children.2');
+    await w.mouse.move(2, 790, false); await sleep(200); await w.shot(PANEL_SHOT.replace('{v}', '-pages'));
+    const ph = await newPage('dist', CONFIG, [412, 915], false, 'module', 'off', false, 'panel');
+    await forgetStored(ph);
+    await ph.phone();
+    await ph.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PB_STORE)}; return 1; })()`);
+    await openDesigner(ph);
+    await click(ph, R, '.panels .row[data-id="eldhus_veggur"] .open');
+    await ph.evaluate(HIDE_EDITOR);
+    await sleep(300);
+    await ph.shot(PANEL_SHOT.replace('{v}', '-pages-phone'));
+    await ph.close();
+    await click(w, WR, '.crumbs button');
+  }
+  const opened = await whole(w);
+  check('a panel with a page: the strip Main (pressed), Vifta, + Page; the workbench on the main page', JSON.stringify(await strip(w)) === JSON.stringify(['Main*', 'Vifta', '+ Page'])
+    && (await benchRoot(w)) === JSON.stringify(PANEL_YAML.root), JSON.stringify(await strip(w)));
+  // Vifta pressed: the workbench draws and edits that page.
+  await click(w, WR, '.page-strip .page-btn[data-page="vifta"]');
+  const onV = { strip: await strip(w), root: await benchRoot(w), outline: await w.evaluate(`[...${WR}.querySelectorAll('.outline .node')].map(n => n.dataset.path)`),
+    undo: await w.evaluate(`${R}.querySelector('.undo').disabled`), prev: await w.evaluate(`${PCARD2}?.page`), prevStrip: await strip(w, PR) };
+  check('Vifta pressed: the workbench draws that page (its root), the outline lists its parts, no edit made; Preview follows (its strip and card on Vifta)',
+    JSON.stringify(onV.strip) === JSON.stringify(['Main', 'Vifta*', '+ Page']) && onV.root === JSON.stringify(PANEL_YAML.pages.vifta.root)
+    && JSON.stringify(onV.outline) === JSON.stringify(['root', 'root.children.0']) && onV.undo && onV.prev === 'vifta' && JSON.stringify(onV.prevStrip) === JSON.stringify(['Main', 'Vifta*']), JSON.stringify(onV));
+  const ps = await w.evaluate(`(() => { const s = ${SET}; return { h: s.querySelector('.page-settings h4')?.textContent.trim(), title: s.querySelector('#dz-set-page-title')?.value,
+    remove: s.querySelector('.remove-page')?.textContent.trim(), panel: s.querySelector('.panel-settings h4')?.textContent.trim() }; })()`);
+  check('…nothing selected on a page: the page settings (Page · Vifta, Title, Remove page) above the Panel settings', ps.h === 'Page · Vifta' && ps.title === 'Vifta' && ps.remove === 'Remove page' && ps.panel === 'Panel', JSON.stringify(ps));
+  await setInput(w, SET, '#dz-set-page-title', 'Vifta og ljós', 'change');
+  check('…Title typed: one edit, the strip renamed', (await whole(w)).pages.vifta.title === 'Vifta og ljós' && (await strip(w)).includes('Vifta og ljós*'), JSON.stringify(await strip(w)));
+  await undo(w);
+  check('…one Undo puts the title back, still on the page', (await whole(w)).pages.vifta.title === 'Vifta' && (await strip(w)).includes('Vifta*'));
+  // A part placed on the page lands there; the main page is untouched.
+  await w.clickAt(await centre(w, `${WR}.querySelector('.part[data-part="text"]')`)); await w.evaluate(settle);
+  const t1 = await whole(w);
+  check('a Text tapped in on the page: on that page, the main page and the blanks as they were', t1.pages.vifta.root.children.length === 2 && t1.pages.vifta.root.children[1].type === 'text'
+    && JSON.stringify(t1.root) === JSON.stringify(PANEL_YAML.root) && JSON.stringify(t1.blanks) === JSON.stringify(PANEL_YAML.blanks), JSON.stringify(t1.pages));
+  await pickPath(w, 'root.children.1');
+  await selectTo(w, SET, '#dz-set-reads-how', 'blank:title');
+  const t2 = await whole(w);
+  check('…its Reads to the blank Room name: the part on the page reads it', t2.pages.vifta.root.children[1].blank === 'title' && t2.pages.vifta.root.children[1].text === undefined, JSON.stringify(t2.pages.vifta.root.children[1]));
+  // A repeating block on the page, drawn with the shown use's fill.
+  await click(w, WR, '.crumbs button');
+  await click(w, WR, '.repeat-block');
+  const t3 = await whole(w);
+  const eachV = t3.pages.vifta.root.children.find(c => c.type === 'each');
+  const cells = await benchCells(w);
+  check('…a Repeating block on the page: over Lights, drawn with Eldhús\'s two lights', eachV?.of === 'lights' && cells === 2 && JSON.stringify(t3.root) === JSON.stringify(PANEL_YAML.root), JSON.stringify({ eachV, cells }));
+  // A blank renamed in the Blanks panel follows on every page.
+  await setInput(w, BL, '.blank-row[data-blank="title"] .blank-name', 'heiti', 'change');
+  const t4 = await whole(w), u4 = await usesNow(w);
+  check('…a blank renamed on a page follows on the main page, the page and every use, in one edit',
+    t4.root.children[0].blank === 'heiti' && t4.pages.vifta.root.children[1].blank === 'heiti' && !!t4.blanks.heiti && u4.every(u => 'heiti' in u.fill), JSON.stringify({ m: t4.root.children[0], p: t4.pages.vifta.root.children[1] }));
+  await undo(w);
+  check('…one Undo puts it back everywhere', (await whole(w)).root.children[0].blank === 'title' && (await whole(w)).pages.vifta.root.children[1].blank === 'title' && (await usesNow(w)).every(u => 'title' in u.fill));
+  // + Page.
+  await click(w, WR, '.page-add');
+  const t5 = await whole(w);
+  const np = Object.keys(t5.pages).find(k => k !== 'vifta');
+  check('+ Page: a page "Page 2" with a Back button on its last rows, shown at once, nothing selected',
+    !!np && t5.pages[np].title === 'Page 2' && t5.pages[np].root.children[0].go === 'back' && JSON.stringify(await strip(w)) === JSON.stringify(['Main', 'Vifta', 'Page 2*', '+ Page'])
+    && (await benchRoot(w)) === JSON.stringify(t5.pages[np].root) && !(await w.evaluate(`!!${WR}.querySelector('.outline .node[aria-current="true"]')`)), JSON.stringify({ np, p: t5.pages?.[np], strip: await strip(w) }));
+  const usesBefore = JSON.stringify(await usesNow(w));
+  await undo(w);
+  check('…one Undo: the page gone, the main page shown, the uses as they were', !(np in ((await whole(w)).pages ?? {})) && JSON.stringify(await strip(w)) === JSON.stringify(['Main*', 'Vifta', '+ Page'])
+    && JSON.stringify(await usesNow(w)) === usesBefore, JSON.stringify(await strip(w)));
+  await redo(w);
+  check('…Redo brings the page back, the main page still shown', np in (await whole(w)).pages && (await strip(w))[0] === 'Main*');
+  // A button on the new page made to turn to Vifta.
+  await click(w, WR, `.page-strip .page-btn[data-page="${np}"]`);
+  await w.clickAt(await centre(w, `${WR}.querySelector('.part[data-part="button"]')`)); await w.evaluate(settle);
+  const b0 = (await whole(w)).pages[np].root.children[1];
+  await pickPath(w, 'root.children.1');
+  const oc = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-opens option')].map(x => x.value + ':' + x.textContent.trim())`);
+  await selectTo(w, SET, '#dz-set-opens', 'vifta');
+  const b1 = (await whole(w)).pages[np].root.children[1];
+  const go = await w.evaluate(`(() => { const s = ${SET}; return { fields: [...s.querySelectorAll('.field label')].map(l => l.textContent.trim()), more: !!s.querySelector('#dz-set-more'), reads: !!s.querySelector('#dz-set-reads-how') }; })()`);
+  check('a button on Page 2: Opens offers Nothing, Vifta and Back; Vifta picked, it turns the page (go), its entity and dim gone in the same edit; its settings Name, Icon and Opens, no Reads or More box',
+    b0?.type === 'button' && JSON.stringify(oc) === JSON.stringify([':Nothing', 'vifta:Vifta', 'back:Back']) && b1.go === 'vifta' && b1.entity === undefined && b1.dim === undefined
+    && !go.more && !go.reads && JSON.stringify(go.fields.slice(0, 3)) === JSON.stringify(['Name', 'Icon', 'Opens']), JSON.stringify({ b0, oc, b1, go }));
+  await selectTo(w, SET, '#dz-set-opens', '');
+  const b2 = (await whole(w)).pages[np].root.children[1];
+  check('…Opens back to Nothing: the button presses the first entity a button is offered, no go; Reads again', b2.go === undefined && typeof b2.entity === 'string' && b2.entity.length > 0
+    && await w.evaluate(`!!${SET}.querySelector('#dz-set-reads-how')`), JSON.stringify(b2));
+  // A More box on the main page, and Vifta's Back made to open Page 2.
+  await click(w, WR, '.page-strip .page-btn[data-page=""]');
+  await pickPath(w, 'root.children.2');
+  const mo = await w.evaluate(`(() => { const s = ${SET}; const o = (id) => [...(s.querySelector(id)?.options ?? [])].map(x => x.value + ':' + x.textContent.trim());
+    return { opens: o('#dz-set-opens'), more: o('#dz-set-more'), moreNow: s.querySelector('#dz-set-more')?.value }; })()`);
+  check('a button on the main page: Opens (Nothing, Vifta, Page 2; no Back) and More box (None, Vifta, Page 2; now Vifta)',
+    JSON.stringify(mo.opens) === JSON.stringify([':Nothing', 'vifta:Vifta', `${np}:Page 2`]) && JSON.stringify(mo.more) === JSON.stringify([':None', 'vifta:Vifta', `${np}:Page 2`]) && mo.moreNow === 'vifta', JSON.stringify(mo));
+  await selectTo(w, SET, '#dz-set-more', np);
+  check('…More box to Page 2: one edit, the button still pressing its light', (await whole(w)).root.children[2].more === np && (await whole(w)).root.children[2].entity === 'light.stofa_loftljos_light_0');
+  await click(w, WR, '.page-strip .page-btn[data-page="vifta"]');
+  await pickPath(w, 'root.children.0');
+  await selectTo(w, SET, '#dz-set-opens', np);
+  check('…Vifta\'s Back button\'s Opens to Page 2', (await whole(w)).pages.vifta.root.children[0].go === np, JSON.stringify((await whole(w)).pages.vifta.root.children[0]));
+  // Removing the page: refused while either opens it.
+  await click(w, WR, `.page-strip .page-btn[data-page="${np}"]`);
+  await click(w, SET, '.remove-page');
+  const why1 = await text(w, SET, '.page-why');
+  check('Remove page while buttons open it: refused, naming the first and its page', np in (await whole(w)).pages && /^Page 2 is opened by .+ on the main page\.$/.test(why1 ?? ''), why1);
+  await click(w, WR, '.page-strip .page-btn[data-page=""]');
+  await pickPath(w, 'root.children.2');
+  await selectTo(w, SET, '#dz-set-more', '');
+  await click(w, WR, `.page-strip .page-btn[data-page="${np}"]`);
+  await click(w, SET, '.remove-page');
+  check('…More box to None: still refused, now naming the button on Vifta', np in (await whole(w)).pages && /^Page 2 is opened by .+ on the Vifta page\.$/.test(await text(w, SET, '.page-why') ?? ''), await text(w, SET, '.page-why'));
+  await click(w, WR, '.page-strip .page-btn[data-page="vifta"]');
+  await pickPath(w, 'root.children.0');
+  await selectTo(w, SET, '#dz-set-opens', 'back');
+  check('…its Opens back to Back', (await whole(w)).pages.vifta.root.children[0].go === 'back');
+  await click(w, WR, `.page-strip .page-btn[data-page="${np}"]`);
+  await click(w, SET, '.remove-page');
+  const t9 = await whole(w);
+  check('…unlinked from both: removed, the main page shown', !(np in (t9.pages ?? {})) && 'vifta' in t9.pages && (await strip(w))[0] === 'Main*' && t9.root.children[2].more === undefined, JSON.stringify(await strip(w)));
+  if (PANEL_SHOT) {
+    await click(w, WR, '.page-strip .page-btn[data-page="vifta"]');
+    await w.evaluate(`(${WR}.querySelector('.side').scrollTop = 0, 1)`);
+    await w.mouse.move(2, 790, false); await sleep(200); await w.shot(PANEL_SHOT.replace('{v}', '-pages-page'));
+    await click(w, WR, '.page-strip .page-btn[data-page=""]');
+  }
+  // A deleted use comes back with its fill on Undo.
+  const usesNow0 = await usesNow(w);
+  await selectTo(w, WR, '#dz-use', '1');
+  await click(w, WR, '.use-delete'); await click(w, WR, '.use-form .confirm');
+  const gone = await usesNow(w);
+  await undo(w);
+  const back = await usesNow(w);
+  check('a use deleted, then Undo: the use back with its fill', gone.length === usesNow0.length - 1 && JSON.stringify(back) === JSON.stringify(usesNow0), JSON.stringify({ gone, back }));
+  await selectTo(w, WR, '#dz-use', '0');
+  // Preview: its strip, and Live controls (the main button's More box to Vifta again).
+  await pickPath(w, 'root.children.2');
+  await selectTo(w, SET, '#dz-set-more', 'vifta');
+  await click(w, WR, '.crumbs button');
+  check('Preview: a strip of Main and Vifta', JSON.stringify(await strip(w, PR)) === JSON.stringify(['Main*', 'Vifta']), JSON.stringify(await strip(w, PR)));
+  await click(w, PR, '.page-strip .page-btn[data-page="vifta"]');
+  const pv1 = { page: await w.evaluate(`${PCARD2}.page`), inert: await w.evaluate(`${PCARD2}.inert`), wb: await strip(w) };
+  check('…Vifta pressed: the preview card (inert) shows it; the workbench stays on its page', pv1.page === 'vifta' && pv1.inert === true && pv1.wb[0] === 'Main*', JSON.stringify(pv1));
+  const backBtn = `${PCARD2}.shadowRoot.querySelector('[data-p="pages.vifta.root.children.0"]')`;
+  await w.clickAt(await centre(w, backBtn)); await w.evaluate(settle);
+  check('…Live controls off: a press on its Back button turns nothing', (await w.evaluate(`${PCARD2}.page`)) === 'vifta');
+  await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
+  await w.clickAt(await centre(w, backBtn)); await w.evaluate(settle);
+  const pv2 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR) };
+  await w.clickAt(await centre(w, `${PCARD2}.shadowRoot.querySelector('[data-p="root.children.2"]').parentElement.querySelector('.dz-more')`)); await w.evaluate(settle);
+  const pv3 = { page: await w.evaluate(`${PCARD2}.page`), strip: await strip(w, PR) };
+  check('…Live controls on: Back turns the preview card to the main page and a More box to Vifta, the strip following, nothing called',
+    pv2.page === '' && pv2.strip[0] === 'Main*' && pv3.page === 'vifta' && pv3.strip[1] === 'Vifta*' && (await actuations(w)).length === 0, JSON.stringify({ pv2, pv3, calls: await actuations(w) }));
+  await w.clickAt(await centre(w, `${PR}.querySelector('#dz-live')`)); await w.evaluate(settle);
+  // Save and reopen: the pages as made.
+  const saved = JSON.stringify(await whole(w)), savedUses = JSON.stringify(await usesNow(w));
+  await click(w, R, 'header .save');
+  await click(w, R, '.back'); await w.evaluate(settle);
+  await click(w, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(200); await w.evaluate(settle);
+  check('Save and reopen: the same design (its pages) and uses, the main page shown', JSON.stringify(await whole(w)) === saved && JSON.stringify(await usesNow(w)) === savedUses
+    && (await strip(w))[0] === 'Main*' && saved !== JSON.stringify(opened), JSON.stringify(await strip(w)));
+  check('no page error and no service call', w.errors.length === 0 && (await actuations(w)).length === 0, JSON.stringify(w.errors));
+  await w.close();
+
+  section('panels: pages on a phone');
+  for (const width of [412, 360, 320]) {
+    const ph = await newPage('dist', CONFIG, [width, 915], false, 'module', 'off', false, 'panel');
+    await forgetStored(ph);
+    await ph.phone();
+    await ph.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PB_STORE)}; return 1; })()`);
+    await openDesigner(ph);
+    await click(ph, R, '.panels .row[data-id="eldhus_veggur"] .open');
+    await ph.evaluate(HIDE_EDITOR);
+    await sleep(200);
+    const fit = await ph.evaluate(PHONE_PANEL_FIT(width));
+    const st = await ph.evaluate(`(() => { const bs = [...${WR}.querySelectorAll('.page-strip button')]; return { n: bs.length, small: bs.filter(b => b.getBoundingClientRect().height < 40).length,
+      out: bs.filter(b => b.getBoundingClientRect().right > innerWidth + 0.5).length }; })()`);
+    await click(ph, WR, '.page-strip .page-btn[data-page="vifta"]');
+    const onPage = await benchRoot(ph);
+    check(`on a phone at ${width} px: the page strip's buttons 40 px and on the screen, nothing past it; Vifta drawn when pressed`,
+      st.n === 3 && st.small === 0 && st.out === 0 && fit.wide.length === 0 && fit.sw <= fit.iw && onPage === JSON.stringify(PANEL_YAML.pages.vifta.root), JSON.stringify({ st, wide: fit.wide }));
+    await ph.evaluate(`(window.__ed.style.display = '', 1)`);
+    check(`…no page error at ${width} px`, ph.errors.length === 0, JSON.stringify(ph.errors));
+    await ph.close();
+  }
+}
+
 // ── run ──────────────────────────────────────────────────────────────────────
 
 const browser = await launch();
 try {
-  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); } else {
+  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelPages(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -9111,7 +9315,7 @@ try {
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); }
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelPages(); }
   }
 } finally {
   browser.close();

@@ -159,11 +159,12 @@ import {
 } from './from-device';
 import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
 import {
-  PANEL_CONTROLS_HEADING, PANEL_PRESS_DOMAINS, isPanel, pagesLine, panelBenchConfig, panelFromItems, panelPaletteItems, panelPaletteNote, panelPicks,
+  PANEL_CONTROLS_HEADING, PANEL_PRESS_DOMAINS, isPanel, panelBenchConfig, panelFromItems, panelPaletteItems, panelPaletteNote, panelPicks,
   panelReads, panelRooms, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen, type RoomRegistry,
 } from './panel-model';
 import {
   KIND_WORDS, REPEAT_SIZE, addBlank, kindEntities, addUse, blankLabel, readsPatch, removeUse, renameUse, repeatPart, roomFill, type Use,
+  addPage, pageNames, pageTitle, pageView, removePage, renamePageTitle,
 } from './panel-blanks';
 import type { BlankKind } from '../types';
 import { BLANK_KINDS } from '../designer/validate';
@@ -328,6 +329,11 @@ export class HddDzWorkbench extends LitElement {
   /** A panel's uses (the shell's, as its history holds them), and the one shown. */
   @property({ attribute: false }) uses: Use[] = [];
   @property({ attribute: false }) useIndex = -1;
+  /** A panel's page drawn and edited (`''` the main one; the shell's). On a
+   *  page `design` is that page's view (`pageView`): its root is the page's, so
+   *  every edit, path and outline here is the same as on the main page, and
+   *  the shell turns each edit back into the whole design. */
+  @property({ attribute: false }) page = '';
   /** Shown as's open form: a new use, a rename of the shown one, or its delete asked. */
   @state() private _useForm?: 'new' | 'rename' | 'delete';
   /** Repeating block pressed with no single list blank to repeat: what to ask. */
@@ -581,6 +587,8 @@ export class HddDzWorkbench extends LitElement {
     if (changed.has('collapsed') && this.collapsed && this.narrow && this._focusInPanel()) this._focusHandle = true;
     if (changed.has('hass') || changed.has('config') || changed.has('profiles')
       || (changed.has('design') && isFree(changed.get('design')) !== this._free)) this._fleetNow();
+    // Another page: nothing on it is selected, and no slot is chosen there.
+    if (changed.has('page') && changed.get('page') !== undefined) { this._selected = undefined; this._slot = undefined; }
     if (changed.has('design') || changed.has('_selected')) this._draft = undefined;
     // A resize belongs to the design and the part it began on: an undo, a redo or
     // another selection mid-drag ends it, and its release then commits nothing.
@@ -1891,6 +1899,70 @@ export class HddDzWorkbench extends LitElement {
       () => `${blankLabel(a.design, a.name!)} blank added and read`);
   };
 
+  /** The whole design (the open page's view turned back), which a page's own
+   *  edits and the Blanks panel work on. */
+  private get _whole(): TileDesign | undefined {
+    return this.design ? pageView(this.design, this.page) : undefined;
+  }
+
+  /** A panel's pages: Main, each page by title, and + Page. The page pressed
+   *  is drawn and edited (`hdd-dz-page { page }`, the shell's). */
+  private _renderPages(): TemplateResult {
+    const whole = this._whole!;
+    return html`
+      <div class="page-strip" role="group" aria-label="Pages">
+        ${['', ...pageNames(whole)].map(p => html`<button type="button" class="page-btn" data-page=${p} aria-pressed=${p === this.page ? 'true' : 'false'}
+          @click=${() => this._turnPage(p)}>${p ? pageTitle(whole, p) : 'Main'}</button>`)}
+        <button type="button" class="page-add" @click=${this._addPage}>+ Page</button>
+      </div>`;
+  }
+
+  private _turnPage(page: string): void {
+    if (page === this.page) return;
+    this.dispatchEvent(new CustomEvent('hdd-dz-page', { detail: { page }, bubbles: true, composed: true }));
+  }
+
+  /** + Page: a page with a Back button (`addPage`), shown at once. */
+  private _addPage = (): void => {
+    const whole = this._whole;
+    if (!whole) return;
+    const r = addPage(whole, '');
+    if (!this._commitWhole(r, r.ok ? r.page : undefined)) return;
+    if (r.ok && r.page) this._announce(`${pageTitle(r.design, r.page)} page added`);
+  };
+
+  /** An edit of the whole design (a page added, renamed or removed), and the
+   *  page to show after it. */
+  private _commitWhole(r: EditResult, page?: string): boolean {
+    if (!r.ok) { this._refuse(r.reason); return false; }
+    if (sameDesign(r.design, this._whole)) return false;
+    this.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: r.design, full: true, ...(page !== undefined ? { page } : {}) }, bubbles: true, composed: true }));
+    return true;
+  }
+
+  /** The page settings' Title: one edit. */
+  private _onPageTitle = (e: Event): void => {
+    const t = (e as CustomEvent<{ title?: string }>).detail?.title;
+    const whole = this._whole;
+    if (!whole || !this.page || typeof t !== 'string') return;
+    e.stopPropagation();
+    this._commitWhole(renamePageTitle(whole, this.page, t));
+  };
+
+  /** Remove page (cancelable): refused while a button opens the page — the
+   *  event cancelled with the reason, which the settings say — else one edit,
+   *  and the main page shown. */
+  private _onPageRemove = (e: Event): void => {
+    const d = (e as CustomEvent<{ reason?: string }>).detail;
+    const whole = this._whole;
+    if (!whole || !this.page || !d) return;
+    e.stopPropagation();
+    const title = pageTitle(whole, this.page);
+    const r = removePage(whole, this.page);
+    if (!r.ok) { d.reason = r.reason; e.preventDefault(); return; }
+    if (this._commitWhole(r, '')) this._announce(`${title} page removed`);
+  };
+
   /** Shown as: the uses by name, New use…, and the shown use's Rename and
    *  Delete, each opening its form on the line under it. */
   private _renderUses(): TemplateResult {
@@ -2014,7 +2086,8 @@ export class HddDzWorkbench extends LitElement {
           ${scaled || this._full ? html`<label class="layout-switch full-switch"><input type="checkbox" id="dz-panel-full" .checked=${this._full}
             @change=${this._onFull}>100 %</label>` : nothing}
         </div>
-        ${this._renderUses()}`;
+        ${this._renderUses()}
+        ${this._renderPages()}`;
     }
     if (this._free) {
       return html`
@@ -2338,7 +2411,6 @@ export class HddDzWorkbench extends LitElement {
     const handles = canvas && sel && onCanvas(this.design, sel) && !this._drag?.active ? outlines[0]?.rect : undefined;
     const status = this._tileStatus();
     const hasTile = (this._free || this._kindDevices.length > 0) && cardDefined(this._panel ? PANEL_TAG : undefined);
-    const pages = this._panel ? pagesLine(this.design) : undefined;
     const empty = this._panel && !this.uses.length && Object.keys(this.design?.blanks ?? {}).length ? BLANKS_EMPTY : undefined;
     // The tile stays one cell wide here; a wider design says how wide it is.
     const wide = hasTile && !this._free ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
@@ -2366,7 +2438,6 @@ export class HddDzWorkbench extends LitElement {
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>`}
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
-        ${pages ? html`<p class="note tile-status panel-pages" role="status">${pages}</p>` : nothing}
         ${empty ? html`<p class="note tile-status blanks-empty" role="status">${empty}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
         ${tied ? html`<p class="note tile-status tile-tied" role="status">${tied}</p>` : nothing}
@@ -2550,7 +2621,8 @@ export class HddDzWorkbench extends LitElement {
           .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
           .rows=${this._rows ?? 0} .states=${this._panel ? this.hass?.states : undefined}
           .design=${this._panel ? this.design : undefined} .listOf=${this._panel && sel ? this._listOf(sel) : undefined}
-          @hdd-dz-new-blank=${this._onNewBlank}
+          .page=${this._panel ? this.page : ''}
+          @hdd-dz-new-blank=${this._onNewBlank} @hdd-dz-page-title=${this._onPageTitle} @hdd-dz-page-remove=${this._onPageRemove}
           @hdd-dz-screen=${this._onScreen}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
@@ -2558,7 +2630,7 @@ export class HddDzWorkbench extends LitElement {
         ${this._panel ? html`
         <div class="blanks-panel" role=${narrow ? 'tabpanel' : nothing} id=${narrow ? 'dz-panel-blanks' : nothing}
           aria-labelledby=${narrow ? 'dz-tab-blanks' : nothing} ?hidden=${!panelShown('blanks', this.tab, narrow, shut)}>
-          <hdd-dz-blanks .design=${this.design} .uses=${this.uses} .useIndex=${this.useIndex} .hass=${this.hass} ?narrow=${narrow}></hdd-dz-blanks>
+          <hdd-dz-blanks .design=${this._whole} .uses=${this.uses} .useIndex=${this.useIndex} .hass=${this.hass} ?narrow=${narrow}></hdd-dz-blanks>
         </div>` : nothing}
       </section>`;
   }

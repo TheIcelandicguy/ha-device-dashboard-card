@@ -21,7 +21,9 @@
  *   `roomDesign` (the layout with blanks) and `roomStart` (it and a first use).
  *   `leftOutOfRoom` is the rule for lights never offered: see there.
  * - Pages: `addPage`, `renamePageTitle`, `removePage`, `pageNames`,
- *   `pageRoot` / `withPageRoot`, `goChoices` and `moreChoices`.
+ *   `pageRoot` / `withPageRoot`, `pageView` (a page as a design of its own,
+ *   which the designer edits), `goChoices`, `moreChoices`, `fillsBox` and
+ *   `opensPatch` (a button's Opens).
  *
  * Pure: no DOM, no Lit, no `hass` writes.
  */
@@ -29,7 +31,7 @@ import type { BlankDef, BlankKind, DesignNode, PanelScreen, TileDesign } from '.
 import { BLANK_NAME, ITEM_BLANK, MAX_BLANKS, MAX_BLANK_NAME, MAX_LABEL_LENGTH, MAX_PANEL_PAGES, PAGE_BACK, panelRows } from '../designer/validate';
 import type { FillItem, FillValue } from '../designer/expand';
 import { nodeLabel } from './bench-model';
-import { finish, type EditResult } from './model';
+import { finish, nodeAt, type EditResult } from './model';
 
 type Hasslike = {
   areas?: Record<string, { area_id?: string; name?: string } | undefined>;
@@ -651,7 +653,47 @@ export function goChoices(design: TileDesign, on: string): Array<{ value: string
     ...(on ? [{ value: PAGE_BACK, label: 'Back' }] : [])];
 }
 
-/** What a button's More box offers: None and every page. */
-export function moreChoices(design: TileDesign): Array<{ value: string; label: string }> {
-  return [{ value: '', label: 'None' }, ...pageNames(design).map(p => ({ value: p, label: pageTitle(design, p) }))];
+/** What a button's More box offers on page `on`: None and every other page. */
+export function moreChoices(design: TileDesign, on = ''): Array<{ value: string; label: string }> {
+  return [{ value: '', label: 'None' }, ...pageNames(design).filter(p => p !== on).map(p => ({ value: p, label: pageTitle(design, p) }))];
+}
+
+/** Page `page` seen as a design of its own: its root is the root, and the main
+ *  root waits in the page's place, so every canvas edit, path and check runs on
+ *  it unchanged (and the node cap still counts each part once). Seen again it
+ *  is the design it came from. The main page (`''`) and a page not there are
+ *  the design itself. */
+export function pageView(design: TileDesign, page: string): TileDesign {
+  const pages = pagesOf(design);
+  if (!page || !own(pages, page) || !pages[page] || typeof pages[page] !== 'object') return design;
+  return { ...design, root: pages[page].root, pages: { ...pages, [page]: { ...pages[page], root: design.root } } };
+}
+
+/** Whether the part at `path` fills its box, where a More box can go: placed on
+ *  the canvas, or the only part of a repeating block placed there. */
+export function fillsBox(design: TileDesign, path: string): boolean {
+  if (!nodeAt(design, path)) return false;
+  if (/^root\.children\.\d+$/.test(path)) return design.root?.type === 'canvas';
+  const m = /^(root\.children\.\d+)\.children\.0$/.exec(path);
+  if (!m || design.root?.type !== 'canvas') return false;
+  const each = nodeAt(design, m[1]);
+  return each?.type === 'each' && Array.isArray(each.children) && each.children.length === 1;
+}
+
+/** What a button that turns the page (`go`) cannot have. */
+const NOT_WITH_GO = ['entity', 'blank', 'dim', 'look', 'effect', 'more', 'cycle', 'data'] as const;
+
+/** A button's Opens: a page or Back (`go`) takes away what such a button
+ *  cannot have and keeps its Name and Icon; Nothing on a button that turns the
+ *  page makes it press `entity` (the first a button is offered), refused with
+ *  none; Nothing on any other button changes nothing. */
+export function opensPatch(node: DesignNode, value: string, entity?: string): { ok: true; patch: Partial<DesignNode> } | { ok: false; reason: string } {
+  if (value) {
+    const patch: Partial<DesignNode> = { go: value };
+    for (const k of NOT_WITH_GO) (patch as Record<string, unknown>)[k] = undefined;
+    return { ok: true, patch };
+  }
+  if (node.go === undefined) return { ok: true, patch: {} };
+  if (!entity) return { ok: false, reason: 'Home Assistant has nothing a button can press, so it keeps turning the page.' };
+  return { ok: true, patch: { go: undefined, entity } };
 }

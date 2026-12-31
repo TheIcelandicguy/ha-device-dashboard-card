@@ -48,6 +48,11 @@ export const controlStyles = css`
 
   .note { margin: 0; color: var(--t2); font-size: 12px; }
   .note.warn { color: var(--amber); }
+  /* A panel's pages, on the workbench and in Preview: the page shown is pressed. */
+  .page-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; }
+  .page-strip .page-btn[aria-pressed='true'] { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.45); color: var(--teal); }
+  .page-strip .page-add { background: none; border-style: dashed; color: var(--t2); }
+  :host([narrow]) .page-strip button { min-height: 40px; }
   /* A panel hidden by the phone layout's tabs stays hidden whatever its display. */
   [hidden] { display: none !important; }
 `;
@@ -596,6 +601,8 @@ export const settingsStyles = css`
   .hint { display: block; font-size: 10px; color: var(--t2); }
   .remove-part { margin-top: 6px; align-self: flex-start; color: var(--red); }
   .remove-part[aria-disabled='true'] { opacity: 0.45; cursor: default; }
+  .remove-page { margin-top: 6px; align-self: flex-start; color: var(--red); }
+  .page-settings { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border2); }
   select, input[type='number'] {
     background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 4px 6px; font-size: 12px; min-width: 0; width: 100%;
   }
