@@ -58,6 +58,10 @@
  * the phone layout hides it; true by default). Sends no events: the
  * preview never edits the design.
  *
+ * A panel is drawn on the panel card (`hdd-room-panel`, `PANEL_TAG`) at its
+ * screen's pixels, scaled down to fit the pane (a CSS transform), with Live
+ * controls as for any design; no pins, no narrow tile.
+ *
  * May import pure modules only; never the card, the editor, tiles or the detail
  * sheet.
  */
@@ -74,7 +78,8 @@ import { createFleetCache, roomLabel } from './shell-model';
 import { FREE_PREVIEW_CAPTION, FREE_PREVIEW_NARROW, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewConfigFree, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
-import { cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
+import { PANEL_TAG, cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
+import { isPanel, panelBenchConfig, panelScale, scaleText, screenOf, screenText } from './panel-model';
 import { controlStyles, previewStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -97,6 +102,10 @@ export class HddDzPreview extends LitElement {
   @state() private _live = false;
   /** Names of shown devices the draft draws nothing on, once the card settled. */
   @state() private _missing: string[] = [];
+  /** A panel: the scale it is drawn at to fit the pane. */
+  @state() private _fit = 1;
+  private _panelWatch?: ResizeObserver;
+  private _panelObserved?: Element;
 
   /** The preview card (`syncCard`). Its `inert` is Live controls' alone. */
   private _cs = newCardSync();
@@ -121,6 +130,9 @@ export class HddDzPreview extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     clearTimeout(this._settleTimer);
+    this._panelWatch?.disconnect();
+    this._panelWatch = undefined;
+    this._panelObserved = undefined;
   }
 
   protected willUpdate(changed: PropertyValues): void {
@@ -157,6 +169,26 @@ export class HddDzPreview extends LitElement {
   protected updated(): void {
     void this._syncCard();
     void this._syncNarrow();
+    const pane = isPanel(this.design) ? this.renderRoot.querySelector('.preview') ?? undefined : undefined;
+    if (pane !== this._panelObserved) {
+      this._panelWatch ??= new ResizeObserver(() => this._measurePanel());
+      if (this._panelObserved) this._panelWatch.unobserve(this._panelObserved);
+      if (pane) this._panelWatch.observe(pane);
+      this._panelObserved = pane;
+    }
+    if (pane) this._measurePanel();
+  }
+
+  /** The scale a panel is drawn at: what fits the pane's width. */
+  private _measurePanel(): void {
+    const pane = this._panelObserved as HTMLElement | undefined;
+    const screen = isPanel(this.design) ? screenOf(this.design) : undefined;
+    if (!pane || !screen) return;
+    const cs = getComputedStyle(pane);
+    const w = pane.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    if (!(w > 0)) return;
+    const fit = panelScale(screen, w);
+    if (fit !== this._fit) this._fit = fit;
   }
 
   /** The narrow tile: drawn on the first shown device for a canvas design only,
@@ -164,6 +196,8 @@ export class HddDzPreview extends LitElement {
   private async _syncNarrow(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.prev-narrow-host');
     const design = this.design, id = this._shown[0]?.device_id;
+    // A panel has no narrow tile: it is one screen.
+    if (isPanel(design)) return;
     if (host) host.style.width = `${this._narrowW}px`;
     // A free design: its 150 px tile, rows or canvas, as Special tiles draws it.
     const free = isFree(design);
@@ -196,7 +230,9 @@ export class HddDzPreview extends LitElement {
     const design = this.design;
     const ids = this._shown.map(d => d.device_id);
     const free = isFree(design);
-    const drawing = free
+    const drawing = isPanel(design)
+      ? syncCard(host, this._cs, () => panelBenchConfig(design!), { key: [design], hass: this.hass, tag: PANEL_TAG })
+      : free
       ? syncCard(host, this._cs, () => previewConfigFree(this.config, design!, { narrow: false }),
         { key: [design, this.config, 'free'], hass: this.hass })
       : syncCard(design && ids.length ? host : null, this._cs, () => previewConfig(this.config, ids, design!),
@@ -309,6 +345,7 @@ export class HddDzPreview extends LitElement {
 
   protected render(): TemplateResult {
     if (!this.design) return html`<p class="note">No design is open.</p>`;
+    if (isPanel(this.design)) return this._renderPanel();
     if (isFree(this.design)) return this._renderFree();
     const names = this._shown.map(d => d.name).join(', ');
     const status = this._status();
@@ -352,6 +389,29 @@ export class HddDzPreview extends LitElement {
           @change=${(e: Event) => this._setLive((e.target as HTMLInputElement).checked)}>
         Live controls
       </label>`;
+  }
+
+  /** A panel: the panel card at its screen's size, scaled to fit the pane. */
+  private _renderPanel(): TemplateResult {
+    const status = this._status();
+    const screen = screenOf(this.design);
+    const s = this._fit;
+    return html`
+      <section class="preview" aria-labelledby="dz-prev-h" @keydown=${this._onKeydown} @hass-more-info=${this._stopMoreInfo}>
+        <div class="prev-head">
+          <h3 id="dz-prev-h">Preview</h3>
+          ${this._renderLive()}
+        </div>
+        ${this._live ? html`<p class="live-warn" role="status">Controls now switch real devices.</p>` : nothing}
+        ${!cardDefined(PANEL_TAG) ? html`<p class="note warn prev-empty">The card is not loaded on this page, so the preview cannot be shown.</p>`
+          : html`
+            <p class="note prev-panel-cap" id="dz-prev-panel-h">As a display shows it: ${screenText(screen)}${s < 1 ? `, shown at ${scaleText(s)}` : ''}.</p>
+            <div class="prev-panel-frame" style="width:${screen.width * s}px;height:${screen.height * s}px">
+              <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-labelledby="dz-prev-panel-h"
+                style="width:${screen.width}px;height:${screen.height}px;transform:scale(${s})"></div>
+            </div>`}
+        ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
+      </section>`;
   }
 
   /** A free design: the draft as Special tiles draws it, then at 150 px. */

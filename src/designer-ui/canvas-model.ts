@@ -22,14 +22,15 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignAt, DesignNode, DesignNodeType, TileDesign } from '../types';
-import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, MAX_DESIGN_NODES, atInBounds, atOverlap } from '../designer/validate';
+import { CANVAS_COLUMNS, CANVAS_MAX_ROWS, MAX_DESIGN_NODES, atInBounds, atOverlap, panelRows } from '../designer/validate';
 import { finish as modelFinish, nodeAt, removeNode, type EditResult } from './model';
 import {
-  PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove,
+  PLACEHOLDER_STAYS, deletePart, indexOf, insertPart, isContainer, isPlaceholder, movePart, moveButtons, nodeLabel, parentOf, partMove, rootName,
   type EntityNames, type MoveButton, type MoveDir, type OutlineRow,
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
 import { captionType, readingPart, sensorRowsRefusal } from './palette';
+import { PANEL_SIZE, screenOf } from './panel-model';
 
 export type At = DesignAt;
 
@@ -41,6 +42,8 @@ export interface CanvasMoveButton extends Omit<MoveButton, 'dir'> { dir: MoveDir
 export const TAKEN = 'Another part is there.';
 export const PAST_EDGE = 'That is past the edge of the tile.';
 export const FULL = 'No free place that size. Make room or resize a part.';
+/** A panel's canvas ends at its screen's last row. */
+export const PAST_BOTTOM = 'That is past the bottom of the panel.';
 const GONE = 'That part is no longer in the design.';
 const NOT_CANVAS = 'This design is not a canvas.';
 const TILE_MOVE = 'The tile itself cannot be moved.';
@@ -76,23 +79,38 @@ const parts = (design: TileDesign | undefined): DesignNode[] =>
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
+const panel = (design: TileDesign | undefined): boolean => !!design && (design as { panel?: unknown }).panel === true;
+
+/** The last row a part may reach: a panel's screen's (`panelRows`), else 48. */
+export function canvasRowLimit(design: TileDesign | undefined): number {
+  return panel(design) ? panelRows(screenOf(design)) : CANVAS_MAX_ROWS;
+}
+
+/** A cell's width and height on a canvas drawn at `rect`: square (a twelfth of
+ *  its width) unless `rows` is given — a panel, whose rows share its height. */
+function cellSize(rect: Rect, rows?: number): { w: number; h: number } {
+  const w = rect.width / CANVAS_COLUMNS;
+  return { w, h: rows && rows > 0 ? rect.height / rows : w };
+}
+
 /** The cell under `point`, on a canvas drawn at `rect` (12 columns, square
  *  cells: a cell is a twelfth of its width high). Clamped to the 12 columns and
- *  48 rows; below the rows drawn is a new row, so a part can go there. */
-export function cellAt(rect: Rect, point: { x: number; y: number }): { x: number; y: number } {
-  const cell = rect.width / CANVAS_COLUMNS;
-  if (!(cell > 0)) return { x: 1, y: 1 };
+ *  48 rows; below the rows drawn is a new row, so a part can go there. With
+ *  `rows` (a panel) the cells share the rect's height and the rows end there. */
+export function cellAt(rect: Rect, point: { x: number; y: number }, rows?: number): { x: number; y: number } {
+  const c = cellSize(rect, rows);
+  if (!(c.w > 0) || !(c.h > 0)) return { x: 1, y: 1 };
   return {
-    x: clamp(Math.floor((point.x - rect.x) / cell) + 1, 1, CANVAS_COLUMNS),
-    y: clamp(Math.floor((point.y - rect.y) / cell) + 1, 1, CANVAS_MAX_ROWS),
+    x: clamp(Math.floor((point.x - rect.x) / c.w) + 1, 1, CANVAS_COLUMNS),
+    y: clamp(Math.floor((point.y - rect.y) / c.h) + 1, 1, rows && rows > 0 ? rows : CANVAS_MAX_ROWS),
   };
 }
 
 /** A place's box on a canvas drawn at `rect`, in the same coordinates. A part's
  *  drawn element is not its box: a switch is drawn its own width, centred. */
-export function boxOf(at: At, rect: Rect): Rect {
-  const cell = rect.width / CANVAS_COLUMNS;
-  return { x: rect.x + (at.x - 1) * cell, y: rect.y + (at.y - 1) * cell, width: at.w * cell, height: at.h * cell };
+export function boxOf(at: At, rect: Rect, rows?: number): Rect {
+  const c = cellSize(rect, rows);
+  return { x: rect.x + (at.x - 1) * c.w, y: rect.y + (at.y - 1) * c.h, width: at.w * c.w, height: at.h * c.h };
 }
 
 /** Where a part held at cell `grab` (counted from its own top left cell, 0
@@ -119,27 +137,34 @@ export function dropPlace(cell: { x: number; y: number }, size: { w: number; h: 
   return { x: clamp(x, 1, Math.max(1, CANVAS_COLUMNS - w + 1)), y: Math.max(1, y), w, h };
 }
 
-/** A part's size on the canvas: its own when it has an `at`, else its kind's. */
-export function sizeOf(node: DesignNode | undefined): { w: number; h: number } {
+/** A part's size on the canvas: its own when it has an `at`, else its kind's
+ *  (`PANEL_SIZE` on a panel, `DEFAULT_SIZE` on a tile). */
+export function sizeOf(node: DesignNode | undefined, design?: TileDesign): { w: number; h: number } {
   if (node?.at) return { w: node.at.w, h: node.at.h };
-  return DEFAULT_SIZE[node?.type as DesignNodeType] ?? { w: 4, h: 1 };
+  const t = node?.type as DesignNodeType;
+  return (panel(design) ? PANEL_SIZE[t] : undefined) ?? DEFAULT_SIZE[t] ?? { w: 4, h: 1 };
 }
 
 /** Whether `at` is a free place on the canvas: inside its 12 columns and 48 rows
  *  and on no other part's cells. `except` (a path on the canvas) does not count,
  *  so a part may move over its own cells. */
 export function fits(design: TileDesign, at: At, except?: string): { ok: true } | { ok: false; reason: string } {
-  if (!atInBounds(at)) return { ok: false, reason: PAST_EDGE };
+  // A panel's canvas ends at its screen's last row, which is said in its words.
+  const low = panel(design) && at.y >= 1 && at.h >= 1 && at.y + at.h - 1 > canvasRowLimit(design);
+  if (!atInBounds({ ...at, ...(low ? { y: 1, h: 1 } : {}) })) return { ok: false, reason: PAST_EDGE };
+  if (low) return { ok: false, reason: PAST_BOTTOM };
   const skip = except !== undefined && parentOf(except) === ROOT ? indexOf(except) : -1;
   const taken = parts(design).some((c, i) => i !== skip && atInBounds(c.at) && atOverlap(c.at, at));
   return taken ? { ok: false, reason: TAKEN } : { ok: true };
 }
 
 /** The first free place `w` × `h` in reading order (row by row, left to right),
- *  within the 48 rows; undefined when there is none. `except` as in `fits`. */
+ *  within the 48 rows (a panel's: its screen's); undefined when there is none.
+ *  `except` as in `fits`. */
 export function firstFree(design: TileDesign, w: number, h: number, except?: string): At | undefined {
-  if (!(w >= 1 && w <= CANVAS_COLUMNS && h >= 1 && h <= CANVAS_MAX_ROWS)) return undefined;
-  for (let y = 1; y + h - 1 <= CANVAS_MAX_ROWS; y++) {
+  const rows = canvasRowLimit(design);
+  if (!(w >= 1 && w <= CANVAS_COLUMNS && h >= 1 && h <= rows)) return undefined;
+  for (let y = 1; y + h - 1 <= rows; y++) {
     for (let x = 1; x + w - 1 <= CANVAS_COLUMNS; x++) {
       const at = { x, y, w, h };
       if (fits(design, at, except).ok) return at;
@@ -161,7 +186,7 @@ export function readingOrder(design: TileDesign | undefined): string[] {
  *  container's inside as the outline has always shown it. */
 export function canvasOutline(design: TileDesign | undefined, names?: EntityNames): OutlineRow[] {
   if (!isCanvas(design)) return [];
-  const out: OutlineRow[] = [{ path: ROOT, depth: 0, label: 'Tile', container: true }];
+  const out: OutlineRow[] = [{ path: ROOT, depth: 0, label: rootName(design), container: true }];
   const walk = (node: DesignNode, path: string, depth: number): void => {
     out.push({ path, depth, label: nodeLabel(node, names), container: isContainer(node) });
     if (isContainer(node)) (node.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`, depth + 1));
@@ -220,7 +245,7 @@ function nodeCount(design: TileDesign): number {
 /** The most rows, 0 to 48, of a free block 12 wide on the canvas. */
 function freeFullRows(design: TileDesign): number {
   let k = 0;
-  while (k < CANVAS_MAX_ROWS && firstFree(design, CANVAS_COLUMNS, k + 1)) k++;
+  while (k < canvasRowLimit(design) && firstFree(design, CANVAS_COLUMNS, k + 1)) k++;
   return k;
 }
 
@@ -462,10 +487,10 @@ export function canvasRemoveButton(design: TileDesign | undefined, path: string,
 /** A Column (`x`) or Row (`y`) field's value as the part's new place: rounded,
  *  kept inside the canvas with the part's size; empty or not a number leaves
  *  it where it is. */
-export function atNumberPatch(at: At, key: 'x' | 'y', raw: string): At {
+export function atNumberPatch(at: At, key: 'x' | 'y', raw: string, rows = CANVAS_MAX_ROWS): At {
   const v = Number(String(raw ?? '').trim());
   if (String(raw ?? '').trim() === '' || !Number.isFinite(v)) return { ...at };
-  const hi = key === 'x' ? CANVAS_COLUMNS - at.w + 1 : CANVAS_MAX_ROWS - at.h + 1;
+  const hi = key === 'x' ? CANVAS_COLUMNS - at.w + 1 : rows - at.h + 1;
   return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
 }
 
@@ -484,8 +509,8 @@ const LEAST_H = 'It is already one cell high.';
  * opposite corner stays where it is, the dragged one follows the cell, never
  * past the opposite one (least 1 × 1), and inside the 12 columns and 48 rows.
  */
-export function resizeFrom(at: At, corner: Corner, cell: { x: number; y: number }): At {
-  const cx = clamp(Math.round(cell.x), 1, CANVAS_COLUMNS), cy = clamp(Math.round(cell.y), 1, CANVAS_MAX_ROWS);
+export function resizeFrom(at: At, corner: Corner, cell: { x: number; y: number }, rows = CANVAS_MAX_ROWS): At {
+  const cx = clamp(Math.round(cell.x), 1, CANVAS_COLUMNS), cy = clamp(Math.round(cell.y), 1, rows);
   let x1 = at.x, y1 = at.y, x2 = at.x + at.w - 1, y2 = at.y + at.h - 1;
   if (corner === 'nw' || corner === 'sw') x1 = Math.min(cx, x2); else x2 = Math.max(cx, x1);
   if (corner === 'nw' || corner === 'ne') y1 = Math.min(cy, y2); else y2 = Math.max(cy, y1);
@@ -497,10 +522,10 @@ export function resizeFrom(at: At, corner: Corner, cell: { x: number; y: number 
  *  the box (`se`), the first (`nw`), or one of each — so a corner snaps at half
  *  a cell, and a corner pressed where it is drawn stands for the cell it has.
  *  `resizeFrom` keeps the result inside the canvas. */
-export function cornerCell(rect: Rect, point: { x: number; y: number }, corner: Corner): { x: number; y: number } {
-  const cell = rect.width / CANVAS_COLUMNS;
-  if (!(cell > 0)) return { x: 1, y: 1 };
-  const lx = Math.round((point.x - rect.x) / cell), ly = Math.round((point.y - rect.y) / cell);
+export function cornerCell(rect: Rect, point: { x: number; y: number }, corner: Corner, rows?: number): { x: number; y: number } {
+  const c = cellSize(rect, rows);
+  if (!(c.w > 0) || !(c.h > 0)) return { x: 1, y: 1 };
+  const lx = Math.round((point.x - rect.x) / c.w), ly = Math.round((point.y - rect.y) / c.h);
   return { x: corner.endsWith('w') ? lx + 1 : lx, y: corner.startsWith('n') ? ly + 1 : ly };
 }
 
@@ -527,10 +552,10 @@ export function resizeBy(design: TileDesign, path: string, dw: number, dh: numbe
 /** A Width (`w`) or Height (`h`) field's value as the part's new place: its top
  *  left kept, rounded, at least 1 and kept inside the canvas from where it
  *  starts; empty or not a number leaves it as it is. */
-export function atSizePatch(at: At, key: 'w' | 'h', raw: string): At {
+export function atSizePatch(at: At, key: 'w' | 'h', raw: string, rows = CANVAS_MAX_ROWS): At {
   const v = Number(String(raw ?? '').trim());
   if (String(raw ?? '').trim() === '' || !Number.isFinite(v)) return { ...at };
-  const hi = key === 'w' ? CANVAS_COLUMNS - at.x + 1 : CANVAS_MAX_ROWS - at.y + 1;
+  const hi = key === 'w' ? CANVAS_COLUMNS - at.x + 1 : rows - at.y + 1;
   return { ...at, [key]: clamp(Math.round(v), 1, Math.max(1, hi)) };
 }
 

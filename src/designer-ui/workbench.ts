@@ -134,7 +134,7 @@ import {
 } from './palette';
 import { benchNeedsPick, pickBenchDevice } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
-import { cardDefined, newCardSync, syncCard } from './card-host';
+import { PANEL_TAG, cardDefined, newCardSync, syncCard } from './card-host';
 import { themeColours } from './colour';
 import { dropTarget, withinPath, type DropBox, type DropResult, type Rect } from './drop';
 import {
@@ -150,7 +150,7 @@ import {
 import {
   CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
   firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, placeSensorParts, sizeOf, sizedText,
-  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox, pairSize,
+  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox, pairSize, canvasRowLimit,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
 import {
@@ -158,6 +158,11 @@ import {
   captionText, createRegistryCache, type RegistryHass, fromDeviceItems, looseShown, matchDevices, readsListFor, type Addable, type AddableEntity,
 } from './from-device';
 import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
+import {
+  PANEL_CONTROLS_HEADING, PANEL_PRESS_DOMAINS, isPanel, pagesLine, panelBenchConfig, panelFromItems, panelPaletteItems, panelPaletteNote, panelPicks,
+  panelReads, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen,
+} from './panel-model';
+import type { PanelScreen } from '../types';
 import { controlStyles, workbenchStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -368,6 +373,10 @@ export class HddDzWorkbench extends LitElement {
   @state() private _withDeviceWhy = '';
   /** The add-here slot a palette tap adds at, while one is chosen. */
   @state() private _slot?: ChosenSlot;
+  /** A panel: the scale it is drawn at to fit the middle column (`panelScale`), and
+   *  the 100 % switch, which draws it at its screen's pixels and scrolls. */
+  @state() private _fit = 1;
+  @state() private _full = false;
   /** The overlay's own area, from its corner: the slots are kept inside it. */
   @state() private _tileBox?: Rect;
   /** "Add several sensors" is open, the sensors ticked in it (by entity id), and
@@ -453,6 +462,16 @@ export class HddDzWorkbench extends LitElement {
   /** Every device and entity Home Assistant has, for a free tile's Add from a
    *  device and its Reads (`createRegistryCache`: kept per registry). */
   private _rc = createRegistryCache();
+  /** …and on a panel, whose Add from a device also lists what its controls
+   *  press (`PANEL_PRESS_DOMAINS`). */
+  private _rcPanel = createRegistryCache(PANEL_PRESS_DOMAINS);
+  /** The middle column, watched on a panel for the scale it is drawn at. */
+  private _panelWatch?: ResizeObserver;
+  private _panelObserved?: Element;
+  /** Parts for a panel, for the states they were picked from. */
+  private _panelParts?: { states: unknown; items: PaletteItem[]; note?: string };
+  /** A panel part's Reads, for the states and type it was made from. */
+  private _panelReadsMemo?: { states: unknown; type: string; of?: string; current?: string; list: DeviceSensor[] };
   /** Add from a device's parts, for the lists and boxes they were made from. */
   private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] };
   /** Settings' Reads on a free tile, for the list it was made from. */
@@ -486,6 +505,9 @@ export class HddDzWorkbench extends LitElement {
     this._stageWatch?.disconnect();
     this._stageWatch = undefined;
     this._stageObserved = undefined;
+    this._panelWatch?.disconnect();
+    this._panelWatch = undefined;
+    this._panelObserved = undefined;
   }
 
   // ── data ────────────────────────────────────────────────────────────────
@@ -509,6 +531,28 @@ export class HddDzWorkbench extends LitElement {
   /** The design is a canvas: parts are placed on cells (`canvas-model.ts`). */
   private get _canvas(): boolean {
     return isCanvas(this.design);
+  }
+
+  /** The open design is a panel (`isPanel`): drawn on the panel card, its
+   *  rows the screen's. It is free too (`isFree`). */
+  private get _panel(): boolean {
+    return isPanel(this.design);
+  }
+
+  /** A panel's rows, which share its height (non-square cells); undefined on a
+   *  tile's canvas, whose cells are square. */
+  private get _rows(): number | undefined {
+    return this._panel ? rowsOf(this.design!) : undefined;
+  }
+
+  /** Every device and entity Home Assistant has: a panel's own cache. */
+  private get _reg() {
+    return this._panel ? this._rcPanel : this._rc;
+  }
+
+  /** The id the drawn parts carry: the panel card's `panel`, else the device's. */
+  private get _rectId(): string {
+    return this._panel ? 'panel' : this._deviceId;
   }
 
   /** The selection, when it is still a part of the design. */
@@ -578,9 +622,11 @@ export class HddDzWorkbench extends LitElement {
     const device = this._kindDevices.find(d => d.device_id === this._deviceId);
     this._sensors = this._fc.sensors(this.hass, this.config, device);
     // Add from a device starts again when the design becomes or stops being free.
-    if (changed.has('design') && isFree(changed.get('design')) !== this._free) { this._from = undefined; this._find = ''; this._withDeviceWhy = ''; }
+    if (changed.has('design') && (isFree(changed.get('design')) !== this._free || isPanel(changed.get('design')) !== this._panel)) {
+      this._from = undefined; this._find = ''; this._withDeviceWhy = '';
+    }
     // A chosen device that has gone from Home Assistant: back to the list.
-    if (this._free && this._from?.id && !this._rc.deviceName(this.hass, this._from.id)) this._from = undefined;
+    if (this._free && this._from?.id && !this._reg.deviceName(this.hass, this._from.id)) this._from = undefined;
     // "Add several…" belongs to the list, the design and the device it was
     // opened on: the button gone (fewer than two sensors), another design (an
     // undo, a new one) or another device closes it.
@@ -599,7 +645,7 @@ export class HddDzWorkbench extends LitElement {
     if (this._free) {
       // A free tile reads entities of any device, the card's discovery or not:
       // named as Add from a device names them. It is tied to no device.
-      const names = ids.length ? this._rc.names(this.hass, ids) : new Map<string, string>();
+      const names = ids.length ? this._reg.names(this.hass, ids) : new Map<string, string>();
       if (!sameEntries(names, this._names)) this._names = names;
       if (this._owners.size) this._owners = new Map();
       this._tie = designTie(this.design, this._owners);
@@ -619,7 +665,7 @@ export class HddDzWorkbench extends LitElement {
   private _namesFor(design: TileDesign): EntityNames {
     const ids = fixedEntities(design);
     if (ids.every(id => this._names.has(id))) return this._names;
-    if (this._free) return this._rc.names(this.hass, ids);
+    if (this._free) return this._reg.names(this.hass, ids);
     return entityNames(ids, this.hass as unknown as { states: States }, this._fc.devices(this.hass, this.config));
   }
 
@@ -681,6 +727,14 @@ export class HddDzWorkbench extends LitElement {
       if (wrap) this._resize.observe(wrap);
       this._observed = wrap;
     }
+    const pmid = this._panel ? this.renderRoot.querySelector('.stage') ?? undefined : undefined;
+    if (pmid !== this._panelObserved) {
+      this._panelWatch ??= new ResizeObserver(() => this._measurePanel());
+      if (this._panelObserved) this._panelWatch.unobserve(this._panelObserved);
+      if (pmid) this._panelWatch.observe(pmid);
+      this._panelObserved = pmid;
+    }
+    if (pmid) this._measurePanel();
     const stage = this.narrow ? this.renderRoot.querySelector('.stage') ?? undefined : undefined;
     if (stage !== this._stageObserved) {
       this._stageWatch ??= new ResizeObserver(() => this._measureStage());
@@ -700,6 +754,26 @@ export class HddDzWorkbench extends LitElement {
     const h = this._stageObserved?.getBoundingClientRect().height;
     if (this.narrow && h) this.style.setProperty('--dz-stage-h', `${Math.ceil(h) + 8}px`);
     else this.style.removeProperty('--dz-stage-h');
+  }
+
+  /** The scale a panel is drawn at: what fits the middle column's width (on a phone
+   *  also the sticky block's height, 40 % of the screen less its other lines).
+   *  Set only when it changes. */
+  private _measurePanel(): void {
+    const mid = this._panelObserved as HTMLElement | undefined;
+    const screen = this._panel ? screenOf(this.design) : undefined;
+    if (!mid || !screen) return;
+    const cs = getComputedStyle(mid);
+    const w = mid.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    if (!(w > 0)) return;
+    const h = this.narrow ? Math.max(120, window.innerHeight * 0.4 - 96) : undefined;
+    const fit = panelScale(screen, w, h);
+    if (fit !== this._fit) this._fit = fit;
+  }
+
+  /** The scale the panel is drawn at now: 1 with the 100 % switch on. */
+  private get _scale(): number {
+    return this._full ? 1 : this._fit;
   }
 
   private _tabEvent(event: TabEvent): void {
@@ -748,10 +822,10 @@ export class HddDzWorkbench extends LitElement {
   private async _syncCard(): Promise<void> {
     const host = this.renderRoot.querySelector<HTMLElement>('.tile-host');
     const design = this._drawnDesign(), id = this._deviceId;
-    const free = isFree(design);
+    const free = isFree(design), panel = isPanel(design);
     const drawn = await syncCard(design && id ? host : null, this._cs,
-      () => (free ? benchConfigFree(this.config, design!) : benchConfig(this.config, id, design!)),
-      { key: [design, this.config, id], hass: this.hass, again: !this._settled });
+      () => (panel ? panelBenchConfig(design!) : free ? benchConfigFree(this.config, design!) : benchConfig(this.config, id, design!)),
+      { key: [design, panel ? undefined : this.config, id], hass: this.hass, again: !this._settled, tag: panel ? PANEL_TAG : undefined });
     if (!drawn) return;
     this._refreshRects();
     this._readTheme();
@@ -792,7 +866,8 @@ export class HddDzWorkbench extends LitElement {
   private _viewportRects(): Array<{ path: string; rect: Rect }> {
     const card = this._cs.card;
     const raw = card?.isConnected ? card.designRects?.() ?? [] : [];
-    return raw.filter(r => !r.deviceId || r.deviceId === this._deviceId)
+    const id = this._rectId;
+    return raw.filter(r => !r.deviceId || r.deviceId === id)
       .map(r => ({ path: r.path, rect: { x: r.rect.x, y: r.rect.y, width: r.rect.width, height: r.rect.height } }));
   }
 
@@ -827,7 +902,7 @@ export class HddDzWorkbench extends LitElement {
     const out = [{ path: 'root', rect: root }];
     for (const p of readingOrder(d)) {
       const at = nodeAt(d, p)?.at;
-      if (at) out.push({ path: p, rect: boxOf(at, root) });
+      if (at) out.push({ path: p, rect: boxOf(at, root, this._rows) });
     }
     for (const r of rects) if (r.path !== 'root' && parentOf(r.path) !== 'root') out.push(r);
     return out;
@@ -968,7 +1043,7 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     if (item.named && this._canvas && !this._canvasContainerPlace()) { this._placeNamed(item.named); return; }
-    this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node)), this._sayFor(item));
+    this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node, this.design)), this._sayFor(item));
   }
 
   /** The words for an add from Parts: a sensor with its name is said by its
@@ -1143,7 +1218,7 @@ export class HddDzWorkbench extends LitElement {
     const said = (dn: TileDesign, p: string | undefined): string => sensorsAddedText(count, containerName(dn, p === undefined ? undefined : parentOf(p)));
     // Here a canvas design always has a container place, so no size is asked for.
     const block = sensorRows(list, d);
-    if (this._addWhere(block, this._whereToAdd(() => sizeOf(block)), said, why)) this._closeRows();
+    if (this._addWhere(block, this._whereToAdd(() => sizeOf(block, this.design)), said, why)) this._closeRows();
   };
 
   /** Column or Row in a canvas part's settings (`hdd-dz-place`): one
@@ -1254,6 +1329,19 @@ export class HddDzWorkbench extends LitElement {
     this._commit(updateTile(this.design, d.patch));
   };
 
+  /** A panel's Screen (`hdd-dz-screen`, cancelable): one edit, one undo step
+   *  (`withScreen`). Refused while a part would fall below the new screen's
+   *  last row: the event is cancelled with the reason in `detail.reason`, which
+   *  the settings show, and nothing changes. */
+  private _onScreen = (e: Event): void => {
+    const d = (e as CustomEvent<{ screen?: PanelScreen; reason?: string }>).detail;
+    if (!this.design || !d?.screen) return;
+    e.stopPropagation();
+    const r = withScreen(this.design, d.screen, this._names);
+    if (!r.ok) { d.reason = r.reason; e.preventDefault(); return; }
+    this._commit({ ok: true, design: r.design });
+  };
+
   /** The Tile settings' "Only on <device>": `own_only` as the box says, one edit. */
   private _onOwn = (e: Event): void => {
     const on = (e as CustomEvent<{ on?: unknown }>).detail?.on;
@@ -1338,7 +1426,7 @@ export class HddDzWorkbench extends LitElement {
     if (d.kind !== 'move' || !d.from || !this._canvas || !onCanvas(this.design, d.from)) return undefined;
     const at = nodeAt(this.design!, d.from)?.at;
     const root = this._viewportRects().find(r => r.path === 'root')?.rect;
-    return at && root ? grabOffset(at, cellAt(root, { x, y })) : undefined;
+    return at && root ? grabOffset(at, cellAt(root, { x, y }, this._rows)) : undefined;
   }
 
   private _onPalettePointerDown(e: PointerEvent, item: PaletteItem): void {
@@ -1433,8 +1521,8 @@ export class HddDzWorkbench extends LitElement {
     // Either is kept inside the columns (`dropPlace`).
     // A sensor with its name lands as two parts across one row: 12 × 1 (a
     // switch's pair 12 × 2, the switch at its own height).
-    const size = d.kind === 'new' && d.item?.named ? pairSize(d.item.named.kind) : sizeOf(node);
-    const at = dropPlace(cellAt(root, { x, y }), size, d.kind === 'move' && node.at ? d.grab : undefined);
+    const size = d.kind === 'new' && d.item?.named ? pairSize(d.item.named.kind) : sizeOf(node, design);
+    const at = dropPlace(cellAt(root, { x, y }, this._rows), size, d.kind === 'move' && node.at ? d.grab : undefined);
     let reason: string | undefined;
     if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
       const r = movePartTo(design, d.from, at);
@@ -1443,7 +1531,7 @@ export class HddDzWorkbench extends LitElement {
       const f = fits(design, at, d.kind === 'move' ? d.from : undefined);
       reason = 'reason' in f ? f.reason : undefined;
     }
-    return { kind: 'cell', at, rect: boxOf(at, root), reason };
+    return { kind: 'cell', at, rect: boxOf(at, root, this._rows), reason };
   }
 
   /** The add-here slot under a viewport point, as a drop. Only with the layout
@@ -1592,7 +1680,7 @@ export class HddDzWorkbench extends LitElement {
     if (!sel || !at || !root) return;
     const el = e.currentTarget as Element;
     try { el.setPointerCapture(e.pointerId); } catch { /* moves still arrive while over it */ }
-    const b = boxOf(at, root);
+    const b = boxOf(at, root, this._rows);
     const cx = corner.endsWith('e') ? b.x + b.width : b.x, cy = corner.startsWith('s') ? b.y + b.height : b.y;
     this._resizing = { path: sel, corner, start: { ...at }, last: { ...at }, pointerId: e.pointerId, el, dx: cx - e.clientX, dy: cy - e.clientY };
   }
@@ -1605,7 +1693,7 @@ export class HddDzWorkbench extends LitElement {
     if (!r || e.pointerId !== r.pointerId || !d) return;
     const root = this._canvasRect();
     if (!root) return;
-    const next = resizeFrom(r.start, r.corner, cornerCell(root, { x: e.clientX + r.dx, y: e.clientY + r.dy }, r.corner));
+    const next = resizeFrom(r.start, r.corner, cornerCell(root, { x: e.clientX + r.dx, y: e.clientY + r.dy }, r.corner, this._rows), canvasRowLimit(d));
     const f = fits(d, next, r.path);
     if ('reason' in f) {
       if (r.said !== f.reason) { this._resizing = { ...r, said: f.reason }; this._refuse(f.reason); }
@@ -1703,9 +1791,10 @@ export class HddDzWorkbench extends LitElement {
   // ── render ──────────────────────────────────────────────────────────────
 
   private _renderPalette(): TemplateResult {
-    const free = this._free;
-    const items = paletteFor(this._roles, { canvas: this._canvas, free });
-    const note = free ? undefined : paletteNote(this._roles);
+    const free = this._free, panel = this._panel;
+    const pp = panel ? this._panelPalette() : undefined;
+    const items = pp ? pp.items : paletteFor(this._roles, { canvas: this._canvas, free });
+    const note = pp ? pp.note : free ? undefined : paletteNote(this._roles);
     if (this._sensorMemo?.src !== this._sensors || this._sensorMemo.withName !== this._withName) {
       this._sensorMemo = { src: this._sensors, withName: this._withName, items: sensorItems(this._sensors, this._withName) };
     }
@@ -1733,14 +1822,14 @@ export class HddDzWorkbench extends LitElement {
         <p class="sr" id="dz-parts-help">Drag a part onto the tile, or press Enter to add it to the selected part.</p>
         ${this.narrow ? html`<p class="note parts-hint">Tap a part to add it, or hold and drag it onto the tile.</p>` : nothing}
         ${note ? html`<p class="note warn palette-note">${note}</p>` : nothing}
-        ${GROUPS.filter(g => !free || g.id !== 'control').map(g => {
+        ${GROUPS.filter(g => panel || !free || g.id !== 'control').map(g => {
           const list = items.filter(i => i.group === g.id);
           return html`
             <h4>${g.label}</h4>
             ${list.length ? html`<ul role="list">${list.map(part)}</ul>`
             : html`<p class="note empty-group">${g.id === 'control' ? 'These devices have nothing to switch or slide.' : 'No devices of this kind report anything else.'}</p>`}`;
         })}
-        ${free ? this._renderInfo(part) : nothing}
+        ${free && !panel ? this._renderInfo(part) : nothing}
         ${free ? this._renderFrom(part) : nothing}
         ${sensors.length && !free ? html`
           <h4 id="dz-sensors-h">This device's sensors</h4>
@@ -1754,6 +1843,16 @@ export class HddDzWorkbench extends LitElement {
 
   private _renderPicker(): TemplateResult {
     const list = this._kindDevices;
+    if (this._panel) {
+      const screen = screenOf(this.design);
+      const scaled = this._fit < 1;
+      return html`
+        <div class="picker">
+          <p class="note panel-bench">${screenText(screen)}${scaled || this._full ? html` · shown at <span class="panel-scale">${scaleText(this._scale)}</span>` : nothing}</p>
+          ${scaled || this._full ? html`<label class="layout-switch full-switch"><input type="checkbox" id="dz-panel-full" .checked=${this._full}
+            @change=${this._onFull}>100 %</label>` : nothing}
+        </div>`;
+    }
     if (this._free) {
       return html`
         <div class="picker">
@@ -1788,16 +1887,18 @@ export class HddDzWorkbench extends LitElement {
    *  device's name before it when both boxes are ticked (`captionText`). Kept
    *  as the same objects while the lists and the boxes are. */
   private _fromParts(): { src: Addable; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] } {
-    const src = this._from ? this._rc.addable(this.hass, this._from.id) : NO_ADDABLE;
+    const src = this._from ? this._reg.addable(this.hass, this._from.id) : NO_ADDABLE;
     const withDevice = this._withName && this._withDevice;
-    const name = this._from?.id ? this._rc.deviceName(this.hass, this._from.id) : undefined;
+    const name = this._from?.id ? this._reg.deviceName(this.hass, this._from.id) : undefined;
     const m = this._fromMemo;
     if (m && m.src === src && m.withName === this._withName && m.withDevice === withDevice && m.name === name) return m;
     const caption = (e: AddableEntity): string => captionText(e, name, withDevice);
     const next = {
       src, withName: this._withName, withDevice, name,
       readings: fromDeviceItems(src.readings, this._withName, this.design, caption),
-      switches: fromDeviceItems(src.switches, this._withName, this.design, caption),
+      // On a panel each control is its panel part, alone (`panelFromItems`).
+      switches: this._panel ? panelFromItems({ readings: [], switches: src.switches }, false, this.design, caption, this.hass?.states as never)
+        : fromDeviceItems(src.switches, this._withName, this.design, caption),
       rows: src.readings.map(e => ({ ...e, label: captionText(e, name, withDevice) })),
     };
     this._fromMemo = next;
@@ -1903,9 +2004,9 @@ export class HddDzWorkbench extends LitElement {
   private _renderFrom(part: (i: PaletteItem) => TemplateResult): TemplateResult {
     const header = html`<h4 id="dz-from-h">${FROM_HEADING}</h4>`;
     if (!this._from) {
-      const all = this._rc.list(this.hass);
+      const all = this._reg.list(this.hass);
       const rows = matchDevices(all.devices, this._find);
-      const loose = all.loose && looseShown(this._rc.addable(this.hass, null), this._find);
+      const loose = all.loose && looseShown(this._reg.addable(this.hass, null), this._find);
       return html`${header}
         <div class="from" @keydown=${this._onFromKey}>
           <label class="find" for="dz-find">${FIND_LABEL}</label>
@@ -1920,7 +2021,7 @@ export class HddDzWorkbench extends LitElement {
         </div>`;
     }
     const { readings, switches, rows } = this._fromParts();
-    const name = this._from.id === null ? NOT_ON_DEVICE : this._rc.deviceName(this.hass, this._from.id) ?? '';
+    const name = this._from.id === null ? NOT_ON_DEVICE : this._reg.deviceName(this.hass, this._from.id) ?? '';
     const offWhy = !this._withName;
     return html`${header}
       <div class="from chosen">
@@ -1936,7 +2037,7 @@ export class HddDzWorkbench extends LitElement {
           <span class="sr" role="status">${this._withDeviceWhy}</span>
           ${readings.length ? html`<h5 id="dz-from-readings">${READINGS_HEADING}</h5>
             <ul role="list" class="sensors from-readings" aria-labelledby="dz-from-readings">${readings.map(part)}</ul>` : nothing}
-          ${switches.length ? html`<h5 id="dz-from-switches">${SWITCHES_HEADING}</h5>
+          ${switches.length ? html`<h5 id="dz-from-switches">${this._panel ? PANEL_CONTROLS_HEADING : SWITCHES_HEADING}</h5>
             <ul role="list" class="sensors from-switches" aria-labelledby="dz-from-switches">${switches.map(part)}</ul>` : nothing}`
         : html`<p class="note from-nothing">${NOTHING_HERE}</p>`}
       </div>`;
@@ -1968,10 +2069,36 @@ export class HddDzWorkbench extends LitElement {
    *  each named as Add from a device names it. The same objects while equal. */
   private _freeReads(sel: string | undefined): { list: DeviceSensor[]; own: ReadonlySet<string> } {
     const n = sel && this.design ? nodeAt(this.design, sel) : undefined;
-    const lists = n?.entity ? this._rc.addable(this.hass, this._rc.ownerOf(this.hass, n.entity)) : NO_ADDABLE;
-    const list = readsListFor(lists, n?.type) ?? [];
+    // A panel's Button, Stepper, Slider and Switch read from every entity of
+    // their kind Home Assistant has (`panelReads`).
+    const pr = this._panel && n ? this._panelReadsFor(n.type, n.type === 'slider' ? n.of : undefined, n.entity) : undefined;
+    const lists = !pr && n?.entity ? this._reg.addable(this.hass, this._reg.ownerOf(this.hass, n.entity)) : NO_ADDABLE;
+    const list = pr ?? readsListFor(lists, n?.type) ?? [];
     if (this._freeReadsMemo?.list !== list) this._freeReadsMemo = { list, own: new Set(list.map(e => e.entityId)) };
     return this._freeReadsMemo;
+  }
+
+  /** `panelReads` for a part of `type` (a slider's by what it sets, `of`; the
+   *  entity it reads, `current`, kept), the same list while the states are. */
+  private _panelReadsFor(type: string, of?: string, current?: string): DeviceSensor[] | undefined {
+    const states = this.hass?.states;
+    const m = this._panelReadsMemo;
+    if (m && m.states === states && m.type === type && m.of === of && m.current === current) return m.list;
+    const list = panelReads(type, states as never, { of, current });
+    if (!list) return undefined;
+    this._panelReadsMemo = { states, type, of, current, list };
+    return list;
+  }
+
+  /** Parts on a panel (`panelPaletteItems`), each reading the first entity of
+   *  its kind; the same objects while the states are. */
+  private _panelPalette(): { items: PaletteItem[]; note?: string } {
+    const states = this.hass?.states;
+    if (this._panelParts?.states !== states) {
+      const picks = panelPicks(states as never);
+      this._panelParts = { states, items: panelPaletteItems(picks, states as never), note: panelPaletteNote(picks) };
+    }
+    return this._panelParts!;
   }
 
   /** The workbench device's entity ids, the same Set while the device is. */
@@ -1992,7 +2119,7 @@ export class HddDzWorkbench extends LitElement {
   private _tileStatus(): string {
     if (!this.design) return '';
     if (this._free) {
-      if (!cardDefined()) return 'The card is not loaded on this page, so the tile cannot be shown.';
+      if (!cardDefined(this._panel ? PANEL_TAG : undefined)) return 'The card is not loaded on this page, so the tile cannot be shown.';
       const fv = validateDesign(this.design);
       return 'errors' in fv ? designErrorText(this.design, fv.errors, this._names) : '';
     }
@@ -2029,11 +2156,12 @@ export class HddDzWorkbench extends LitElement {
     const resizing = this._resizing;
     const rootBox = canvas ? this._rootBox(this._rects) : undefined;
     // While a corner is dragged the selection is drawn at the last size that fits.
-    const outlines = resizing && rootBox ? [{ path: resizing.path, rect: boxOf(resizing.last, rootBox) }]
+    const outlines = resizing && rootBox ? [{ path: resizing.path, rect: boxOf(resizing.last, rootBox, this._rows) }]
       : sel ? drawn.filter(r => r.path === sel).map(r => ({ path: r.path, rect: this._target(r.path, r.rect) })) : [];
     const handles = canvas && sel && onCanvas(this.design, sel) && !this._drag?.active ? outlines[0]?.rect : undefined;
     const status = this._tileStatus();
-    const hasTile = (this._free || this._kindDevices.length > 0) && cardDefined();
+    const hasTile = (this._free || this._kindDevices.length > 0) && cardDefined(this._panel ? PANEL_TAG : undefined);
+    const pages = this._panel ? pagesLine(this.design) : undefined;
     // The tile stays one cell wide here; a wider design says how wide it is.
     const wide = hasTile && !this._free ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
     const { tied, foreign } = this._tiedNotes();
@@ -2046,21 +2174,10 @@ export class HddDzWorkbench extends LitElement {
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
               @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${hoverText(c.label, this._entityAt(c.path))}</button></li>`)}</ol>
         </nav>
-        ${hasTile ? html`
+        ${hasTile && this._panel ? this._renderPanelWrap(outlines, handles) : hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''} ${canvas ? 'canvas' : ''}">
             <div class="tile-host"></div>
-            <div class="overlay" tabindex="0" role="group" aria-label="Tile preview" aria-describedby="dz-tile-help"
-              @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
-              @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
-              @lostpointercapture=${this._onLostCapture}>
-              ${canvas ? this._renderCells() : nothing}
-              ${this._marksShown && this.design ? this._renderLayout() : nothing}
-              ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
-              ${handles ? this._renderHandles(handles) : nothing}
-              ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
-              ${this._cellMarker ? html`<div class="marker cells ${this._cellMarker.refused ? 'refused' : ''}"
-                style="left:${this._cellMarker.rect.x}px;top:${this._cellMarker.rect.y}px;width:${this._cellMarker.rect.width}px;height:${this._cellMarker.rect.height}px"></div>` : nothing}
-            </div>
+            ${this._renderOverlay(canvas, outlines, handles)}
           </div>` : nothing}
         ${canvas ? html`<p class="sr" id="dz-tile-help">The tile cannot be read by a screen reader. Select its parts in the
           outline, which lists them row by row; Delete removes the selected part; an arrow key moves a part on the canvas one
@@ -2071,6 +2188,7 @@ export class HddDzWorkbench extends LitElement {
           the row, column, grid or Per channel block it is in and Alt with Right into the one beside it; and Enter on a part
           in the list adds it.</p>`}
         ${status ? html`<p class="note warn tile-status" role="status">${status}</p>` : nothing}
+        ${pages ? html`<p class="note tile-status panel-pages" role="status">${pages}</p>` : nothing}
         ${wide ? html`<p class="note tile-status tile-wide" role="status">${wide}</p>` : nothing}
         ${tied ? html`<p class="note tile-status tile-tied" role="status">${tied}</p>` : nothing}
         ${foreign ? html`<p class="note warn tile-status tile-foreign" role="status">${foreign}</p>` : nothing}
@@ -2078,6 +2196,45 @@ export class HddDzWorkbench extends LitElement {
         <p class="refusal ${this._said ? 'said' : ''}" role="status" aria-live="polite">${this._refusal}</p>
       </section>`;
   }
+
+  /** The overlay over the drawn card: it takes every pointer, and draws the
+   *  cells, the layout view, the selection, the handles and the drop markers. */
+  private _renderOverlay(canvas: boolean, outlines: Array<{ path: string; rect: Rect }>, handles: Rect | undefined): TemplateResult {
+    return html`
+            <div class="overlay" tabindex="0" role="group" aria-label=${this._panel ? 'Panel preview' : 'Tile preview'} aria-describedby="dz-tile-help"
+              @pointerdown=${(e: PointerEvent) => this._onOverlayPointerDown(e)}
+              @pointermove=${this._onPointerMove} @pointerup=${this._onPointerUp} @pointercancel=${() => this._endDrag()}
+              @lostpointercapture=${this._onLostCapture}>
+              ${canvas ? this._renderCells() : nothing}
+              ${this._marksShown && this.design ? this._renderLayout() : nothing}
+              ${outlines.map(o => html`<div class="sel" style="left:${o.rect.x}px;top:${o.rect.y}px;width:${o.rect.width}px;height:${o.rect.height}px"></div>`)}
+              ${handles ? this._renderHandles(handles) : nothing}
+              ${this._marker ? html`<div class="marker" style="left:${this._marker.x}px;top:${this._marker.y}px;width:${this._marker.width}px;height:${this._marker.height}px"></div>` : nothing}
+              ${this._cellMarker ? html`<div class="marker cells ${this._cellMarker.refused ? 'refused' : ''}"
+                style="left:${this._cellMarker.rect.x}px;top:${this._cellMarker.rect.y}px;width:${this._cellMarker.rect.width}px;height:${this._cellMarker.rect.height}px"></div>` : nothing}
+            </div>`;
+  }
+
+  /** A panel on the workbench: the panel card at its screen's pixels, scaled
+   *  down to fit (a CSS transform, so `designRects()` gives the drawn, scaled
+   *  rectangles and hit-testing needs nothing else), or at 100 % in a box that
+   *  scrolls. The overlay sits on the scaled box. */
+  private _renderPanelWrap(outlines: Array<{ path: string; rect: Rect }>, handles: Rect | undefined): TemplateResult {
+    const screen = screenOf(this.design);
+    const s = this._scale;
+    return html`
+      <div class="tile-wrap canvas panel ${this._full ? 'full' : ''} ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
+        <div class="panel-frame" style="width:${screen.width * s}px;height:${screen.height * s}px">
+          <div class="tile-host" style="width:${screen.width}px;height:${screen.height}px;transform:scale(${s})"></div>
+          ${this._renderOverlay(true, outlines, handles)}
+        </div>
+      </div>`;
+  }
+
+  /** The 100 % switch: the panel at its screen's own pixels, scrolling. */
+  private _onFull = (e: Event): void => {
+    this._full = (e.target as HTMLInputElement).checked;
+  };
 
   /** The selected canvas part's four corner handles, on its box (overlay
    *  coordinates). Pointer only, and hidden from assistive technology: the keys
@@ -2104,9 +2261,12 @@ export class HddDzWorkbench extends LitElement {
     const box = this._tileBox;
     if (!root || !(root.width > 0)) return nothing;
     const cell = root.width / CANVAS_COLUMNS;
-    const bottom = Math.max(root.y + root.height, box ? box.height : 0);
+    // A panel's cells share its height, and its canvas has no room under it.
+    const rows = this._rows;
+    const high = rows ? root.height / rows : cell;
+    const bottom = rows ? root.y + root.height : Math.max(root.y + root.height, box ? box.height : 0);
     return html`<div class="cells" aria-hidden="true"
-      style="left:${root.x}px;top:${root.y}px;width:${root.width}px;height:${bottom - root.y}px;--cell:${cell}px"></div>`;
+      style="left:${root.x}px;top:${root.y}px;width:${root.width}px;height:${bottom - root.y}px;--cell:${cell}px;--cell-w:${cell}px;--cell-h:${high}px"></div>`;
   }
 
   /**
@@ -2207,7 +2367,9 @@ export class HddDzWorkbench extends LitElement {
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
           .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
-          .rooms=${this._free ? this._rooms() : []}
+          .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
+          .rows=${this._rows ?? 0} .states=${this._panel ? this.hass?.states : undefined}
+          @hdd-dz-screen=${this._onScreen}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}
           @hdd-dz-draft-end=${this._onDraftEnd}></hdd-dz-settings>
         </div>

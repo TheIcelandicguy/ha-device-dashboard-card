@@ -72,8 +72,11 @@ export type RegistryHass = {
 };
 
 const domainOf = (id: string): string => id.split('.')[0] ?? '';
-const kindOf = (id: string): 'value' | 'toggle' | undefined =>
-  (READING_DOMAINS.includes(domainOf(id)) ? 'value' : TOGGLE_ENTITY_DOMAINS.includes(domainOf(id)) ? 'toggle' : undefined);
+/** What Switches lists: the domains a toggle switches, or on a panel what its
+ *  controls press (`PANEL_PRESS_DOMAINS`, passed in). */
+type Domains = readonly string[];
+const kindOf = (id: string, sw: Domains = TOGGLE_ENTITY_DOMAINS): 'value' | 'toggle' | undefined =>
+  (READING_DOMAINS.includes(domainOf(id)) ? 'value' : sw.includes(domainOf(id)) ? 'toggle' : undefined);
 /** A state a part can show: there, and not `unavailable` or `unknown`. */
 const usable = (s: States[string] | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
 const EMPTY: Addable = Object.freeze({ readings: [], switches: [] }) as unknown as Addable;
@@ -101,14 +104,14 @@ function deviceRows(hass: RegistryHass | undefined): DeviceRow[] {
  *  device. Disabled entries are left out; a registry entity whose device is
  *  not in the device registry is on no device. */
 interface EntityIndex { byDevice: Map<string, string[]>; owner: Map<string, string>; registered: Set<string> }
-function entityIndex(hass: RegistryHass | undefined): EntityIndex {
+function entityIndex(hass: RegistryHass | undefined, sw?: Domains): EntityIndex {
   const byDevice = new Map<string, string[]>();
   const owner = new Map<string, string>();
   const registered = new Set<string>();
   for (const [key, e] of Object.entries(hass?.entities ?? {})) {
     const id = e?.entity_id ?? key;
     registered.add(id);
-    if (!e || e.disabled_by || !kindOf(id)) continue;
+    if (!e || e.disabled_by || !kindOf(id, sw)) continue;
     const dev = e.device_id && hass?.devices?.[e.device_id] ? e.device_id : undefined;
     if (!dev) continue;
     owner.set(id, dev);
@@ -119,10 +122,10 @@ function entityIndex(hass: RegistryHass | undefined): EntityIndex {
 
 /** The offered-domain entities on no device that have a state: registry
  *  entries without a device, and states no registry entry has. */
-function looseIds(hass: RegistryHass | undefined, index: EntityIndex): string[] {
+function looseIds(hass: RegistryHass | undefined, index: EntityIndex, sw?: Domains): string[] {
   const out: string[] = [];
   for (const id of Object.keys(hass?.states ?? {})) {
-    if (!kindOf(id) || index.owner.has(id)) continue;
+    if (!kindOf(id, sw) || index.owner.has(id)) continue;
     const e = hass?.entities?.[id];
     if (e?.disabled_by) continue;
     out.push(id);
@@ -140,19 +143,19 @@ function asDevice(name: string, ids: readonly string[], hass: RegistryHass | und
 }
 
 /** What a device's (or, `null`, no device's) entities are called. */
-function labelsOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined): Map<string, string> {
+function labelsOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw: Domains = TOGGLE_ENTITY_DOMAINS): Map<string, string> {
   const d = asDevice(deviceName ?? '', ids, hass);
   const fallback = deviceName === undefined ? 'id' : 'object';
-  return new Map([...entityLabels(d, hass?.states, READING_DOMAINS, fallback), ...entityLabels(d, hass?.states, TOGGLE_ENTITY_DOMAINS, fallback)]);
+  return new Map([...entityLabels(d, hass?.states, READING_DOMAINS, fallback), ...entityLabels(d, hass?.states, sw, fallback)]);
 }
 
-function addableOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined): Addable {
+function addableOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw?: Domains): Addable {
   if (!ids.length) return EMPTY;
-  const labels = labelsOf(hass, ids, deviceName);
+  const labels = labelsOf(hass, ids, deviceName, sw);
   const readings: AddableEntity[] = [], switches: AddableEntity[] = [];
   const seen = new Set<string>();
   for (const id of ids) {
-    const kind = kindOf(id);
+    const kind = kindOf(id, sw);
     const s = hass?.states?.[id];
     if (!kind || seen.has(id) || !usable(s)) continue;
     seen.add(id);
@@ -171,12 +174,13 @@ export function allDevices(hass: RegistryHass | undefined): { devices: DeviceRow
   return { devices: deviceRows(hass), loose: looseIds(hass, entityIndex(hass)).length > 0 };
 }
 
-/** A device's readings and switches, or (`null`) those on no device. */
-export function addable(hass: RegistryHass | undefined, deviceId: string | null): Addable {
-  const index = entityIndex(hass);
-  if (deviceId === null) return addableOf(hass, looseIds(hass, index), undefined);
+/** A device's readings and switches, or (`null`) those on no device. `sw`:
+ *  the domains Switches lists (a toggle's, unless a panel passes its own). */
+export function addable(hass: RegistryHass | undefined, deviceId: string | null, sw?: Domains): Addable {
+  const index = entityIndex(hass, sw);
+  if (deviceId === null) return addableOf(hass, looseIds(hass, index, sw), undefined, sw);
   if (!hass?.devices?.[deviceId]) return EMPTY;
-  return addableOf(hass, index.byDevice.get(deviceId) ?? [], deviceNameOf(hass.devices[deviceId], deviceId));
+  return addableOf(hass, index.byDevice.get(deviceId) ?? [], deviceNameOf(hass.devices[deviceId], deviceId), sw);
 }
 
 /** `text` as the folded words names are compared by. */
@@ -255,7 +259,8 @@ const sameAddable = (a: Addable, b: Addable): boolean => {
   return same(a.readings, b.readings) && same(a.switches, b.switches);
 };
 
-export function createRegistryCache(): RegistryCache {
+/** `sw`: the domains Switches lists (a panel passes `PANEL_PRESS_DOMAINS`). */
+export function createRegistryCache(sw?: Domains): RegistryCache {
   const same = (a: unknown[] | undefined, b: unknown[]) => !!a && a.length === b.length && a.every((v, i) => v === b[i]);
   let dKey: unknown[] | undefined, dVal: DeviceRow[] = [];
   let iKey: unknown[] | undefined, iVal: EntityIndex = entityIndex(undefined);
@@ -272,7 +277,7 @@ export function createRegistryCache(): RegistryCache {
   };
   const index = (hass: RegistryHass | undefined): EntityIndex => {
     const key = [hass?.entities, hass?.devices];
-    if (!same(iKey, key)) { iVal = entityIndex(hass); iKey = key; }
+    if (!same(iKey, key)) { iVal = entityIndex(hass, sw); iKey = key; }
     return iVal;
   };
   // Entities on no device read the states' ids, not their values: kept while
@@ -281,7 +286,7 @@ export function createRegistryCache(): RegistryCache {
     const ix = index(hass);
     const key = [ix, Object.keys(hass?.states ?? {}).length];
     if (!same(lKey, key)) {
-      const next = looseIds(hass, ix);
+      const next = looseIds(hass, ix, sw);
       if (next.length !== lVal.length || next.some((v, i) => v !== lVal[i])) lVal = next;
       lKey = key;
     }
@@ -295,9 +300,9 @@ export function createRegistryCache(): RegistryCache {
   const deviceName = (hass: RegistryHass | undefined, deviceId: string | null): string | undefined =>
     (deviceId !== null && hass?.devices?.[deviceId] ? deviceNameOf(hass.devices[deviceId], deviceId) : undefined);
   const fresh = (hass: RegistryHass | undefined, deviceId: string | null): Addable => {
-    if (deviceId === null) return addableOf(hass, loose(hass), undefined);
+    if (deviceId === null) return addableOf(hass, loose(hass), undefined, sw);
     if (!hass?.devices?.[deviceId]) return EMPTY;
-    return addableOf(hass, index(hass).byDevice.get(deviceId) ?? [], deviceName(hass, deviceId));
+    return addableOf(hass, index(hass).byDevice.get(deviceId) ?? [], deviceName(hass, deviceId), sw);
   };
   const addableC = (hass: RegistryHass | undefined, deviceId: string | null): Addable => {
     const key = [hass?.entities, hass?.devices, hass?.states];
@@ -318,7 +323,7 @@ export function createRegistryCache(): RegistryCache {
       const owner = ix.owner.get(id) ?? null;
       let labels = byOwner.get(owner);
       if (!labels) {
-        labels = owner === null ? labelsOf(hass, loose(hass), undefined) : labelsOf(hass, ix.byDevice.get(owner) ?? [], deviceName(hass, owner));
+        labels = owner === null ? labelsOf(hass, loose(hass), undefined, sw) : labelsOf(hass, ix.byDevice.get(owner) ?? [], deviceName(hass, owner), sw);
         byOwner.set(owner, labels);
       }
       out.set(id, labels.get(id) ?? id);

@@ -181,8 +181,9 @@ function isFreeDesign(design: unknown): boolean {
   return isPlainObject(design) && (design.free === true || design.panel === true);
 }
 
-/** A panel (`panel: true`, valid or not): drawn by the panel card, so the
- *  designer leaves it out of both lists until it learns panels. */
+/** A panel (`panel: true`, valid or not): drawn by the panel card and kept in
+ *  the panels' own store, listed under My panels; never a row of My designs or
+ *  On this dashboard. */
 export function isPanelDesign(design: unknown): boolean {
   return isPlainObject(design) && design.panel === true;
 }

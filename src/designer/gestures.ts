@@ -226,16 +226,17 @@ export function kelvinInput(e: Event, entityId: string, range: [number, number],
   rated(el, k, final, (v, send) => a.kelvin(entityId, v, send));
 }
 
-/** The colour, white and speed strips' `input` and `change`: the value is
- *  degrees (0–359), a percent (0–100), or a speed stop's index over `stops`;
- *  sent at most every `SEND_MS`, the last always. */
-export function stripInput(e: Event, entityId: string, kind: 'hue' | 'white' | 'speed', stops: readonly number[] | undefined, a: DesignActions, final: boolean): void {
+/** The colour, saturation, white and speed strips' `input` and `change`: the
+ *  value is degrees (0–359), a percent (0–100), or a speed stop's index over
+ *  `stops`; sent at most every `SEND_MS`, the last always. */
+export function stripInput(e: Event, entityId: string, kind: 'hue' | 'saturation' | 'white' | 'speed', stops: readonly number[] | undefined, a: DesignActions, final: boolean): void {
   const el = e.target as HTMLInputElement;
   const i = Math.round(Number(el.value));
   if (!Number.isFinite(i)) return;
   const v = stops ? stops[Math.max(0, Math.min(stops.length - 1, i))] : Math.max(0, Math.min(kind === 'hue' ? 359 : 100, i));
   rated(el, v, final, (x, send) => {
     if (kind === 'hue') a.hue(entityId, x, send);
+    else if (kind === 'saturation') a.saturation(entityId, x, send);
     else if (kind === 'white') a.white(entityId, x, send);
     else a.speed(entityId, x, send);
   });

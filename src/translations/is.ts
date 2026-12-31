@@ -286,7 +286,7 @@ export const IS: Translations = {
   'design.dim_hint': 'Örvalyklar breyta birtunni.',
   'design.more': 'Meira',
   'design.back': 'Til baka',
-  'design.hue': 'litur',
+  'design.hue': 'litur', 'design.saturation': 'mettun',
   'design.white': 'hvítt',
   'design.speed': 'hraði',
   'design.low': 'Lágt',

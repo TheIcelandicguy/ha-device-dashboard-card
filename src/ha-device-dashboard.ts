@@ -59,7 +59,7 @@ import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type Owne
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
   type PendingMap, type PendingValues,
 } from './designer/press';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
@@ -3634,7 +3634,7 @@ export class HADeviceDashboard extends LitElement {
         lower: t('design.lower'), raise: t('design.raise'),
         colourTemp: t('design.colour_temp'), dimHint: t('design.dim_hint'),
         more: t('design.more'), back: t('design.back'),
-        hue: t('design.hue'), white: t('design.white'), speed: t('design.speed'),
+        hue: t('design.hue'), saturation: t('design.saturation'), white: t('design.white'), speed: t('design.speed'),
         low: t('design.low'), mid: t('design.mid'), high: t('design.high'),
       } };
     }
@@ -3777,9 +3777,10 @@ export class HADeviceDashboard extends LitElement {
       if (held && this.inert) return;
       this._setPending(pendingHold(this._designPending, entityId, held, Date.now()));
     },
+    // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
-      this._ask(entityId, { on: true, brightness: pct });
+      this._ask(entityId, pct >= 1 ? { on: true, brightness: pct } : { on: false });
       if (send) void this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: pct });
     },
     kelvin: (entityId, kelvin, send) => {
@@ -3810,10 +3811,23 @@ export class HADeviceDashboard extends LitElement {
       const c = effectCall(entityId, effect);
       void this._call(c.domain, c.service, c.data);
     },
+    // The hue keeps the light's saturation in a colour mode (`hueSat`), the saturation its hue,
+    // each read with what is pending laid over, so the two sliders never fight;
+    // both halves of what is sent are pending, so one slider's answer does not
+    // set the other back while the light has not answered.
     hue: (entityId, hue, send) => {
       if (this.inert) return;
-      this._ask(entityId, { on: true, hue });
-      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...hueData(hue) });
+      const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
+      const data = hueData(hue, st);
+      this._ask(entityId, { on: true, hue, saturation: data.hs_color[1] });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
+    },
+    saturation: (entityId, saturation, send) => {
+      if (this.inert) return;
+      const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
+      const data = satData(st, saturation);
+      this._ask(entityId, { on: true, hue: data.hs_color[0], saturation });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
     white: (entityId, white, send) => {
       if (this.inert) return;

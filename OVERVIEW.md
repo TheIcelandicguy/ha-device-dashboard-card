@@ -1470,6 +1470,50 @@ card with one view (`FREE_BENCH_VIEW`): an entity pattern nothing matches and
 draws neither "No devices found." nor the empty-view line, so the card still
 draws just the one free tile; the card itself is unchanged.
 
+**Panels** are made in the designer too: New design's third kind, *Panel*, asks
+for a screen — the 4" Wall Display (464 × 404), the same under Home Assistant's
+header (464 × 348) or Custom, each side a whole number of px from 200 to 4000,
+clamped, with text that is not a number refused and said — and a start: *Room*
+(the panel's name as a title, and from the room picked — one of Home
+Assistant's rooms, by name — its first temperature, humidity and power sensors
+and up to four of its lights as buttons, dimming when the light dims; what the
+room has none of is left out, and with no room picked the title stands alone)
+or *Blank*. The Room start reads fixed entities; the designer never writes
+`blanks`. A panel stored with no usable screen is drawn on 464 × 404
+(`screenOf`), and its Panel settings say so until a screen is picked. The pure side is
+`src/designer-ui/panel-model.ts` (`PANEL_SCREENS`, `screenSide`,
+`starterPanel`, `roomPicks`, `panelCardConfig` / `panelYaml` over `toYaml`,
+`screenChangeLosers` / `withScreen`, `panelPicks` / `panelPaletteItems`,
+`panelEntityPart`, `PANEL_SIZE`). Panels are kept apart from tile designs:
+`createPanelStore` is `createUserStore` under its own key,
+`ha_device_dashboard_panels`, with every rule the same, and its entries carry
+`kind: 'panel'`, the name and a `uses` this code never reads, carried through
+every save as it was — as is any other key an entry holds. An entry there whose
+design is not a panel is not listed and is left where it is. The two keys are
+judged apart: one that cannot be read makes only its own designs "unread". The list has a *My panels* section (Open, Duplicate,
+Delete); a panel is never published and has no row under *On this dashboard*.
+A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
+
+Editing a panel uses the free tile's workbench (`isFree` is true for one), with
+the panel card in place of the tile card: `card-host.ts` mounts
+`hdd-room-panel` by tag (the card bundle defines it; the designer never imports
+it) with `panelBenchConfig`, inert, at the screen's own pixels, scaled into a
+frame by a CSS transform when the room is narrower (`panelScale`, said as
+"shown at 92 %"; the 100 % switch scrolls instead). A transform scales the
+rectangles `designRects()` returns too, so the overlay's hit-testing is the
+tile's. The canvas edits are `canvas-model.ts`'s with the screen's rows as the
+bottom edge (`canvasRowLimit`, `PAST_BOTTOM`) and cells as wide and high as the
+screen makes them. Parts, Add from a device (lights, switches, fans, scenes,
+scripts, thermostats and readings, `createRegistryCache(PANEL_PRESS_DOMAINS)`)
+and the settings for Button, Slider, Stepper and Value come from
+`panel-model.ts`; with nothing selected the settings are the panel's Screen
+(refused while a part would fall off), Background and Padding. The edit bar has
+no Publish, Use on or Show on dashboard on a panel; in Publish's place, **Use on
+a display** shows the panel card's config (`panelYaml` of the design as it is
+now, unsaved changes said) to copy and paste on the display's dashboard — the
+clipboard, or on plain http the selected text and `execCommand('copy')`. Pages and blanks are edited
+in YAML and kept through every edit; the workbench draws the main page.
+
 ### Needs attention
 
 `src/attention.ts` is pure (states come in as a plain map). `attentionItems`

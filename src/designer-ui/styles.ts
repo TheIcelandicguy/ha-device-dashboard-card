@@ -146,7 +146,17 @@ export const designerStyles = css`
   .pill[aria-pressed='true'] { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.5); color: var(--teal); }
   .radio { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 13px; cursor: pointer; }
   .radio input { accent-color: var(--teal); }
+  /* New design's kinds: each radio with its line under it. */
+  .kind { margin: 0 0 8px; }
+  .kind .note { margin: 2px 0 0 24px; }
+  .panel-room { margin: 6px 0 0 24px; display: grid; gap: 4px; max-width: 320px; }
+  .panel-room select { background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 6px 8px; font-size: 13px; }
+  .panel-room .lbl { margin-bottom: 0; }
   .form-actions { display: flex; gap: 8px; }
+  /* A panel's Custom screen: its two sides. */
+  .sides { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
+  .side { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .side input { width: 90px; }
 
   /* ── edit body ── */
   .workbench { flex: 1; display: flex; min-height: 0; }
@@ -225,6 +235,18 @@ export const designerStyles = css`
   .useon input[type='search'] { width: 100%; margin: 2px 0 4px; }
   .useon .done { margin-top: 8px; width: 100%; }
   dialog.narrow .check { min-height: 40px; }
+  /* Use on a display: the card config to copy, wider than Use on's list. */
+  .useon.display { width: 420px; max-width: calc(100vw - 24px); box-sizing: border-box; }
+  .display-yaml {
+    display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 6px 8px;
+    font: 11px/1.45 var(--mono); white-space: pre; overflow: auto;
+  }
+  .useon.display .note { margin: 6px 0 0; }
+  .display-acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .display-acts .done { margin-top: 0; width: auto; }
+  .display-acts .copy-done { margin: 0; font-size: 12px; }
+  dialog.narrow .display-acts button { min-height: 40px; }
 
   /* ── toast and prompt ── */
   .toast {
@@ -298,8 +320,17 @@ export const workbenchStyles = css`
   .cells {
     position: absolute; pointer-events: none; border-radius: 2px;
     background-image: radial-gradient(circle, rgba(255, 255, 255, 0.22) 1px, transparent 1.6px);
-    background-size: var(--cell) var(--cell); background-position: calc(var(--cell) / 2) calc(var(--cell) / 2);
+    background-size: var(--cell-w) var(--cell-h); background-position: calc(var(--cell-w) / 2) calc(var(--cell-h) / 2);
   }
+  /* A panel: the panel card at its screen's pixels, scaled into .panel-frame
+     (transform-origin top left, so the card's rectangles are the scaled ones),
+     no room under it — its rows end at the screen's foot. With 100 % on, the
+     frame is the screen's size and the wrap scrolls. */
+  .tile-wrap.panel { width: auto; padding-bottom: 0; }
+  .tile-wrap.panel.full { align-self: stretch; overflow: auto; }
+  .panel-frame { position: relative; overflow: hidden; flex: none; outline: 1px solid var(--border2); }
+  .tile-wrap.panel .tile-host { transform-origin: 0 0; min-height: 0; }
+  .panel-bench { margin: 0; }
   .marker.cells { background: rgba(251, 191, 36, 0.18); outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 3px; box-shadow: none; }
   .marker.cells.refused { background: rgba(248, 113, 113, 0.18); outline-color: var(--red); }
   /* The selected canvas part's corner handles: a 12 px square drawn on the
@@ -385,7 +416,10 @@ export const workbenchStyles = css`
      at most 40% of the screen tall, and scrolls inside itself beyond that, so a
      settings field still has room under it with the on-screen keyboard up. The
      bench is a block, not a grid: a sticky child of a grid cell has nowhere to go. */
-  :host([narrow]) .bench { display: block; }
+  /* min-width 0: a panel's frame has a width of its own, which as the bench's
+     min-content would hold the bench (and the scale measured from it) wider
+     than a 320 px screen. */
+  :host([narrow]) .bench { display: block; min-width: 0; }
   :host([narrow]) .stage {
     position: sticky; top: 0; z-index: 4; max-height: 40dvh; overflow: auto;
     background: var(--bg); padding: 8px 12px; gap: 6px; border-bottom: 1px solid var(--border2);
@@ -533,6 +567,9 @@ export const previewStyles = css`
   .prev-narrow-cap { margin: 6px 0 0; max-width: 380px; }
   .prev-narrow-host { flex: none; max-width: 100%; border-radius: 4px; }
   .prev-small { margin: 0; max-width: 380px; }
+  /* A panel at its screen's pixels, scaled into the frame from its top left. */
+  .prev-panel-frame { position: relative; overflow: hidden; flex: none; outline: 1px solid var(--border2); }
+  .prev-panel-frame .prev-host { transform-origin: 0 0; max-width: none; }
 `;
 
 /** `hdd-dz-settings`: one labelled control per row. */

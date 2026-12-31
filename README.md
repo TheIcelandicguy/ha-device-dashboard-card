@@ -1729,7 +1729,8 @@ rendering a blank page. Style and layout overrides: everything a view rung can c
 one room all day. It draws a **panel design**: one screen, laid out once on a
 grid of 12 columns, with **blanks** where each display fills in its own room.
 It fills the screen from where it starts and never scrolls, so put it alone in
-a `type: panel` view. YAML only for now.
+a `type: panel` view. Make one in the tile designer ([Design a
+panel](#design-a-panel)) or in YAML.
 
 ```yaml
 type: custom:hdd-room-panel
@@ -1818,11 +1819,29 @@ fill:
   press from the top speed turns the fan off. A fan with no speeds (neither a
   speed feature nor a `percentage_step`) is Off and On. On a blank, the blank
   is of kind `switch`. Sliders:
-  `of: hue` (a rainbow strip, `hs_color` at full saturation), `of: white` (the
+  `of: hue` (a rainbow strip, `hs_color` at that hue and the light's own
+  saturation while the light is in a colour mode — `color_mode` hs, xy, rgb,
+  rgbw or rgbww — and that saturation is above 0; in color_temp, white,
+  brightness, onoff or no mode, full saturation),
+  `of: saturation` (a strip from white to the light's colour, `hs_color` with
+  the light's hue kept, 0 when it has none; like `of: hue`, disabled on a light
+  with no colour mode that takes a hue, so the two sliders work together),
+  `of: white` (the
   white channel of an RGBW or RGBWW light, its colour kept; on an RGBWW light
   the warm and cool channels keep their ratio, the larger set to the slider;
   disabled on a light with no white channel) and `of: speed` (a fan's
-  `percentage`, in its own steps; 0 turns it off). Free tiles take these too,
+  `percentage`, in its own steps; 0 turns it off). A slider with `of` takes
+  `name: <text>` (at most 60 characters; only spaces is no name): the slider
+  is named by it, and a small caption inside its box, at the top inline-start
+  corner (the inline-end one while the thumb is in the first third), shows the
+  name and the value the thumb shows as it moves — `Birta 40 %`, `Mettun 100 %`,
+  `Litur 355°`, `Hlýtt 3000 K`, a three-speed fan's word. A press on the
+  caption moves the slider. A vertical slider, or one with `thickness`, draws
+  no caption; the name still names it. A brightness slider starts at 1 %, so
+  pulling it to the bottom leaves the light on at its dimmest; give it `min: 0`
+  to turn the light off there (a `max` of 1 or less with no `min` keeps 0).
+  Holding and dragging a dimming button down stops at 1 % too, and a tap still
+  turns it off. Free tiles take these too,
   on fixed entities; `pages`, `go` and `more` are for panels only.
 - `height` (pixels, `350` or `"350px"`) sets the box's height instead of filling the window;
   `language: is` or `en` sets the panel's own words (Home Assistant's language
@@ -1926,6 +1945,36 @@ pages:
 
 A design that is not a panel, or a config with neither a design nor lights and
 heating, shows a line saying so instead.
+
+### Design a panel
+
+The tile designer (the editor's Design tab, ◇ Design tiles) makes panels too.
+Choose **New design**, then **Panel** under *A tile for*, a screen (the 4" Wall
+Display, 464 × 404 px; the same under Home Assistant's header, 464 × 348; or
+Custom) and a start: *Room* (pick one of your rooms: a title, the room's
+temperature, humidity and power readings and up to four of its lights as
+buttons; what the room has none of is left out) or *Blank*.
+
+The workbench draws the panel as the display will, at the screen's own pixels,
+scaled down when the window is narrower (the scale is shown beside the size;
+tick **100 %** to see it full size and scroll). Parts go on the panel's cells,
+which end at the bottom of the screen: a part that would go past it is refused.
+Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and a Warm–cool
+slider and a Stepper, and *Add from a device*, where a light becomes a button
+(one that dims also dims on hold), a thermostat a stepper and a scene or script
+a button. Select
+a part for its settings — a button's name, icon, dim on hold, heating look and
+fan speeds, a value's decimals and unit, what a slider sets and which light or
+fan it reads (only those that can do it are listed) — or nothing for the
+panel's own: its screen (a smaller one is refused while a part would fall off
+it), background and padding. Preview shows the panel with Live controls, which
+are off until ticked.
+
+Panels are kept in a list of their own, *My panels*. A panel is not published to
+the dashboard you are editing: **Use on a display** shows its card config as
+YAML, with a Copy button. Paste it as the only card of a view of type Panel on
+the display's dashboard; unsaved changes are included in what it shows. Blanks
+and pages are written in YAML for now, and the designer keeps them as they are.
 
 ## Visual editor
 

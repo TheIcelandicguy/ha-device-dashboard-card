@@ -1,8 +1,8 @@
 /**
  * `hdd-designer` — the tile designer's shell: the full-screen overlay, the two
  * design lists, the new-design form, and the bar above a design being edited
- * (name, undo / redo, Use on — Show on dashboard on a free tile —, private or
- * published, Save, Close). The editing
+ * (name, undo / redo, Use on — Show on dashboard on a free tile, Use on a
+ * display on a panel —, private or published, Save, Close). The editing
  * surface itself is `<hdd-dz-workbench>` and the preview `<hdd-dz-preview>`;
  * this element renders them when they are registered and keeps the state they
  * work on.
@@ -20,6 +20,11 @@
  * design keys and `special_tiles` change (`config-ops.ts`: a free tile is
  * placed there by `setSpecial`, and taken out by its Unpublish); the editor
  * takes only those.
+ *
+ * Panels (`panel: true`, `panel-model.ts`) are kept apart: their own store
+ * (`createPanelStore`, its own key), their own list section (My panels: Open,
+ * Duplicate, Delete), never published or put on a rung. A panel is used by
+ * pasting its card config, which Use on a display shows as YAML.
  *
  * Decisions live in pure modules — `shell-model.ts`, `config-ops.ts`,
  * `store.ts`, `history.ts`, `palette.ts` — and this file only wires them up.
@@ -55,7 +60,7 @@ import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { invalidEditRefusal } from './model';
-import { createUserStore, designSignature, earlierSigs, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
+import { createPanelStore, createUserStore, designSignature, earlierSigs, panelRecordExtras, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   isUsableDesignId, publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
@@ -67,6 +72,10 @@ import {
   foreignDesignText, privateFromPublished, profileLabel, publishedOwnership, profilesPresent, scopeLabel, unpublishFreeText, unreadSaveTarget, useOnChoices, withNameDraft,
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
+import {
+  DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
+  roomPicks, screenSide, screenText, starterPanel, type RoomRegistry,
+} from './panel-model';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
@@ -80,7 +89,7 @@ type Prompt =
       foreign?: 'foreign' | 'unknown' }
   /** Update published copy over a design this copy never published there. */
   | { kind: 'foreign'; name: string; known: boolean; fromButton: boolean }
-  | { kind: 'delete'; id: string; name: string; published: boolean }
+  | { kind: 'delete'; id: string; name: string; published: boolean; panel?: boolean }
   | { kind: 'open'; name: string; mine: PrivateDesign; dashboard: PrivateDesign };
 interface Toast { text: string; error?: boolean }
 /** A Save that went through: where, and the words when it went under a new id. */
@@ -111,14 +120,30 @@ export class HddDesigner extends LitElement {
   @state() private _newKinds: DeviceProfile[] = [];
   @state() private _newStart: 'simple' | 'blank' | 'canvas' = 'simple';
   /** New design's first question: a tile of a device kind, or a free tile. */
-  @state() private _newFor: 'device' | 'free' = 'device';
+  @state() private _newFor: 'device' | 'free' | 'panel' = 'device';
   /** A free tile's start: rows that stack, or a canvas. */
   @state() private _newFreeLayout: 'rows' | 'canvas' = 'rows';
+  /** A panel's screen: a preset's id, or Custom with `_newW` × `_newH`. */
+  @state() private _newScreen: 'wall' | 'wall_header' | 'custom' = 'wall';
+  @state() private _newW = 800;
+  @state() private _newH = 480;
+  /** What a Custom side typed came to: clamped, or refused and why. */
+  @state() private _newScreenWhy?: string;
+  /** A panel's start: the room's title, readings and lights, or nothing. */
+  @state() private _newPanelStart: 'room' | 'blank' = 'room';
+  /** The Room start's room (an area id), '' for none. */
+  @state() private _newPanelRoom = '';
+  /** Saved panels (`createPanelStore`). */
+  @state() private _panels: PrivateDesign[] = [];
   @state() private _id?: string;
   /** Bumped on every history move, so Lit re-renders. */
   @state() private _rev = 0;
   /** Use on's panel — or, on a free design, Show on dashboard's — is open. */
   @state() private _useOnOpen = false;
+  /** What Use on a display's Copy said last: '' nothing yet. */
+  @state() private _displayCopy = '';
+  /** The YAML `_displayCopy` is about: once an edit changes it, the line goes. */
+  private _displayCopyOf?: string;
   @state() private _deviceQuery = '';
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
@@ -139,6 +164,9 @@ export class HddDesigner extends LitElement {
   private _nameDraft?: string;
   /** Whether the last list of private designs included the account's. */
   private _accountRead = true;
+  /** The same for the panels' key, judged on its own: one key unreadable does
+   *  not make the other's designs "account unread". */
+  private _panelAccountRead = true;
 
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
@@ -159,6 +187,12 @@ export class HddDesigner extends LitElement {
   private _openedUnread = false;
   private _configSeen?: Config;
   private _store?: DesignStore;
+  private _panelStore?: DesignStore;
+  /** The design open is a panel: it saves to the panel store. */
+  private _panelOpen = false;
+  /** The open panel's `uses` and any other key its record was stored with,
+   *  carried to every save untouched. */
+  private _panelKept: Record<string, unknown> = {};
   /** Discovery and kinds, worked out once per change that can alter them —
    *  a registry or the config — not on every `hass` push. */
   private _fc = createFleetCache();
@@ -334,9 +368,10 @@ export class HddDesigner extends LitElement {
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig, publishedBefore: this._publishedBefore,
-        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
+        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._readFor(),
       }, new Date().toISOString());
       if (!copy) return;
+      if (this._panelOpen) Object.assign(copy, this._panelExtra(copy.design));
       const write = copy.id === this._id && this._saveKind() === 'write' && isUsableDesignId(copy.id)
         ? this._getStore().save(copy) : this._storeNew(copy);
       write.catch(() => undefined);
@@ -373,27 +408,54 @@ export class HddDesigner extends LitElement {
 
   // ── data ────────────────────────────────────────────────────────────────
 
+  /** The store the open design saves to: the panels' for a panel. */
   private _getStore(): DesignStore {
-    if (!this._store) {
-      let storage: Pick<Storage, 'getItem' | 'setItem'>;
-      try {
-        storage = window.localStorage;
-      } catch {
-        storage = { getItem: () => null, setItem: () => { throw new Error('no browser storage'); } };
-      }
-      this._store = createUserStore({
-        callWS: (msg: object) => (this.hass
-          ? this.hass.callWS(msg as Parameters<HomeAssistant['callWS']>[0])
-          : Promise.reject(new Error('not connected to Home Assistant'))),
-      }, storage);
+    return this._panelOpen ? this._getPanelStore() : this._getDesignStore();
+  }
+
+  private _storage(): Pick<Storage, 'getItem' | 'setItem'> {
+    try {
+      return window.localStorage;
+    } catch {
+      return { getItem: () => null, setItem: () => { throw new Error('no browser storage'); } };
     }
+  }
+
+  private _ws() {
+    return {
+      callWS: (msg: object) => (this.hass
+        ? this.hass.callWS(msg as Parameters<HomeAssistant['callWS']>[0])
+        : Promise.reject(new Error('not connected to Home Assistant'))),
+    };
+  }
+
+  private _getDesignStore(): DesignStore {
+    if (!this._store) this._store = createUserStore(this._ws(), this._storage());
     return this._store;
   }
 
+  private _getPanelStore(): DesignStore {
+    if (!this._panelStore) this._panelStore = createPanelStore(this._ws(), this._storage());
+    return this._panelStore;
+  }
+
+  /** A panel record's own fields beside the design: its name, and `uses` and
+   *  any other key it was opened with (`panelRecordExtras`), as they were. */
+  private _panelExtra(design: TileDesign): Partial<PrivateDesign> {
+    return { ...this._panelKept, kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+  }
+
+  /** Whether the account was read for the store a design of this kind lives in. */
+  private _readFor(panel = this._panelOpen): boolean {
+    return panel ? this._panelAccountRead : this._accountRead;
+  }
+
   private async _reload(): Promise<void> {
-    const r = await this._getStore().listAll();
+    const [r, pr] = await Promise.all([this._getDesignStore().listAll(), this._getPanelStore().listAll()]);
     this._privates = r.designs;
+    this._panels = pr.designs;
     this._accountRead = r.accountRead;
+    this._panelAccountRead = pr.accountRead;
     if (!this._loaded && this._mode === 'list' && !this._prompt) {
       // New design was disabled until now, so the opening focus could not land
       // on it; put it there unless the user has moved focus since.
@@ -448,13 +510,15 @@ export class HddDesigner extends LitElement {
    * and on a refusal again under `idAfterRefusal`'s id. Resolves where it went
    * and the id it went under; rejects as `save` does.
    */
-  private async _storeNew(entry: PrivateDesign): Promise<{ where: 'account' | 'browser'; id: string }> {
-    const store = this._getStore();
+  private async _storeNew(entry: PrivateDesign, panel = this._panelOpen): Promise<{ where: 'account' | 'browser'; id: string }> {
+    // The store is chosen now, from the caller's kind, never from what is
+    // open when an await returns.
+    const store = panel ? this._getPanelStore() : this._getDesignStore();
     const name = designName(entry.design, entry.id);
     // An id no design can be stored under (`constructor`, from a dashboard
     // design written in YAML): a fresh one, as for an id that is taken.
     let e = isUsableDesignId(entry.id) ? entry
-      : { ...entry, id: newDesignId(name, [...this._takenIds(), entry.id], this._accountRead) };
+      : { ...entry, id: newDesignId(name, [...this._takenIds(), entry.id], this._readFor(panel)) };
     for (let i = 0; i < 8; i++) {
       const r = await store.create(e);
       if ('where' in r) return { where: r.where, id: e.id };
@@ -479,6 +543,8 @@ export class HddDesigner extends LitElement {
   private _openDesign(p: PrivateDesign, neverSaved = false, overPrivate = false, openedUnread = false): void {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
+    this._panelOpen = isPanel(p.design);
+    this._panelKept = this._panelOpen ? panelRecordExtras(p) : {};
     // A dashboard id that cannot be published to (`constructor`) is not one to
     // publish back to: Publish then goes under the design's own id.
     this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
@@ -488,6 +554,7 @@ export class HddDesigner extends LitElement {
     this._overPrivate = overPrivate;
     this._openedUnread = openedUnread;
     this._useOnOpen = false;
+    this._displayCopy = '';
     this._deviceQuery = '';
     this._nameDraft = undefined;
     this._tab = tabAfter(this._tab, { kind: 'open' });
@@ -545,6 +612,12 @@ export class HddDesigner extends LitElement {
     this._newStart = 'simple';
     this._newFor = 'device';
     this._newFreeLayout = 'rows';
+    this._newScreen = 'wall';
+    this._newW = 800;
+    this._newH = 480;
+    this._newScreenWhy = undefined;
+    this._newPanelStart = 'room';
+    this._newPanelRoom = '';
     this._mode = 'new';
     this._focusAfterRender = '#dz-new-name';
   }
@@ -553,10 +626,18 @@ export class HddDesigner extends LitElement {
     e?.preventDefault();
     const name = this._newName.trim();
     const free = this._newFor === 'free';
-    if (!name || (!free && !this._newKinds.length) || !this._loaded) return;
+    const panel = this._newFor === 'panel';
+    if (!name || (!free && !panel && !this._newKinds.length) || !this._loaded) return;
     const cfg = this._cfg ?? ({} as Config);
     // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
-    const id = newDesignId(name, this._takenIds(), this._accountRead);
+    const id = newDesignId(name, this._takenIds(), this._readFor(panel));
+    if (panel) {
+      const states = this.hass?.states as Parameters<typeof roomPicks>[0];
+      const picks = roomPicks(states, this.hass as unknown as RoomRegistry, this._newPanelRoom || undefined);
+      const design = starterPanel(name, this._newScreenSize(), this._newPanelStart, picks, states);
+      this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name }, true);
+      return;
+    }
     if (free) {
       this._openDesign({ id, design: starterFree(name, this._newFreeLayout), updated: new Date().toISOString() }, true);
       return;
@@ -573,16 +654,44 @@ export class HddDesigner extends LitElement {
     this._openDesign({ id, design, updated: new Date().toISOString() }, true);
   }
 
-  /** Every design id in use: private, published-as and on the dashboard. */
+  /** The screen New design has chosen for a panel. */
+  private _newScreenSize(): { width: number; height: number } {
+    const preset = PANEL_SCREENS.find(s => s.id === this._newScreen)?.screen;
+    return preset ? { ...preset } : { width: this._newW, height: this._newH };
+  }
+
+  /** Every design id in use: private, published-as, on the dashboard, and every
+   *  panel's. */
   private _takenIds(): string[] {
     const cfg = this._cfg ?? ({} as Config);
     return [
+      ...this._panels.map(p => p.id),
       ...this._privates.flatMap(p => (p.publishedAs ? [p.id, p.publishedAs] : [p.id])),
       ...Object.keys(cfg.designs && typeof cfg.designs === 'object' ? cfg.designs : {}),
     ];
   }
 
+  /** A copy of a saved panel under a fresh id, named "<name> (copy)", stored
+   *  create-only; where it is used (`uses`) is not copied. */
+  private async _duplicatePanel(p: PrivateDesign): Promise<void> {
+    const name = `${designName(p.design, p.id)} (copy)`;
+    const design = { ...(JSON.parse(JSON.stringify(p.design)) as TileDesign), name };
+    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._panelAccountRead), design, updated: new Date().toISOString(), kind: 'panel', name };
+    this._busy = true;
+    try {
+      const r = await this._storeNew(entry, true);
+      await this._reload();
+      this._say(r.where === 'account' ? `Duplicated as “${name}”.` : `Duplicated as “${name}”. ${BROWSER_ONLY}`);
+      this._focusAfterRender = `.panels .row[data-id="${CSS.escape(r.id)}"] .open`;
+    } catch (e) {
+      this._say(`Not duplicated: ${errText(e)}`, true);
+    } finally {
+      this._busy = false;
+    }
+  }
+
   private _askDelete(p: PrivateDesign): void {
+    if (p.kind === 'panel') { this._openPrompt({ kind: 'delete', id: p.id, name: designName(p.design, p.id), published: false, panel: true }); return; }
     const cfg = this._cfg ?? ({} as Config);
     const published = !!p.publishedAs && publishedStatus(cfg, p.publishedAs, p.design) !== 'unpublished';
     this._openPrompt({ kind: 'delete', id: p.id, name: designName(p.design, p.id), published });
@@ -703,11 +812,15 @@ export class HddDesigner extends LitElement {
     if (!h || !id) return undefined;
     const unsettle = this._settleOwnOnly();
     const design = h.current();
+    // Which store: the kind open now, kept over every await below.
+    const panel = this._panelOpen;
+    const store = panel ? this._getPanelStore() : this._getDesignStore();
     this._busy = true;
     try {
       const kind = this._saveKind();
       const entry: PrivateDesign = {
         id, design, updated: new Date().toISOString(),
+        ...(panel ? this._panelExtra(design) : {}),
         ...(this._publishedAs ? { publishedAs: this._publishedAs, ...(this._publishedSig ? { publishedSig: this._publishedSig } : {}),
           ...(this._publishedBefore?.length ? { publishedBefore: this._publishedBefore } : {}) } : {}),
       };
@@ -718,25 +831,25 @@ export class HddDesigner extends LitElement {
         // No design can be stored under this id (a dashboard design written in
         // YAML as `constructor`): save it under a fresh one, create-only.
         why = 'reserved';
-        tried = newDesignId(designName(design, id), [...this._takenIds(), id], this._accountRead);
-        r = await this._storeNew({ ...entry, id: tried });
+        tried = newDesignId(designName(design, id), [...this._takenIds(), id], this._readFor(panel));
+        r = await this._storeNew({ ...entry, id: tried }, panel);
       } else if (kind === 'unread') {
         // The list was made without the account: read it again before
         // writing, and never over a private copy it may hold.
         await this._reload();
         const t = unreadSaveTarget({
           id, publishedAs: this._publishedAs, design, privates: this._privates,
-          config: this._cfg ?? ({} as Config), accountRead: this._accountRead, taken: this._takenIds(),
+          config: this._cfg ?? ({} as Config), accountRead: this._readFor(panel), taken: this._takenIds(),
         });
         why = t.fresh;
         tried = t.id;
         r = t.replace
-          ? { where: (await this._getStore().save({ ...entry, id: t.id })).where, id: t.id }
-          : await this._storeNew({ ...entry, id: t.id });
+          ? { where: (await store.save({ ...entry, id: t.id })).where, id: t.id }
+          : await this._storeNew({ ...entry, id: t.id }, panel);
       } else if (kind === 'create') {
-        r = await this._storeNew(entry);
+        r = await this._storeNew(entry, panel);
       } else {
-        r = { where: (await this._getStore().save(entry)).where, id };
+        r = { where: (await store.save(entry)).where, id };
       }
       if (this._history === h) {
         // It is in the store now, under `r.id`: the next Save writes there.
@@ -874,6 +987,8 @@ export class HddDesigner extends LitElement {
   private _leaveEdit(): void {
     this._history = undefined;
     this._id = undefined;
+    this._panelOpen = false;
+    this._panelKept = {};
     this._publishedAs = undefined;
     this._publishedSig = undefined;
     this._publishedBefore = undefined;
@@ -912,22 +1027,22 @@ export class HddDesigner extends LitElement {
   /** Delete the private copy. Only a design really gone loses its row: when
    *  the store could not confirm it, the row stays and the user is told which
    *  place kept it (`deleteFailedText`) and to try again. */
-  private async _confirmDelete(id: string): Promise<void> {
+  private async _confirmDelete(id: string, panel = false): Promise<void> {
     this._prompt = undefined;
     this._busy = true;
     let r: RemoveResult = { gone: false, where: 'browser' };
     try {
-      r = await this._getStore().remove(id);
+      r = await (panel ? this._getPanelStore() : this._getDesignStore()).remove(id);
       await this._reload();
     } finally {
       this._busy = false;
     }
     if (r.gone) {
-      this._say('Deleted from your designs.');
+      this._say(panel ? 'Deleted from your panels.' : 'Deleted from your designs.');
       this._focusAfterRender = '.new-design';
     } else {
       this._say(deleteFailedText(r.where), true);
-      this._focusAfterRender = `.mine .row[data-id="${CSS.escape(id)}"] .delete`;
+      this._focusAfterRender = `.${panel ? 'panels' : 'mine'} .row[data-id="${CSS.escape(id)}"] .delete`;
     }
   }
 
@@ -1042,6 +1157,28 @@ export class HddDesigner extends LitElement {
               </li>`)}</ul>`
             : html`<div class="list"><p class="empty">No designs yet. Press New design to make one.</p></div>`}
         </section>
+        ${this._loaded && this._panels.length ? html`
+        <section aria-labelledby="dz-h-panels">
+          <h3 id="dz-h-panels">My panels</h3>
+          <p class="note list-note">Screens for the panel card on a wall display. Use on a display gives the card to paste.</p>
+          <ul class="list panels">${this._panels.map(p => {
+            const name = designName(p.design, p.id);
+            const scr = p.design?.screen;
+            return html`
+            <li class="row" data-id=${p.id}>
+              <span class="what">
+                <span class="nm">${name}</span>
+                <span class="chip panel">${PANEL_CHIP}</span>
+                ${scr && typeof scr.width === 'number' && typeof scr.height === 'number' ? html`<span class="kinds">${screenText(scr)}</span>` : nothing}
+              </span>
+              <span class="acts">
+                <button type="button" class="open" aria-label="Open ${name}" ?disabled=${this._busy} @click=${() => this._openDesign(p)}>Open</button>
+                <button type="button" class="duplicate" aria-label="Duplicate ${name}" ?disabled=${this._busy} @click=${() => { void this._duplicatePanel(p); }}>Duplicate</button>
+                <button type="button" class="danger delete" aria-label="Delete ${name}" ?disabled=${this._busy} @click=${() => this._askDelete(p)}>Delete</button>
+              </span>
+            </li>`;
+          })}</ul>
+        </section>` : nothing}
         <section aria-labelledby="dz-h-dash">
           <h3 id="dz-h-dash">On this dashboard</h3>
           <p class="note list-note">${DASH_NOTE}</p>
@@ -1068,7 +1205,8 @@ export class HddDesigner extends LitElement {
   private _renderNew(): TemplateResult {
     const present = profilesPresent(this._fleetNow());
     const free = this._newFor === 'free';
-    const canCreate = !!this._newName.trim() && (free || this._newKinds.length > 0);
+    const panel = this._newFor === 'panel';
+    const canCreate = !!this._newName.trim() && (free || panel || this._newKinds.length > 0);
     const toggle = (p: DeviceProfile) => {
       this._newKinds = this._newKinds.includes(p) ? this._newKinds.filter(x => x !== p) : [...this._newKinds, p];
     };
@@ -1088,13 +1226,17 @@ export class HddDesigner extends LitElement {
           </div>
           <fieldset class="for">
             <legend>A tile for</legend>
-            <label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free}
-              @change=${() => { this._newFor = 'device'; }}>Devices — a tile for each device of the kinds you pick</label>
-            <label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel} aria-describedby="dz-device-line"
+              @change=${() => { this._newFor = 'device'; }}>Devices</label>
+              <p class="note device-line" id="dz-device-line">A tile for each device of the kinds you pick.</p></div>
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
               @change=${() => { this._newFor = 'free'; }}>Free tile</label>
-            <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p>
+              <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p></div>
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="panel" .checked=${panel} aria-describedby="dz-panel-line"
+              @change=${() => { this._newFor = 'panel'; }}>Panel</label>
+              <p class="note panel-line" id="dz-panel-line">One screen for a wall display, drawn by the panel card.</p></div>
           </fieldset>
-          ${free ? html`
+          ${panel ? this._renderNewPanel() : free ? html`
           <fieldset class="free-layout">
             <legend>Start from</legend>
             <label class="radio"><input type="radio" name="dz-free-layout" value="rows" .checked=${this._newFreeLayout === 'rows'}
@@ -1133,6 +1275,48 @@ export class HddDesigner extends LitElement {
       </main>`;
   }
 
+  /** A panel's screen and start in New design: a preset, or Custom with its
+   *  two sides (each clamped to 200–4000 px, text refused, what happened said
+   *  under them); then Room or Blank. */
+  private _renderNewPanel(): TemplateResult {
+    const custom = this._newScreen === 'custom';
+    const side = (key: 'w' | 'h', label: string): TemplateResult => html`
+      <label class="side">${label}
+        <input id="dz-panel-${key}" type="number" min="200" max="4000" step="1" inputmode="numeric"
+          aria-describedby="dz-screen-why" .value=${String(key === 'w' ? this._newW : this._newH)}
+          @change=${(e: Event) => {
+            const input = e.target as HTMLInputElement;
+            const r = screenSide(input.value);
+            if (!r.ok) { this._newScreenWhy = r.reason; input.value = String(key === 'w' ? this._newW : this._newH); return; }
+            if (key === 'w') this._newW = r.value; else this._newH = r.value;
+            input.value = String(r.value);
+            this._newScreenWhy = r.note;
+          }}> px</label>`;
+    return html`
+          <fieldset class="panel-screen">
+            <legend>Screen</legend>
+            ${PANEL_SCREENS.map(c => html`
+            <label class="radio"><input type="radio" name="dz-panel-screen" value=${c.id} .checked=${this._newScreen === c.id}
+              @change=${() => { this._newScreen = c.id; this._newScreenWhy = undefined; }}>${c.label}${c.screen ? ` — ${c.screen.width} × ${c.screen.height} px` : ''}</label>`)}
+            ${custom ? html`<div class="sides">${side('w', 'Width')} ${side('h', 'Height')}</div>` : nothing}
+            <p class="note screen-why" id="dz-screen-why" role="status">${custom ? this._newScreenWhy ?? `${screenText(this._newScreenSize())}.` : `${screenText(this._newScreenSize())}.`}</p>
+          </fieldset>
+          <fieldset class="panel-start">
+            <legend>Start from</legend>
+            <label class="radio"><input type="radio" name="dz-panel-start" value="room" .checked=${this._newPanelStart === 'room'}
+              @change=${() => { this._newPanelStart = 'room'; }}>Room — a title, and the room's temperature, humidity and power readings and up to four of its lights</label>
+            ${this._newPanelStart === 'room' ? html`
+            <div class="panel-room"><label class="lbl" for="dz-panel-room">Room</label>
+              <select id="dz-panel-room" aria-describedby="dz-panel-room-line" @change=${(e: Event) => { this._newPanelRoom = (e.target as HTMLSelectElement).value; }}>
+                <option value="" ?selected=${!this._newPanelRoom}>No room</option>
+                ${panelRooms(this.hass as unknown as RoomRegistry).map(a => html`<option value=${a.id} ?selected=${a.id === this._newPanelRoom}>${a.name}</option>`)}
+              </select>
+              <p class="note" id="dz-panel-room-line">${this._newPanelRoom ? 'What the room has none of is left out.' : 'No room: the title alone.'}</p></div>` : nothing}
+            <label class="radio"><input type="radio" name="dz-panel-start" value="blank" .checked=${this._newPanelStart === 'blank'}
+              @change=${() => { this._newPanelStart = 'blank'; }}>Blank — an empty screen</label>
+          </fieldset>`;
+  }
+
   private _renderEdit(): TemplateResult {
     const design = this._design;
     const id = this._id ?? '';
@@ -1169,13 +1353,13 @@ export class HddDesigner extends LitElement {
         ${this._historyButtons()}
         ${this._statusChips(errors)}
         <span class="grow"></span>
-        <div class="useon-wrap">
+        ${isPanel(design) ? html`<div class="useon-wrap">${this._displayButton()}${this._displayPanel(design)}</div>` : html`<div class="useon-wrap">
           ${this._placeButtonFor(design, status)}
           ${this._placePanelFor(design, status, pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
         ${this._stateChip(status)}
-        ${this._publishActions(status, pubId)}
+        ${this._publishActions(status, pubId)}`}
         ${this._saveButton()}
         ${this._closeButton()}
       </header>`;
@@ -1197,16 +1381,16 @@ export class HddDesigner extends LitElement {
           ${this._saveButton()}
         </div>
         <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
-          ${this._publishActions(status, pubId)}
-          ${this._stateChip(status)}
+          ${isPanel(design) ? html`<div class="useon-wrap">${this._displayButton()}</div>` : html`${this._publishActions(status, pubId)}
+          ${this._stateChip(status)}`}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
-          <div class="useon-wrap">${this._placeButtonFor(design, status)}</div>
+          ${isPanel(design) ? nothing : html`<div class="useon-wrap">${this._placeButtonFor(design, status)}</div>`}
           <span class="id" title="Design id">${id}</span>
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._placePanelFor(design, status, pubId)}</div>`;
+      <div class="useon-wrap useon-under">${isPanel(design) ? this._displayPanel(design) : this._placePanelFor(design, status, pubId)}</div>`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.
@@ -1276,7 +1460,66 @@ export class HddDesigner extends LitElement {
 
   /** The selector of the bar's button that opens the panel, for the design open now. */
   private _placeButton(): string {
-    return this._design && isFree(this._design) ? '.special-btn' : '.useon-btn';
+    return this._design && isPanel(this._design) ? '.display-btn' : this._design && isFree(this._design) ? '.special-btn' : '.useon-btn';
+  }
+
+  /** Use on a display, a panel's in place of Publish: a display shows a panel
+   *  through the card config pasted into its dashboard, so this shows that
+   *  config (`panelYaml`) to copy. Its panel opens and closes as Use on's. */
+  private _displayButton(): TemplateResult {
+    return html`<button type="button" class="display-btn" aria-expanded=${this._useOnOpen ? 'true' : 'false'} aria-controls="dz-display"
+      @click=${() => {
+        this._useOnOpen = !this._useOnOpen;
+        this._displayCopy = '';
+        if (this._useOnOpen) this._focusAfterRender = '#dz-display .copy';
+      }}><span class="lbl-t">${USE_ON_DISPLAY}</span><span aria-hidden="true"> ▾</span></button>`;
+  }
+
+  /** The card config of the design as it is now, unsaved changes included
+   *  (and said), in a read-only box; Copy, and the line on where to paste it. */
+  private _displayPanel(design: TileDesign): TemplateResult | typeof nothing {
+    if (!this._useOnOpen) return nothing;
+    const yaml = panelYaml(design);
+    const bad = displayErrorLine(design);
+    const said = this._displayCopyOf === yaml ? this._displayCopy : '';
+    return html`
+      <div class="useon display" id="dz-display" role="group" aria-label=${USE_ON_DISPLAY}>
+        ${bad ? html`<p class="note warn display-bad" id="dz-display-bad">${bad}</p>` : nothing}
+        <textarea class="display-yaml" readonly spellcheck="false" aria-label="Card config" aria-describedby=${bad ? 'dz-display-bad dz-display-paste' : 'dz-display-paste'}
+          rows=${Math.min(14, yaml.split('\n').length)} .value=${yaml}></textarea>
+        <p class="note display-paste" id="dz-display-paste">${DISPLAY_PASTE}</p>
+        ${this._dirty() ? html`<p class="note display-unsaved">${DISPLAY_UNSAVED}</p>` : nothing}
+        <div class="display-acts">
+          <button type="button" class="primary copy" @click=${() => { void this._copyDisplay(yaml); }}>Copy</button>
+          <span class="note copy-done" role="status">${said}</span>
+          <span class="grow"></span>
+          <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.display-btn'; }}>Done</button>
+        </div>
+      </div>`;
+  }
+
+  /** Copy the card config: the clipboard first; where there is none (plain
+   *  http Home Assistant) or it refuses, the box's text selected and
+   *  `execCommand('copy')`; refused too, the text is left selected and the
+   *  line says to press Ctrl+C. */
+  private async _copyDisplay(text: string): Promise<void> {
+    this._displayCopy = '';
+    this._displayCopyOf = text;
+    let done = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); done = true; }
+    } catch { done = false; }
+    if (!done) {
+      const box = this.renderRoot.querySelector<HTMLTextAreaElement>('#dz-display textarea');
+      if (box) {
+        box.focus();
+        box.select();
+        try { done = document.execCommand('copy'); } catch { done = false; }
+        box.scrollTop = 0;
+      }
+    }
+    await this.updateComplete;
+    this._displayCopy = done ? DISPLAY_COPIED : DISPLAY_COPY_MANUAL;
   }
 
   /** Publish — or Update published copy (when it differs) and Unpublish. */
@@ -1498,10 +1741,10 @@ export class HddDesigner extends LitElement {
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     } else {
       title = `Delete “${p.name}”?`;
-      body = html`<p id="dz-prompt-desc">It is removed from your designs.${p.published
-        ? ' The copy published on this dashboard stays until you unpublish it.' : ''}</p>`;
+      body = html`<p id="dz-prompt-desc">${p.panel ? 'It is removed from your panels. A display that has its card config pasted keeps showing it.'
+        : html`It is removed from your designs.${p.published ? ' The copy published on this dashboard stays until you unpublish it.' : ''}`}</p>`;
       acts = html`
-        <button type="button" class="danger confirm" @click=${() => this._confirmDelete(p.id)}>Delete</button>
+        <button type="button" class="danger confirm" @click=${() => this._confirmDelete(p.id, !!p.panel)}>Delete</button>
         <button type="button" class="cancel" @click=${() => this._closePrompt()}>Cancel</button>`;
     }
     return html`

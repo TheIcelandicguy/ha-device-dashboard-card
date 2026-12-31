@@ -80,8 +80,8 @@ import type { CompiledDesign } from './compile';
 import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK, PAGE_BACK } from './validate';
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 import {
-  brightnessPct, buttonGone, buttonOn, cycleWord, effectOn, fanPct, fanStep, hasColorTemp, hasHue, hueOf, isDimmable, kelvinRange, overlayPending,
-  panelColumns, sumPower, whiteMode, whitePct, SETPOINT_STEP, type PendingMap,
+  brightnessPct, buttonGone, buttonOn, cycleStops, cycleWord, effectOn, fanPct, fanSpeeds, fanStep, hasColorTemp, hasHue, hueOf, isDimmable, kelvinRange,
+  overlayPending, panelColumns, satOf, sumPower, whiteMode, whitePct, SETPOINT_STEP, type PendingMap,
 } from './press';
 
 /** One item of a panel's fill: an entity id (or, for a `text` blank, the
@@ -187,6 +187,11 @@ export interface DrawNode {
   min?: number; max?: number;
   /** Accessible name of a toggle, slider or bar. */
   label?: string;
+  /** A slider with a `name` (a free tile's or a panel's): the name and its
+   *  value ("Birta 40 %"), drawn inside its box. Absent without a name. */
+  caption?: string;
+  /** A saturation slider: the light's hue, for its track. */
+  hue?: number;
   /** A house info part with `alert: true`: `warn` while its number is above
    *  zero, `clear` at zero; absent when the reading has no number. */
   tone?: 'warn' | 'clear';
@@ -500,24 +505,53 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
   const label = ref.name ?? str(ctx.entityName?.(id)) ?? id;
   const d: DrawNode = { type: 'slider', style: node.style ?? EMPTY, path, entityId: id, label, of: node.of as SliderOf };
   const lit = !gone && st!.state === 'on';
+  // A named slider says its value in its caption: "Birta 40 %".
+  let said: string | undefined;
   if (node.of === 'hue') {
     // The knob at the light's hue, at the start when none is set; disabled on a light with no colour.
     const h = hueOf(st);
     d.label = `${label} ${ctx.labels.hue ?? 'colour'}`;
     d.reading = { text: `${h}°`, value: h, available: !gone && hasHue(st), on: lit };
+    said = `${h}°`;
+  } else if (node.of === 'saturation') {
+    // From white to the light's hue; disabled on a light with no colour, as the hue slider.
+    const s = satOf(st);
+    d.label = `${label} ${ctx.labels.saturation ?? 'saturation'}`;
+    d.hue = hueOf(st);
+    d.reading = { text: `${s}%`, value: s, available: !gone && hasHue(st), on: lit };
+    said = `${s} %`;
   } else if (node.of === 'white') {
     const w = whitePct(st);
     d.label = `${label} ${ctx.labels.white ?? 'white'}`;
     d.reading = { text: `${w}%`, value: w, available: !gone && whiteMode(st) !== undefined, on: lit };
+    said = `${w} %`;
   } else if (node.of === 'speed') {
     const v = fanPct(st);
     d.label = `${label} ${ctx.labels.speed ?? 'speed'}`;
     d.step = fanStep(st);
     d.reading = { text: `${v}%`, value: v, available: !gone, on: lit };
+    // A three-speed fan says its speed as the cycle button does.
+    said = !gone && fanSpeeds(st) && cycleStops(d.step).length === 3
+      ? cycleWord(st, { off: ctx.labels.off, on: ctx.labels.on, low: ctx.labels.low ?? 'Low', mid: ctx.labels.mid ?? 'Mid', high: ctx.labels.high ?? 'High' })
+      : `${v} %`;
   } else if (node.of === 'brightness') {
     const value = gone ? 0 : brightnessPct(st);
     d.role = 'brightness';
     d.reading = gone ? { text: '—', available: false } : { text: `${value}%`, value, unit: '%', on: st!.state === 'on', available: true };
+    // Brightness never sends 0 unless the design asks (`min: 0` turns the light
+    // off at the bottom); the floor of 1 only where it leaves a range, so a
+    // `max` of 1 or less with no `min` keeps the slider's own 0.
+    if (node.min !== undefined) d.min = node.min;
+    else if (node.max === undefined || node.max > 1) d.min = 1;
+    if (node.max !== undefined) d.max = node.max;
+    // The caption says what the thumb shows: clamped as the slider clamps it
+    // (a light that is off sits at the bottom, a level above `max` at the top).
+    if (!gone) {
+      const lo = d.min ?? 0;
+      let hi = d.max ?? 100;
+      if (!(hi > lo)) hi = lo + 1;
+      said = `${Math.round(Math.min(hi, Math.max(lo, value)))} %`;
+    }
   } else {
     if (!hasColorTemp(st)) return null;
     const [lo, hi] = kelvinRange(st);
@@ -525,10 +559,18 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
     d.min = lo; d.max = hi;
     d.label = `${label} ${ctx.labels.colourTemp ?? 'colour temperature'}`;
     d.reading = { text: k !== undefined ? `${Math.round(k)} K` : '', available: !gone, on: !gone && st!.state === 'on', ...(k !== undefined ? { value: k } : {}) };
+    if (k !== undefined) said = `${Math.round(k)} K`;
   }
   if (node.thickness !== undefined) d.thickness = node.thickness;
   if (node.orientation !== undefined) d.orientation = node.orientation;
-  if (node.of === 'brightness') { if (node.min !== undefined) d.min = node.min; if (node.max !== undefined) d.max = node.max; }
+  // A name names the slider and starts its caption; the value follows when there is
+  // one. A name of only spaces is none. A vertical or thick slider has no room
+  // for a caption: the name still names it.
+  const name = typeof node.name === 'string' ? node.name.trim() : '';
+  if (name) {
+    d.label = name;
+    if (node.orientation !== 'vertical' && node.thickness === undefined) d.caption = said === undefined ? name : `${name} ${said}`;
+  }
   return d;
 }
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);

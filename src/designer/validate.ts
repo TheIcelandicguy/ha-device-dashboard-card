@@ -106,16 +106,18 @@ export const BLANK_KINDS = Object.keys(BLANK_KIND_SET) as BlankKind[];
 const BLANK_KEY_SET: Record<keyof BlankDef, true> = { kind: true, label: true, list: true };
 const SCREEN_KEY_SET: Record<keyof PanelScreen, true> = { width: true, height: true };
 /** What a slider on a free tile or a panel may set (`of`). */
-const SLIDER_OF = new Set<string>(['brightness', 'color_temp', 'hue', 'white', 'speed']);
+const SLIDER_OF = new Set<string>(['brightness', 'color_temp', 'hue', 'saturation', 'white', 'speed']);
 /** What each `of` sets, in a message, and the domain it drives. */
 const SLIDER_SETS: Record<string, [string, string]> = {
   brightness: ["a light's brightness", 'light'], color_temp: ["a light's colour temperature", 'light'],
-  hue: ["a light's colour", 'light'], white: ["a light's white channel", 'light'], speed: ["a fan's speed", 'fan'],
+  hue: ["a light's colour", 'light'], saturation: ["a light's saturation", 'light'], white: ["a light's white channel", 'light'],
+  speed: ["a fan's speed", 'fan'],
 };
 /** Why a slider of each kind has no min or max: its range is its own. */
 const SLIDER_OWN_RANGE: Record<string, string> = {
   color_temp: "a warm–cool slider runs over the light's own range",
   hue: 'a colour slider runs round the whole colour wheel',
+  saturation: 'a saturation slider runs from 0 to 100 %',
   white: 'a white slider runs from 0 to 100 %',
   speed: "a speed slider runs over the fan's own steps",
 };
@@ -190,8 +192,9 @@ const TYPE_KEYS: Record<DesignNodeType, ReadonlyArray<keyof DesignNode>> = {
   bar: ['role', 'channel', 'entity', 'min', 'max', 'orientation', 'blank'],
   badge: ['role', 'channel', 'entity', 'text', 'info', 'area', 'show', 'alert', 'max', 'blank'],
   toggle: ['role', 'channel', 'entity', 'blank'],
-  // `of` on a free tile or a panel: what it sets.
-  slider: ['role', 'channel', 'entity', 'min', 'max', 'orientation', 'of', 'blank'],
+  // `of` on a free tile or a panel: what it sets; `name` there too, its caption
+  // (a device design's slider has none).
+  slider: ['role', 'channel', 'entity', 'min', 'max', 'orientation', 'of', 'blank', 'name'],
   spacer: [],
   button: ['entity', 'blank', 'dim', 'look', 'name', 'go', 'more', 'effect', 'data', 'cycle'],
   stepper: ['entity', 'blank'],
@@ -592,7 +595,7 @@ export function validateDesign(raw: unknown):
     }
     // A key this type does not read: said once, by name, and the rest of the
     // node judged without it, so it adds no second message.
-    const reads = TYPE_KEYS[type as DesignNodeType] as readonly string[];
+    const reads = (type === 'slider' && !free ? TYPE_KEYS.slider.filter(k => k !== 'name') : TYPE_KEYS[type as DesignNodeType]) as readonly string[];
     const wrong = Object.keys(n).filter(k => n[k] !== undefined && own(NODE_KEY_SET, k) && !OWN_TYPE_MESSAGE.has(k) && !reads.includes(k));
     if (wrong.length) {
       for (const k of wrong) err(`${path}.${k}`, `${type} has no ${k}`);
@@ -655,7 +658,7 @@ export function validateDesign(raw: unknown):
       // A free tile belongs to no device: nothing on it may read one. A panel's
       // each repeats over a list blank (judged above); a slider with `of` reads
       // an entity.
-      if (panel && type === 'slider' && n.of === undefined) err(path, 'a slider on a panel needs of: brightness, color_temp, hue, white or speed, what it sets');
+      if (panel && type === 'slider' && n.of === undefined) err(path, 'a slider on a panel needs of: brightness, color_temp, hue, saturation, white or speed, what it sets');
       else if (own(NOT_FREE, type) && !ofSlider && !(panel && type === 'each')) {
         err(path, `${on()} cannot hold ${NOT_FREE[type]}: ${NOT_FREE[type]} reads a device's roles`);
       }
@@ -689,7 +692,7 @@ export function validateDesign(raw: unknown):
       }
     }
     if (ofSlider) {
-      if (typeof n.of !== 'string' || !SLIDER_OF.has(n.of)) err(`${path}.of`, 'of must be brightness, color_temp, hue, white or speed: what the slider sets');
+      if (typeof n.of !== 'string' || !SLIDER_OF.has(n.of)) err(`${path}.of`, 'of must be brightness, color_temp, hue, saturation, white or speed: what the slider sets');
       else {
         const [sets, domain] = SLIDER_SETS[n.of];
         if (typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.entity.split('.')[0] !== domain) {
