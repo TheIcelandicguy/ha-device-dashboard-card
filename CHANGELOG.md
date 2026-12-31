@@ -20,10 +20,12 @@ with its white point's orange.
 
 New design has a third kind, **Panel**: one screen for the room panel card on a
 wall display. Pick the 4" Wall Display (464 × 404), the same under Home
-Assistant's header (464 × 348) or a Custom size, then start from *Room* (pick
-one of your rooms: a title, its temperature, humidity and power readings, and
-up to four of its lights as buttons; what the room has none of is left out) or
-*Blank*. Panels are kept in a list of their own, *My panels*, with
+Assistant's header (464 × 348) or a Custom size, then start from *Room* or
+*Blank*. Room lays out a title, the temperature, humidity and total power, the
+lights and the heating as blanks, with a first use filled from the room you
+pick: its name, readings, lights and the power sensors on their devices (never a
+wall display's own relay, a WLED main light or a camera's light). Heating found
+by name in any room is offered rather than filled. Panels are kept in a list of their own, *My panels*, with
 Open, Duplicate and Delete, under their own key in your Home Assistant user data
 (or this browser), apart from your tile designs.
 

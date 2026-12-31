@@ -74,8 +74,9 @@ import {
 } from './shell-model';
 import {
   DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
-  roomPicks, screenSide, screenText, starterPanel, type RoomRegistry,
+  screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
+import { roomStart } from './panel-blanks';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
 
@@ -632,10 +633,12 @@ export class HddDesigner extends LitElement {
     // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
     const id = newDesignId(name, this._takenIds(), this._readFor(panel));
     if (panel) {
-      const states = this.hass?.states as Parameters<typeof roomPicks>[0];
-      const picks = roomPicks(states, this.hass as unknown as RoomRegistry, this._newPanelRoom || undefined);
-      const design = starterPanel(name, this._newScreenSize(), this._newPanelStart, picks, states);
-      this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name }, true);
+      // A Room start comes with a first use, filled from the room picked (or empty).
+      const screen = this._newScreenSize();
+      const start = this._newPanelStart === 'room'
+        ? roomStart(this.hass as unknown as Parameters<typeof roomStart>[0], this._newPanelRoom || undefined, name, screen) : undefined;
+      const design = start?.design ?? starterPanel(name, screen, 'blank');
+      this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name, ...(start ? { uses: [start.use] } : {}) }, true);
       return;
     }
     if (free) {
@@ -1311,7 +1314,7 @@ export class HddDesigner extends LitElement {
                 <option value="" ?selected=${!this._newPanelRoom}>No room</option>
                 ${panelRooms(this.hass as unknown as RoomRegistry).map(a => html`<option value=${a.id} ?selected=${a.id === this._newPanelRoom}>${a.name}</option>`)}
               </select>
-              <p class="note" id="dz-panel-room-line">${this._newPanelRoom ? 'What the room has none of is left out.' : 'No room: the title alone.'}</p></div>` : nothing}
+              <p class="note" id="dz-panel-room-line">${this._newPanelRoom ? 'Its blanks start filled from the room: its lights, readings and title.' : 'No room: the blanks start empty.'}</p></div>` : nothing}
             <label class="radio"><input type="radio" name="dz-panel-start" value="blank" .checked=${this._newPanelStart === 'blank'}
               @change=${() => { this._newPanelStart = 'blank'; }}>Blank — an empty screen</label>
           </fieldset>`;

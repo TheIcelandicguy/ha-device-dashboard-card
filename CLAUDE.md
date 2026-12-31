@@ -1272,26 +1272,68 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Parts' "Add with name" box, `readSensorName` / `writeSensorName`
   (`SENSOR_NAME_KEY`; on unless remembered off — nothing remembered, or a
   storage that cannot be read, is on).
+- `src/designer-ui/panel-blanks.ts` — a panel's blanks, uses and pages in the
+  designer, pure, tested by `npm run test:card`. Blanks: `blankName(label,
+  taken, alsoBack?)` (folded — þ th, ð d, æ ae, accents off —, lower case,
+  `blank_` before a digit, never `item` or a reserved name, at most 32, `_2`,
+  `_3` … when taken), `addBlank(design, { kind, label?, list? })` (labelled its
+  kind's word, `KIND_WORDS`, with none; refused past `MAX_BLANKS`),
+  `renameBlank` (the key in its place and every `blank`, `sum` and each `of` on
+  every page; refused for a name in use, `BLANK_NAME_WHY`, `item` or a reserved
+  one) with `renameBlankInUses`, `setBlankLabel`, `setBlankKind`, `setBlankList`
+  and `removeBlank` (refused while `blankReaders` — `blank`, `sum`, `each` and
+  `item` readers, with path and page — has one that could not read the result,
+  "Lights is read by Button on the main page."; an empty `blanks` removed), each
+  through `model.ts`'s `finish`. `readsKinds(part)` (a button light / switch /
+  heating / climate / scene, with `effect` a light, `cycle` a switch, `data` a
+  scene, a go button none; a stepper climate / heating; a slider a light, `of:
+  speed` a switch; a value or bar a sensor; a toggle a light or switch; a text
+  or Label a text), `readsBlankChoices(design, part, listOf?)` (the list block's
+  item first, "Each item of <label>", then single blanks, a value's sensor lists
+  as "Total of <label>") and `readsPatch` (exactly one of `entity` / `blank` /
+  `sum`; on a text `text` or `blank`). `repeatPart(name, kind)` (an each over the
+  blank, its child reading `item`: a light a dimming button, heating a heat
+  button, a thermostat a stepper, a reading a value, a text a text, else a
+  button), `REPEAT_SIZE` 12 × 6, `columnsPatch` (1–6, empty clears). Uses
+  (`Use`: `{ name, fill }`): `addUse` (unique, case-insensitive; empty "Use N"),
+  `renameUse`, `removeUse`, `setFill`, `moveFillItem`, `useNames`, `usesFrom` (a
+  stored list read leniently) and `cleanFill` (keys of blanks gone dropped; only
+  on the way out, in `panelCardConfig`). `roomFill(hass, area, design)` (by
+  kind: a text the room's name; a sensor named or labelled temperature /
+  humidity / power — or hiti, raki, afl — its first of that class; a light list
+  the room's lights, by id; a sensor list the power sensors on those lights'
+  devices; scenes and a thermostat the room's; heating never filled but
+  `offered`: every switch, thermostat or boolean in the house named hiti, heat
+  or floor; an empty list left out), whose lights skip `leftOutOfRoom` ones (a
+  device whose model says Wall Display or whose model id starts SAWD, a `wled`
+  entity ending `_main` or named "… Main", a light on a device with a camera).
+  `roomDesign(name, screen)` — blanks `title`, `temperature`, `humidity`,
+  `power` (list), `lights` (list), `heating` (list); the title 6 × 2, the
+  readings 2 × 2 (the power a `sum`), the lights a repeating block of dimming
+  buttons down to the last two rows, the heating one on them — and `roomStart`
+  (it and a first use named for the panel, filled by `roomFill`; no room, an
+  empty fill). Pages: `addPage` (named by `blankName` from the title, never
+  `back`; one Back button 12 wide on the last two rows; refused past
+  `MAX_PANEL_PAGES`), `renamePageTitle`, `removePage` (refused while
+  `pageOpeners` finds a `go` or `more` naming it), `pageNames`, `pageTitle`,
+  `pageRoot` / `withPageRoot`, `goChoices` (Nothing, the other pages, Back off
+  the main page) and `moreChoices`.
 - `src/designer-ui/panel-model.ts` — panels in the designer, pure, tested by
   `npm run test:card`: `PANEL_SCREENS` (the 4" Wall Display 464 × 404, with Home
   Assistant's header 464 × 348, Custom), `screenSide` (a Custom side: whole px,
   clamped to 200–4000 and `note` saying so, text refused with `SCREEN_SIDE_WHY`),
-  `starterPanel(name, screen, 'room' | 'blank', picks, states)` (Room: a title
-  6 × 2, the `roomPicks` temperature, humidity and power values 2 × 2 each, up
-  to four lights as buttons filling the rows, `dim` when the light dims; fixed
-  entities, never `blanks`), `roomPicks(states, registry, area)` (the room
-  New design's Room picker names, `#dz-panel-room` over `panelRooms` — Home
-  Assistant's rooms by name —: an entity's own room, else its device's; a
-  room with none of something leaves that part out, never borrowed; no room,
-  no picks, so the title alone), `screenOf` / `screenMissing` (a panel stored
+  `starterPanel(name, screen, 'room' | 'blank')` (Room: `roomDesign`, panel-blanks.ts;
+  New design's Room picker, `#dz-panel-room` over `panelRooms` — Home
+  Assistant's rooms by name — names the room its first use is filled from),
+`screenOf` / `screenMissing` (a panel stored
   with no screen, `null` or not two positive numbers is drawn on
   `DEFAULT_SCREEN`, 464 × 404: the workbench, Preview, `panelBenchConfig`,
   `rowsOf` and `canvasRowLimit` read through `screenOf`, and the Panel settings
   say `SCREEN_MISSING` with no screen picked, so any choice sets one),
   `lookOffered` (no Look on a button with `go`), `displayErrorLine`,
-  `panelCardConfig` / `panelYaml` (`type:
+  `panelCardConfig(design, use?)` / `panelYaml` (`type:
   custom:hdd-room-panel`, the design, and `fill` only with blanks: each blank
-  given, `[]` for a list, `''` else, unless the fill names it), `screenChangeLosers`
+  given, `[]` for a list, `''` else, unless the use's `cleanFill` names it), `screenChangeLosers`
   / `withScreen` / `screenChangeText` (the parts of the main page and every page
   below another screen's last row), `panelPicks` / `panelPaletteItems` /
   `panelPaletteNote`, `panelEntityPart`, `sliderSets`, `digitsPatch`,

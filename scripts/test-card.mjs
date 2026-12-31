@@ -222,7 +222,7 @@ try {
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
     'src/designer-ui/canvas-model.ts', 'src/designer-ui/from-device.ts', 'src/designer-ui/house-info-parts.ts',
-    'src/designer-ui/panel-model.ts',
+    'src/designer-ui/panel-model.ts', 'src/designer-ui/panel-blanks.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -10391,25 +10391,15 @@ try {
         'light.gangur': { entity_id: 'light.gangur', device_id: 'd1', area_id: 'eldhus' },
       },
     };
-    const roomStates = { ...states, 'sensor.eldhus_hiti': st('19', { device_class: 'temperature' }), 'light.eldhus_rond': st('on', { supported_color_modes: ['brightness'] }),
-      'light.gangur': st('on', { supported_color_modes: ['onoff'] }) };
-    const picks = pm.roomPicks(roomStates, reg, 'stofa');
-    eq('Room start picks one room\'s readings and lights: by the entity\'s own room, else its device\'s', picks,
-      { temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki', power: 'sensor.stofa_afl', lights: ['light.stofa_lampi', 'light.stofa_loft'] });
-    eq('…a room with no humidity or power leaves them out, never borrowed from another room', pm.roomPicks(roomStates, reg, 'eldhus'),
-      { temperature: 'sensor.eldhus_hiti', lights: ['light.eldhus_rond', 'light.gangur'] });
-    eq('…no room picked, or one with nothing: no picks', [pm.roomPicks(roomStates, reg, undefined), pm.roomPicks(roomStates, reg, ''), pm.roomPicks(roomStates, reg, 'bad'), pm.roomPicks(roomStates, undefined, 'stofa')], [{}, {}, {}, {}]);
     eq('the rooms New design offers: Home Assistant\'s, by name', pm.panelRooms(reg), [{ id: 'bad', name: 'Baðherbergi' }, { id: 'eldhus', name: 'Eldhús' }, { id: 'stofa', name: 'Stofa' }]);
-    const room = pm.starterPanel('Stofa', { width: 464, height: 404 }, 'room', picks, states);
-    eq('Room start: a valid panel, no blanks, the title and readings in row 1, two lights as buttons', [
-      errorsOf(room), room.blanks, room.panel, room.screen, room.root.children.map(c => [c.type, c.entity ?? c.text, c.at.x, c.at.y, c.at.w, c.at.h, c.dim ?? null]),
-    ], [[], undefined, true, { width: 464, height: 404 }, [
-      ['text', 'Stofa', 1, 1, 6, 2, null], ['value', 'sensor.stofa_hiti', 7, 1, 2, 2, null], ['value', 'sensor.stofa_raki', 9, 1, 2, 2, null],
-      ['value', 'sensor.stofa_afl', 11, 1, 2, 2, null], ['button', 'light.stofa_lampi', 1, 3, 6, 8, null], ['button', 'light.stofa_loft', 7, 3, 6, 8, true]]]);
-    const four = pm.starterPanel('Eldhús', { width: 464, height: 348 }, 'room', { lights: ['light.a', 'light.b', 'light.c', 'light.d', 'light.e'] });
-    eq('four lights on a 9-row screen fill it in two lines, a fifth left out', [errorsOf(four), four.root.children.slice(1).map(c => [c.at.x, c.at.y, c.at.h])],
-      [[], [[1, 3, 3], [7, 3, 3], [1, 6, 3], [7, 6, 3]]]);
-    eq('Room start with nothing in Home Assistant is the title alone', pm.starterPanel('Herbergi', { width: 464, height: 404 }, 'room', {}).root.children.map(c => c.type), ['text']);
+    // A panel of fixed entities, as the Room start made before blanks.
+    const room = { name: 'Stofa', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+      { type: 'text', text: 'Stofa', style: { weight: 'medium' }, at: { x: 1, y: 1, w: 6, h: 2 } }, { type: 'value', entity: 'sensor.stofa_hiti', digits: 1, at: { x: 7, y: 1, w: 2, h: 2 } },
+      { type: 'value', entity: 'sensor.stofa_raki', digits: 0, at: { x: 9, y: 1, w: 2, h: 2 } }, { type: 'value', entity: 'sensor.stofa_afl', digits: 0, at: { x: 11, y: 1, w: 2, h: 2 } },
+      { type: 'button', entity: 'light.stofa_lampi', at: { x: 1, y: 3, w: 6, h: 8 } }, { type: 'button', entity: 'light.stofa_loft', dim: true, at: { x: 7, y: 3, w: 6, h: 8 } }] } };
+    const four = { ...room, screen: { width: 464, height: 348 }, root: { type: 'canvas', children: [room.root.children[0],
+      ...['light.a', 'light.b', 'light.c', 'light.d'].map((entity, i) => ({ type: 'button', entity, at: { x: i % 2 ? 7 : 1, y: 3 + Math.floor(i / 2) * 3, w: 6, h: 3 } }))] } };
+    eq('that panel is valid', [errorsOf(room), errorsOf(four)], [[], []]);
     const blank = pm.starterPanel('Tómt', { width: 800, height: 480 }, 'blank');
     eq('Blank start: an empty canvas on the screen given, valid', [blank, errorsOf(blank)],
       [{ name: 'Tómt', panel: true, screen: { width: 800, height: 480 }, root: { type: 'canvas', children: [] } }, []]);
@@ -10417,11 +10407,11 @@ try {
 
     eq('the card config: type and design, no fill without blanks', pm.panelCardConfig(room), { type: 'custom:hdd-room-panel', design: room });
     const withBlanks = { ...blank, blanks: { title: { kind: 'text' }, lights: { kind: 'light', list: true } } };
-    eq('…with blanks, fill names each, empty unless given', [pm.panelCardConfig(withBlanks).fill, pm.panelCardConfig(withBlanks, { title: 'Stofa', other: 1 }).fill],
+    eq('…with blanks, fill names each, empty unless given', [pm.panelCardConfig(withBlanks).fill, pm.panelCardConfig(withBlanks, { name: 'Stofa', fill: { title: 'Stofa', other: 1 } }).fill],
       [{ title: '', lights: [] }, { title: 'Stofa', lights: [] }]);
     const paged = { ...room, blanks: { lights: { kind: 'light', list: true } }, pages: { vifta: { title: 'Vifta', root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 1, w: 4, h: 4 } }] } } } };
     eq('the YAML parses back to the config, pages and blanks kept', yaml.load(pm.panelYaml(paged)), pm.panelCardConfig(paged));
-    eq('…for the Room start too', yaml.load(pm.panelYaml(room)), pm.panelCardConfig(room));
+    eq('…for a panel of fixed entities too', yaml.load(pm.panelYaml(room)), pm.panelCardConfig(room));
 
     eq('a screen change loses the parts below its last row, main page and pages', [
       pm.screenChangeLosers(room, { width: 464, height: 348 }), pm.screenChangeLosers(room, { width: 464, height: 404 }),
@@ -10630,6 +10620,202 @@ try {
       eq('every panel part made here is valid on a panel', [...items.map(i => i.node), { type: 'button', entity: 'light.stofa_loft', icon: 'mdi:lamp', name: 'Loft', look: 'heat' }]
         .map(n => errorsOf({ ...blank, root: { type: 'canvas', children: [{ ...n, at: { x: 1, y: 1, w: 4, h: 3 } }] } })), Array(items.length + 1).fill([]));
     }
+  }
+  console.log('\npanel blanks, uses, a room\'s fill and pages');
+  {
+    const pb = req(join(process.cwd(), OUT, 'designer-ui', 'panel-blanks.js'));
+    const pm = req(join(process.cwd(), OUT, 'designer-ui', 'panel-model.js'));
+    const yaml = req('js-yaml');
+    const errorsOf = (d) => { const r = dv.validateDesign(d); return 'errors' in r ? r.errors.map(e => e.message) : []; };
+    const base = {
+      name: 'Stofa', panel: true, screen: { width: 464, height: 404 },
+      blanks: { title: { kind: 'text', label: 'Title' }, lights: { kind: 'light', label: 'Lights', list: true }, power: { kind: 'sensor', label: 'Power', list: true }, lampi: { kind: 'light', label: 'Lampi' } },
+      root: { type: 'canvas', children: [
+        { type: 'text', blank: 'title', at: { x: 1, y: 1, w: 6, h: 2 } },
+        { type: 'value', sum: 'power', digits: 0, at: { x: 7, y: 1, w: 2, h: 2 } },
+        { type: 'each', of: 'lights', at: { x: 1, y: 3, w: 12, h: 6 }, children: [{ type: 'button', blank: 'item', dim: true }] },
+        { type: 'button', go: 'vifta', at: { x: 1, y: 9, w: 6, h: 2 } },
+      ] },
+      pages: { vifta: { title: 'Vifta', root: { type: 'canvas', children: [
+        { type: 'button', blank: 'lampi', at: { x: 1, y: 1, w: 4, h: 4 } },
+        { type: 'button', go: 'back', at: { x: 1, y: 9, w: 12, h: 2 } },
+      ] } } },
+    };
+    eq('the fixture is a valid panel', errorsOf(base), []);
+
+    eq('a blank\'s name from its label: folded, lower case, unique, never item or a reserved name, at most 32', [
+      pb.blankName('Ljós í stofu', []), pb.blankName('Þvottahús ÆÐ', []), pb.blankName('Lights', ['lights']), pb.blankName('Lights', ['lights', 'lights_2']),
+      pb.blankName('Item', []), pb.blankName('constructor', []), pb.blankName('12 ljós', []), pb.blankName('  ', []), pb.blankName('!!!', []),
+      pb.blankName('a'.repeat(50), []).length, pb.blankName('a'.repeat(50), ['a'.repeat(32)]),
+    ], ['ljos_i_stofu', 'thvottahus_aed', 'lights_2', 'lights_3', 'item_2', 'constructor_2', 'blank_12_ljos', 'blank', 'blank', 32, `${'a'.repeat(30)}_2`]);
+
+    const added = pb.addBlank(base, { kind: 'heating', label: 'Hiti', list: true });
+    eq('addBlank: named after its label, the kind and list kept, the design still valid', [added.ok, added.name, added.design.blanks.hiti, errorsOf(added.design), base.blanks.hiti],
+      [true, 'hiti', { kind: 'heating', label: 'Hiti', list: true }, [], undefined]);
+    eq('…with no label it is called after its kind; a label is cut to 60', [
+      pb.addBlank(base, { kind: 'climate' }).design.blanks.thermostat, pb.addBlank(base, { kind: 'sensor', label: 'x'.repeat(80) }).design.blanks['x'.repeat(32)].label.length,
+    ], [{ kind: 'climate', label: 'Thermostat' }, 60]);
+    const full = { ...base, blanks: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`b${i}`, { kind: 'text' }])) , root: { type: 'canvas', children: [] }, pages: undefined };
+    eq('…refused past 40 blanks', pb.addBlank(full, { kind: 'text', label: 'One more' }), { ok: false, reason: 'A panel has at most 40 blanks.' });
+
+    const ren = pb.renameBlank(base, 'lights', 'ljos');
+    eq('renameBlank: the key, its place among the blanks and every each of: follow', [ren.ok, Object.keys(ren.design.blanks), ren.design.root.children[2].of, errorsOf(ren.design)],
+      [true, ['title', 'ljos', 'power', 'lampi'], 'ljos', []]);
+    eq('…a sum: follows, and a blank: on another page', [pb.renameBlank(base, 'power', 'afl').design.root.children[1].sum, pb.renameBlank(base, 'lampi', 'lampi_2').design.pages.vifta.root.children[0].blank],
+      ['afl', 'lampi_2']);
+    eq('…refused: a name in use, a bad name, item, a reserved one, an unknown blank; the same name changes nothing', [
+      pb.renameBlank(base, 'lights', 'power'), pb.renameBlank(base, 'lights', 'Ljós'), pb.renameBlank(base, 'lights', 'item'), pb.renameBlank(base, 'lights', 'constructor'),
+      pb.renameBlank(base, 'nope', 'x'), pb.renameBlank(base, 'lights', 'lights').design === base,
+    ], [{ ok: false, reason: 'There is already a blank called power.' }, { ok: false, reason: pb.BLANK_NAME_WHY }, { ok: false, reason: 'item is the name a repeating block gives each of its items. Call the blank something else.' },
+      { ok: false, reason: 'A blank cannot be called constructor: that name is reserved.' }, { ok: false, reason: 'That blank is not there any more.' }, true]);
+    const uses = [{ name: 'Stofa', fill: { lights: ['light.stofa_loft'], title: 'Stofa' } }, { name: 'Tómt', fill: {} }];
+    eq('…and every use\'s fill key, the uses not held changed', [pb.renameBlankInUses(uses, 'lights', 'ljos'), uses[0].fill.lights !== undefined, pb.renameBlankInUses(uses, 'x', 'y') === uses],
+      [[{ name: 'Stofa', fill: { ljos: ['light.stofa_loft'], title: 'Stofa' } }, { name: 'Tómt', fill: {} }], true, true]);
+
+    eq('setBlankLabel: set, cut to 60, empty removes it', [
+      pb.setBlankLabel(base, 'lights', ' Ljós ').design.blanks.lights, pb.setBlankLabel(base, 'lights', 'y'.repeat(70)).design.blanks.lights.label.length, pb.setBlankLabel(base, 'lights', '').design.blanks.lights,
+    ], [{ kind: 'light', label: 'Ljós', list: true }, 60, { kind: 'light', list: true }]);
+
+    eq('blankReaders: the parts reading a blank, its list block and that block\'s items, on every page', [
+      pb.blankReaders(base, 'lights').map(r => [r.path, r.page, r.how]), pb.blankReaders(base, 'lampi').map(r => [r.path, r.page, r.how]), pb.blankReaders(base, 'power').map(r => [r.path, r.how]), pb.blankReaders(base, 'nope'),
+    ], [[['root.children.2', '', 'each'], ['root.children.2.children.0', '', 'item']], [['pages.vifta.root.children.0', 'vifta', 'blank']], [['root.children.1', 'sum']], []]);
+
+    eq('setBlankKind: refused while a part that cannot read the kind reads it, naming the part and its page', [
+      pb.setBlankKind(base, 'lights', 'sensor'), pb.setBlankKind(base, 'lampi', 'sensor'), pb.setBlankKind(base, 'power', 'light'), pb.setBlankKind(base, 'title', 'light'),
+    ], [{ ok: false, reason: 'Lights is read by Button on the main page.' }, { ok: false, reason: 'Lampi is read by Button on the Vifta page.' },
+      { ok: false, reason: 'Power is read by Value on the main page.' }, { ok: false, reason: 'Title is read by Text on the main page.' }]);
+    eq('…taken where every reader can read it', [pb.setBlankKind(base, 'lampi', 'switch').design.blanks.lampi.kind, pb.setBlankKind(base, 'lights', 'scene').design.blanks.lights.kind,
+      errorsOf(pb.setBlankKind(base, 'lights', 'heating').design)], ['switch', 'scene', []]);
+    eq('setBlankList: refused while read as one entity, or as a list', [
+      pb.setBlankList(base, 'lights', false), pb.setBlankList(base, 'lampi', true), pb.setBlankList(base, 'power', false),
+    ], [{ ok: false, reason: 'Lights is read by Repeating block on the main page.' }, { ok: false, reason: 'Lampi is read by Button on the Vifta page.' },
+      { ok: false, reason: 'Power is read by Value on the main page.' }]);
+    const unread = pb.addBlank(base, { kind: 'sensor', label: 'CO2' }).design;
+    eq('…taken on a blank nothing reads, and off removes the key', [pb.setBlankList(unread, 'co2', true).design.blanks.co2, pb.setBlankList(pb.setBlankList(unread, 'co2', true).design, 'co2', false).design.blanks.co2],
+      [{ kind: 'sensor', label: 'CO2', list: true }, { kind: 'sensor', label: 'CO2' }]);
+    eq('removeBlank: refused while read, else gone; a blanks left empty removed', [
+      pb.removeBlank(base, 'title'), pb.removeBlank(unread, 'co2').design.blanks.co2, Object.keys(pb.removeBlank(unread, 'co2').design.blanks).length,
+      'blanks' in pb.removeBlank({ ...base, blanks: { x: { kind: 'text' } }, root: { type: 'canvas', children: [] }, pages: undefined }, 'x').design,
+    ], [{ ok: false, reason: 'Title is read by Text on the main page.' }, undefined, 4, false]);
+
+    eq('readsBlankChoices: the blanks of a kind the part can read, a list block\'s item first, a value\'s totals', [
+      pb.readsBlankChoices(base, { type: 'button' }), pb.readsBlankChoices(base, { type: 'button', blank: 'item' }, 'lights'),
+      pb.readsBlankChoices(base, { type: 'value' }), pb.readsBlankChoices(base, { type: 'text' }), pb.readsBlankChoices(base, { type: 'badge' }),
+      pb.readsBlankChoices(base, { type: 'stepper' }), pb.readsBlankChoices(base, { type: 'value', blank: 'item' }, 'lights'),
+      pb.readsBlankChoices(pb.addBlank(base, { kind: 'switch', label: 'Vifta' }).design, { type: 'slider', of: 'speed' }).map(c => c.name),
+      pb.readsBlankChoices(pb.addBlank(base, { kind: 'switch', label: 'Vifta' }).design, { type: 'slider', of: 'brightness' }).map(c => c.name),
+    ], [
+      [{ kind: 'blank', name: 'lampi', label: 'Lampi' }], [{ kind: 'item', name: 'lights', label: 'Each item of Lights' }, { kind: 'blank', name: 'lampi', label: 'Lampi' }],
+      [{ kind: 'sum', name: 'power', label: 'Total of Power' }], [{ kind: 'blank', name: 'title', label: 'Title' }], [{ kind: 'blank', name: 'title', label: 'Title' }],
+      [], [{ kind: 'sum', name: 'power', label: 'Total of Power' }], ['vifta'], ['lampi'],
+    ]);
+    eq('the kinds a part reads', [{ type: 'button' }, { type: 'button', effect: 'Rainbow' }, { type: 'button', cycle: true }, { type: 'stepper' }, { type: 'slider' }, { type: 'slider', of: 'speed' }, { type: 'bar' }, { type: 'badge' }, { type: 'row' }].map(pb.readsKinds),
+      [['light', 'switch', 'heating', 'climate', 'scene'], ['light'], ['switch'], ['climate', 'heating'], ['light'], ['switch'], ['sensor'], ['text'], []]);
+    eq('readsPatch: exactly one of entity, blank and sum', [
+      pb.readsPatch({ type: 'button', entity: 'light.a' }, { blank: 'lampi' }), pb.readsPatch({ type: 'value', sum: 'power' }, { entity: 'sensor.a' }), pb.readsPatch({ type: 'value', blank: 'x' }, { sum: 'power' }),
+    ], [{ entity: undefined, blank: 'lampi', sum: undefined }, { entity: 'sensor.a', blank: undefined, sum: undefined }, { entity: undefined, blank: undefined, sum: 'power' }]);
+    eq('…and on a text, own text and a blank', [pb.readsPatch({ type: 'text', text: 'Hæ' }, { blank: 'title' }), pb.readsPatch({ type: 'text', blank: 'title' }, { text: 'Stofa' })],
+      [{ text: undefined, blank: 'title' }, { text: 'Stofa', blank: undefined }]);
+
+    eq('repeatPart: the kind\'s part reading item, in an each over the blank', ['light', 'heating', 'scene', 'sensor', 'switch', 'climate', 'text'].map(k => pb.repeatPart('b', k)), [
+      { type: 'each', of: 'b', children: [{ type: 'button', blank: 'item', dim: true }] }, { type: 'each', of: 'b', children: [{ type: 'button', blank: 'item', look: 'heat' }] },
+      { type: 'each', of: 'b', children: [{ type: 'button', blank: 'item' }] }, { type: 'each', of: 'b', children: [{ type: 'value', blank: 'item' }] },
+      { type: 'each', of: 'b', children: [{ type: 'button', blank: 'item' }] }, { type: 'each', of: 'b', children: [{ type: 'stepper', blank: 'item' }] },
+      { type: 'each', of: 'b', children: [{ type: 'text', blank: 'item' }] },
+    ]);
+    eq('…each valid on a canvas over a list blank of its kind, 12 × 6 when placed', [
+      ['light', 'heating', 'scene', 'sensor', 'switch', 'climate', 'text'].map(k => errorsOf({ name: 'x', panel: true, screen: { width: 464, height: 404 }, blanks: { b: { kind: k, list: true } },
+        root: { type: 'canvas', children: [{ ...pb.repeatPart('b', k), at: { x: 1, y: 1, ...pb.REPEAT_SIZE } }] } })), pb.REPEAT_SIZE,
+    ], [Array(7).fill([]), { w: 12, h: 6 }]);
+    eq('Columns: 1–6, empty clears, words change nothing', ['3', '9', '0', ' 2.6 ', '', 'x'].map(pb.columnsPatch), [{ columns: 3 }, { columns: 6 }, { columns: 1 }, { columns: 3 }, { columns: undefined }, undefined]);
+
+    // Uses.
+    const one = pb.addUse([], 'Stofa');
+    eq('addUse: a name of its own, an empty fill', [one, pb.addUse(one, 'Stofa').map(u => u.name), pb.addUse(one, '  ').map(u => u.name), pb.useNames(pb.addUse(one, 'Eldhús'))],
+      [[{ name: 'Stofa', fill: {} }], ['Stofa', 'Stofa 2'], ['Stofa', 'Use 2'], ['Stofa', 'Eldhús']]);
+    eq('renameUse and removeUse', [pb.renameUse(pb.addUse(one, 'Eldhús'), 1, 'Herbergi'), pb.renameUse(pb.addUse(one, 'Eldhús'), 1, 'stofa'), pb.renameUse(one, 0, ''), pb.removeUse(pb.addUse(one, 'Eldhús'), 0)],
+      [{ ok: true, uses: [{ name: 'Stofa', fill: {} }, { name: 'Herbergi', fill: {} }] }, { ok: false, reason: 'There is already a use called Stofa.' }, { ok: false, reason: 'A use needs a name.' }, [{ name: 'Eldhús', fill: {} }]]);
+    const u0 = { name: 'Stofa', fill: { lights: ['light.a', { entity: 'light.b', name: 'Lampi' }, 'light.c'], title: 'Stofa' } };
+    eq('setFill: a value set, undefined removes it, the use given unchanged', [pb.setFill(u0, 'lampi', 'light.d').fill.lampi, 'title' in pb.setFill(u0, 'title', undefined).fill, u0.fill.lampi],
+      ['light.d', false, undefined]);
+    eq('moveFillItem: one item to another place, out of range unchanged', [pb.moveFillItem(u0, 'lights', 0, 2).fill.lights, pb.moveFillItem(u0, 'lights', 0, 5) === u0, pb.moveFillItem(u0, 'title', 0, 1) === u0],
+      [[{ entity: 'light.b', name: 'Lampi' }, 'light.c', 'light.a'], true, true]);
+    eq('cleanFill: keys of blanks the design no longer has dropped, the rest as they are', pb.cleanFill(base, { lights: ['light.a'], gone: 'x', title: 'S' }), { lights: ['light.a'], title: 'S' });
+    eq('usesFrom: a stored list read leniently', [pb.usesFrom([{ name: 'A', fill: { x: 'light.a' } }, 5, { name: 3 }, { name: 'B' }, { name: 'C', fill: [1] }]), pb.usesFrom('x'), pb.usesFrom(undefined)],
+      [[{ name: 'A', fill: { x: 'light.a' } }, { name: 'B', fill: {} }, { name: 'C', fill: {} }], [], []]);
+    eq('the card config for a use: its fill cleaned, every blank given', [pm.panelCardConfig(base, { name: 'S', fill: { title: 'Stofa', gone: 1 } }).fill, pm.panelCardConfig(base).fill],
+      [{ title: 'Stofa', lights: [], power: [], lampi: '' }, { title: '', lights: [], power: [], lampi: '' }]);
+    eq('…and its YAML parses back to it', yaml.load(pm.panelYaml(base, u0)), pm.panelCardConfig(base, u0));
+
+    // From a room: an invented house.
+    const hass = {
+      areas: { stofa: { area_id: 'stofa', name: 'Stofa' }, herbergi: { area_id: 'herbergi', name: 'Herbergi' }, bad: { area_id: 'bad', name: 'Baðherbergi' } },
+      devices: {
+        loft: { id: 'loft', area_id: 'stofa', model: 'Dimmer 2' }, lampi: { id: 'lampi', area_id: 'stofa', model: 'Plug S' },
+        skjar: { id: 'skjar', area_id: 'stofa', model: 'Wall Display' }, wled: { id: 'wled', area_id: 'stofa', model: 'FOSS' },
+        vel: { id: 'vel', area_id: 'stofa', model: 'Camera' }, golf: { id: 'golf', area_id: 'herbergi', model: 'Plus 1' },
+      },
+      entities: {
+        'light.stofa_loft': { entity_id: 'light.stofa_loft', device_id: 'loft', platform: 'shelly' }, 'sensor.stofa_loft_afl': { entity_id: 'sensor.stofa_loft_afl', device_id: 'loft', platform: 'shelly' },
+        'light.stofa_lampi': { entity_id: 'light.stofa_lampi', device_id: 'lampi', platform: 'shelly' }, 'sensor.stofa_lampi_afl': { entity_id: 'sensor.stofa_lampi_afl', device_id: 'lampi', platform: 'shelly' },
+        'light.stofa_skjar': { entity_id: 'light.stofa_skjar', device_id: 'skjar', platform: 'shelly' }, 'sensor.stofa_skjar_afl': { entity_id: 'sensor.stofa_skjar_afl', device_id: 'skjar', platform: 'shelly' },
+        'light.stofa_bordi': { entity_id: 'light.stofa_bordi', device_id: 'wled', platform: 'wled' }, 'light.stofa_bordi_main': { entity_id: 'light.stofa_bordi_main', device_id: 'wled', platform: 'wled' },
+        'camera.stofa_vel': { entity_id: 'camera.stofa_vel', device_id: 'vel', platform: 'reolink' }, 'light.stofa_vel_ljos': { entity_id: 'light.stofa_vel_ljos', device_id: 'vel', platform: 'reolink' },
+        'sensor.stofa_hiti': { entity_id: 'sensor.stofa_hiti', device_id: 'loft' }, 'sensor.stofa_raki': { entity_id: 'sensor.stofa_raki', device_id: null, area_id: 'stofa' },
+        'scene.stofa_kvold': { entity_id: 'scene.stofa_kvold', device_id: null, area_id: 'stofa' },
+        'switch.herbergi_golfhiti': { entity_id: 'switch.herbergi_golfhiti', device_id: 'golf' }, 'sensor.herbergi_hiti': { entity_id: 'sensor.herbergi_hiti', device_id: 'golf' },
+      },
+      states: {
+        'light.stofa_loft': st('on', { brightness: 120, supported_color_modes: ['brightness'] }), 'sensor.stofa_loft_afl': st('12', { device_class: 'power', unit_of_measurement: 'W' }),
+        'light.stofa_lampi': st('off', { supported_color_modes: ['onoff'] }), 'sensor.stofa_lampi_afl': st('0', { device_class: 'power', unit_of_measurement: 'W' }),
+        'light.stofa_skjar': st('off'), 'sensor.stofa_skjar_afl': st('3', { device_class: 'power' }),
+        'light.stofa_bordi': st('on'), 'light.stofa_bordi_main': st('on'), 'camera.stofa_vel': st('idle'), 'light.stofa_vel_ljos': st('on'),
+        'sensor.stofa_hiti': st('21.4', { device_class: 'temperature' }), 'sensor.stofa_raki': st('44', { device_class: 'humidity' }),
+        'scene.stofa_kvold': st('2026-12-01T20:00:00Z', { friendly_name: 'Kvöld' }),
+        'switch.herbergi_golfhiti': st('off', { friendly_name: 'Gólfhiti' }), 'sensor.herbergi_hiti': st('19', { device_class: 'temperature' }),
+      },
+    };
+    const start = pb.roomStart(hass, 'stofa', 'Stofa', { width: 464, height: 404 });
+    eq('the Room start: a valid panel with blanks, laid out as before, and a use named after the room', [
+      errorsOf(start.design), Object.entries(start.design.blanks).map(([k, b]) => [k, b.kind, b.list ?? false]), start.use.name,
+      start.design.root.children.map(c => [c.type, c.blank ?? c.sum ?? c.of, c.at.x, c.at.y, c.at.w, c.at.h]),
+    ], [[], [['title', 'text', false], ['temperature', 'sensor', false], ['humidity', 'sensor', false], ['power', 'sensor', true], ['lights', 'light', true], ['heating', 'heating', true]], 'Stofa', [
+      ['text', 'title', 1, 1, 6, 2], ['value', 'temperature', 7, 1, 2, 2], ['value', 'humidity', 9, 1, 2, 2], ['value', 'power', 11, 1, 2, 2],
+      ['each', 'lights', 1, 3, 12, 6], ['each', 'heating', 1, 9, 12, 2]]]);
+    eq('roomFill: the room\'s name, its readings by device class, its lights and their devices\' power; heating offered, not filled', [start.use.fill, start.offered], [{
+      title: 'Stofa', temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki',
+      lights: ['light.stofa_bordi', 'light.stofa_lampi', 'light.stofa_loft'], power: ['sensor.stofa_lampi_afl', 'sensor.stofa_loft_afl'],
+    }, { heating: ['switch.herbergi_golfhiti'] }]);
+    eq('…left out: a wall display\'s own relay, a WLED main light and a light on a camera', ['light.stofa_skjar', 'light.stofa_bordi_main', 'light.stofa_vel_ljos'].map(id => pb.leftOutOfRoom(id, hass)), [true, true, true]);
+    const extra = { ...start.design, blanks: { ...start.design.blanks, scenes: { kind: 'scene', list: true }, loft: { kind: 'light' }, co2: { kind: 'sensor', label: 'CO2' }, raki: { kind: 'sensor', label: 'Humidity' } } };
+    eq('…a scene list the room\'s scenes, one light its first, a reading labelled Humidity by class, one of no known class left empty', (({ scenes, loft, co2, raki }) => [scenes, loft, co2, raki])(pb.roomFill(hass, 'stofa', extra).fill),
+      [['scene.stofa_kvold'], 'light.stofa_bordi', undefined, 'sensor.stofa_raki']);
+    const empty = pb.roomStart(hass, 'bad', 'Baðherbergi', { width: 464, height: 348 });
+    eq('a room with nothing in it: the same design on its screen, a use with the title alone, heating still offered', [errorsOf(empty.design), empty.use, empty.offered, empty.design.root.children.map(c => [c.at.y, c.at.h])],
+      [[], { name: 'Baðherbergi', fill: { title: 'Baðherbergi' } }, { heating: ['switch.herbergi_golfhiti'] }, [[1, 2], [1, 2], [1, 2], [1, 2], [3, 5], [8, 2]]]);
+    eq('no room: the design and an empty use', [pb.roomStart(hass, '', 'Nýtt', { width: 464, height: 404 }).use, pb.roomStart(undefined, 'stofa', 'Nýtt', { width: 464, height: 404 }).use],
+      [{ name: 'Nýtt', fill: {} }, { name: 'Nýtt', fill: {} }]);
+    eq('the Room start\'s YAML for its use parses back to the card config', yaml.load(pm.panelYaml(start.design, start.use)), pm.panelCardConfig(start.design, start.use));
+
+    // Pages.
+    const pg = pb.addPage(base, 'Lýsing');
+    eq('addPage: named after its title, one Back button 12 wide on the last rows', [pg.ok, pg.page, pg.design.pages.lysing, errorsOf(pg.design), Object.keys(pg.design.pages)],
+      [true, 'lysing', { title: 'Lýsing', root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 9, w: 12, h: 2 } }] } }, [], ['vifta', 'lysing']]);
+    eq('…never back, never another page\'s name (a blank\'s is another list); refused past 12', [pb.addPage(base, 'Back').page, pb.addPage(base, 'Vifta').page, pb.addPage(base, 'Lampi').page,
+      pb.addPage({ ...base, pages: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, { root: { type: 'canvas', children: [] } }])), root: { type: 'canvas', children: [] } }, 'X')],
+    ['back_2', 'vifta_2', 'lampi', { ok: false, reason: 'A panel has at most 12 pages.' }]);
+    eq('renamePageTitle: set, cut to 60, empty removes it', [pb.renamePageTitle(base, 'vifta', 'Loftun').design.pages.vifta.title, 'title' in pb.renamePageTitle(base, 'vifta', ' ').design.pages.vifta],
+      ['Loftun', false]);
+    eq('removePage: refused while a button opens it, naming the part and its page, else gone', [
+      pb.removePage(base, 'vifta'), pb.removePage({ ...base, root: { type: 'canvas', children: [{ type: 'button', entity: 'light.a', more: 'vifta', at: { x: 1, y: 1, w: 4, h: 4 } }] } }, 'vifta'),
+      'pages' in pb.removePage({ ...base, root: { type: 'canvas', children: [] } }, 'vifta').design,
+    ], [{ ok: false, reason: 'Vifta is opened by Button to vifta on the main page.' }, { ok: false, reason: 'Vifta is opened by Button on the main page.' }, false]);
+    eq('pageNames, pageRoot and withPageRoot', [pb.pageNames(base), pb.pageRoot(base, '') === base.root, pb.pageRoot(base, 'vifta') === base.pages.vifta.root, pb.pageRoot(base, 'nope'),
+      pb.withPageRoot(base, 'vifta', { type: 'canvas', children: [] }).pages.vifta, pb.withPageRoot(base, '', { type: 'canvas', children: [] }).root.children.length],
+    [['vifta'], true, true, undefined, { title: 'Vifta', root: { type: 'canvas', children: [] } }, 0]);
+    eq('Opens and More box choices', [pb.goChoices(base, ''), pb.goChoices(base, 'vifta'), pb.moreChoices(base)], [
+      [{ value: '', label: 'Nothing' }, { value: 'vifta', label: 'Vifta' }], [{ value: '', label: 'Nothing' }, { value: 'back', label: 'Back' }],
+      [{ value: '', label: 'None' }, { value: 'vifta', label: 'Vifta' }]]);
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

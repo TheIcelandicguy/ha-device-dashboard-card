@@ -1475,14 +1475,15 @@ for a screen — the 4" Wall Display (464 × 404), the same under Home Assistant
 header (464 × 348) or Custom, each side a whole number of px from 200 to 4000,
 clamped, with text that is not a number refused and said — and a start: *Room*
 (the panel's name as a title, and from the room picked — one of Home
-Assistant's rooms, by name — its first temperature, humidity and power sensors
-and up to four of its lights as buttons, dimming when the light dims; what the
-room has none of is left out, and with no room picked the title stands alone)
-or *Blank*. The Room start reads fixed entities; the designer never writes
-`blanks`. A panel stored with no usable screen is drawn on 464 × 404
+Assistant's rooms, by name — a design of blanks: a title, the temperature,
+humidity and total power, the lights as a repeating block of dimming buttons and
+the heating as one of heat buttons; and a first use named for the panel, its
+blanks filled from that room by `roomFill` in `src/designer-ui/panel-blanks.ts`,
+with heating found by name in any room offered rather than filled) or *Blank*.
+A panel stored with no usable screen is drawn on 464 × 404
 (`screenOf`), and its Panel settings say so until a screen is picked. The pure side is
 `src/designer-ui/panel-model.ts` (`PANEL_SCREENS`, `screenSide`,
-`starterPanel`, `roomPicks`, `panelCardConfig` / `panelYaml` over `toYaml`,
+`starterPanel`, `panelCardConfig` / `panelYaml` over `toYaml`,
 `screenChangeLosers` / `withScreen`, `panelPicks` / `panelPaletteItems`,
 `panelEntityPart`, `PANEL_SIZE`). Panels are kept apart from tile designs:
 `createPanelStore` is `createUserStore` under its own key,

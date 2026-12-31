@@ -2615,12 +2615,15 @@ async function panels() {
   await setInput(p, R, '#dz-panel-room', 'stofa', 'change');
   await click(p, R, '.create'); await sleep(300); await p.evaluate(settle);
   const room = await design(p);
-  check('Room start in Stofa: a valid panel on 464 × 348, no blanks, the title, Stofa\'s power reading and its three lights; no temperature or humidity, which Stofa has none of',
-    room.panel === true && room.screen.height === 348 && room.blanks === undefined && !(await errorsChip(p))
-    && JSON.stringify(room.root.children.map(c => c.type + ':' + (c.entity ?? c.text))) === JSON.stringify(['text:Stofa', 'value:sensor.stofa_relay_switch_0_power',
-      'button:light.gangur_pera', 'button:light.stofa_lampi', 'button:light.stofa_loftljos_light_0'])
-    && room.root.children.filter(c => c.type === 'button').every(c => c.dim === true), JSON.stringify(room));
+  check('Room start in Stofa: a valid panel on 464 × 348 with blanks — the title, temperature, humidity, power, lights and heating — laid out as before',
+    room.panel === true && room.screen.height === 348 && !(await errorsChip(p))
+    && JSON.stringify(Object.keys(room.blanks ?? {})) === JSON.stringify(['title', 'temperature', 'humidity', 'power', 'lights', 'heating'])
+    && JSON.stringify(room.root.children.map(c => c.type + ':' + (c.blank ?? c.sum ?? c.of))) === JSON.stringify(['text:title', 'value:temperature', 'value:humidity', 'value:power', 'each:lights', 'each:heating']), JSON.stringify(room));
   await click(p, R, 'header .save');
+  const roomUse = JSON.parse(await stored(p)).designs.find(d => d.id === 'stofa')?.uses;
+  check('…and a first use named Stofa, filled from the room: its name and its three lights; no temperature or humidity, which Stofa has none of, and no power, which none of those lights\' devices reads',
+    JSON.stringify(roomUse) === JSON.stringify([{ name: 'Stofa', fill: { title: 'Stofa',
+      lights: ['light.gangur_pera', 'light.stofa_lampi', 'light.stofa_loftljos_light_0'] } }]), JSON.stringify(roomUse));
   await click(p, R, '.back'); await p.evaluate(settle);
   // Duplicate and Delete.
   await click(p, R, '.panels .row[data-id="stofa"] .duplicate');

@@ -1951,9 +1951,13 @@ heating, shows a line saying so instead.
 The tile designer (the editor's Design tab, ◇ Design tiles) makes panels too.
 Choose **New design**, then **Panel** under *A tile for*, a screen (the 4" Wall
 Display, 464 × 404 px; the same under Home Assistant's header, 464 × 348; or
-Custom) and a start: *Room* (pick one of your rooms: a title, the room's
-temperature, humidity and power readings and up to four of its lights as
-buttons; what the room has none of is left out) or *Blank*.
+Custom) and a start: *Room* or *Blank*. Room lays out a title, the temperature,
+humidity and total power, the lights as a block of dimming buttons and the
+heating as a block of heat buttons — each a *blank*, filled in by a *use* — and
+makes a first use from one of your rooms: its name, its readings, its lights and
+the power sensors on their devices. A wall display's own relay, a WLED main light
+and a camera's light are never picked. Heating is found by name (hiti, heat,
+floor) in any room and offered, not filled.
 
 The workbench draws the panel as the display will, at the screen's own pixels,
 scaled down when the window is narrower (the scale is shown beside the size;

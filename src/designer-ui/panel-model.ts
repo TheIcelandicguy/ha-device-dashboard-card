@@ -7,17 +7,14 @@
  *   (464 × 404), the same with Home Assistant's header (464 × 348) — and Custom,
  *   whose sides `screenSide` reads (a whole number of px, clamped to
  *   `SCREEN_MIN`–`SCREEN_MAX`; text that is not a number refused with a reason).
- * - `starterPanel(name, screen, start, picks)`: Blank is an empty canvas; Room
- *   is the name as a title, the first temperature, humidity and power readings
- *   of the room picked, and up to four of its lights as buttons (`roomPicks`,
- *   over the rooms `panelRooms` lists) — fixed entities, never `blanks`, which
- *   the designer does not write. A room with none of something leaves that
- *   part out; no room picked, the title alone.
+ * - `starterPanel(name, screen, start)`: Blank is an empty canvas; Room is
+ *   `roomDesign` (panel-blanks.ts): a title, readings, lights and heating, all
+ *   blanks, over the rooms `panelRooms` lists.
  * - `screenOf(design)`: the screen to draw a panel on — its own when that is
  *   two positive numbers, else the 464 × 404 default (`screenMissing` true).
  * - `panelCardConfig` / `panelYaml`: the card config to paste — `type`, the
  *   design, and `fill` only when the design has blanks (each blank given,
- *   empty unless `fill` names it) — and that config as YAML (`toYaml`).
+ *   empty unless the use's fill names it) — and that config as YAML (`toYaml`).
  * - `screenChangeLosers(design, screen)`: the parts, main page and pages, that
  *   would end below the last row of another screen; `withScreen` refuses the
  *   change while there are any (`screenChangeText`).
@@ -38,6 +35,7 @@ import { nodeLabel, type EntityNames } from './bench-model';
 import { designErrorLine } from './model';
 import type { DeviceSensor, PaletteItem } from './palette';
 import { fromDeviceItems, type Addable, type AddableEntity } from './from-device';
+import { cleanFill, roomDesign, type Use } from './panel-blanks';
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Record<string, StateLike | undefined>;
@@ -118,12 +116,7 @@ export const PANEL_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h:
 
 const domain = (id: string): string => id.split('.')[0] ?? '';
 const numeric = (s: StateLike | undefined): boolean => !!s && s.state.trim() !== '' && Number.isFinite(Number(s.state));
-const dc = (s: StateLike | undefined): unknown => s?.attributes?.device_class;
 const usable = (s: StateLike | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
-
-/** What a Room start reads: the room's first temperature, humidity and power
- *  sensor with a number, and up to four of its lights, each by entity id. */
-export interface RoomPicks { temperature?: string; humidity?: string; power?: string; lights?: string[] }
 
 /** The registries a Room start reads a room from (`hass.areas`, `devices`,
  *  `entities`). */
@@ -140,63 +133,14 @@ export function panelRooms(reg: RoomRegistry | undefined): Array<{ id: string; n
     .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
 }
 
-/** An entity's room: its own, else its device's. */
-function roomOf(id: string, reg: RoomRegistry): string | undefined {
-  const e = reg.entities?.[id];
-  if (!e) return undefined;
-  if (e.area_id) return e.area_id;
-  return e.device_id ? reg.devices?.[e.device_id]?.area_id ?? undefined : undefined;
-}
-
-/** What a Room start reads from room `area`: nothing without a room or a
- *  registry, and nothing borrowed from another room. */
-export function roomPicks(states: StatesLike | undefined, reg?: RoomRegistry, area?: string): RoomPicks {
-  if (!area || !reg) return {};
-  const ids = Object.keys(states ?? {}).sort().filter(id => roomOf(id, reg) === area);
-  const sensor = (cls: string): string | undefined =>
-    ids.find(id => domain(id) === 'sensor' && dc(states![id]) === cls && numeric(states![id]));
-  const lights = ids.filter(id => domain(id) === 'light' && usable(states![id])).slice(0, 4);
-  return {
-    ...(sensor('temperature') ? { temperature: sensor('temperature') } : {}),
-    ...(sensor('humidity') ? { humidity: sensor('humidity') } : {}),
-    ...(sensor('power') ? { power: sensor('power') } : {}),
-    ...(lights.length ? { lights } : {}),
-  };
-}
-
 /**
- * A new panel. `blank`: an empty canvas. `room`: the name as a title across
- * the top (6 wide), then the temperature, humidity and power readings `picks`
- * names, each 2 wide, and under them up to four lights as buttons, two to a
- * row, filling the screen's rows (a dimmable light dims on hold). Parts with
- * nothing to read are left out. No `blanks`.
+ * A new panel. `blank`: an empty canvas. `room`: `roomDesign` — a title, the
+ * temperature, humidity and power, the lights and the heating, all blanks a
+ * use fills (`roomStart` gives it with a first use filled from a room).
  */
-export function starterPanel(name: string, screen: PanelScreen, start: 'room' | 'blank', picks: RoomPicks = {},
-  states?: StatesLike): TileDesign {
-  const design: TileDesign = { name, panel: true, screen: { width: screen.width, height: screen.height }, root: { type: 'canvas', children: [] } };
-  if (start === 'blank') return design;
-  const kids: DesignNode[] = [{ type: 'text', text: name, style: { weight: 'medium' }, at: { x: 1, y: 1, w: 6, h: 2 } }];
-  let x = 7;
-  const reading = (entity: string | undefined, extra: Partial<DesignNode>): void => {
-    if (!entity) return;
-    kids.push({ type: 'value', entity, ...extra, at: { x, y: 1, w: 2, h: 2 } });
-    x += 2;
-  };
-  reading(picks.temperature, { digits: 1 });
-  reading(picks.humidity, { digits: 0 });
-  reading(picks.power, { digits: 0 });
-  const lights = (picks.lights ?? []).slice(0, 4);
-  const rows = panelRows(screen);
-  const free = rows - 2;
-  const lines = lights.length > 2 ? 2 : 1;
-  const h = Math.max(1, Math.floor(free / lines));
-  lights.forEach((entity, i) => {
-    const node: DesignNode = { type: 'button', entity, at: { x: i % 2 ? 7 : 1, y: 3 + Math.floor(i / 2) * h, w: 6, h } };
-    if (isDimmable(states?.[entity])) node.dim = true;
-    kids.push(node);
-  });
-  design.root = { type: 'canvas', children: kids };
-  return design;
+export function starterPanel(name: string, screen: PanelScreen, start: 'room' | 'blank'): TileDesign {
+  if (start === 'room') return roomDesign(name, screen);
+  return { name, panel: true, screen: { width: screen.width, height: screen.height }, root: { type: 'canvas', children: [] } };
 }
 
 /** The type a panel card is written with. */
@@ -213,17 +157,18 @@ function fillFor(blanks: Record<string, BlankDef>, fill: Record<string, unknown>
   return out;
 }
 
-/** The panel card's config for `design`: its type, the design, and `fill`
- *  only when the design has blanks. */
-export function panelCardConfig(design: TileDesign, fill?: Record<string, unknown>): Record<string, unknown> {
+/** The panel card's config for `design` shown as `use`: its type, the design,
+ *  and `fill` only when the design has blanks — the use's, without keys of
+ *  blanks no longer there (`cleanFill`). */
+export function panelCardConfig(design: TileDesign, use?: Use): Record<string, unknown> {
   const blanks = design.blanks && typeof design.blanks === 'object' ? design.blanks : undefined;
   const has = !!blanks && Object.keys(blanks).length > 0;
-  return { type: PANEL_CARD_TYPE, design, ...(has ? { fill: fillFor(blanks!, fill) } : {}) };
+  return { type: PANEL_CARD_TYPE, design, ...(has ? { fill: fillFor(blanks!, use ? cleanFill(design, use.fill) : undefined) } : {}) };
 }
 
 /** `panelCardConfig` as YAML, to paste as the card of a view. */
-export function panelYaml(design: TileDesign, fill?: Record<string, unknown>): string {
-  return toYaml(panelCardConfig(design, fill));
+export function panelYaml(design: TileDesign, use?: Use): string {
+  return toYaml(panelCardConfig(design, use));
 }
 
 /** The paths of the parts — the main page's (`root.children.N`) and every

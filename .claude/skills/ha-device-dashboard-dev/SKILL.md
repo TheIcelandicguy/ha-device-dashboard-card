@@ -418,9 +418,14 @@ hides the device tiles with one view (`FREE_BENCH_VIEW`, pattern `(?!)`,
 Panels in the designer: New design's third kind, **Panel**, then a screen
 (`PANEL_SCREENS` in `src/designer-ui/panel-model.ts`: 464 × 404, 464 × 348, or
 Custom 200–4000 px a side via `screenSide`) and a start (`starterPanel`: Room —
-a title, then the picked room's first temperature / humidity / power sensors and
-up to four of its lights as buttons (`roomPicks`; none of a kind leaves it out,
-no room the title alone), fixed entities, never `blanks` — or Blank). A panel
+`roomDesign` in `panel-blanks.ts`, blanks title / temperature / humidity / power /
+lights / heating, with a first use filled from the picked room by `roomFill`
+(lights less `leftOutOfRoom`: a Wall Display's relay, a WLED main, a camera's
+light; heating offered by name, not filled) — or Blank). The same file holds the
+blanks, uses and pages edits (`addBlank`, `renameBlank`, `setBlankKind` /
+`setBlankList` / `setBlankLabel`, `removeBlank` refused with the reader named,
+`readsBlankChoices` / `readsPatch`, `repeatPart`, `addUse` …, `cleanFill`,
+`addPage` / `removePage`). A panel
 stored with no usable screen draws on 464 × 404 (`screenOf`). Stored apart from tile
 designs by `createPanelStore` (`store.ts`, key `ha_device_dashboard_panels`,
 entries `{ id, name, design, kind: 'panel', updated, uses? }`, `uses` and any
