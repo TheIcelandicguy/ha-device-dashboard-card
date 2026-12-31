@@ -229,6 +229,18 @@ export const designerStyles = css`
   .useon input[type='search'] { width: 100%; margin: 2px 0 4px; }
   .useon .done { margin-top: 8px; width: 100%; }
   dialog.narrow .check { min-height: 40px; }
+  /* Use on a display: the card config to copy, wider than Use on's list. */
+  .useon.display { width: 420px; max-width: calc(100vw - 24px); box-sizing: border-box; }
+  .display-yaml {
+    display: block; width: 100%; box-sizing: border-box; resize: vertical; margin: 0;
+    background: var(--bg); color: var(--text); border: 1px solid var(--border2); border-radius: 4px; padding: 6px 8px;
+    font: 11px/1.45 var(--mono); white-space: pre; overflow: auto;
+  }
+  .useon.display .note { margin: 6px 0 0; }
+  .display-acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .display-acts .done { margin-top: 0; width: auto; }
+  .display-acts .copy-done { margin: 0; font-size: 12px; }
+  dialog.narrow .display-acts button { min-height: 40px; }
 
   /* ── toast and prompt ── */
   .toast {

@@ -1503,7 +1503,10 @@ scripts, thermostats and readings, `createRegistryCache(PANEL_PRESS_DOMAINS)`)
 and the settings for Button, Slider, Stepper and Value come from
 `panel-model.ts`; with nothing selected the settings are the panel's Screen
 (refused while a part would fall off), Background and Padding. The edit bar has
-no Publish, Use on or Show on dashboard on a panel. Pages and blanks are edited
+no Publish, Use on or Show on dashboard on a panel; in Publish's place, **Use on
+a display** shows the panel card's config (`panelYaml` of the design as it is
+now, unsaved changes said) to copy and paste on the display's dashboard — the
+clipboard, or on plain http the selected text and `execCommand('copy')`. Pages and blanks are edited
 in YAML and kept through every edit; the workbench draws the main page.
 
 ### Needs attention

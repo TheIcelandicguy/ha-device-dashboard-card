@@ -626,9 +626,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   a refused Icon, Dim on hold, Look, Reads to a fan and Cycle speeds; a value's
   Decimals and Unit; a slider's Sets), the Panel settings (a smaller Screen
   refused naming the part, then taken; Padding), Preview (scaled, Live controls:
-  no call off, one on), Save and reopen, and a phone. `--panel-only` runs it
-  alone; `--panel-shot <name{v}.png>` saves New design with Panel chosen
-  (`-new`), a panel at 1280×800 (`''`) and on a phone (`-phone`).
+  no call off, one on), Save and reopen, Use on a display (where Publish stands,
+  by Enter, the YAML parsed back equal to the draft, the unsaved line, Copy by
+  the clipboard, by the selection with no clipboard, and refused, Escape), and a
+  phone (Use on a display within the screen, a panel with blanks giving each an
+  empty fill). `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
+  New design with Panel chosen (`-new`), a panel at 1280×800 (`''`), Use on a
+  display open (`-display`) and a panel on a phone (`-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1212,8 +1216,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (Open, Duplicate, Delete), never published. `withOwnOnly` hands a panel back.
   Editing one: `isFree` is true for a panel, so the free tile's workbench
   applies (no picker, roles, tied notes or `own_only`; Add from a device, with
-  the registry's names), and the edit bar has no Publish, Use on or Show on
-  dashboard. The workbench and Preview mount `hdd-room-panel` by tag through
+  the registry's names), and the edit bar has **Use on a display**
+  (`.display-btn`, `USE_ON_DISPLAY`) where Publish stands and no Publish, Use
+  on or Show on dashboard: its panel (`#dz-display`, opened and closed as Use
+  on's, Escape back to the button) is `panelYaml` of the design as it is now in
+  a read-only textarea, `DISPLAY_PASTE`, `DISPLAY_UNSAVED` while there are
+  unsaved changes, and Copy — the clipboard, else the text selected and
+  `execCommand('copy')` (plain http), else left selected (`DISPLAY_COPIED` /
+  `DISPLAY_COPY_MANUAL`). The workbench and Preview mount `hdd-room-panel` by tag through
   `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
   card is the card bundle's, never imported) with `panelBenchConfig` (`{ type,
   design, fill: {}, height }`), inert, at the screen's pixels inside a

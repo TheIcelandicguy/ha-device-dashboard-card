@@ -1729,7 +1729,8 @@ rendering a blank page. Style and layout overrides: everything a view rung can c
 one room all day. It draws a **panel design**: one screen, laid out once on a
 grid of 12 columns, with **blanks** where each display fills in its own room.
 It fills the screen from where it starts and never scrolls, so put it alone in
-a `type: panel` view. YAML only for now.
+a `type: panel` view. Make one in the tile designer ([Design a
+panel](#design-a-panel)) or in YAML.
 
 ```yaml
 type: custom:hdd-room-panel
@@ -1926,6 +1927,33 @@ pages:
 
 A design that is not a panel, or a config with neither a design nor lights and
 heating, shows a line saying so instead.
+
+### Design a panel
+
+The tile designer (the editor's Design tab, ◇ Design tiles) makes panels too.
+Choose **New design**, then **Panel** under *A tile for*, a screen (the 4" Wall
+Display, 464 × 404 px; the same under Home Assistant's header, 464 × 348; or
+Custom) and a start: *Room* (a title, a temperature, humidity and power reading
+and up to four lights as buttons, to point at the room's own) or *Blank*.
+
+The workbench draws the panel as the display will, at the screen's own pixels,
+scaled down when the window is narrower (the scale is shown beside the size;
+tick **100 %** to see it full size and scroll). Parts go on the panel's cells,
+which end at the bottom of the screen: a part that would go past it is refused.
+Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and a Warm–cool
+slider and a Stepper, and *Add from a device*, where a light becomes a button
+that dims on hold, a thermostat a stepper and a scene or script a button. Select
+a part for its settings — a button's name, icon, dim on hold, heating look and
+fan speeds, a value's decimals and unit, what a slider sets — or nothing for the
+panel's own: its screen (a smaller one is refused while a part would fall off
+it), background and padding. Preview shows the panel with Live controls, which
+are off until ticked.
+
+Panels are kept in a list of their own, *My panels*. A panel is not published to
+the dashboard you are editing: **Use on a display** shows its card config as
+YAML, with a Copy button. Paste it as the only card of a view of type Panel on
+the display's dashboard; unsaved changes are included in what it shows. Blanks
+and pages are written in YAML for now, and the designer keeps them as they are.
 
 ## Visual editor
 

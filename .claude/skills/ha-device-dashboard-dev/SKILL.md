@@ -430,7 +430,9 @@ inert, at the screen's pixels and scaled by a CSS transform (`panelScale`, the
 take the screen's rows as the bottom edge (`canvasRowLimit`, `PAST_BOTTOM`);
 Parts `panelPaletteItems`; settings for Button / Slider / Stepper / Value and,
 with nothing selected, Panel (Screen via `withScreen`, Background, Padding). No
-Publish, Use on or Show on dashboard; pages and blanks kept, edited in YAML.
+Publish, Use on or Show on dashboard: **Use on a display** in Publish's place
+shows `panelYaml` of the current draft to Copy (clipboard, else select +
+`execCommand('copy')`). Pages and blanks kept, edited in YAML.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

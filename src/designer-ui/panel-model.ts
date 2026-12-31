@@ -428,4 +428,6 @@ export function pagesLine(design: TileDesign | undefined): string | undefined {
 export const USE_ON_DISPLAY = 'Use on a display';
 export const DISPLAY_PASTE = 'Paste it as the only card of a view of type Panel.';
 export const DISPLAY_UNSAVED = 'Unsaved changes are included.';
+export const DISPLAY_COPIED = 'Copied.';
+export const DISPLAY_COPY_MANUAL = 'Copying was not allowed here. The text is selected: press Ctrl+C.';
 export const PANEL_CHIP = 'Panel';

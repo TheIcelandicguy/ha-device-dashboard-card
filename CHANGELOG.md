@@ -27,6 +27,11 @@ Background and Padding, where a smaller screen is refused while a part would
 fall off it. Preview shows the panel with Live controls. Pages and blanks are
 edited in YAML for now and kept through every edit.
 
+A panel is put on a display with **Use on a display**, where Publish stands for
+a tile design: the panel card's config as YAML, as the design is now (unsaved
+changes included, and said), with a Copy button that works on plain-http Home
+Assistant too. Paste it as the only card of a view of type Panel.
+
 ### Pages on a room panel, and the controls they are for
 
 A room panel's design can have `pages`: more screens of the same panel. A

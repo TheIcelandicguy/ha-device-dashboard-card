@@ -141,6 +141,7 @@ import { createServer } from 'node:http';
 import { readFileSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createRequire } from 'node:module';
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -2513,6 +2514,10 @@ async function workSafety() {
 // ── panels: one screen for the panel card on a wall display ────────────────
 
 const PANEL_KEY = 'ha_device_dashboard_panels';
+/** This browser's designs and panels from earlier sections (the same origin
+ *  keeps its localStorage across pages) taken away, so the lists are the ones
+ *  each check sets up. */
+const forgetStored = (pg) => pg.evaluate(`(() => { localStorage.removeItem('ha_device_dashboard_designs'); localStorage.removeItem(${JSON.stringify(PANEL_KEY)}); return 1; })()`);
 /** A panel as YAML gives it: blanks and a page, which the designer must keep byte for byte. */
 const PANEL_YAML = { name: 'Eldhús veggur', panel: true, screen: { width: 464, height: 404 },
   blanks: { title: { kind: 'text', label: 'Room name' }, lights: { kind: 'light', list: true, label: 'Lights' } },
@@ -2531,6 +2536,7 @@ async function panels() {
 
   // ── New design: Panel by keyboard, its screens, Custom's sides, both starts ──
   const p = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(p);
   await p.evaluate(`(() => { window.__userData.ha_device_dashboard_designs = ${JSON.stringify(FREE_STORE)}; return 1; })()`);
   const designsBefore = await stored(p, 'ha_device_dashboard_designs');
   await openDesigner(p);
@@ -2610,6 +2616,7 @@ async function panels() {
 
   // ── a panel from YAML: its blanks, its pages and `uses` kept byte for byte ──
   const q = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(q);
   await q.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; return 1; })()`);
   await openDesigner(q);
   await click(q, R, '.panels .row[data-id="eldhus_veggur"] .open');
@@ -2648,6 +2655,7 @@ async function panelBench() {
   const kid = (d, i) => d.root.children[i];
   const undoSteps = (pg) => pg.evaluate(`(() => { const h = ${D}._history; let n = 0; while (h.canUndo()) { h.undo(); n++; } for (let i = 0; i < n; i++) h.redo(); return n; })()`);
   const w = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(w);
   await openDesigner(w);
   await click(w, R, '.new-design');
   await setInput(w, R, '#dz-new-name', 'Gangur veggur');
@@ -2842,11 +2850,56 @@ async function panelBench() {
   await click(w, R, '.back'); await w.evaluate(settle);
   await click(w, R, '.panels .row[data-id="gangur_veggur"] .open');
   check('saved and reopened: the same JSON', JSON.stringify(await design(w)) === before, JSON.stringify(await design(w)));
+
+  section('panels: Use on a display');
+  const yamlLoad = createRequire(import.meta.url)('js-yaml').load;
+  const bar = await w.evaluate(`[...${R}.querySelectorAll('header button')].map(b => [[...b.classList], b.textContent.replace(/\\s+/g, ' ').trim()])`);
+  const di = bar.findIndex(b => b[0].includes('display-btn'));
+  check('the bar has Use on a display where Publish stands, before Save; no Publish',
+    di >= 0 && bar[di][1] === 'Use on a display ▾' && di === bar.findIndex(b => b[0].includes('save')) - 1
+    && !bar.some(b => b[0].some(c => /^(publish|update|useon-btn|special-btn)$/.test(c))), JSON.stringify(bar));
+  // An edit not yet saved: the YAML is the draft, and says so.
+  await click(w, WR, '.crumbs button');
+  await setInput(w, SET, '#dz-set-tile-padding', '6', 'change');
+  await w.evaluate(`${R}.querySelector('.display-btn').focus()`);
+  await w.key('Enter', 'Enter', 13); await w.evaluate(settle);
+  const dp = await w.evaluate(`(() => { const r = ${R}; const t = r.querySelector('#dz-display textarea');
+    return { open: r.querySelector('.display-btn').getAttribute('aria-expanded'), ro: t?.readOnly, yaml: t?.value, label: t ? (t.getAttribute('aria-label') ?? '') : null,
+      paste: r.querySelector('#dz-display .display-paste')?.textContent.trim(), unsaved: r.querySelector('#dz-display .display-unsaved')?.textContent.trim() ?? null,
+      focus: (${DEEP})?.className ?? null }; })()`);
+  const draft = await design(w);
+  check('Enter opens it: the card config as YAML in a read-only box, focus on Copy, the paste line, "Unsaved changes are included."',
+    dp.open === 'true' && dp.ro === true && /copy/.test(dp.focus ?? '') && dp.paste === 'Paste it as the only card of a view of type Panel.' && dp.unsaved === 'Unsaved changes are included.', JSON.stringify(dp));
+  check('…the YAML parsed back is the panel card with the draft (padding 6), no fill for a panel with no blanks',
+    JSON.stringify(yamlLoad(dp.yaml)) === JSON.stringify({ type: 'custom:hdd-room-panel', design: draft }) && draft.tile.padding === 6, dp.yaml);
+  await w.evaluate(`(() => { window.__clip = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__clip.push(t); } } }); return 1; })()`);
+  await click(w, R, '#dz-display .copy');
+  check('Copy: the clipboard gets the YAML, and "Copied." is said', JSON.stringify(await w.evaluate('window.__clip')) === JSON.stringify([dp.yaml])
+    && (await text(w, R, '#dz-display .copy-done')) === 'Copied.', JSON.stringify([await w.evaluate('window.__clip.length'), await text(w, R, '#dz-display .copy-done')]));
+  if (PANEL_SHOT) { await w.mouse.move(2, 790, false); await sleep(200); await w.shot(PANEL_SHOT.replace('{v}', '-display')); }
+  await w.evaluate(`(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); window.__exec = [];
+    document.execCommand = (c) => { const t = ${R}.querySelector('#dz-display textarea'); window.__exec.push([c, t.selectionStart, t.selectionEnd, t.value.length]); return true; }; return 1; })()`);
+  await click(w, R, '#dz-display .copy');
+  const ex = await w.evaluate('window.__exec');
+  check('…with no clipboard (plain http): the text selected and copied by the browser, "Copied."', ex.length === 1 && ex[0][0] === 'copy' && ex[0][1] === 0 && ex[0][2] === ex[0][3]
+    && (await text(w, R, '#dz-display .copy-done')) === 'Copied.', JSON.stringify(ex));
+  await w.evaluate(`(() => { document.execCommand = () => false; return 1; })()`);
+  await click(w, R, '#dz-display .copy');
+  check('…and when that is refused too, the text is left selected and the line says to press Ctrl+C',
+    (await text(w, R, '#dz-display .copy-done')) === 'Copying was not allowed here. The text is selected: press Ctrl+C.', await text(w, R, '#dz-display .copy-done'));
+  await w.key('Escape', 'Escape', 27); await w.evaluate(settle);
+  check('Escape closes it, focus back on its button, the designer still open', !(await w.evaluate(`!!${R}.querySelector('#dz-display')`))
+    && (await w.evaluate(`(${DEEP})?.classList.contains('display-btn')`)) && (await w.evaluate(`!!${D}`)));
+  await click(w, R, 'header .save');
+  await click(w, R, '.display-btn');
+  check('after Save it says nothing of unsaved changes', (await w.evaluate(`!${R}.querySelector('#dz-display .display-unsaved')`)));
+  await click(w, R, '#dz-display .done');
   if (PANEL_SHOT) { await click(w, WR, '.outline [data-path="root.children.0"]'); await w.mouse.move(2, 790, false); await sleep(200); await w.shot(PANEL_SHOT.replace('{v}', '')); }
   await w.close();
 
   section('panels: a phone');
   const ph = await newPage('dist', CONFIG, [412, 915], false, 'module', 'off', false, 'panel');
+  await forgetStored(ph);
   await ph.phone();
   await ph.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; return 1; })()`);
   await openDesigner(ph);
@@ -2858,6 +2911,15 @@ async function panelBench() {
   check('on a phone: the panel scaled into the sticky tile block, within the screen, the tabs under it',
     !!pp.f && pp.f[0] >= 0 && pp.f[0] + pp.f[2] <= pp.iw + 1 && pp.sticky === 'sticky' && /^\d+ %$/.test(pp.scale ?? '') && pp.tabs && pp.wide === 0, JSON.stringify(pp));
   if (PANEL_SHOT) { await ph.shot(PANEL_SHOT.replace('{v}', '-phone')); }
+  const dAt = await centre(ph, `${R}.querySelector('.display-btn')`);
+  if (dAt) await ph.touch.tap(dAt);
+  await ph.evaluate(settle);
+  const pd = await ph.evaluate(`(() => { const p = ${R}.querySelector('#dz-display'); const t = p?.querySelector('textarea'); const r = p?.getBoundingClientRect();
+    const c = p?.querySelector('.copy')?.getBoundingClientRect();
+    return { yaml: t?.value ?? null, r: r ? [r.x, r.right] : null, iw: innerWidth, copy: c ? c.height : 0 }; })()`);
+  const want = { type: 'custom:hdd-room-panel', design: PANEL_YAML, fill: { title: '', lights: [] } };
+  check('on a phone Use on a display opens under the bar within the screen, Copy 40 px; the YAML of a panel with blanks carries an empty fill for each',
+    !!pd.yaml && JSON.stringify(createRequire(import.meta.url)('js-yaml').load(pd.yaml)) === JSON.stringify(want) && pd.r[0] >= 0 && pd.r[1] <= pd.iw + 1 && pd.copy >= 40, JSON.stringify({ ...pd, yaml: pd.yaml?.substring(0, 200) }));
   check('no service call was made on the phone', (await actuations(ph)).length === 0);
   await ph.close();
 }

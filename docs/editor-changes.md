@@ -11,6 +11,25 @@ difference.
 
 ---
 
+## v1.8.0 — the tile designer: New design makes a panel
+
+`check:designer`'s test page (fake `hass`, invented Icelandic names), New design
+at 1280 × 800. Before: Free tile chosen, the name *Stofa yfirlit*. After: from
+`npm run check:designer -- --panel-only --panel-shot <name{v}.png>` (`-new`),
+Panel chosen by the keyboard, the name *Stofa veggur*.
+
+| Before | After |
+|---|---|
+| ![Before: A tile for offers Devices or Free tile; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-before.png) | ![After: A tile for offers Devices, Free tile or Panel; Panel chosen, its Screen and Start from](images/editor/v1.8.0-new-design-panel-after.png) |
+
+**What to look at:** *A tile for* has a third choice, **Panel**, on the same
+line, with its own line under Free tile's. With Panel chosen the starts are
+replaced by **Screen** (the 4" Wall Display, the same under Home Assistant's
+header, or Custom, with the size and rows it gives under them) and **Start
+from** (Room or Blank). The Devices and Free tile choices are where they were.
+
+---
+
 ## Unreleased — the example in Specific entities
 
 `check:designer`'s test page (fake `hass`, the editor in its 460 px column),

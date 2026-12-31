@@ -73,7 +73,8 @@ import {
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import {
-  PANEL_CHIP, PANEL_SCREENS, isPanel, roomPicks, screenSide, screenText, starterPanel,
+  DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, isPanel, panelYaml, roomPicks, screenSide,
+  screenText, starterPanel,
 } from './panel-model';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
@@ -139,6 +140,8 @@ export class HddDesigner extends LitElement {
   @state() private _rev = 0;
   /** Use on's panel — or, on a free design, Show on dashboard's — is open. */
   @state() private _useOnOpen = false;
+  /** What Use on a display's Copy said last: '' nothing yet. */
+  @state() private _displayCopy = '';
   @state() private _deviceQuery = '';
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
@@ -538,6 +541,7 @@ export class HddDesigner extends LitElement {
     this._overPrivate = overPrivate;
     this._openedUnread = openedUnread;
     this._useOnOpen = false;
+    this._displayCopy = '';
     this._deviceQuery = '';
     this._nameDraft = undefined;
     this._tab = tabAfter(this._tab, { kind: 'open' });
@@ -1207,13 +1211,13 @@ export class HddDesigner extends LitElement {
           </div>
           <fieldset class="for">
             <legend>A tile for</legend>
-            <label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free}
+            <label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel}
               @change=${() => { this._newFor = 'device'; }}>Devices — a tile for each device of the kinds you pick</label>
             <label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
               @change=${() => { this._newFor = 'free'; }}>Free tile</label>
-            <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p>
             <label class="radio"><input type="radio" name="dz-for" value="panel" .checked=${panel} aria-describedby="dz-panel-line"
               @change=${() => { this._newFor = 'panel'; }}>Panel</label>
+            <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p>
             <p class="note panel-line" id="dz-panel-line">One screen for a wall display, drawn by the panel card.</p>
           </fieldset>
           ${panel ? this._renderNewPanel() : free ? html`
@@ -1326,7 +1330,7 @@ export class HddDesigner extends LitElement {
         ${this._historyButtons()}
         ${this._statusChips(errors)}
         <span class="grow"></span>
-        ${isPanel(design) ? nothing : html`<div class="useon-wrap">
+        ${isPanel(design) ? html`<div class="useon-wrap">${this._displayButton()}${this._displayPanel(design)}</div>` : html`<div class="useon-wrap">
           ${this._placeButtonFor(design, status)}
           ${this._placePanelFor(design, status, pubId)}
         </div>
@@ -1354,7 +1358,7 @@ export class HddDesigner extends LitElement {
           ${this._saveButton()}
         </div>
         <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
-          ${isPanel(design) ? nothing : html`${this._publishActions(status, pubId)}
+          ${isPanel(design) ? html`<div class="useon-wrap">${this._displayButton()}</div>` : html`${this._publishActions(status, pubId)}
           ${this._stateChip(status)}`}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
@@ -1363,7 +1367,7 @@ export class HddDesigner extends LitElement {
           ${this._closeButton()}
         </div>
       </header>
-      ${isPanel(design) ? nothing : html`<div class="useon-wrap useon-under">${this._placePanelFor(design, status, pubId)}</div>`}`;
+      <div class="useon-wrap useon-under">${isPanel(design) ? this._displayPanel(design) : this._placePanelFor(design, status, pubId)}</div>`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.
@@ -1433,7 +1437,62 @@ export class HddDesigner extends LitElement {
 
   /** The selector of the bar's button that opens the panel, for the design open now. */
   private _placeButton(): string {
-    return this._design && isFree(this._design) ? '.special-btn' : '.useon-btn';
+    return this._design && isPanel(this._design) ? '.display-btn' : this._design && isFree(this._design) ? '.special-btn' : '.useon-btn';
+  }
+
+  /** Use on a display, a panel's in place of Publish: a display shows a panel
+   *  through the card config pasted into its dashboard, so this shows that
+   *  config (`panelYaml`) to copy. Its panel opens and closes as Use on's. */
+  private _displayButton(): TemplateResult {
+    return html`<button type="button" class="display-btn" aria-expanded=${this._useOnOpen ? 'true' : 'false'} aria-controls="dz-display"
+      @click=${() => {
+        this._useOnOpen = !this._useOnOpen;
+        this._displayCopy = '';
+        if (this._useOnOpen) this._focusAfterRender = '#dz-display .copy';
+      }}><span class="lbl-t">${USE_ON_DISPLAY}</span><span aria-hidden="true"> ▾</span></button>`;
+  }
+
+  /** The card config of the design as it is now, unsaved changes included
+   *  (and said), in a read-only box; Copy, and the line on where to paste it. */
+  private _displayPanel(design: TileDesign): TemplateResult | typeof nothing {
+    if (!this._useOnOpen) return nothing;
+    const yaml = panelYaml(design);
+    return html`
+      <div class="useon display" id="dz-display" role="group" aria-label=${USE_ON_DISPLAY}>
+        <textarea class="display-yaml" readonly spellcheck="false" aria-label="Card config" aria-describedby="dz-display-paste"
+          rows=${Math.min(14, yaml.split('\n').length)} .value=${yaml}></textarea>
+        <p class="note display-paste" id="dz-display-paste">${DISPLAY_PASTE}</p>
+        ${this._dirty() ? html`<p class="note display-unsaved">${DISPLAY_UNSAVED}</p>` : nothing}
+        <div class="display-acts">
+          <button type="button" class="primary copy" @click=${() => { void this._copyDisplay(yaml); }}>Copy</button>
+          <span class="note copy-done" role="status">${this._displayCopy}</span>
+          <span class="grow"></span>
+          <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.display-btn'; }}>Done</button>
+        </div>
+      </div>`;
+  }
+
+  /** Copy the card config: the clipboard first; where there is none (plain
+   *  http Home Assistant) or it refuses, the box's text selected and
+   *  `execCommand('copy')`; refused too, the text is left selected and the
+   *  line says to press Ctrl+C. */
+  private async _copyDisplay(text: string): Promise<void> {
+    this._displayCopy = '';
+    let done = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); done = true; }
+    } catch { done = false; }
+    if (!done) {
+      const box = this.renderRoot.querySelector<HTMLTextAreaElement>('#dz-display textarea');
+      if (box) {
+        box.focus();
+        box.select();
+        try { done = document.execCommand('copy'); } catch { done = false; }
+        box.scrollTop = 0;
+      }
+    }
+    await this.updateComplete;
+    this._displayCopy = done ? DISPLAY_COPIED : DISPLAY_COPY_MANUAL;
   }
 
   /** Publish — or Update published copy (when it differs) and Unpublish. */
