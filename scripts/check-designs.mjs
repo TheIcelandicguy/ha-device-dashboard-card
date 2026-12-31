@@ -628,6 +628,53 @@ async function runOn(b, port) {
     return p;
   };
   const J = (p, expr) => p.evaluate(`(async () => JSON.stringify(await (${expr})))()`).then((s) => JSON.parse(s));
+  /** A brightness slider (`el`, a JS expression; `cap` its caption's text or
+   *  null) dragged and let go, the thumb resting 4.6 s mid-drag; then ten
+   *  ArrowRight repeats 30 ms apart; then the same drag on the card made inert.
+   *  What was called mid-drag, what the thumb and caption showed before and
+   *  after the rest, what the release sent, the keys' calls and where the thumb
+   *  ended, and the inert card's calls. */
+  const brightnessRelease = async (p, el, cap) => {
+    const calls = () => J(p, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const reset = () => p.evaluate(`(window.__calls.length = 0, 1)`);
+    const drag = async (rest) => {
+      const r = await J(p, `(() => { const s = ${el}; s.scrollIntoView({ block: 'center' }); const b = s.getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; })()`);
+      const y = r.t + r.h / 2;
+      const m = (type, x, buttons) => p.S('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+      await m('mousePressed', r.l + r.w * 0.8, 1);
+      for (let i = 1; i <= 10; i++) { await sleep(30); await m('mouseMoved', r.l + r.w * (0.8 - 0.3 * i / 10), 1); }
+      const mid = (await calls()).length;
+      const before = await J(p, `[${el}.value, ${cap}]`);
+      if (rest) await sleep(4600);
+      const rested = await J(p, `[${el}.value, ${cap}]`);
+      await m('mouseReleased', r.l + r.w * 0.5, 0);
+      await sleep(300);
+      return { mid, before, rested, sent: await calls() };
+    };
+    await sleep(4300); await reset();
+    const d = await drag(true);
+    await sleep(4300); await reset();
+    await p.evaluate(`(${el}.focus(), 1)`);
+    const k0 = Date.now();
+    for (let i = 0; i < 10; i++) {
+      await p.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, autoRepeat: i > 0 });
+      await sleep(30);
+    }
+    const span = Date.now() - k0;
+    await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await sleep(400);
+    const keys = (await calls()).map(c => c[2].brightness_pct);
+    const keyEnd = Number(await J(p, `${el}.value`));
+    await sleep(4300);
+    await p.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
+    const inert = await drag(false);
+    await p.evaluate(`(window.__card.inert = false, 1)`);
+    return { ...d, keys, span, keyEnd, inertCalls: inert.sent.length };
+  };
+  /** `brightnessRelease`'s verdict for `entity`. */
+  const oneCallPerRelease = (r, entity) => r.mid === 0 && r.rested[0] === r.before[0] && r.rested[1] === r.before[1]
+    && JSON.stringify(r.sent) === JSON.stringify([['light', 'turn_on', { entity_id: entity, brightness_pct: Number(r.before[0]) }]])
+    && r.keys.length >= 1 && r.keys.length <= Math.floor(r.span / 200) + 2 && r.keys.at(-1) === r.keyEnd && r.inertCalls === 0;
   // Every designed tile: its innerHTML and each [data-p] element's size, keyed by
   // the device id on its dz-root (an error tile has none: its place among them).
   const baseline = WRITE_BASELINE || !existsSync(BASELINE_FILE) ? {} : JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
@@ -3173,6 +3220,9 @@ async function runOn(b, port) {
         && after1.caps[0] === `Birta ${sentB} %` && after1.caps[1] === 'Litur 100°' && after1.hue === '100'
         && JSON.stringify(after2.caps) === JSON.stringify(['Birta 90 %', 'Litur 150°']) && after2.hue === '150' && after2.b === '90' && after2.errs.length === 0,
         JSON.stringify({ midB, sentB, push1, after1, push2, after2 }));
+      const rel = await brightnessRelease(pn, `window.__part('root.children.0')`, `window.__part('root.children.0').parentElement.querySelector(':scope > .dz-cap')?.textContent ?? null`);
+      check('…a brightness slider dragged and let go makes exactly one call, on the release (none mid-drag); a thumb resting 4.6 s mid-drag keeps its value and caption, and the release sends that value; ten ArrowRight repeats send one call at once, then at most one every 200 ms and the last, where the thumb ended; an inert panel calls nothing',
+        oneCallPerRelease(rel, 'light.stofa_ljos_1'), JSON.stringify(rel));
       await pn.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
       await pn.evaluate(`(window.__part('root.children.2').focus(), 1)`);
       await keyP(pn, 'ArrowLeft');
@@ -3290,6 +3340,9 @@ async function runOn(b, port) {
       /^Birta \d+ %$/.test(fMid ?? '') && typeof fSent === 'number' && fp1 === 'ok' && fp2 === 'ok'
       && JSON.stringify(fa1) === JSON.stringify([`Birta ${fSent} %`, 'Litur 100°', '100'])
       && JSON.stringify(fa2.v) === JSON.stringify(['Birta 90 %', 'Litur 150°', '150', '90']) && fa2.errs.length === 0, JSON.stringify({ fMid, fSent, fp1, fa1, fp2, fa2 }));
+    const frel = await brightnessRelease(pf, `window.__part('root.children.3')`, `window.__cap('root.children.3')`);
+    check('…its brightness slider dragged and let go makes exactly one call, on the release (none mid-drag); a thumb resting 4.6 s keeps its value and caption, the release sending that value; ten ArrowRight repeats send one call at once, then at most one every 200 ms and the last, where the thumb ended; an inert card calls nothing',
+      oneCallPerRelease(frel, 'light.stofa_litur'), JSON.stringify(frel));
     await pf.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
     await key('root.children.0', 'ArrowLeft');
     check('…an inert card\'s saturation slider calls nothing', (await calls()).length === 0, JSON.stringify(await calls()));

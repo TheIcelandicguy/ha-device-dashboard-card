@@ -9933,6 +9933,30 @@ try {
       eq('pendingSettled: a saturation within 1 with the light on; pendingAsk keeps it', [
         pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 60.8])), pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 58])),
         pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 60], 'off')), pr.pendingAsk({}, ID, { on: true, saturation: 30 }, 5)[ID].saturation], [true, false, false, 30]);
+      // A slider held: its value stays however long the thumb rests, and stands PENDING_MS from the release.
+      {
+        const B = 'light.eldhus_birta', S0 = { [B]: { state: 'on', attributes: { brightness: 102 } } };
+        const g1 = pr.pendingAsk({}, B, { on: true, brightness: 70 }, 1000);
+        const g2 = pr.pendingGrip(g1, B, true, 1000);
+        const held = pr.pendingSettle(g2, S0, 9000);
+        const g3 = pr.pendingGrip(held, B, false, 9000);
+        eq('pendingGrip: a slider held keeps its pending value past PENDING_MS (still there 8 s on); let go, the value stands PENDING_MS from the release; the grip itself goes GRIP_MS after it began; asking and a held look keep the grip; the same map when nothing changes', [
+          pr.GRIP_MS, g2[B].grip, g2[B].gripAt, held[B]?.brightness, g3[B].grip, g3[B].at,
+          pr.pendingSettle(g3, S0, 12999)[B]?.brightness, pr.pendingSettle(g3, S0, 13000)[B],
+          pr.pendingNextExpiry(g2), pr.pendingNextExpiry(g3), pr.pendingSettle(g2, S0, 1000 + pr.GRIP_MS)[B],
+          pr.pendingAsk(g2, B, { on: true, brightness: 50 }, 2000)[B].grip, pr.pendingHold(g2, B, true, 2000)[B].grip,
+          pr.pendingGrip(g2, B, true, 5000) === g2, pr.pendingGrip(g1, B, false, 5000) === g1,
+          pr.pendingSettle(g2, { [B]: { state: 'on', attributes: { brightness: 179 } } }, 2000)[B]?.brightness],
+          [60000, true, 1000, 70, undefined, 9000, 70, undefined, 61000, 13000, undefined, true, true, true, true, undefined]);
+      }
+      const CT = (hs) => ({ state: 'on', attributes: { supported_color_modes: ['hs', 'color_temp'], color_mode: 'color_temp', color_temp_kelvin: 2700, hs_color: hs } });
+      eq('hueData keeps a pending saturation as it is (0 too); only a light that is really white gets 100', [
+        pr.hueData(120, HSL([10, 0]), 0), pr.hueData(120, HSL([10, 0])), pr.hueData(120, HSL([10, 40]), 25), pr.hueData(120, CT([30, 50]), 0), pr.hueData(120, CT([30, 50]))],
+        [{ hs_color: [120, 0] }, { hs_color: [120, 100] }, { hs_color: [120, 25] }, { hs_color: [120, 0] }, { hs_color: [120, 100] }]);
+      eq('a saturation from white or colour temperature: the hue as a colour is 0, not the white point\'s (satData [0, 60]); colourHue / colourSat read a colour mode only', [
+        pr.satData(CT([30, 50]), 60), pr.colourHue(CT([30, 50])), pr.colourSat(CT([30, 50])), pr.colourHue(HSL([30, 50])), pr.colourSat(HSL([30, 50])),
+        pr.overlayPending({ [ID]: CT([30, 50]) }, { [ID]: { saturation: 60 } })[ID].attributes.hs_color],
+        [{ hs_color: [0, 60] }, 0, 0, 30, 50, [0, 60]]);
       const errs = (d) => { const v = dv.validateDesign(d); return v.ok ? [] : v.errors.map(e => `${e.path}: ${e.message}`); };
       const PN = (children) => ({ name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children } });
       eq('a slider\'s name: on a panel and a free tile a capped string; a device design\'s slider has none; of: saturation drives a light', [
@@ -9952,6 +9976,7 @@ try {
         'fan.bad_vifta': { state: 'on', attributes: { friendly_name: 'Bað vifta', percentage: 40, percentage_step: 20, supported_features: 1 } },
         'light.eldhus_slokkt': { state: 'off', attributes: { friendly_name: 'Eldhús slökkt', supported_color_modes: ['brightness'] } },
         'light.eldhus_dauf': { state: 'on', attributes: { friendly_name: 'Eldhús dauf', supported_color_modes: ['brightness'], color_mode: 'brightness', brightness: 26 } },
+        'light.eldhus_hvitt': { state: 'on', attributes: { friendly_name: 'Eldhús hvítt', supported_color_modes: ['hs', 'color_temp'], color_mode: 'color_temp', color_temp_kelvin: 2700, hs_color: [30, 50], brightness: 200 } },
       };
       const ND = dc.compileDesign(PN([
         { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', name: 'Birta', at: at(1, 1, 12, 1) },
@@ -9974,6 +9999,7 @@ try {
         { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', max: 0.5, at: at(1, 5, 12, 1) },
         { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', max: 1, at: at(1, 6, 12, 1) },
         { type: 'slider', of: 'brightness', entity: 'light.eldhus_dauf', name: 'Dauf', at: at(1, 7, 12, 1) },
+        { type: 'slider', of: 'saturation', entity: 'light.eldhus_hvitt', name: 'Mettun', at: at(1, 8, 12, 1) },
       ]));
       ok('the named panels validate', ND.ok && ND2.ok, JSON.stringify([ND.errors, ND2.errors]));
       const LN = { ...rl.ENGLISH_ROLE_LABELS, hue: 'litur', white: 'hvítt', saturation: 'mettun', speed: 'hraði', low: 'Lágt', mid: 'Mið', high: 'Hátt', colourTemp: 'litahiti' };
@@ -9985,9 +10011,11 @@ try {
         nx.filter((_, i) => i >= 7 && i < 10).map(c => c.caption), [nx[2].of, nx[2].reading.value, nx[2].reading.text, nx[2].reading.available, nx[2].hue],
         [nx[7].reading.available, nx[7].label]], [[undefined, undefined, undefined], ['saturation', 100, '100%', true, 355], [false, 'Eldhús loft mettun']]);
       eq('a brightness slider\'s lowest value is 1 unless the design sets min (0 kept)', [nx[0].min, nx[8].min, nx[9].min, drn.sliderRange(nx[8]).lo, drn.sliderRange(nx[9]).lo], [1, 1, 0, 1, 0]);
-      eq('a name of only spaces is no name; a vertical or thick named slider draws no caption but is named by it; a light that is off and a max below its level: the caption says what the thumb shows', [
+      eq('a name of only spaces is no name; a vertical or thick named slider draws no caption but is named by it; a light that is off says the off word alone (not "1 %"), and a max below its level what the thumb shows', [
         [nx[10].caption, nx[10].label], [nx[11].caption, nx[11].label], [nx[12].caption, nx[12].label], nx[13].caption, nx[14].caption],
-        [[undefined, 'Eldhús birta'], [undefined, 'Birta'], [undefined, 'Birta'], 'Slökkt 1 %', 'Hámark 30 %']);
+        [[undefined, 'Eldhús birta'], [undefined, 'Birta'], [undefined, 'Birta'], 'Slökkt Off', 'Hámark 30 %']);
+      eq('a saturation slider on a light in colour temperature reads 0 (no colour), its track from the strip\'s start (hue 0), not the white point\'s', [
+        nx[18].reading.value, nx[18].reading.text, nx[18].hue, nx[18].reading.available, nx[18].caption], [0, '0%', 0, true, 'Mettun 0 %']);
       eq('…max at or below 1 with no min keeps today\'s bounds (no floor): 0–max', [nx[15].min, drn.sliderRange(nx[15]).lo, nx[16].min, drn.sliderRange(nx[16]).lo], [undefined, 0, undefined, 0]);
       const pen = xp.expandFree(ND, SN, { labels: LN, entityName: NM, pending: { [ID]: { saturation: 30, white: 80, hue: 120 }, 'light.eldhus_loft': { kelvin: 4000 }, 'fan.bad_vifta': { percentage: 60 } } }).root.children;
       eq('…the caption follows what is pending', [pen[1].caption, pen[2].caption, pen[3].caption, pen[4].caption, pen[6].caption], ['Hvítt 80 %', 'Mettun 30 %', 'Litur 120°', 'Hlýtt 4000 K', 'Bað 60 %']);

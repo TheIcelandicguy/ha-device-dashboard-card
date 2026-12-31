@@ -29,7 +29,7 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
   speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
 import { TILE_NUMBERS } from './designer/validate';
@@ -253,6 +253,11 @@ export class HddRoomPanel extends LitElement {
       if (held && this.inert) return;
       this._setPending(pendingHold(this._pending, entityId, held, Date.now()));
     },
+    // A brightness slider held keeps what it shows; letting go is never blocked.
+    grip: (entityId, on) => {
+      if (on && this.inert) return;
+      this._setPending(pendingGrip(this._pending, entityId, on, Date.now()));
+    },
     // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
@@ -294,7 +299,7 @@ export class HddRoomPanel extends LitElement {
     hue: (entityId, hue, send) => {
       if (this.inert || !this.hass) return;
       const st = overlayPending(this.hass.states as never, this._pending)[entityId] as never;
-      const data = hueData(hue, st);
+      const data = hueData(hue, st, this._pending[entityId]?.saturation);
       this._ask(entityId, { on: true, hue, saturation: data.hs_color[1] });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },

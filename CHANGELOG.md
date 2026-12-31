@@ -5,6 +5,17 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Sliders on panels and free tiles
+
+A brightness slider held still keeps what it shows however long the thumb rests,
+and sends one call when it is let go; by arrow keys it sends at most every
+200 ms, the last value always. A light that is off says the off word on a named
+brightness slider ("Birta Off"), not "1 %". The colour slider keeps a
+saturation just set, 0 included, rather than jumping to 100. The saturation
+slider of a light showing white or a colour temperature reads 0, and its first
+move starts from the colour strip's start (hue 0) rather than tinting the light
+with its white point's orange.
+
 ### Design a panel in the tile designer
 
 New design has a third kind, **Panel**: one screen for the room panel card on a

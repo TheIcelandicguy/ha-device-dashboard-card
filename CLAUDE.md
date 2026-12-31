@@ -1012,10 +1012,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `DesignActions` — what a host gives `renderDesign` — is `toggle`,
     `setValue`, `press`, and for these parts `tap(entityId, data?)` (a script
     button's `data`, from the draw node's `scriptData`, never drawn), `hold(entityId,
-    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
+    held)`, `grip(entityId, on)` (a brightness slider held by a pointer, from
+    `pointerdown` to its `change`), `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
     `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
     effect)`, `cycle(entityId)`, `hue` / `saturation` / `white` / `speed(entityId, value, send)`
-    (the hosts send `hueData(hue, st)` and `satData(st, pct)` over the
+    (the hosts send `hueData(hue, st, pendingSat)` and `satData(st, pct)` over the
     states with the pending overlay, and make both halves of `hs_color` pending;
     `dim` with a pct below 1 asks `{ on: false }` pending);
     with `send` false only show it. A button with `more` is followed by a
@@ -1041,17 +1042,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     reaches the slider; a named brightness slider stretched to its box so the
     caption lies over it); a slider without one goes through `control`, its
     markup as before. The caption's text is only ever Lit's: an `of:
-    brightness` slider is `dim(id, v, false)` on `input` and `dim(id, v, true)`
-    on `change`, so a drag is pending and redraws, as the strips do. Nothing in
-    `render.ts` writes into a node Lit owns; the one direct write, a thick
-    slider's `--dz-f` on `input`, is a style property the binding sets again on
-    every render. A brightness slider with `of` gets `min` 1 unless the
+    brightness` slider (`gestures.ts`' `sliderGrip` / `brightnessInput`) is
+    `grip(id, true)` on `pointerdown`, `dim(id, v, false)` on each `input` and
+    one `dim(id, v, true)` with `grip(id, false)` on the release's `change`, so a
+    drag is pending, redraws and sends once; by keys it is sent at most every
+    `SEND_MS` with a trailing send (`throttleStep`); its thumb is `live`, so a
+    value set back is drawn again, and its fill comes from the redraw alone.
+    Off, its caption is the off word ("Birta Off"). Nothing in `render.ts`
+    writes into a node Lit owns; the one direct write, a device tile's thick
+    slider's `--dz-f` on `input`, stays until a render changes the value
+    (`styleMap` writes only what changed), so a refused call leaves that fill
+    where the drag let go. A brightness slider with `of` gets `min` 1 unless the
     design sets one (`min: 0` honoured) or a `max` of 1 or less leaves no range
     above it; a role slider is unchanged.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
-    `DIM_SIDEWAYS_RATIO` 2;
+    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000;
     the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
     hold fixes the drag's axis —, `pressMove` — the hold decided from where
     the press was before the move, so a late timer still dims —, `pressEnd`:
@@ -1071,10 +1078,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
     which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
-    colour (`hasHue`, `hueOf`, `satOf`, `hueSat(st)`: the light's saturation
+    colour (`hasHue`, `hueOf`, `satOf`, `inColour`, `colourHue` / `colourSat` —
+    the hue and saturation in a colour mode, else 0: in white or colour
+    temperature `hs_color` is the white point —, `hueSat(st)`: the light's saturation
     while its `color_mode` is hs, xy, rgb, rgbw or rgbww and it is above 0, else
-    100; `hueData(h, st?)`: `hs_color` [h, `hueSat(st)`], the pending overlay
-    the same; `satData(st, pct)`: [the light's hue or 0, pct]; a pending hue
+    100; `hueData(h, st?, keep?)`: `hs_color` [h, `keep` — a pending saturation,
+    0 too — else `hueSat(st)`], the pending overlay the same; `satData(st,
+    pct)`: [`colourHue`, pct]; the saturation strip reads `colourSat`; a pending hue
     asked with a saturation below 1 is not waited for), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
@@ -1091,16 +1101,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     overlay so quick presses step on; the current stop is the nearest, so 66 and
     67 both read as the middle one —, `cycleWord`: Off / Low / Mid / High with
     three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
-    `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`; `PendingMap`;
+    `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`, `grip`; `PendingMap`;
     the overlay lays a hue with the light's saturation, 100 from none, and a
     saturation with its hue; settled within 1 each),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
     functions: `pendingAsk(map, id, values, now)` (the values replace the last,
-    a held look kept; the same map when equal), `pendingHold`, `pendingSettle(
-    map, states, now)` (values answered or `PENDING_MS` old dropped, a held look
-    `PENDING_MS` after its last hold or drag; the same map when nothing went)
+    a held look and a grip kept; the same map when equal), `pendingHold`,
+    `pendingGrip(map, id, on, now)` (held, the values stay however long the
+    thumb rests; let go, they count as asked then), `pendingSettle(
+    map, states, now)` (values answered or `PENDING_MS` old dropped — not by time
+    while gripped —, a held look `PENDING_MS` after its last hold or drag, a grip
+    `GRIP_MS` after it began; the same map when nothing went)
     and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`.
   - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
     every host, so a host writes no pointer code: a button's pointer down /

@@ -29,12 +29,13 @@
  */
 import { html, nothing, type TemplateResult } from 'lit';
 import { styleMap } from 'lit/directives/style-map.js';
+import { live } from 'lit/directives/live.js';
 import type { ChannelRole, DesignColor, DesignStyle, DesignToken } from '../types';
 import type { DrawNode, Expanded } from './expand';
 import { CANVAS_COLUMNS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, HEX_COLOR, type DesignError } from './validate';
 import { fanStops, kelvinStopIndex, kelvinStops, nextSetpoint } from './press';
 import {
-  buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, kelvinInput, noMenu, stepperKey, stripInput,
+  brightnessInput, buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, kelvinInput, noMenu, sliderGrip, stepperKey, stripInput,
   type ButtonInfo,
 } from './gestures';
 
@@ -57,6 +58,10 @@ export interface DesignActions {
   /** A dimming button's hold began (true) or ended (false): the held look,
    *  passed back as `pending[entityId].held`. */
   hold(entityId: string, held: boolean): void;
+  /** A brightness slider taken hold of by a pointer (true) or let go (false):
+   *  while held, what it shows stays pending however long the thumb rests
+   *  (`pendingGrip`). */
+  grip(entityId: string, on: boolean): void;
   /** A dimming button's brightness, 1–100, from a drag or an arrow key: show it
    *  (pending), and call `light.turn_on` with `brightness_pct` when `send`
    *  (at most every `SEND_MS` while dragging or a key repeats; the last value
@@ -276,32 +281,35 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   const off = !n.reading?.available || !n.entityId || !known;
   const pct = (v: number) => `${Math.round(((v - lo) / (hi - lo)) * 1000) / 10}%`;
   const style = boxStyle(n.style, n, thick ? { '--dz-f': pct(val) } : {});
-  // The fill follows a drag here: `--dz-f` is a property the style binding sets
-  // again on every render, so writing it between renders never puts Lit out of step.
-  const fill = thick ? (e: Event) => {
+  // A panel's or free tile's brightness (`of: brightness`) is pending while it is
+  // dragged, so the fill, the caption and the thumb follow the drag by redrawing;
+  // held (`sliderGrip`), it stays however long the thumb rests, and it is sent
+  // once on release, by keys at most every `SEND_MS` (`brightnessInput`). Its
+  // thumb is `live`, so a value set back (a call refused) is drawn again even
+  // when the render before had the same one. A device tile's slider sends on
+  // `change` alone, as before, and writes its fill itself while it is dragged:
+  // `styleMap` writes only the values that changed since its last render, so a
+  // render with the value it had leaves what was written here (a call refused
+  // leaves fill and thumb where the drag let go, until the state changes).
+  const own = n.of === 'brightness';
+  const fill = thick && !own ? (e: Event) => {
     const el = e.target as HTMLInputElement;
     el.style.setProperty('--dz-f', pct(clamp(Number(el.value), lo, hi, lo)));
   } : undefined;
-  // A panel's or free tile's brightness (`of: brightness`) is pending while it is
-  // dragged and sent when let go, as the strips are, so its caption follows the
-  // drag by redrawing. A device tile's slider sends on `change` alone, as before.
-  const own = n.of === 'brightness';
-  const input = own ? (e: Event) => {
-    fill?.(e);
-    const v = Number((e.target as HTMLInputElement).value);
-    if (Number.isFinite(v)) a.dim(id, v, false);
-  } : fill ?? nothing;
+  const input = own ? (e: Event) => brightnessInput(e, id, a, false) : fill ?? nothing;
   const change = (e: Event) => {
+    if (own) { brightnessInput(e, id, a, true); return; }
     const v = Number((e.target as HTMLInputElement).value);
     if (!Number.isFinite(v)) return;
-    if (own) a.dim(id, v, true);
-    else if (role) a.setValue(role as ChannelRole, id, v);
+    if (role) a.setValue(role as ChannelRole, id, v);
   };
+  const value = own ? live(String(val)) : String(val);
   return sliderBox(n, off
     ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
-        step=${step} .value=${String(val)} aria-label=${label} disabled>`
+        step=${step} .value=${value} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
-        step=${step} .value=${String(val)} aria-label=${label} @input=${input} @change=${change}>`, (val - lo) / (hi - lo));
+        step=${step} .value=${value} aria-label=${label} @pointerdown=${own ? (e: PointerEvent) => sliderGrip(e, id, a) : nothing}
+        @input=${input} @change=${change}>`, (val - lo) / (hi - lo));
 }
 
 /** The warm–cool strip: a range input over the light's own kelvin range, its

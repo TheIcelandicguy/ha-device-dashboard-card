@@ -242,6 +242,56 @@ export function stripInput(e: Event, entityId: string, kind: 'hue' | 'saturation
   });
 }
 
+/** A brightness slider (`of: brightness`) held by a pointer: from its
+ *  `pointerdown` to its `change` (or, when the value never moved, the
+ *  pointer's release). */
+const gripped = new WeakSet<Element>();
+
+/** A brightness slider's `pointerdown`: held, its pending value stays however
+ *  long the thumb rests (`actions.grip`). Let go by the `change` that follows
+ *  the release, or by the release itself a moment later when no `change`
+ *  comes (the thumb never moved). */
+export function sliderGrip(e: PointerEvent, entityId: string, a: DesignActions): void {
+  const el = e.currentTarget as HTMLInputElement | null;
+  if (!el || el.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  gripped.add(el);
+  a.grip(entityId, true);
+  const up = (ev: PointerEvent): void => {
+    if (ev.pointerId !== e.pointerId) return;
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', up, true);
+    // The release's own `change` comes before this runs, and lets go itself.
+    setTimeout(() => { if (gripped.delete(el)) a.grip(entityId, false); }, 0);
+  };
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+}
+
+/** A brightness slider's `input` and `change`. Dragged by a pointer: shown
+ *  while it moves, sent once, on the release (`change`). By keys (each fires
+ *  `input` then `change`): shown at once and sent at most every `SEND_MS`
+ *  while a key repeats, the last value always — the `change` after an `input`
+ *  adds nothing. A `change` with no `input` before it (a script) sends. */
+export function brightnessInput(e: Event, entityId: string, a: DesignActions, final: boolean): void {
+  const el = e.target as HTMLInputElement;
+  const v = Number(el.value);
+  if (!Number.isFinite(v)) return;
+  if (gripped.has(el)) {
+    if (!final) { a.dim(entityId, v, false); return; }
+    // One call per release, whatever was sent before: the light may have
+    // moved since. The keys' rate starts from it.
+    gripped.delete(el);
+    const r = rates.get(el);
+    if (r?.timer !== undefined) clearTimeout(r.timer);
+    rates.set(el, { t: { sent: v, at: now() }, latest: v });
+    a.dim(entityId, v, true);
+    a.grip(entityId, false);
+    return;
+  }
+  if (final && rates.get(el)?.latest === v) return;
+  rated(el, v, final, (x, send) => a.dim(entityId, x, send));
+}
+
 /** The stepper's − and + by arrow keys too: up or right raises, down or left
  *  lowers; a key held down shows every step and sends at most every `SEND_MS`. */
 export function stepperKey(e: KeyboardEvent, entityId: string, up: number, down: number, a: DesignActions): void {

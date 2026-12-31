@@ -81,7 +81,7 @@ import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 import {
   brightnessPct, buttonGone, buttonOn, cycleStops, cycleWord, effectOn, fanPct, fanSpeeds, fanStep, hasColorTemp, hasHue, hueOf, isDimmable, kelvinRange,
-  overlayPending, panelColumns, satOf, sumPower, whiteMode, whitePct, SETPOINT_STEP, type PendingMap,
+  overlayPending, panelColumns, colourHue, colourSat, sumPower, whiteMode, whitePct, SETPOINT_STEP, type PendingMap,
 } from './press';
 
 /** One item of a panel's fill: an entity id (or, for a `text` blank, the
@@ -515,9 +515,11 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
     said = `${h}°`;
   } else if (node.of === 'saturation') {
     // From white to the light's hue; disabled on a light with no colour, as the hue slider.
-    const s = satOf(st);
+    // In white or colour temperature `hs_color` is the white point: the light
+    // has no saturation (0) and no hue to tint it with (the strip's start, 0).
+    const s = colourSat(st);
     d.label = `${label} ${ctx.labels.saturation ?? 'saturation'}`;
-    d.hue = hueOf(st);
+    d.hue = colourHue(st);
     d.reading = { text: `${s}%`, value: s, available: !gone && hasHue(st), on: lit };
     said = `${s} %`;
   } else if (node.of === 'white') {
@@ -545,8 +547,10 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
     else if (node.max === undefined || node.max > 1) d.min = 1;
     if (node.max !== undefined) d.max = node.max;
     // The caption says what the thumb shows: clamped as the slider clamps it
-    // (a light that is off sits at the bottom, a level above `max` at the top).
-    if (!gone) {
+    // (a level above `max` at the top). A light that is off says the off word
+    // alone, never the bottom's "1 %".
+    if (!gone && st!.state !== 'on') said = ctx.labels.off;
+    else if (!gone) {
       const lo = d.min ?? 0;
       let hi = d.max ?? 100;
       if (!(hi > lo)) hi = lo + 1;
