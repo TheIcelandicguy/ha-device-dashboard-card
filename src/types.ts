@@ -1161,10 +1161,15 @@ export type DesignNodeType = 'row' | 'column' | 'grid' | 'each' | 'canvas'
   | 'button' | 'stepper';
 
 /** What a slider on a free tile or a panel sets, with `of`: a light's
- *  brightness, its colour temperature over the light's own kelvin range, its
- *  hue (`hue`, the rainbow), the white channel of an RGBW / RGBWW light
- *  (`white`, the colour kept), or a fan's speed (`speed`, on its own step). */
-export type SliderOf = 'brightness' | 'color_temp' | 'hue' | 'white' | 'speed';
+ *  brightness (lowest 1 unless the design sets `min`; `min: 0` turns the light
+ *  off at the bottom), its colour temperature over the light's own kelvin
+ *  range, its hue (`hue`, the rainbow, at the light's own saturation when it is
+ *  above 0, else 100), its saturation (`saturation`, white to the light's hue,
+ *  the hue kept: 0 when it has none), the white channel of an RGBW / RGBWW
+ *  light (`white`, the colour kept), or a fan's speed (`speed`, on its own
+ *  step). The colour and saturation sliders are disabled on a light with no
+ *  colour mode that takes a hue. */
+export type SliderOf = 'brightness' | 'color_temp' | 'hue' | 'saturation' | 'white' | 'speed';
 
 /** Where a part sits on a canvas, in cells: `x` and `y` are the 1-based column
  *  and row of its top left cell, `w` and `h` its width and height. Whole numbers;
@@ -1241,7 +1246,9 @@ export interface DesignNode {
   /** slider, bar */
   orientation?: 'horizontal' | 'vertical';
   /** bar, slider. On a part with `info` and `show: list`, `max` is instead how
-   *  many names are listed before "+N": a whole number 1–10 (3 when absent). */
+   *  many names are listed before "+N": a whole number 1–10 (3 when absent).
+   *  A brightness slider with `of` on a free tile or a panel starts at 1 when
+   *  `min` is absent, so it never turns the light off; `min: 0` does. */
   min?: number;
   max?: number;
   /** value, badge, on a free design only: a house info item the card works out
@@ -1275,7 +1282,9 @@ export interface DesignNode {
    *  absent, the light colours (amber on). */
   look?: 'heat';
   /** button: the name shown in place of the entity's own; at most
-   *  `MAX_LABEL_LENGTH` characters, plain text. */
+   *  `MAX_LABEL_LENGTH` characters, plain text. slider with `of`, on a free
+   *  tile or a panel: its accessible name, and a caption drawn inside its box
+   *  with the value after it ("Birta 40 %"); a device design's slider has none. */
   name?: string;
   /** button, on a panel only: switch to one of the design's `pages`, or
    *  `back` to the main page, in place of an `entity` or a `blank`. It calls

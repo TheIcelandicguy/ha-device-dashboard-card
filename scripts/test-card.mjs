@@ -3599,7 +3599,7 @@ try {
       'root.children[3]: a panel cannot hold an icon: an icon reads a device\'s roles',
       'root.children[3].role: icon on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
       'root.children[4].info: info is not on a panel: house info counts the main card\'s devices, and the panel card discovers none',
-      'root.children[5]: a slider on a panel needs of: brightness, color_temp, hue, white or speed, what it sets',
+      'root.children[5]: a slider on a panel needs of: brightness, color_temp, hue, saturation, white or speed, what it sets',
       'root.children[5].role: slider on a panel cannot read a role: a panel belongs to no device. Give it an entity or a blank instead',
     ]);
     eq('…a part needs something to read, in a panel\'s words', errs(P([
@@ -3772,7 +3772,7 @@ try {
       'root.children[3].entity: a stepper sets a thermostat, so it reads a climate entity, not "sensor"',
       'root.children[4].entity: a slider sets a light\'s brightness, so it cannot drive "switch" entities',
       'root.children[5].entity: a slider sets a light\'s colour temperature, so it cannot drive "fan" entities',
-      'root.children[6].of: of must be brightness, color_temp, hue, white or speed: what the slider sets',
+      'root.children[6].of: of must be brightness, color_temp, hue, saturation, white or speed: what the slider sets',
       'root.children[7].entity: entity must be an entity id such as sensor.stofa_hiti',
     ]);
     eq('…a button\'s icon is an icon name and its name a capped string; look heat; dim a boolean; a value keeps a boolean icon', errs({ free: true, root: row(
@@ -9255,7 +9255,7 @@ try {
       if (typeof v === 'object') return '';
       return String(v);
     };
-    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {}, go() {}, effect() {}, cycle() {}, hue() {}, white() {}, speed() {} };
+    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {}, go() {}, effect() {}, cycle() {}, hue() {}, saturation() {}, white() {}, speed() {} };
     const draw = (x) => flat(drn.renderDesign(x, NOOP, 'special:0'));
     const drawR = (x) => rendered(drn.renderDesign(x, NOOP, 'special:0')).replace(/"/g, '');
 
@@ -9904,6 +9904,74 @@ try {
           cm.includes('dz-btn dz-on') && cm.includes('aria-label=Eldhús vifta, Mid') && !pm.includes('aria-label'), [cm, pm].join('\n'));
       }
     }
+    {
+      // A slider's name and its caption; of: saturation; a brightness slider never sends 0.
+      const ID = 'light.eldhus_rond';
+      const HSL = (hs, state = 'on') => ({ state, attributes: { friendly_name: 'Eldhús rönd', supported_color_modes: ['hs'], color_mode: 'hs', ...(hs ? { hs_color: hs } : {}) } });
+      eq('satOf: the saturation off hs_color, whole, 0–100; 0 when none', [
+        pr.satOf(HSL([10, 40.4])), pr.satOf(HSL(undefined)), pr.satOf(undefined), pr.satOf(HSL([10, 140])), pr.satOf(HSL([10, -3]))], [40, 0, 0, 100, 0]);
+      eq('hueData keeps a saturation above 0 and sends 100 from 0 or none; satData keeps the light\'s hue (0 when none)', [
+        pr.hueData(120, 40), pr.hueData(120, 0), pr.hueData(120), pr.hueData(400, 55.6),
+        pr.satData(HSL([200, 30]), 55), pr.satData(HSL(undefined), 70), pr.satData(undefined, 140), pr.satData(HSL([200.4, 30]), -3)], [
+        { hs_color: [120, 40] }, { hs_color: [120, 100] }, { hs_color: [120, 100] }, { hs_color: [359, 56] },
+        { hs_color: [200, 55] }, { hs_color: [0, 70] }, { hs_color: [0, 100] }, { hs_color: [200, 0] }]);
+      const ov = (hs, p) => pr.overlayPending({ [ID]: HSL(hs) }, { [ID]: p })[ID].attributes.hs_color;
+      eq('overlayPending: a hue keeps the saturation above 0 (100 from 0 or none); a saturation keeps the hue; both together', [
+        ov([10, 40], { hue: 200 }), ov([10, 0], { hue: 200 }), ov(undefined, { hue: 200 }), ov([10, 40], { saturation: 60 }), ov(undefined, { saturation: 60 }),
+        ov([10, 40], { hue: 50, saturation: 20 })], [[200, 40], [200, 100], [200, 100], [10, 60], [0, 60], [50, 20]]);
+      eq('pendingSettled: a saturation within 1 with the light on; pendingAsk keeps it', [
+        pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 60.8])), pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 58])),
+        pr.pendingSettled(ID, { saturation: 60 }, HSL([10, 60], 'off')), pr.pendingAsk({}, ID, { on: true, saturation: 30 }, 5)[ID].saturation], [true, false, false, 30]);
+      const errs = (d) => { const v = dv.validateDesign(d); return v.ok ? [] : v.errors.map(e => `${e.path}: ${e.message}`); };
+      const PN = (children) => ({ name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children } });
+      eq('a slider\'s name: on a panel and a free tile a capped string; a device design\'s slider has none; of: saturation drives a light', [
+        errs(PN([{ type: 'slider', of: 'brightness', entity: ID, name: 'Birta', at: at(1, 1, 12, 1) }, { type: 'slider', of: 'saturation', entity: ID, name: 'Mettun', at: at(1, 2, 12, 1) }])),
+        errs({ free: true, root: row({ type: 'slider', of: 'hue', entity: ID, name: 'Litur' }) }),
+        errs({ root: row({ type: 'slider', role: 'brightness', name: 'Birta' }) }),
+        errs({ free: true, root: row({ type: 'slider', of: 'white', entity: ID, name: 'x'.repeat(61) }, { type: 'slider', of: 'white', entity: ID, name: 3 }) }),
+        errs({ free: true, root: row({ type: 'slider', of: 'saturation', entity: 'fan.eldhus_vifta' }, { type: 'slider', of: 'saturation', entity: ID, min: 10 }) }),
+      ], [[], [], ['root.children[0].name: slider has no name'],
+        ['root.children[0].name: name is at most 60 characters', 'root.children[1].name: name must be a string'],
+        ['root.children[0].entity: a slider sets a light\'s saturation, so it cannot drive "fan" entities', 'root.children[1].min: a saturation slider runs from 0 to 100 %, so it has no min']]);
+      const SN = {
+        'light.eldhus_birta': { state: 'on', attributes: { friendly_name: 'Eldhús birta', supported_color_modes: ['brightness'], color_mode: 'brightness', brightness: 102 } },
+        [ID]: { state: 'on', attributes: { friendly_name: 'Eldhús rönd', supported_color_modes: ['rgbw'], color_mode: 'rgbw', rgbw_color: [255, 0, 0, 0], hs_color: [355, 100], brightness: 255 } },
+        'light.eldhus_loft': { state: 'on', attributes: { friendly_name: 'Eldhús loft', supported_color_modes: ['color_temp'], color_mode: 'color_temp', color_temp_kelvin: 3000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500, brightness: 255 } },
+        'fan.eldhus_vifta': { state: 'on', attributes: { friendly_name: 'Eldhús vifta', percentage: 67, percentage_step: 100 / 3, supported_features: 1 } },
+        'fan.bad_vifta': { state: 'on', attributes: { friendly_name: 'Bað vifta', percentage: 40, percentage_step: 20, supported_features: 1 } },
+      };
+      const ND = dc.compileDesign(PN([
+        { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', name: 'Birta', at: at(1, 1, 12, 1) },
+        { type: 'slider', of: 'white', entity: ID, name: 'Hvítt', at: at(1, 2, 12, 1) },
+        { type: 'slider', of: 'saturation', entity: ID, name: 'Mettun', at: at(1, 3, 12, 1) },
+        { type: 'slider', of: 'hue', entity: ID, name: 'Litur', at: at(1, 4, 12, 1) },
+        { type: 'slider', of: 'color_temp', entity: 'light.eldhus_loft', name: 'Hlýtt', at: at(1, 5, 12, 1) },
+        { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', name: 'Vifta', at: at(1, 6, 12, 1) },
+        { type: 'slider', of: 'speed', entity: 'fan.bad_vifta', name: 'Bað', at: at(1, 7, 12, 1) },
+        { type: 'slider', of: 'saturation', entity: 'light.eldhus_loft', at: at(1, 8, 12, 1) },
+        { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', at: at(1, 9, 12, 1) },
+        { type: 'slider', of: 'brightness', entity: 'light.eldhus_birta', min: 0, at: at(1, 10, 12, 1) },
+      ]));
+      ok('the named panel validates', ND.ok, JSON.stringify(ND.errors));
+      const LN = { ...rl.ENGLISH_ROLE_LABELS, hue: 'litur', white: 'hvítt', saturation: 'mettun', speed: 'hraði', low: 'Lágt', mid: 'Mið', high: 'Hátt', colourTemp: 'litahiti' };
+      const NM = (id) => SN[id]?.attributes.friendly_name;
+      const nx = xp.expandFree(ND, SN, { labels: LN, entityName: NM }).root.children;
+      eq('a named slider: its caption is the name and the value (brightness, white and saturation "N %", hue "N°", warm–cool "N K", speed the cycle word of a three-speed fan, else "N %"), and its label the name', [
+        nx.filter((_, i) => i < 7).map(c => [c.caption, c.label])], [[['Birta 40 %', 'Birta'], ['Hvítt 0 %', 'Hvítt'], ['Mettun 100 %', 'Mettun'], ['Litur 355°', 'Litur'], ['Hlýtt 3000 K', 'Hlýtt'], ['Vifta Mið', 'Vifta'], ['Bað 40 %', 'Bað']]]);
+      eq('…without a name no caption; a saturation slider: the saturation off hs_color, the hue for its track, disabled on a light with no colour, named "<light> mettun"', [
+        nx.filter((_, i) => i >= 7).map(c => c.caption), [nx[2].of, nx[2].reading.value, nx[2].reading.text, nx[2].reading.available, nx[2].hue],
+        [nx[7].reading.available, nx[7].label]], [[undefined, undefined, undefined], ['saturation', 100, '100%', true, 355], [false, 'Eldhús loft mettun']]);
+      eq('a brightness slider\'s lowest value is 1 unless the design sets min (0 kept)', [nx[0].min, nx[8].min, nx[9].min, drn.sliderRange(nx[8]).lo, drn.sliderRange(nx[9]).lo], [1, 1, 0, 1, 0]);
+      const pen = xp.expandFree(ND, SN, { labels: LN, entityName: NM, pending: { [ID]: { saturation: 30, white: 80, hue: 120 }, 'light.eldhus_loft': { kelvin: 4000 }, 'fan.bad_vifta': { percentage: 60 } } }).root.children;
+      eq('…the caption follows what is pending', [pen[1].caption, pen[2].caption, pen[3].caption, pen[4].caption, pen[6].caption], ['Hvítt 80 %', 'Mettun 30 %', 'Litur 120°', 'Hlýtt 4000 K', 'Bað 60 %']);
+      const one = (n) => drawR({ root: { type: 'canvas', children: [n], style: {}, path: 'root', rows: 10, fit: true }, bound: 0, tileStyle: {} });
+      const bm = one(nx[0]), sm = one(nx[2]), hm = one(nx[3]), un = one(nx[8]);
+      ok('render: a named slider draws its caption inside its box (aria-hidden), named by its name; saturation a strip 0–100 with the hue on its track; an unnamed slider has no caption',
+        bm.includes('<span class=dz-cap aria-hidden=true>Birta 40 %</span>') && bm.includes('aria-label=Birta') && bm.includes('class=dz-ctl dz-named')
+        && sm.includes('dz-kelvin dz-saturation') && sm.includes('min=0 max=100 step=1') && sm.includes('--dz-hue:355') && sm.includes('aria-label=Mettun') && sm.includes('>Mettun 100 %</span>')
+        && one(nx[2]).includes('dz-cv-kelvin') && hm.includes('>Litur 355°</span>')
+        && !un.includes('dz-cap') && !un.includes('dz-named') && un.includes('min=1 max=100'), [bm, sm, hm, un].join('\n'));
+    }
     eq('the main card redraws on a pending value at once (_designPending is local state)', up.LOCAL_RENDER_KEYS.includes('_designPending'), true);
   }
 
@@ -10351,6 +10419,9 @@ try {
       eq('a slider\'s Reads offers only what its Sets drives; the current one always kept', [
         ids('brightness'), ids('color_temp'), ids('speed'), ids('white'), ids('brightness', 'fan.plain'),
       ], [['light.dimmer', 'light.warm', 'light.rgb'], ['light.warm'], ['fan.speeds'], ['light.rgb'], ['light.dimmer', 'light.warm', 'fan.plain', 'light.rgb']]);
+      eq('…Saturation is offered on a light with colour, after Colour, and its Reads are the lights with colour', [
+        pm.sliderSets('light.rgb', sst).map(o => [o.value, o.label]), pm.sliderSets('light.warm', sst).map(o => o.value), ids('saturation'), ids('saturation', 'light.warm')],
+        [[['brightness', 'Brightness'], ['hue', 'Colour'], ['saturation', 'Saturation'], ['white', 'White']], ['brightness', 'color_temp'], ['light.rgb'], ['light.warm', 'light.rgb']]);
     }
     {
       const bad = { ...room, root: { type: 'canvas', children: [{ type: 'button', go: 'back', look: 'heat', at: { x: 1, y: 1, w: 4, h: 4 } }] } };

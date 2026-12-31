@@ -294,7 +294,7 @@ export const EN: Translations = {
   'design.dim_hint': 'Arrow keys change the brightness.',
   'design.more': 'More',
   'design.back': 'Back',
-  'design.hue': 'colour',
+  'design.hue': 'colour', 'design.saturation': 'saturation',
   'design.white': 'white',
   'design.speed': 'speed',
   'design.low': 'Low',

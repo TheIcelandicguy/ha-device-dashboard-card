@@ -50,9 +50,10 @@ export interface RoleLabels {
   low?: string;
   mid?: string;
   high?: string;
-  /** The colour, white and speed sliders are named "<entity> <hue>" and so
-   *  on; 'colour', 'white', 'speed' when absent. */
+  /** The colour, saturation, white and speed sliders are named "<entity>
+   *  <hue>" and so on; 'colour', 'saturation', 'white', 'speed' when absent. */
   hue?: string;
+  saturation?: string;
   white?: string;
   speed?: string;
 }

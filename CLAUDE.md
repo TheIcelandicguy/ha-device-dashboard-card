@@ -241,7 +241,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   minute or more kept and run by hand, a press re-arming the one timer), a new
   config and a reconnect returning to the main page, the tile beside the box
   toggling once and a hold-and-drag over the box dimming, the effect, hue
-  (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips, a script
+  (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips; named
+  sliders (each caption's text for every `of`, inside its box and over the
+  slider, aria-hidden, no pointer events; a press on the caption dragging the
+  saturation, its hue kept; saturation by key keeping the hue; the hue keeping
+  a saturation of 40 and sending 100 from 0; a brightness slider dragged past
+  its bottom sending 1, with `min: 0` 0; a dimming button dragged past its
+  start sending 1, never a turn_off), the same on a free tile, a script
   (`script.turn_on`) and two buttons on one script with `data` (`script.turn_on`
   with the data as `variables`, `hours` 1 then 4), the speed strip in 33.33 %
   steps (66, 33, 0 and the fan off), a cycle button on a fan of three speeds
@@ -626,7 +632,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   ("That is past the bottom of the panel."), arrows and Shift+arrows stopping at
   the bottom, a corner dragged below it, each part's settings (a button's Name,
   a refused Icon, Dim on hold, Look, Reads to a fan and Cycle speeds; a value's
-  Decimals and Unit; a slider's Sets and its Reads following them), the Panel settings (a smaller Screen
+  Decimals and Unit; a slider's Sets and its Reads following them, its Name drawn
+  as the caption and cleared when emptied), the Panel settings (a smaller Screen
   refused naming the part, then taken; Padding), Preview (scaled, Live controls:
   no call off, one on), Save and reopen, Use on a display (where Publish stands,
   by Enter, the YAML parsed back equal to the draft, the unsaved line, Copy by
@@ -805,8 +812,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
     `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
     with `of: brightness | color_temp` (a `light.*` entity; no `min` / `max` for
-    `color_temp`, and `of: hue | white` (a light) or `speed` (a fan), none
-    taking `min` / `max`) are valid with a fixed `entity`; a button's entity
+    `color_temp`, and `of: hue | saturation | white` (a light) or `speed` (a
+    fan), none taking `min` / `max`) are valid with a fixed `entity`; such a
+    slider takes a `name` of at most `MAX_LABEL_LENGTH` (a device design's slider
+    is refused it like any key it does not read: "slider has no name"); a button's entity
     must be in `BUTTON_DOMAINS` (light, switch, input_boolean, fan, scene,
     climate, script). A button may also carry `effect` (a light's effect, a
     string of at most 60, with an entity or blank, never with `dim`), `data` on
@@ -996,7 +1005,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     button's `data`, from the draw node's `scriptData`, never drawn), `hold(entityId,
     held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
     `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
-    effect)`, `cycle(entityId)`, `hue` / `white` / `speed(entityId, value, send)`;
+    effect)`, `cycle(entityId)`, `hue` / `saturation` / `white` / `speed(entityId, value, send)`
+    (the hosts send `hueData(hue, satOf(st))` and `satData(st, pct)` over the
+    states with the pending overlay, and make both halves of `hs_color` pending);
     with `send` false only show it. A button with `more` is followed by a
     `<button class="dz-more">` (a separate template, so a button without it
     draws as before; the tile gets `dz-has-more`), named "<more>: <name>", a
@@ -1006,8 +1017,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and a drag that began on the tile still dims over it. A go button (`dz-go`)
     has no `aria-pressed` and no word, a script button (`dz-script`) neither, a
     cycle button the word of its speed and `aria-label` "<name>, <word>". The
-    hue, white and speed sliders are range inputs (`dz-kelvin dz-hue|white|speed`,
-    0–359, 0–100, the index of `fanStops(step)`), disabled when off.
+    hue, saturation, white and speed sliders are range inputs (`dz-kelvin
+    dz-hue|saturation|white|speed`, 0–359, 0–100, the index of
+    `fanStops(step)`), disabled when off; a saturation strip's track runs from
+    white to `--dz-hue`, the draw node's `hue`. A slider whose node has a
+    `caption` (`expand.ts`: its `name` and value — "Birta 40 %", "Litur 355°",
+    "3000 K", a three-speed fan's `cycleWord` —, its `label` the name) is
+    wrapped by `captioned`, `dz-ctl dz-named` with a `dz-cap` span after the
+    input (aria-hidden, `pointer-events: none`, so a press on it reaches the
+    slider; a named brightness slider stretched to its box so the caption lies
+    over it, and its caption kept up with a drag by the input handler, since it
+    sends only on `change`); a slider without one goes through `control`, its
+    markup as before. A brightness slider with `of` gets `min` 1 unless the
+    design sets one (`min: 0` honoured); a role slider is unchanged.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
@@ -1031,7 +1053,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
     which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
-    colour (`hasHue`, `hueOf`, `hueData`: `hs_color` [h, 100]), the white channel
+    colour (`hasHue`, `hueOf`, `satOf`, `hueData(h, sat?)`: `hs_color` [h, sat]
+    with a saturation above 0 kept, else 100; `satData(st, pct)`: [the light's
+    hue or 0, pct]), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
     — both W when both are 0 —, read back as the larger), the fan (`fanStep`,
@@ -1047,7 +1071,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     overlay so quick presses step on; the current stop is the nearest, so 66 and
     67 both read as the middle one —, `cycleWord`: Off / Low / Mid / High with
     three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
-    `brightness`, `kelvin`, `temperature`, `hue`, `white`, `percentage`, `held`; `PendingMap`),
+    `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`; `PendingMap`;
+    the overlay lays a hue with the light's saturation, 100 from none, and a
+    saturation with its hue; settled within 1 each),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
@@ -1283,8 +1309,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   drops what the new entity does not take), Name, Icon (`iconNamePatch`, refused
   with `ICON_WHY`), Dim on hold (lights), Look (not on a `go` button), Cycle speeds (fans); Slider —
   Reads (`panelReads(…, { of, current })`: what Sets can drive — lights that dim,
-  lights with a warm–cool scale, fans with speeds… —, the current entity kept;
-  `sliderReadsPatch`) and Sets; Stepper — Reads
+  lights with a warm–cool scale, lights with colour for Colour and Saturation,
+  fans with speeds… —, the current entity kept; `sliderReadsPatch`), Sets
+  (`sliderSets`) and Name (`#dz-set-slider-name`, its caption; empty clears the
+  key); Stepper — Reads
   (thermostats); Value — Reads, Decimals (`digitsPatch`, 0–2) and Unit. With
   nothing selected the settings are headed `PANEL_HEADING` (Panel): Screen
   (`hdd-dz-screen`, `withScreen`; refused with the parts that would fall off and

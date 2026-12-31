@@ -366,8 +366,11 @@ export function sliderSets(entity: string | undefined, states: StatesLike | unde
   const add = (value: string, label: string, ok: boolean): void => { if (ok || value === current) out.push({ value, label }); };
   add('brightness', 'Brightness', d === 'light' && isDimmable(s));
   add('color_temp', 'Warm–cool', d === 'light' && hasColorTemp(s));
-  add('hue', 'Colour', d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
-    && (s!.attributes!.supported_color_modes as unknown[]).some(m => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(String(m))));
+  // Colour and Saturation on a light with a colour mode that takes a hue.
+  const colour = d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
+    && (s!.attributes!.supported_color_modes as unknown[]).some(m => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(String(m)));
+  add('hue', 'Colour', colour);
+  add('saturation', 'Saturation', colour);
   add('white', 'White', d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
     && (s!.attributes!.supported_color_modes as unknown[]).some(m => m === 'rgbw' || m === 'rgbww'));
   add('speed', 'Speed', d === 'fan' && fanSpeeds(s));

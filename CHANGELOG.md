@@ -41,6 +41,26 @@ panel are kept when this one saves it, an entry there that is not a panel is
 left alone, and a panel key that cannot be read no longer makes your tile
 designs act as if your account could not be read.
 
+### Named sliders, a saturation slider, and brightness that stays on
+
+A slider on a panel or a free tile can have a `name`. The slider is named by
+it, and a small caption at the top of its box shows the name and the value as
+it moves: "Birta 40 %", "Litur 355°", "Hlýtt 3000 K", or a three-speed fan's
+Low / Mid / High. A press on the caption moves the slider. The designer's
+slider settings have a Name field.
+
+`of: saturation` is a new slider for a light with colour, from white to the
+light's colour, and the colour slider now keeps the light's saturation instead
+of always sending full saturation (it still sends full when the light has
+none), so the two can be used together. Saturation is offered in the
+designer's slider Sets.
+
+A brightness slider on a panel or a free tile now starts at 1 %, so pulling it
+to the bottom leaves the light on at its dimmest instead of turning it off
+(`min: 0` keeps the old behaviour). Hold-and-drag dimming on a button also
+stops at 1 %; a tap still turns the light off. Device designs' brightness
+sliders are unchanged.
+
 ### Pages on a room panel, and the controls they are for
 
 A room panel's design can have `pages`: more screens of the same panel. A

@@ -79,8 +79,13 @@ export interface DesignActions {
   /** An effect button pressed: `light.turn_on` with that `effect`. */
   effect(entityId: string, effect: string): void;
   /** The colour slider's hue, whole degrees 0–359: show it, and call
-   *  `light.turn_on` with `hs_color: [hue, 100]` when `send`. */
+   *  `light.turn_on` with `hs_color` at that hue and the light's own
+   *  saturation, or 100 when that is 0 or unknown (`hueData`), when `send`. */
   hue(entityId: string, hue: number, send: boolean): void;
+  /** The saturation slider, 0–100: show it, and call `light.turn_on` with
+   *  `hs_color` at the light's hue (0 when none) and that saturation
+   *  (`satData`) when `send`. */
+  saturation(entityId: string, pct: number, send: boolean): void;
   /** The white slider, 0–100: show it, and call `light.turn_on` with the
    *  colour kept and the white set (`whiteData`) when `send`. */
   white(entityId: string, pct: number, send: boolean): void;
@@ -200,6 +205,15 @@ const stop = (e: Event) => e.stopPropagation();
 const control = (n: DrawNode, inner: TemplateResult) => html`<span class="dz-ctl"
   style=${n.style.grow === undefined ? nothing : `flex-grow:${clamp(n.style.grow, 0, 4, 0)}`}
   @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}</span>`;
+/** A named slider's wrapper: the control's own, with its caption drawn over the
+ *  control's top inline-start corner. The caption is hidden from a screen reader
+ *  (the slider is named by the name and says its value) and takes no pointer
+ *  events, so a press on it reaches the slider. A slider without a name goes
+ *  through `control`, its markup as it was. */
+const captioned = (n: DrawNode, inner: TemplateResult, cap: string) => html`<span class="dz-ctl dz-named"
+  style=${n.style.grow === undefined ? nothing : `flex-grow:${clamp(n.style.grow, 0, 4, 0)}`}
+  @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}<span class="dz-cap" aria-hidden="true">${cap}</span></span>`;
+const sliderBox = (n: DrawNode, inner: TemplateResult) => n.caption === undefined ? control(n, inner) : captioned(n, inner, n.caption);
 
 function valueText(n: DrawNode): string {
   const r = n.reading;
@@ -245,7 +259,7 @@ function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
 
 function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   if (n.of === 'color_temp') return drawKelvin(n, a);
-  if (n.of === 'hue' || n.of === 'white' || n.of === 'speed') return drawStrip(n, a);
+  if (n.of === 'hue' || n.of === 'saturation' || n.of === 'white' || n.of === 'speed') return drawStrip(n, a);
   const role = n.role;
   const { lo, hi, step } = sliderRange(n);
   const val = clamp(n.reading?.value, lo, hi, lo);
@@ -263,15 +277,22 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
     const el = e.target as HTMLInputElement;
     el.style.setProperty('--dz-f', pct(clamp(Number(el.value), lo, hi, lo)));
   } : nothing;
+  // A named brightness slider sends only when let go, so its caption follows the drag here.
+  const named = n.caption !== undefined && n.of === 'brightness' ? (e: Event) => {
+    if (fill !== nothing) fill(e);
+    const el = e.target as HTMLInputElement;
+    const cap = el.parentElement?.querySelector('.dz-cap');
+    if (cap) cap.textContent = `${n.label ?? ''} ${Math.round(clamp(Number(el.value), lo, hi, lo))} %`;
+  } : fill;
   const change = (e: Event) => {
     const v = Number((e.target as HTMLInputElement).value);
     if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
   };
-  return control(n, off
+  return sliderBox(n, off
     ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
-        step=${step} .value=${String(val)} aria-label=${label} @input=${fill} @change=${change}>`);
+        step=${step} .value=${String(val)} aria-label=${label} @input=${named} @change=${change}>`);
 }
 
 /** The warm–cool strip: a range input over the light's own kelvin range, its
@@ -290,7 +311,7 @@ function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
   const off = !n.reading?.available || !n.entityId;
   const cls = classes(n, 'dz-kelvin' + (k === undefined ? ' dz-k-none' : ''));
   const val = String(k === undefined ? 0 : kelvinStopIndex(k, stops));
-  return control(n, off
+  return sliderBox(n, off
     ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} disabled>`
     : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
@@ -298,15 +319,16 @@ function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
         @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`);
 }
 
-/** The colour, white and speed strips: a range input with the warm–cool
- *  strip's look and its track drawn for what it sets (a rainbow, black to white,
- *  off to full). Colour is 0–359 degrees, white 0–100 %, a speed a stop's index
+/** The colour, saturation, white and speed strips: a range input with the warm–cool
+ *  strip's look and its track drawn for what it sets (a rainbow, white to the
+ *  light's hue — `--dz-hue` —, black to white, off to full). Colour is 0–359
+ *  degrees, saturation and white 0–100 %, a speed a stop's index
  *  over `fanStops` of the fan's step (so 33.33 steps send 33, 67, 100);
  *  `aria-valuetext` says the degrees or the percent. Disabled while the entity is
- *  gone, and a white strip on a light with no white channel, a colour strip on
- *  one with no colour. */
+ *  gone, and a white strip on a light with no white channel, a colour or
+ *  saturation strip on one with no colour. */
 function drawStrip(n: DrawNode, a: DesignActions): TemplateResult {
-  const kind = n.of as 'hue' | 'white' | 'speed';
+  const kind = n.of as 'hue' | 'saturation' | 'white' | 'speed';
   const id = n.entityId ?? '';
   const off = !n.reading?.available || !n.entityId;
   const stops = kind === 'speed' ? fanStops(n.step ?? 1) : undefined;
@@ -315,10 +337,11 @@ function drawStrip(n: DrawNode, a: DesignActions): TemplateResult {
   const val = String(stops ? kelvinStopIndex(v, stops) : Math.round(v));
   const cls = classes(n, 'dz-kelvin dz-' + kind);
   const label = n.label ?? kind;
-  return control(n, off
-    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${max} step="1"
+  const style = kind === 'saturation' ? boxStyle(n.style, n, { '--dz-hue': String(Math.round(clamp(n.hue, 0, 359, 0))) }) : boxStyle(n.style, n);
+  return sliderBox(n, off
+    ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min="0" max=${max} step="1"
         .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'} disabled>`
-    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${max} step="1"
+    : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min="0" max=${max} step="1"
         .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'}
         @input=${(e: Event) => stripInput(e, id, kind, stops, a, false)} @change=${(e: Event) => stripInput(e, id, kind, stops, a, true)}>`);
 }
@@ -428,7 +451,7 @@ function drawPlaced(n: DrawNode, a: DesignActions): TemplateResult {
   if (n.list) return drawList(n, a);
   const kind = n.perChannel ? 'dz-cv-each' : has(CV_CLASS, n.type) ? CV_CLASS[n.type as keyof typeof CV_CLASS] : '';
   // A vertical slider's control runs the box's height instead of its width.
-  const strip = n.of === 'color_temp' || n.of === 'hue' || n.of === 'white' || n.of === 'speed';
+  const strip = n.of === 'color_temp' || n.of === 'hue' || n.of === 'saturation' || n.of === 'white' || n.of === 'speed';
   const vert = n.type === 'slider' && n.orientation === 'vertical' ? ' dz-cv-vert' : strip ? ' dz-cv-kelvin' : '';
   return html`<div class="dz-cv-item ${kind}${vert}" style=${styleMap(canvasPlacement(n.at))}>${n.perChannel
     ? (n.children ?? []).map((c) => drawNode(c, a)) : n.more ? drawButton(n, a, n.at?.w) : drawNode(n, a)}</div>`;

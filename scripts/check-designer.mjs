@@ -2749,6 +2749,16 @@ async function panelBench() {
   const breads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
   check('…Sets Brightness: Reads the lights that dim, no fan', (await slider()).of === 'brightness'
     && ['light.gangur_pera', 'light.herbergi_dimmer_light_0', 'light.stofa_lampi', 'light.stofa_loftljos_light_0'].every(x => breads.includes(x)) && breads.every(r => r.startsWith('light.')), JSON.stringify({ n: await slider(), breads }));
+  // A slider's Name: its caption on the panel card, the name and the value; empty clears the key.
+  const capOf = () => w.evaluate(`${PCD}?.shadowRoot.querySelector('[data-p="root.children.3"]')?.parentElement.querySelector(':scope > .dz-cap')?.textContent ?? null`);
+  const noCap = await capOf();
+  await setInput(w, SET, '#dz-set-slider-name', 'Birta', 'change');
+  const named = await slider(), withCap = await capOf();
+  await setInput(w, SET, '#dz-set-slider-name', '  ', 'change');
+  const cleared = await slider(), clearedCap = await capOf();
+  check('…its Name field writes the name, drawn on the panel card as its caption with the value ("Birta N %"); emptied, the key goes and so does the caption',
+    noCap === null && named.name === 'Birta' && /^Birta \d+ %$/.test(withCap ?? '') && !('name' in cleared) && clearedCap === null,
+    JSON.stringify({ noCap, named, withCap, cleared, clearedCap }));
   await w.evaluate(`${WR}.querySelector('.outline [data-path="root.children.3"]').focus()`);
   await w.key('Delete', 'Delete', 46); await w.evaluate(settle);
   check('…removed by Delete', (await design(w)).root.children.length === 3);

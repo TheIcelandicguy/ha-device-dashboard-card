@@ -99,7 +99,8 @@
  *   refused one writes nothing and says why), **Dim on hold** (a light only),
  *   **Look** (Normal / Heating) and, for a fan, **Cycle speeds**
  * - slider with `of`: **Reads** (lights and fans; `sliderReadsPatch`) and
- *   **Sets** (`sliderSets`: what the entity allows)
+ *   **Sets** (`sliderSets`: what the entity allows), **Name** (its caption
+ *   and accessible name; empty clears the key)
  * - stepper: **Reads** (thermostats)
  * - value: Reads, **Decimals** (0–2, `digitsPatch`) and Unit
  * - nothing selected: the **Panel** settings — Background, Padding and
@@ -435,7 +436,12 @@ export class HddDzSettings extends LitElement {
       return html`
         ${this._readsSelect(n, entity => sliderReadsPatch(entity, this.states as never, typeof n.of === 'string' ? n.of : undefined))}
         ${this._select('dz-set-of', 'Sets', typeof n.of === 'string' ? n.of : undefined, sets,
-          v => { if (v && v !== n.of) this._patch({ of: v }); }, false)}`;
+          v => { if (v && v !== n.of) this._patch({ of: v }); }, false)}
+        <div class="field">
+          <label for="dz-set-slider-name">Name</label>
+          <input id="dz-set-slider-name" type="text" autocomplete="off" placeholder="No caption" .value=${live(n.name ?? '')}
+            @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if ((v || undefined) !== n.name) this._patch({ name: v || undefined }); }}>
+        </div>`;
     }
     return html`
       ${this._roleSelect(n, sliderRoles(roles, n.role), 'Drives')}

@@ -1,7 +1,7 @@
 /**
  * The numbers behind a free tile's or a panel's acting parts — a `button`, the
- * warm–cool, colour, white and speed sliders (`slider` with `of: color_temp`,
- * `hue`, `white`, `speed`) and a `stepper` — and the
+ * warm–cool, colour, saturation, white and speed sliders (`slider` with `of:
+ * color_temp`, `hue`, `saturation`, `white`, `speed`) and a `stepper` — and the
  * press, hold and drag a dimming button is worked by. Pure: no DOM, no timers,
  * no `hass`. `src/designer/gestures.ts` feeds it pointer events, `expand.ts`
  * reads entities through it, and a host (the main card for a free tile, the
@@ -38,20 +38,20 @@ type StatesLike = Readonly<Record<string, StateLike | undefined>>;
 
 /** What a host lays over an entity's state until Home Assistant answers (or
  *  `PENDING_MS` passes): the light on or off, its brightness (1–100), its
- *  kelvin, its hue (0–359), its white channel (0–100), a fan's percentage, a
+ *  kelvin, its hue (0–359), its saturation (0–100), its white channel (0–100), a fan's percentage, a
  *  thermostat's setpoint; `held` while a dimming button is held, for
  *  its held look. `at` is when the values were asked for and `heldAt` when the
  *  hold (or a drag under it) last moved, both on the host's clock; the pending
  *  functions below keep them. */
 export interface Pending {
   on?: boolean; brightness?: number; kelvin?: number; temperature?: number;
-  hue?: number; white?: number; percentage?: number;
+  hue?: number; saturation?: number; white?: number; percentage?: number;
   held?: true; at?: number; heldAt?: number;
 }
 /** The values a press asks for, without the bookkeeping. */
-export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature' | 'hue' | 'white' | 'percentage'>;
+export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature' | 'hue' | 'saturation' | 'white' | 'percentage'>;
 /** Every value field of `Pending`, in one place. */
-const VALUE_KEYS = ['on', 'brightness', 'kelvin', 'temperature', 'hue', 'white', 'percentage'] as const;
+const VALUE_KEYS = ['on', 'brightness', 'kelvin', 'temperature', 'hue', 'saturation', 'white', 'percentage'] as const;
 export type PendingMap = Readonly<Record<string, Pending | undefined>>;
 
 const domainOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('.')));
@@ -233,9 +233,27 @@ export function hueOf(st: StateLike | undefined): number {
   return h === undefined ? 0 : ((Math.round(h) % 360) + 360) % 360;
 }
 
-/** What a hue slider sends: full saturation at that hue, whole degrees 0–359. */
-export function hueData(h: number): { hs_color: [number, number] } {
-  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), 100] };
+/** The light's saturation, a whole percent 0–100, off `hs_color`; 0 when none
+ *  is set. */
+export function satOf(st: StateLike | undefined): number {
+  const hs: unknown = st?.attributes?.hs_color;
+  const s = Array.isArray(hs) ? finite(hs[1]) : undefined;
+  return s === undefined ? 0 : Math.max(0, Math.min(100, Math.round(s)));
+}
+
+/** What a hue slider sends: that hue, whole degrees 0–359, at the light's own
+ *  saturation `sat` when it is above 0, else full saturation — so a hue slider
+ *  and a saturation slider on one light do not undo each other, and a light
+ *  with no colour yet gets one. */
+export function hueData(h: number, sat?: number): { hs_color: [number, number] } {
+  const s = sat !== undefined && Number.isFinite(sat) && sat > 0 ? Math.min(100, Math.round(sat)) : 100;
+  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), s] };
+}
+
+/** What a saturation slider sends: the light's hue (0 when it has none) at
+ *  that saturation, a whole percent 0–100. */
+export function satData(st: StateLike | undefined, pct: number): { hs_color: [number, number] } {
+  return { hs_color: [hueOf(st), Math.max(0, Math.min(100, Math.round(pct)))] };
 }
 
 /** Which white channel a light has: `rgbww` (cool and warm), else `rgbw`, else
@@ -394,7 +412,13 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
     if (p.brightness !== undefined) { state = 'on'; attributes.brightness = Math.round((p.brightness / 100) * 255); }
     if (p.kelvin !== undefined) { state = 'on'; attributes.color_temp_kelvin = p.kelvin; attributes.color_mode = 'color_temp'; }
     if (p.temperature !== undefined) attributes.temperature = p.temperature;
-    if (p.hue !== undefined) { state = 'on'; attributes.hs_color = [p.hue, 100]; attributes.color_mode = 'hs'; }
+    if (p.hue !== undefined || p.saturation !== undefined) {
+      // A hue keeps the saturation the light has (100 from none), a saturation the hue.
+      const kept = satOf(st);
+      state = 'on';
+      attributes.hs_color = [p.hue ?? hueOf(st), p.saturation ?? (kept > 0 ? kept : 100)];
+      attributes.color_mode = 'hs';
+    }
     if (p.white !== undefined) {
       const d = whiteData(st, p.white) as Record<string, number[]> | undefined;
       if (d) { state = 'on'; Object.assign(attributes, d); attributes.color_mode = whiteMode(st); }
@@ -411,7 +435,7 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
  *  brightness within 1 %) as asked, its kelvin nearer than half a stop,
  *  `KELVIN_STEP / 2` (a bridge stores mireds, so what comes back is near, not
  *  equal, and the stop beside it is not an answer), its setpoint, its hue
- *  within 1° round the wheel (the light on), its white within 1 (on), a fan's
+ *  within 1° round the wheel (the light on), its saturation within 1 (on), its white within 1 (on), a fan's
  *  percentage within 1 (0: off, or at 0). A held look alone is never answered
  *  by a state. */
 export function pendingSettled(entityId: string, p: Pending, st: StateLike | undefined): boolean {
@@ -433,6 +457,11 @@ export function pendingSettled(entityId: string, p: Pending, st: StateLike | und
     const h = Array.isArray(hs) ? finite(hs[0]) : undefined;
     const d = h === undefined ? Infinity : Math.abs((((h - p.hue) % 360) + 540) % 360 - 180);
     if (st.state !== 'on' || d > 1) return false;
+  }
+  if (p.saturation !== undefined) {
+    const hs: unknown = a.hs_color;
+    const s = Array.isArray(hs) ? finite(hs[1]) : undefined;
+    if (st.state !== 'on' || s === undefined || Math.abs(s - p.saturation) > 1) return false;
   }
   if (p.white !== undefined && !(st.state === 'on' && Math.abs(whitePct(st) - p.white) <= 1)) return false;
   if (p.percentage !== undefined) {

@@ -91,8 +91,13 @@ import { css } from 'lit';
  *   radius follows the tile's. touch-action:none: a finger on it never scrolls or zooms.
  * - .dz-has-more: a tile beside a More box; side by side (a box three times as wide as high) its
  *   name stops short of the box.
- * - .dz-hue, .dz-white, .dz-speed: the strips (a .dz-kelvin each) with their own tracks: the
- *   colour wheel laid flat, dark to white, and dark to teal. Off, they are faded.
+ * - .dz-hue, .dz-saturation, .dz-white, .dz-speed: the strips (a .dz-kelvin each) with their own
+ *   tracks: the colour wheel laid flat, white to the light's hue (`--dz-hue`), dark to white, and
+ *   dark to teal. Off, they are faded.
+ * - .dz-named, .dz-cap: a named slider's caption over its top inline-start corner, white with a
+ *   dark shadow so it reads on any track; pointer-events:none, so a press on it moves the slider. A
+ *   named brightness slider runs its wrapper's full height (on a canvas its box's), so the
+ *   caption lies over the slider itself.
  * - .dz-go and .dz-script have no on look; a press shows as a lighter ground while held.
  */
 export const designerStyles = css`
@@ -237,8 +242,13 @@ export const designerStyles = css`
 .dz-more:focus-visible{outline:2px solid var(--sc-focus-ring);outline-offset:-2px}
 @container (min-aspect-ratio:3/1){.dz-has-more{padding-inline-end:calc(min(44px,34cqmin) + .3em)}}
 .dz-kelvin.dz-hue{background:linear-gradient(90deg,#f00,#ff0 17%,#0f0 33%,#0ff 50%,#00f 67%,#f0f 83%,#f00)}
+.dz-kelvin.dz-saturation{background:linear-gradient(90deg,#fff,hsl(var(--dz-hue,0) 100% 50%))}
 .dz-kelvin.dz-white{background:linear-gradient(90deg,#2a2d33,#fff)}
 .dz-kelvin.dz-speed{background:linear-gradient(90deg,#2a2d33,#38d9c0)}
-.dz-hue:disabled,.dz-white:disabled,.dz-speed:disabled{opacity:.4}
+.dz-hue:disabled,.dz-saturation:disabled,.dz-white:disabled,.dz-speed:disabled{opacity:.4}
+.dz-named{position:relative}
+.dz-named>.dz-slider:not(.dz-vert):not(.dz-th){align-self:stretch;height:auto}
+.dz-cv-slider:not(.dz-cv-vert)>.dz-ctl.dz-named{height:100%}
+.dz-cap{position:absolute;top:.25em;inset-inline-start:.6em;max-width:calc(100% - 1.2em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none;font-size:clamp(10px,30cqh,14px);font-weight:500;line-height:1.2;color:#fff;text-shadow:0 0 2px #000,0 1px 3px rgba(0,0,0,.85)}
 .dz-btn.dz-go:active,.dz-btn.dz-script:active{background:rgba(232,236,239,.14)}
 `;
