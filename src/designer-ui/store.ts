@@ -49,6 +49,10 @@ import { isUsableDesignId } from './config-ops';
 
 /** The key under both Home Assistant's user data and `localStorage`. */
 export const DESIGNS_STORAGE_KEY = 'ha_device_dashboard_designs';
+/** The key panels are kept under, in both places, apart from tile designs
+ *  (`createPanelStore`): the same envelope, entries `{ id, name, design, kind:
+ *  'panel', updated, uses? }`. */
+export const PANELS_STORAGE_KEY = 'ha_device_dashboard_panels';
 /** The shape version this code reads and writes. */
 export const DESIGNS_STORE_VERSION = 1;
 
@@ -71,6 +75,13 @@ export interface PrivateDesign {
    *  that was then cancelled, or made from another card or dashboard that has
    *  this design too. */
   publishedBefore?: string[];
+  /** A panel's record (`createPanelStore`) only: always `'panel'`. */
+  kind?: 'panel';
+  /** A panel's record only: its name as the list shows it. */
+  name?: string;
+  /** A panel's record only: where it is used, carried untouched — this code
+   *  never reads or changes it. */
+  uses?: unknown;
 }
 
 /** How many earlier signatures a record keeps. */
@@ -147,12 +158,22 @@ type Read =
   | { kind: 'foreign' }
   | { kind: 'failed' };
 
-/** One stored entry, or undefined when it is not one. */
-export function privateDesignFrom(raw: unknown): PrivateDesign | undefined {
+/** One stored entry, or undefined when it is not one. With `panel`, a panel's
+ *  record: `kind: 'panel'` (another kind is not one), its `name` (the design's
+ *  when it has none) and `uses` as they were; it is never published. */
+export function privateDesignFrom(raw: unknown, panel = false): PrivateDesign | undefined {
   if (!isPlainObject(raw)) return undefined;
   const { id, design, updated, publishedAs, publishedSig, publishedBefore } = raw;
   if (!isUsableDesignId(id) || !isPlainObject(design) || typeof updated !== 'string' || !updated) return undefined;
   const out: PrivateDesign = { id, design: design as unknown as TileDesign, updated };
+  if (panel) {
+    if (raw.kind !== undefined && raw.kind !== 'panel') return undefined;
+    out.kind = 'panel';
+    const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name : typeof design.name === 'string' ? design.name : undefined;
+    if (name !== undefined) out.name = name;
+    if (raw.uses !== undefined) out.uses = raw.uses;
+    return out;
+  }
   if (isUsableDesignId(publishedAs)) {
     out.publishedAs = publishedAs;
     if (typeof publishedSig === 'string' && SIGNATURE.test(publishedSig)) out.publishedSig = publishedSig;
@@ -190,9 +211,9 @@ function newer(a: PrivateDesign, b: PrivateDesign): boolean {
 }
 
 /** Recognised entries into `into`, keeping the newest per id (the first on a tie). */
-function mergeInto(into: Map<string, PrivateDesign>, raw: unknown[]): void {
+function mergeInto(into: Map<string, PrivateDesign>, raw: unknown[], panel: boolean): void {
   for (const r of raw) {
-    const d = privateDesignFrom(r);
+    const d = privateDesignFrom(r, panel);
     if (!d) continue;
     const have = into.get(d.id);
     if (!have || newer(d, have)) into.set(d.id, d);
@@ -208,8 +229,14 @@ function withEntry(raw: unknown[], entry: PrivateDesign): unknown[] {
 
 const envelope = (designs: unknown[]) => ({ version: DESIGNS_STORE_VERSION, designs });
 
-export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStore {
-  const key = DESIGNS_STORAGE_KEY;
+/** Panels: `createUserStore` under `PANELS_STORAGE_KEY`, every rule the same. */
+export function createPanelStore(hass: Hass, storage: BrowserStorage): DesignStore {
+  return createUserStore(hass, storage, { key: PANELS_STORAGE_KEY, panel: true });
+}
+
+export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key?: string; panel?: boolean } = {}): DesignStore {
+  const key = opts.key ?? DESIGNS_STORAGE_KEY;
+  const panel = opts.panel === true;
 
   /** One operation at a time, in call order. A failed one does not stop the next. */
   let chain: Promise<unknown> = Promise.resolve();
@@ -267,16 +294,16 @@ export function createUserStore(hass: Hass, storage: BrowserStorage): DesignStor
   const listAll = () => run(async () => {
     const merged = new Map<string, PrivateDesign>();
     const acc = await readAccount();
-    if (acc.kind === 'ok') mergeInto(merged, acc.raw);
+    if (acc.kind === 'ok') mergeInto(merged, acc.raw, panel);
     const br = readBrowser();
-    if (br.kind === 'ok') mergeInto(merged, br.raw);
+    if (br.kind === 'ok') mergeInto(merged, br.raw, panel);
     const designs = [...merged.values()].sort((a, b) =>
       (newer(a, b) ? -1 : newer(b, a) ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return { designs, accountRead: acc.kind !== 'failed' };
   });
 
   function entryOf(d: PrivateDesign): PrivateDesign {
-    const entry = privateDesignFrom(d);
+    const entry = privateDesignFrom(panel ? { ...d, kind: 'panel' } : d, panel);
     if (!entry) throw new Error('This design cannot be stored: it needs a usable id, a design and an updated time.');
     return entry;
   }

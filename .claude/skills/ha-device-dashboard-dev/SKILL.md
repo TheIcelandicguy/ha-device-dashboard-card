@@ -415,6 +415,15 @@ shown, Unit, Highlight. While the draft has a house info part (`hasInfoPart`), `
 hides the device tiles with one view (`FREE_BENCH_VIEW`, pattern `(?!)`,
 `show_special: true`), so the workbench and Preview read the real fleet.
 
+Panels in the designer: New design's third kind, **Panel**, then a screen
+(`PANEL_SCREENS` in `src/designer-ui/panel-model.ts`: 464 × 404, 464 × 348, or
+Custom 200–4000 px a side via `screenSide`) and a start (`starterPanel`: Room —
+a title, the first temperature / humidity / power sensors and up to four lights
+as buttons, fixed entities, never `blanks` — or Blank). Stored apart from tile
+designs by `createPanelStore` (`store.ts`, key `ha_device_dashboard_panels`,
+entries `{ id, name, design, kind: 'panel', updated, uses? }`, `uses` carried
+untouched); listed under *My panels* (Open, Duplicate, Delete), never published.
+
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The
 `tile` block is merged into a *copy* of the tile's style on the path that draws the

@@ -147,6 +147,10 @@ export const designerStyles = css`
   .radio { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 13px; cursor: pointer; }
   .radio input { accent-color: var(--teal); }
   .form-actions { display: flex; gap: 8px; }
+  /* A panel's Custom screen: its two sides. */
+  .sides { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }
+  .side { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .side input { width: 90px; }
 
   /* ── edit body ── */
   .workbench { flex: 1; display: flex; min-height: 0; }

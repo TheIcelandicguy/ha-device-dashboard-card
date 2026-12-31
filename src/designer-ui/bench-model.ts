@@ -493,6 +493,11 @@ export function rowSplit(label: string): [string, string] | undefined {
 /** The most characters of a label's own text the outline and breadcrumb show. */
 const BADGE_LABEL_MAX = 20;
 
+/** A free tile's or a panel's slider by what it sets (`of`). */
+const SLIDER_OF_LABELS: Record<string, string> = {
+  brightness: 'Brightness slider', color_temp: 'Warm–cool slider', hue: 'Colour slider', white: 'White slider', speed: 'Speed slider',
+};
+
 /** What the outline and breadcrumb call a node. A value or bar reading a fixed
  *  entity goes by that entity's name, when `names` has it: "CPU load value". */
 export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): string {
@@ -518,8 +523,16 @@ export function nodeLabel(node: DesignNode | undefined, names?: EntityNames): st
     case 'toggle': return node.role === 'input' ? `Input button${ch}` : `Switch${ch}`;
     case 'slider': {
       const slider = SLIDERS.find(sl => sl.role === node.role);
+      if (!slider && node.of !== undefined && node.of in SLIDER_OF_LABELS) return named ? `${named} ${SLIDER_OF_LABELS[node.of].toLowerCase()}` : SLIDER_OF_LABELS[node.of];
       return slider ? `${slider.label}${ch}` : 'Slider';
     }
+    // Free tiles and panels only.
+    case 'button': {
+      const own = typeof node.name === 'string' && node.name ? node.name : undefined;
+      if (node.go !== undefined) return own ?? (node.go === 'back' ? 'Back button' : `Button to ${String(node.go)}`);
+      return own ?? (named ? `${named} button` : 'Button');
+    }
+    case 'stepper': return named ? `${named} stepper` : 'Stepper';
     case 'bar': {
       if (!node.role) return named ? `${named} bar` : 'Bar';
       return `${BARS.find(b => b.role === node.role)?.label ?? `${roleLabel(node.role)} bar`}${ch}`;
@@ -1051,7 +1064,7 @@ export function designOwner<D extends HADevice>(design: TileDesign | undefined, 
  *  The same object when nothing changes, so a caller can tell "no edit" by
  *  identity. */
 export function withOwnOnly<D>(design: TileDesign, tie: DesignTie<D>): TileDesign {
-  if (design.free === true) return design;
+  if (design.free === true || design.panel === true) return design;
   if (!tie.ids.length) {
     if (design.own_only !== true) return design;
     const { own_only: _drop, ...rest } = design;

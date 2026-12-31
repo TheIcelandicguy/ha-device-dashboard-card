@@ -5,6 +5,16 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Design a panel in the tile designer
+
+New design has a third kind, **Panel**: one screen for the room panel card on a
+wall display. Pick the 4" Wall Display (464 × 404), the same under Home
+Assistant's header (464 × 348) or a Custom size, then start from *Room* (a
+title, a temperature, humidity and power reading, and up to four lights as
+buttons) or *Blank*. Panels are kept in a list of their own, *My panels*, with
+Open, Duplicate and Delete, under their own key in your Home Assistant user data
+(or this browser), apart from your tile designs.
+
 ### Pages on a room panel, and the controls they are for
 
 A room panel's design can have `pages`: more screens of the same panel. A

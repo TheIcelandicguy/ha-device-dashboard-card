@@ -1,0 +1,346 @@
+/**
+ * Panels in the tile designer: a design with `panel: true`, one screen for the
+ * panel card (`custom:hdd-room-panel`), made on a canvas whose rows are the
+ * screen's (`panelRows`).
+ *
+ * - `PANEL_SCREENS`: the screens New design offers — the 4" Wall Display
+ *   (464 × 404), the same with Home Assistant's header (464 × 348) — and Custom,
+ *   whose sides `screenSide` reads (a whole number of px, clamped to
+ *   `SCREEN_MIN`–`SCREEN_MAX`; text that is not a number refused with a reason).
+ * - `starterPanel(name, screen, start, picks)`: Blank is an empty canvas; Room
+ *   is the name as a title, the first temperature, humidity and power readings
+ *   Home Assistant has, and up to four lights as buttons (`roomPicks`) — fixed
+ *   entities, never `blanks`, which the designer does not write.
+ * - `panelCardConfig` / `panelYaml`: the card config to paste — `type`, the
+ *   design, and `fill` only when the design has blanks (each blank given,
+ *   empty unless `fill` names it) — and that config as YAML (`toYaml`).
+ * - `screenChangeLosers(design, screen)`: the parts, main page and pages, that
+ *   would end below the last row of another screen; `withScreen` refuses the
+ *   change while there are any (`screenChangeText`).
+ * - `panelPicks` / `panelPaletteItems`: what Parts offers on a panel, each part
+ *   that reads something given the first suitable entity Home Assistant has
+ *   (a part with no such entity is not offered); `panelEntityPart` turns an
+ *   entity chosen in Add from a device into its part.
+ * - `PANEL_SIZE`: a part's size when it is first put on a panel.
+ *
+ * Pure: no DOM, no Lit, no `hass` writes.
+ */
+import type { BlankDef, DesignNode, DesignNodeType, PanelScreen, TileDesign } from '../types';
+import { BUTTON_DOMAINS, CANVAS_COLUMNS, SCREEN_MAX, SCREEN_MIN, TOGGLE_ENTITY_DOMAINS, panelRows } from '../designer/validate';
+import { fanSpeeds, hasColorTemp, isDimmable } from '../designer/press';
+import { toYaml } from '../yaml-out';
+import { ROOM_TAG_DEFAULT } from '../room-panel-logic';
+import { nodeLabel, type EntityNames } from './bench-model';
+import type { PaletteItem } from './palette';
+
+type StateLike = { state: string; attributes: Record<string, any> };
+type StatesLike = Record<string, StateLike | undefined>;
+
+/** A screen New design offers. Custom has no screen of its own. */
+export interface PanelScreenChoice { id: 'wall' | 'wall_header' | 'custom'; label: string; screen?: PanelScreen }
+
+export const PANEL_SCREENS: readonly PanelScreenChoice[] = [
+  { id: 'wall', label: '4" Wall Display', screen: { width: 464, height: 404 } },
+  { id: 'wall_header', label: '4" with Home Assistant\'s header', screen: { width: 464, height: 348 } },
+  { id: 'custom', label: 'Custom' },
+];
+
+/** The words for a side typed that is not a number. */
+export const SCREEN_SIDE_WHY = `Type a whole number of pixels, ${SCREEN_MIN} to ${SCREEN_MAX}.`;
+
+/** A Custom side as typed: a whole number of px, clamped to `SCREEN_MIN`–
+ *  `SCREEN_MAX` (and then `note` says so), or refused with the reason. */
+export function screenSide(raw: string): { ok: true; value: number; note?: string } | { ok: false; reason: string } {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  if (t === '' || !Number.isFinite(v)) return { ok: false, reason: SCREEN_SIDE_WHY };
+  const r = Math.round(v);
+  const value = Math.max(SCREEN_MIN, Math.min(SCREEN_MAX, r));
+  return value === r ? { ok: true, value } : { ok: true, value, note: `Set to ${value}: a side is ${SCREEN_MIN} to ${SCREEN_MAX} px.` };
+}
+
+/** Which offered screen `screen` is: a preset's id, else `custom`. */
+export function screenChoiceOf(screen: PanelScreen | undefined): PanelScreenChoice['id'] {
+  const hit = PANEL_SCREENS.find(s => s.screen && screen && s.screen.width === screen.width && s.screen.height === screen.height);
+  return hit?.id ?? 'custom';
+}
+
+/** "464 × 404 px, 10 rows". */
+export function screenText(screen: PanelScreen): string {
+  return `${screen.width} × ${screen.height} px, ${panelRows(screen)} rows`;
+}
+
+/** True for a panel (`panel: true`). */
+export function isPanel(design: unknown): design is TileDesign {
+  return !!design && typeof design === 'object' && (design as { panel?: unknown }).panel === true;
+}
+
+/** A panel's rows: its screen's (`panelRows`). */
+export function rowsOf(design: TileDesign): number {
+  return panelRows(design.screen as PanelScreen);
+}
+
+/** A part's size when it is first put on a panel, by kind: a button big enough
+ *  to press from across a room (three across, two down under a title), the long
+ *  controls the full width. */
+export const PANEL_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
+  text: { w: 8, h: 1 }, value: { w: 3, h: 2 }, badge: { w: 4, h: 1 },
+  button: { w: 4, h: 4 }, stepper: { w: 12, h: 3 }, slider: { w: 12, h: 2 }, bar: { w: 12, h: 1 }, toggle: { w: 3, h: 2 },
+  row: { w: 6, h: 4 }, column: { w: 6, h: 4 }, grid: { w: 6, h: 4 },
+};
+
+const domain = (id: string): string => id.split('.')[0] ?? '';
+const numeric = (s: StateLike | undefined): boolean => !!s && s.state.trim() !== '' && Number.isFinite(Number(s.state));
+const dc = (s: StateLike | undefined): unknown => s?.attributes?.device_class;
+const usable = (s: StateLike | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
+
+/** What a Room start reads: the first temperature, humidity and power sensor
+ *  with a number, and up to four lights, each by entity id. */
+export interface RoomPicks { temperature?: string; humidity?: string; power?: string; lights?: string[] }
+
+export function roomPicks(states: StatesLike | undefined): RoomPicks {
+  const ids = Object.keys(states ?? {}).sort();
+  const sensor = (cls: string): string | undefined =>
+    ids.find(id => domain(id) === 'sensor' && dc(states![id]) === cls && numeric(states![id]));
+  const lights = ids.filter(id => domain(id) === 'light' && usable(states![id])).slice(0, 4);
+  return {
+    ...(sensor('temperature') ? { temperature: sensor('temperature') } : {}),
+    ...(sensor('humidity') ? { humidity: sensor('humidity') } : {}),
+    ...(sensor('power') ? { power: sensor('power') } : {}),
+    ...(lights.length ? { lights } : {}),
+  };
+}
+
+/**
+ * A new panel. `blank`: an empty canvas. `room`: the name as a title across
+ * the top (6 wide), then the temperature, humidity and power readings `picks`
+ * names, each 2 wide, and under them up to four lights as buttons, two to a
+ * row, filling the screen's rows (a dimmable light dims on hold). Parts with
+ * nothing to read are left out. No `blanks`.
+ */
+export function starterPanel(name: string, screen: PanelScreen, start: 'room' | 'blank', picks: RoomPicks = {},
+  states?: StatesLike): TileDesign {
+  const design: TileDesign = { name, panel: true, screen: { width: screen.width, height: screen.height }, root: { type: 'canvas', children: [] } };
+  if (start === 'blank') return design;
+  const kids: DesignNode[] = [{ type: 'text', text: name, style: { weight: 'medium' }, at: { x: 1, y: 1, w: 6, h: 2 } }];
+  let x = 7;
+  const reading = (entity: string | undefined, extra: Partial<DesignNode>): void => {
+    if (!entity) return;
+    kids.push({ type: 'value', entity, ...extra, at: { x, y: 1, w: 2, h: 2 } });
+    x += 2;
+  };
+  reading(picks.temperature, { digits: 1 });
+  reading(picks.humidity, { digits: 0 });
+  reading(picks.power, { digits: 0 });
+  const lights = (picks.lights ?? []).slice(0, 4);
+  const rows = panelRows(screen);
+  const free = rows - 2;
+  const lines = lights.length > 2 ? 2 : 1;
+  const h = Math.max(1, Math.floor(free / lines));
+  lights.forEach((entity, i) => {
+    const node: DesignNode = { type: 'button', entity, at: { x: i % 2 ? 7 : 1, y: 3 + Math.floor(i / 2) * h, w: 6, h } };
+    if (isDimmable(states?.[entity])) node.dim = true;
+    kids.push(node);
+  });
+  design.root = { type: 'canvas', children: kids };
+  return design;
+}
+
+/** The type a panel card is written with. */
+export const PANEL_CARD_TYPE = `custom:${ROOM_TAG_DEFAULT}`;
+
+/** What `fill` holds for each of the design's blanks: what `fill` names, else
+ *  a list blank an empty list and any other an empty text, for a display to
+ *  fill in. */
+function fillFor(blanks: Record<string, BlankDef>, fill: Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, b] of Object.entries(blanks)) {
+    out[k] = fill && Object.prototype.hasOwnProperty.call(fill, k) ? fill[k] : b?.list ? [] : '';
+  }
+  return out;
+}
+
+/** The panel card's config for `design`: its type, the design, and `fill`
+ *  only when the design has blanks. */
+export function panelCardConfig(design: TileDesign, fill?: Record<string, unknown>): Record<string, unknown> {
+  const blanks = design.blanks && typeof design.blanks === 'object' ? design.blanks : undefined;
+  const has = !!blanks && Object.keys(blanks).length > 0;
+  return { type: PANEL_CARD_TYPE, design, ...(has ? { fill: fillFor(blanks!, fill) } : {}) };
+}
+
+/** `panelCardConfig` as YAML, to paste as the card of a view. */
+export function panelYaml(design: TileDesign, fill?: Record<string, unknown>): string {
+  return toYaml(panelCardConfig(design, fill));
+}
+
+/** The paths of the parts — the main page's (`root.children.N`) and every
+ *  page's (`pages.<name>.root.children.N`) — that end below the last row of
+ *  `screen`. */
+export function screenChangeLosers(design: TileDesign, screen: PanelScreen): string[] {
+  const rows = panelRows(screen);
+  const out: string[] = [];
+  const scan = (root: DesignNode | undefined, base: string): void => {
+    (Array.isArray(root?.children) ? root!.children : []).forEach((c, i) => {
+      const at = c?.at;
+      if (at && typeof at.y === 'number' && typeof at.h === 'number' && at.y + at.h - 1 > rows) out.push(`${base}.children.${i}`);
+    });
+  };
+  scan(design.root, 'root');
+  for (const [name, page] of Object.entries(design.pages && typeof design.pages === 'object' ? design.pages : {})) {
+    scan(page?.root, `pages.${name}.root`);
+  }
+  return out;
+}
+
+/** The node at a path `screenChangeLosers` gives. */
+function nodeAtPath(design: TileDesign, path: string): DesignNode | undefined {
+  const m = /^pages\.([^.]+)\.root\.children\.(\d+)$/.exec(path);
+  if (m) return design.pages?.[m[1]]?.root?.children?.[Number(m[2])];
+  const r = /^root\.children\.(\d+)$/.exec(path);
+  return r ? design.root?.children?.[Number(r[1])] : undefined;
+}
+
+/** Why a screen was refused: the parts that would fall off, named (at most
+ *  three, then how many more), and the rows the screen has. */
+export function screenChangeText(design: TileDesign, losers: readonly string[], screen: PanelScreen, names?: EntityNames): string {
+  const named = losers.slice(0, 3).map(p => {
+    const label = nodeLabel(nodeAtPath(design, p), names);
+    const page = /^pages\.([^.]+)\./.exec(p)?.[1];
+    return page ? `${label} (page ${page})` : label;
+  });
+  const more = losers.length > 3 ? ` and ${losers.length - 3} more` : '';
+  const one = losers.length === 1;
+  return `${named.join(', ')}${more} would be below the last row of a ${screen.width} × ${screen.height} px screen (${panelRows(screen)} rows). Move ${one ? 'it' : 'them'} up or make ${one ? 'it' : 'them'} smaller first.`;
+}
+
+/** The design on another screen, or refused while a part would fall off it. */
+export function withScreen(design: TileDesign, screen: PanelScreen, names?: EntityNames): { ok: true; design: TileDesign } | { ok: false; reason: string } {
+  const losers = screenChangeLosers(design, screen);
+  if (losers.length) return { ok: false, reason: screenChangeText(design, losers, screen, names) };
+  return { ok: true, design: { ...design, screen: { width: screen.width, height: screen.height } } };
+}
+
+/** The entities Parts gives a panel's parts until they are pointed elsewhere:
+ *  the first of each kind Home Assistant has, by entity id. */
+export interface PanelPicks {
+  button?: string; dimmable?: string; warm?: string; toggle?: string; climate?: string; reading?: string;
+}
+
+export function panelPicks(states: StatesLike | undefined): PanelPicks {
+  const ids = Object.keys(states ?? {}).sort().filter(id => usable(states![id]));
+  const first = (ok: (id: string) => boolean): string | undefined => ids.find(ok);
+  const dimmable = first(id => domain(id) === 'light' && isDimmable(states![id]));
+  const button = dimmable ?? first(id => domain(id) === 'light') ?? first(id => BUTTON_DOMAINS.includes(domain(id)) && domain(id) !== 'climate');
+  const out: PanelPicks = {
+    button, dimmable,
+    warm: first(id => domain(id) === 'light' && hasColorTemp(states![id])),
+    toggle: first(id => TOGGLE_ENTITY_DOMAINS.includes(domain(id))),
+    climate: first(id => domain(id) === 'climate'),
+    reading: first(id => domain(id) === 'sensor' && numeric(states![id])),
+  };
+  for (const k of Object.keys(out) as Array<keyof PanelPicks>) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+const GAP = 8;
+
+/**
+ * What Parts offers on a panel: Row, Column, Grid, Text, Label, Value, Bar,
+ * Button, Switch, a Brightness and a Warm–cool slider, Stepper. A part that
+ * reads something reads the entity `picks` gives it, and is left out when
+ * there is none. No Space, Per channel or house info.
+ */
+export function panelPaletteItems(picks: PanelPicks, states?: StatesLike): PaletteItem[] {
+  const items: PaletteItem[] = [
+    { id: 'row', label: 'Row', group: 'layout', node: { type: 'row', style: { gap: GAP, align: 'center' }, children: [{ type: 'spacer' }] } },
+    { id: 'column', label: 'Column', group: 'layout', node: { type: 'column', style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+    { id: 'grid', label: 'Grid', group: 'layout', node: { type: 'grid', columns: 2, style: { gap: GAP }, children: [{ type: 'spacer' }] } },
+    { id: 'text', label: 'Text', group: 'show', node: { type: 'text', text: 'Text' } },
+    { id: 'badge', label: 'Label', group: 'show', node: { type: 'badge', text: 'Label' } },
+  ];
+  if (picks.reading) {
+    items.push({ id: 'value', label: 'Value', group: 'show', node: { type: 'value', entity: picks.reading } });
+    items.push({ id: 'bar', label: 'Bar', group: 'show', node: { type: 'bar', entity: picks.reading } });
+  }
+  if (picks.button) items.push({ id: 'button', label: 'Button', group: 'control', node: panelEntityPart(picks.button, states) });
+  if (picks.toggle) items.push({ id: 'switch', label: 'Switch', group: 'control', node: { type: 'toggle', entity: picks.toggle } });
+  if (picks.dimmable) items.push({ id: 'slider-brightness', label: 'Brightness slider', group: 'control', node: { type: 'slider', entity: picks.dimmable, of: 'brightness' } });
+  if (picks.warm) items.push({ id: 'slider-warm', label: 'Warm–cool slider', group: 'control', node: { type: 'slider', entity: picks.warm, of: 'color_temp' } });
+  if (picks.climate) items.push({ id: 'stepper', label: 'Stepper', group: 'control', node: { type: 'stepper', entity: picks.climate } });
+  return items;
+}
+
+/** The line under Parts when a panel's parts were left out for want of an entity. */
+export function panelPaletteNote(picks: PanelPicks): string | undefined {
+  const missing: string[] = [];
+  if (!picks.reading) missing.push('Value and Bar (no sensor with a number)');
+  if (!picks.button) missing.push('Button (nothing to press)');
+  if (!picks.dimmable) missing.push('Brightness slider (no light that dims)');
+  if (!picks.warm) missing.push('Warm–cool slider (no light with colour temperature)');
+  if (!picks.climate) missing.push('Stepper (no thermostat)');
+  return missing.length ? `Not offered, as Home Assistant has nothing for them: ${missing.join(', ')}.` : undefined;
+}
+
+/** An entity chosen in Add from a device as a panel part: a light a Button
+ *  (`dim: true` when it dims), a thermostat a Stepper, a switch, fan,
+ *  scene, script or helper a Button (a fan with speeds steps them), a valve a
+ *  Switch, anything else (a sensor) a Value. */
+export function panelEntityPart(entity: string, states?: StatesLike): DesignNode {
+  const d = domain(entity);
+  if (d === 'light') return isDimmable(states?.[entity]) ? { type: 'button', entity, dim: true } : { type: 'button', entity };
+  if (d === 'climate') return { type: 'stepper', entity };
+  if (d === 'fan' && fanSpeeds(states?.[entity])) return { type: 'button', entity, cycle: true };
+  if (BUTTON_DOMAINS.includes(d)) return { type: 'button', entity };
+  if (TOGGLE_ENTITY_DOMAINS.includes(d)) return { type: 'toggle', entity };
+  return { type: 'value', entity };
+}
+
+/** The domains Add from a device offers on a panel beside the readings: what
+ *  a Button presses, what a Switch drives, a thermostat. */
+export const PANEL_PRESS_DOMAINS: readonly string[] = [...new Set([...BUTTON_DOMAINS, ...TOGGLE_ENTITY_DOMAINS])];
+
+/** A Button's Reads: entities of `BUTTON_DOMAINS` in `states`, by id. */
+export function buttonEntities(states: StatesLike | undefined): string[] {
+  return Object.keys(states ?? {}).filter(id => BUTTON_DOMAINS.includes(domain(id))).sort();
+}
+
+/** What a slider on `entity` may set (`SliderOf`), as its light or fan allows:
+ *  the one it sets now is kept, so it can always be shown. */
+export function sliderSets(entity: string | undefined, states: StatesLike | undefined, current?: string): Array<{ value: string; label: string }> {
+  const s = entity ? states?.[entity] : undefined;
+  const d = entity ? domain(entity) : '';
+  const out: Array<{ value: string; label: string }> = [];
+  const add = (value: string, label: string, ok: boolean): void => { if (ok || value === current) out.push({ value, label }); };
+  add('brightness', 'Brightness', d === 'light' && isDimmable(s));
+  add('color_temp', 'Warm–cool', d === 'light' && hasColorTemp(s));
+  add('hue', 'Colour', d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
+    && (s!.attributes!.supported_color_modes as unknown[]).some(m => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(String(m))));
+  add('white', 'White', d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
+    && (s!.attributes!.supported_color_modes as unknown[]).some(m => m === 'rgbw' || m === 'rgbww'));
+  add('speed', 'Speed', d === 'fan' && fanSpeeds(s));
+  return out;
+}
+
+/** The decimals a panel value shows: a whole number 0–2, empty clears. */
+export function digitsPatch(raw: string): { digits?: number } {
+  const t = String(raw ?? '').trim();
+  const v = Number(t);
+  if (t === '' || !Number.isFinite(v)) return { digits: undefined };
+  return { digits: Math.max(0, Math.min(2, Math.round(v))) };
+}
+
+/** The full width of a panel's canvas: every part is placed in its 12 columns. */
+export const PANEL_COLUMNS = CANVAS_COLUMNS;
+
+/** "This panel has 2 more pages. Edit them in YAML for now." */
+export function pagesLine(design: TileDesign | undefined): string | undefined {
+  const n = design?.pages && typeof design.pages === 'object' ? Object.keys(design.pages).length : 0;
+  if (!n) return undefined;
+  return `This panel has ${n} more ${n === 1 ? 'page' : 'pages'}. Edit ${n === 1 ? 'it' : 'them'} in YAML for now.`;
+}
+
+/** Use on a display's lines. */
+export const USE_ON_DISPLAY = 'Use on a display';
+export const DISPLAY_PASTE = 'Paste it as the only card of a view of type Panel.';
+export const DISPLAY_UNSAVED = 'Unsaved changes are included.';
+export const PANEL_CHIP = 'Panel';

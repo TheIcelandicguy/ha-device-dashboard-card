@@ -1470,6 +1470,25 @@ card with one view (`FREE_BENCH_VIEW`): an entity pattern nothing matches and
 draws neither "No devices found." nor the empty-view line, so the card still
 draws just the one free tile; the card itself is unchanged.
 
+**Panels** are made in the designer too: New design's third kind, *Panel*, asks
+for a screen — the 4" Wall Display (464 × 404), the same under Home Assistant's
+header (464 × 348) or Custom, each side a whole number of px from 200 to 4000,
+clamped, with text that is not a number refused and said — and a start: *Room*
+(the panel's name as a title, the first temperature, humidity and power sensors
+Home Assistant has, and up to four lights as buttons, dimming when the light
+dims) or *Blank*. The Room start reads fixed entities, to be pointed at the
+room's own; the designer never writes `blanks`. The pure side is
+`src/designer-ui/panel-model.ts` (`PANEL_SCREENS`, `screenSide`,
+`starterPanel`, `roomPicks`, `panelCardConfig` / `panelYaml` over `toYaml`,
+`screenChangeLosers` / `withScreen`, `panelPicks` / `panelPaletteItems`,
+`panelEntityPart`, `PANEL_SIZE`). Panels are kept apart from tile designs:
+`createPanelStore` is `createUserStore` under its own key,
+`ha_device_dashboard_panels`, with every rule the same, and its entries carry
+`kind: 'panel'`, the name and a `uses` this code never reads, carried through
+every save as it was. The list has a *My panels* section (Open, Duplicate,
+Delete); a panel is never published and has no row under *On this dashboard*.
+A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
+
 ### Needs attention
 
 `src/attention.ts` is pure (states come in as a plain map). `attentionItems`

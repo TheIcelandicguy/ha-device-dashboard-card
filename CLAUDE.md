@@ -1177,6 +1177,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Parts' "Add with name" box, `readSensorName` / `writeSensorName`
   (`SENSOR_NAME_KEY`; on unless remembered off — nothing remembered, or a
   storage that cannot be read, is on).
+- `src/designer-ui/panel-model.ts` — panels in the designer, pure, tested by
+  `npm run test:card`: `PANEL_SCREENS` (the 4" Wall Display 464 × 404, with Home
+  Assistant's header 464 × 348, Custom), `screenSide` (a Custom side: whole px,
+  clamped to 200–4000 and `note` saying so, text refused with `SCREEN_SIDE_WHY`),
+  `starterPanel(name, screen, 'room' | 'blank', picks, states)` (Room: a title
+  6 × 2, the `roomPicks` temperature, humidity and power values 2 × 2 each, up
+  to four lights as buttons filling the rows, `dim` when the light dims; fixed
+  entities, never `blanks`), `panelCardConfig` / `panelYaml` (`type:
+  custom:hdd-room-panel`, the design, and `fill` only with blanks: each blank
+  given, `[]` for a list, `''` else, unless the fill names it), `screenChangeLosers`
+  / `withScreen` / `screenChangeText` (the parts of the main page and every page
+  below another screen's last row), `panelPicks` / `panelPaletteItems` /
+  `panelPaletteNote`, `panelEntityPart`, `sliderSets`, `digitsPatch`,
+  `pagesLine`, `PANEL_SIZE`. Panels are stored by `createPanelStore`
+  (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
+  'panel'`, the name, and `uses` carried untouched; listed under *My panels*
+  (Open, Duplicate, Delete), never published. `withOwnOnly` hands a panel back.
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no

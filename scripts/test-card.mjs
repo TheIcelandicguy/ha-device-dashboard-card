@@ -222,6 +222,7 @@ try {
     'src/designer-ui/config-ops.ts', 'src/designer-ui/store.ts', 'src/designer-ui/shell-model.ts',
     'src/designer-ui/drop.ts', 'src/designer-ui/bench-model.ts', 'src/designer-ui/phone-tabs.ts', 'src/designer-ui/colour.ts',
     'src/designer-ui/canvas-model.ts', 'src/designer-ui/from-device.ts', 'src/designer-ui/house-info-parts.ts',
+    'src/designer-ui/panel-model.ts',
     '--outDir', OUT,
     '--module', 'commonjs', '--target', 'es2020', '--skipLibCheck', '--moduleResolution', 'node',
   ], { stdio: 'inherit' });
@@ -10226,6 +10227,112 @@ try {
     eq('brightness: a lit light is never 0, an unlit one is', [pp.brightnessPct(st('on', { brightness: 1 })), pp.brightnessPct(st('on', { brightness: 255 })), pp.brightnessPct(st('off', { brightness: 90 }))], [1, 100, 0]);
     eq('a drag of the full height is the whole range, clamped', [pp.dragPct(50, 50, 100), pp.dragPct(50, -200, 100), pp.dragPct(1, 20, 100)], [100, 1, 21]);
     eq('the helpers no part uses are gone', [pp.stepTemp, pp.kelvinAt, rp.panelItems], [undefined, undefined, undefined]);
+  }
+
+  console.log('\npanels in the designer — screens, starts, the card config and the panel store');
+  {
+    const pm = req(join(process.cwd(), OUT, 'designer-ui', 'panel-model.js'));
+    const yaml = req('js-yaml');
+    const errorsOf = (d) => { const r = dv.validateDesign(d); return 'errors' in r ? r.errors : []; };
+    eq('the screens: the Wall Display, with the header, and Custom', pm.PANEL_SCREENS.map(s => [s.id, s.screen ? [s.screen.width, s.screen.height] : null]),
+      [['wall', [464, 404]], ['wall_header', [464, 348]], ['custom', null]]);
+    eq('a Custom side: whole px, clamped and said, and words refused with the reason', [
+      pm.screenSide('500'), pm.screenSide(' 600.4 '), pm.screenSide('90'), pm.screenSide('9000'), pm.screenSide('stór'), pm.screenSide(''),
+    ], [{ ok: true, value: 500 }, { ok: true, value: 600 }, { ok: true, value: 200, note: 'Set to 200: a side is 200 to 4000 px.' },
+      { ok: true, value: 4000, note: 'Set to 4000: a side is 200 to 4000 px.' }, { ok: false, reason: pm.SCREEN_SIDE_WHY }, { ok: false, reason: pm.SCREEN_SIDE_WHY }]);
+    eq('which screen a design is on', [pm.screenChoiceOf({ width: 464, height: 404 }), pm.screenChoiceOf({ width: 464, height: 348 }), pm.screenChoiceOf({ width: 800, height: 480 })],
+      ['wall', 'wall_header', 'custom']);
+    const states = {
+      'light.stofa_loft': st('on', { brightness: 120, supported_color_modes: ['color_temp'], min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500 }),
+      'light.stofa_lampi': st('off', { supported_color_modes: ['onoff'] }),
+      'sensor.stofa_hiti': st('21.4', { device_class: 'temperature', unit_of_measurement: '°C' }),
+      'sensor.stofa_raki': st('44', { device_class: 'humidity', unit_of_measurement: '%' }),
+      'sensor.stofa_afl': st('120', { device_class: 'power', unit_of_measurement: 'W' }),
+      'climate.stofa_ofn': st('heat', { temperature: 21 }),
+      'switch.stofa_vifta': st('off'),
+    };
+    const picks = pm.roomPicks(states);
+    eq('Room start picks the first readings and lights by id', picks,
+      { temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki', power: 'sensor.stofa_afl', lights: ['light.stofa_lampi', 'light.stofa_loft'] });
+    const room = pm.starterPanel('Stofa', { width: 464, height: 404 }, 'room', picks, states);
+    eq('Room start: a valid panel, no blanks, the title and readings in row 1, two lights as buttons', [
+      errorsOf(room), room.blanks, room.panel, room.screen, room.root.children.map(c => [c.type, c.entity ?? c.text, c.at.x, c.at.y, c.at.w, c.at.h, c.dim ?? null]),
+    ], [[], undefined, true, { width: 464, height: 404 }, [
+      ['text', 'Stofa', 1, 1, 6, 2, null], ['value', 'sensor.stofa_hiti', 7, 1, 2, 2, null], ['value', 'sensor.stofa_raki', 9, 1, 2, 2, null],
+      ['value', 'sensor.stofa_afl', 11, 1, 2, 2, null], ['button', 'light.stofa_lampi', 1, 3, 6, 8, null], ['button', 'light.stofa_loft', 7, 3, 6, 8, true]]]);
+    const four = pm.starterPanel('Eldhús', { width: 464, height: 348 }, 'room', { lights: ['light.a', 'light.b', 'light.c', 'light.d', 'light.e'] });
+    eq('four lights on a 9-row screen fill it in two lines, a fifth left out', [errorsOf(four), four.root.children.slice(1).map(c => [c.at.x, c.at.y, c.at.h])],
+      [[], [[1, 3, 3], [7, 3, 3], [1, 6, 3], [7, 6, 3]]]);
+    eq('Room start with nothing in Home Assistant is the title alone', pm.starterPanel('Herbergi', { width: 464, height: 404 }, 'room', {}).root.children.map(c => c.type), ['text']);
+    const blank = pm.starterPanel('Tómt', { width: 800, height: 480 }, 'blank');
+    eq('Blank start: an empty canvas on the screen given, valid', [blank, errorsOf(blank)],
+      [{ name: 'Tómt', panel: true, screen: { width: 800, height: 480 }, root: { type: 'canvas', children: [] } }, []]);
+    eq('isPanel', [pm.isPanel(blank), pm.isPanel({ free: true, root: {} }), pm.isPanel(undefined), pm.isPanel({ panel: 'yes' })], [true, false, false, false]);
+
+    eq('the card config: type and design, no fill without blanks', pm.panelCardConfig(room), { type: 'custom:hdd-room-panel', design: room });
+    const withBlanks = { ...blank, blanks: { title: { kind: 'text' }, lights: { kind: 'light', list: true } } };
+    eq('…with blanks, fill names each, empty unless given', [pm.panelCardConfig(withBlanks).fill, pm.panelCardConfig(withBlanks, { title: 'Stofa', other: 1 }).fill],
+      [{ title: '', lights: [] }, { title: 'Stofa', lights: [] }]);
+    const paged = { ...room, blanks: { lights: { kind: 'light', list: true } }, pages: { vifta: { title: 'Vifta', root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 1, w: 4, h: 4 } }] } } } };
+    eq('the YAML parses back to the config, pages and blanks kept', yaml.load(pm.panelYaml(paged)), pm.panelCardConfig(paged));
+    eq('…for the Room start too', yaml.load(pm.panelYaml(room)), pm.panelCardConfig(room));
+
+    eq('a screen change loses the parts below its last row, main page and pages', [
+      pm.screenChangeLosers(room, { width: 464, height: 348 }), pm.screenChangeLosers(room, { width: 464, height: 404 }),
+      pm.screenChangeLosers({ ...paged, pages: { vifta: { root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 7, w: 4, h: 4 } }] } } } }, { width: 464, height: 348 }),
+    ], [['root.children.4', 'root.children.5'], [], ['root.children.4', 'root.children.5', 'pages.vifta.root.children.0']]);
+    const refused = pm.withScreen(room, { width: 464, height: 348 });
+    eq('…and withScreen refuses it, naming them', [refused.ok, refused.reason],
+      [false, 'Button, Button would be below the last row of a 464 × 348 px screen (9 rows). Move them up or make them smaller first.']);
+    const moved = pm.withScreen(four, { width: 464, height: 404 });
+    eq('a screen every part fits on is taken, the rest of the design as it was', [moved.ok, moved.design.screen, moved.design.root === four.root], [true, { width: 464, height: 404 }, true]);
+    eq('the pages line', [pm.pagesLine(room), pm.pagesLine(paged), pm.pagesLine({ ...room, pages: { a: {}, b: {} } })],
+      [undefined, 'This panel has 1 more page. Edit it in YAML for now.', 'This panel has 2 more pages. Edit them in YAML for now.']);
+
+    const pp = pm.panelPicks(states);
+    eq('Parts\' entities: the first of each kind', pp, { button: 'light.stofa_loft', dimmable: 'light.stofa_loft', warm: 'light.stofa_loft',
+      toggle: 'light.stofa_lampi', climate: 'climate.stofa_ofn', reading: 'sensor.stofa_afl' });
+    const items = pm.panelPaletteItems(pp, states);
+    eq('Parts on a panel, every part valid on a panel', [items.map(i => i.id), items.map(i => errorsOf({ ...blank, root: { type: 'canvas', children: [{ ...i.node, at: { x: 1, y: 1, w: 4, h: 2 } }] } }))],
+      [['row', 'column', 'grid', 'text', 'badge', 'value', 'bar', 'button', 'switch', 'slider-brightness', 'slider-warm', 'stepper'], items.map(() => [])]);
+    eq('…the button dims a light that dims', items.find(i => i.id === 'button').node, { type: 'button', entity: 'light.stofa_loft', dim: true });
+    eq('…a part with nothing to read is not offered, and the note says so', [pm.panelPaletteItems({}).map(i => i.id), pm.panelPaletteNote({})],
+      [['row', 'column', 'grid', 'text', 'badge'], 'Not offered, as Home Assistant has nothing for them: Value and Bar (no sensor with a number), Button (nothing to press), Brightness slider (no light that dims), Warm–cool slider (no light with colour temperature), Stepper (no thermostat).']);
+    eq('Add from a device on a panel: each entity its part', ['light.stofa_loft', 'light.stofa_lampi', 'climate.stofa_ofn', 'scene.kvold', 'script.vifta', 'switch.stofa_vifta', 'valve.krani', 'sensor.stofa_hiti']
+      .map(id => pm.panelEntityPart(id, states)), [
+      { type: 'button', entity: 'light.stofa_loft', dim: true }, { type: 'button', entity: 'light.stofa_lampi' }, { type: 'stepper', entity: 'climate.stofa_ofn' },
+      { type: 'button', entity: 'scene.kvold' }, { type: 'button', entity: 'script.vifta' }, { type: 'button', entity: 'switch.stofa_vifta' },
+      { type: 'toggle', entity: 'valve.krani' }, { type: 'value', entity: 'sensor.stofa_hiti' }]);
+    eq('a slider sets what its light allows, the current one kept', [pm.sliderSets('light.stofa_loft', states).map(o => o.value), pm.sliderSets('light.stofa_lampi', states, 'brightness').map(o => o.value)],
+      [['brightness', 'color_temp'], ['brightness']]);
+    eq('own_only never follows a panel\'s fixed entities: a panel belongs to no device', bm.withOwnOnly(room, { ids: ['sensor.stofa_hiti'], owner: { name: 'H&T' }, owners: [], unknown: [] }) === room, true);
+    eq('Decimals: 0–2, empty clears', ['1', '7', '-1', '', 'x'].map(pm.digitsPatch), [{ digits: 1 }, { digits: 2 }, { digits: 0 }, { digits: undefined }, { digits: undefined }]);
+
+    // The panel store: its own key, the same rules, and `uses` carried untouched.
+    const mem = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+    const acct = () => { const m = new Map(); return { m, callWS: async (msg) => {
+      if (msg.type === 'frontend/get_user_data') return { value: m.has(msg.key) ? JSON.parse(JSON.stringify(m.get(msg.key))) : null };
+      if (msg.type === 'frontend/set_user_data') { m.set(msg.key, JSON.parse(JSON.stringify(msg.value))); return null; }
+      throw new Error('unknown'); } }; };
+    {
+      const h = acct(), s = mem();
+      const designs = ust.createUserStore(h, s), panels = ust.createPanelStore(h, s);
+      await designs.save({ id: 'ljos', design: { root: { type: 'text', text: 'a' } }, updated: '2026-12-30T10:00:00Z' });
+      const before = JSON.stringify(h.m.get(ust.DESIGNS_STORAGE_KEY));
+      const uses = [{ dashboard: 'veggur', view: 0 }];
+      eq('a panel saves under its own key', await panels.save({ id: 'stofa', name: 'Stofa', design: room, updated: '2026-12-31T10:00:00Z', uses }), { where: 'account' });
+      eq('…the designs\' key byte for byte as it was', JSON.stringify(h.m.get(ust.DESIGNS_STORAGE_KEY)), before);
+      eq('…stored as { id, name, design, kind, updated, uses }', h.m.get(ust.PANELS_STORAGE_KEY), { version: 1, designs: [{ id: 'stofa', design: room, updated: '2026-12-31T10:00:00Z', kind: 'panel', name: 'Stofa', uses }] });
+      const listed = await panels.list();
+      eq('…listed with kind, name and uses as they were', listed.map(p => [p.id, p.kind, p.name, p.uses]), [['stofa', 'panel', 'Stofa', uses]]);
+      eq('…and never among the designs', (await designs.list()).map(p => p.id), ['ljos']);
+      eq('create refuses a taken id there too', await panels.create({ id: 'stofa', design: blank, updated: '2026-12-31T11:00:00Z' }), { taken: ['stofa'], accountRead: true });
+      h.m.set(ust.PANELS_STORAGE_KEY, { version: 1, designs: [...h.m.get(ust.PANELS_STORAGE_KEY).designs, { id: 'annad', kind: 'tile', design: blank, updated: 'x' }, { id: 'nafnlaus', design: blank, updated: '2026-12-29T00:00:00Z', uses: { a: [1, { b: 2 }] } }] });
+      eq('an entry of another kind is not a panel; one with no kind or name reads as one, named by its design, uses untouched',
+        (await panels.list()).map(p => [p.id, p.kind, p.name, p.uses]), [['stofa', 'panel', 'Stofa', uses], ['nafnlaus', 'panel', 'Tómt', { a: [1, { b: 2 }] }]]);
+      eq('remove takes it out', [await panels.remove('stofa'), (await panels.list()).map(p => p.id)], [{ gone: true }, ['nafnlaus']]);
+      eq('…the entry it did not know kept as it was', h.m.get(ust.PANELS_STORAGE_KEY).designs.find(d => d.id === 'annad'), { id: 'annad', kind: 'tile', design: blank, updated: 'x' });
+    }
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });
