@@ -3797,7 +3797,7 @@ export class HADeviceDashboard extends LitElement {
       const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
       const c = cycleCall(entityId, st);
       if (!c) return;
-      this._ask(entityId, { percentage: c.percentage });
+      this._ask(entityId, c.pending);
       void this._call(c.domain, c.service, c.data);
     },
     // Pages are a panel's: a tile on the dashboard has none to turn to.

@@ -1290,18 +1290,20 @@ export interface DesignNode {
    *  this effect; drawn on while the light is on with that effect. Plain
    *  text, at most `MAX_LABEL_LENGTH` characters; never with `dim`. */
   effect?: string;
-  /** button on a script: what the script is given when pressed — the script
-   *  is called by name (`script.<object id>`) with these as its variables, as
-   *  Home Assistant's own dashboards do. At most `MAX_SCRIPT_DATA` entries,
+  /** button on a script: what the script is given when pressed —
+   *  `script.turn_on` with these as its `variables`, which starts the script
+   *  and returns at once. At most `MAX_SCRIPT_DATA` entries,
    *  each a name (`[a-z_][a-z0-9_]*`, at most 32 characters) and text (at most
    *  100 characters), a number or a boolean. Never drawn. On a blank it is
-   *  used only when the blank is filled with a script. */
+   *  used only when the blank is filled with a script, and only on a blank of
+   *  kind `scene`. */
   data?: Record<string, string | number | boolean>;
   /** button on a fan: each press steps its speed, Off → the fan's speeds in
    *  turn → Off (`cycleStops`; a fan of more than `MAX_CYCLE_SPEEDS` speeds
    *  steps 25, 50, 75, 100), and the word says the speed. Never with `dim`,
-   *  `effect`, `go` or `data`. On a blank it is used only when the blank is
-   *  filled with a fan. */
+   *  `effect`, `go` or `data`. A fan with no speeds (no SET_SPEED feature
+   *  and no `percentage_step`) is Off and On. On a blank it is used only when
+   *  the blank is filled with a fan, and only on a blank of kind `switch`. */
   cycle?: boolean;
   style?: DesignStyle;
 }

@@ -2904,10 +2904,10 @@ async function runOn(b, port) {
       const fanOff = await J(p, `({ on: window.__part('${V}4').classList.contains('dz-on'), value: window.__part('${V}5').value })`);
       check('…the fan page: a script button with no on look and no word, the speed strip in 33.33 % steps (4 stops, at 33 %)',
         /dz-script/.test(fanLook.script) && !/dz-on/.test(fanLook.script) && !fanLook.word && /dz-speed/.test(fanLook.cls) && fanLook.max === '3' && fanLook.value === '1' && fanLook.text === '33%' && fanLook.label === 'Eldhús vifta speed', JSON.stringify(fanLook));
-      check('…a script runs by script.turn_on once; two buttons on one script with data call it by name with their own (hours 1, then 4); the speed strip sends fan.set_percentage 67, then 33 and 0, and at 0 the fan shows off',
+      check('…a script runs by script.turn_on once; two buttons on one script with data start it by script.turn_on with their own as variables (hours 1, then 4); the speed strip sends fan.set_percentage 66, then 33 and 0, and at 0 the fan shows off',
         JSON.stringify(script) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]])
-        && JSON.stringify(timers) === JSON.stringify([['script', 'eldhus_timi', { hours: '1' }], ['script', 'eldhus_timi', { hours: '4' }]])
-        && JSON.stringify(up) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 67 }]])
+        && JSON.stringify(timers) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_timi', variables: { hours: '1' } }], ['script', 'turn_on', { entity_id: 'script.eldhus_timi', variables: { hours: '4' } }]])
+        && JSON.stringify(up) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 66 }]])
         && JSON.stringify(down) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 0 }]])
         && !fanOff.on && fanOff.value === '0', JSON.stringify({ script, timers, up, down, fanOff }));
       // Redraws: the shown page's entities only.
@@ -2929,7 +2929,7 @@ async function runOn(b, port) {
       await click(p, await J(p, `window.__center(${more(BO)})`));
       await sleep(200);
       const fresh = await J(p, `window.__part('${V}5').value`);
-      check('…on the main page an unrelated push draws nothing, nor does one for entities only the hidden fan page names; turning to it draws the fan as it is now (67 %)',
+      check('…on the main page an unrelated push draws nothing, nor does one for entities only the hidden fan page names; turning to it draws the fan as it is now (67 %, read as the middle stop)',
         unrel === n0 && hidden === n0 && fresh === '2', JSON.stringify({ n0, unrel, hidden, fresh }));
       // A config change returns to the main page.
       await p.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
@@ -2994,8 +2994,8 @@ async function runOn(b, port) {
       await pc.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       await sleep(250);
       const cycKey = await svc(pc);
-      check('…a cycle button on a fan of three speeds: four quick presses from Off send fan.set_percentage 33, 67, 100, then fan.turn_off, the word Low, Mid, High, Off and the on look while it runs, named "<name>, <word>"; Enter steps it',
-        JSON.stringify(cycCalls) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 67 }],
+      check('…a cycle button on a fan of three speeds: four quick presses from Off send fan.set_percentage 33, 66, 100, then fan.turn_off, the word Low, Mid, High, Off and the on look while it runs, named "<name>, <word>"; Enter steps it',
+        JSON.stringify(cycCalls) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 66 }],
           ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 100 }], ['fan', 'turn_off', { entity_id: 'fan.eldhus_hetta' }]])
         && JSON.stringify(cyc) === JSON.stringify([['Low', true, 'Eldhús hetta, Low'], ['Mid', true, 'Eldhús hetta, Mid'], ['High', true, 'Eldhús hetta, High'], ['Off', false, 'Eldhús hetta, Off']])
         && JSON.stringify(cycKey) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }]]), JSON.stringify({ cycCalls, cyc, cycKey }));
@@ -3035,6 +3035,43 @@ async function runOn(b, port) {
       check('…pages that are not valid draw the error tile with the first message in words', !!bad && bad.includes("a page's root must be a canvas: the whole screen") && !bad.includes('pages.'), JSON.stringify(bad));
       await pb.close();
     }
+  }
+
+  // ── The page controls on the main card: a free tile's script button with data
+  // and a cycling fan, on entities on no device ──
+  {
+    const T = { name: 'Vifta', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'script.stofa_timi', name: '4 klst', data: { hours: '4', quiet: true }, at: at(1, 1, 4, 3) },
+      { type: 'button', entity: 'fan.stofa_vifta', cycle: true, at: at(5, 1, 4, 3) },
+      { type: 'button', entity: 'fan.stofa_sog', cycle: true, at: at(9, 1, 4, 3) },
+    ] } };
+    const pv = await mount({ type: 'custom:ha-device-dashboard', designs: { vifta: T }, special_tiles: [{ design: 'vifta' }] }, '/fake-act2.json');
+    await pv.evaluate(`(() => { const r = window.__card.shadowRoot;
+      window.__part = (path) => r.querySelector('.special-grid [data-p="' + path + '"]');
+      window.__w = (path) => { const b = window.__part(path); return b && [b.querySelector('.dz-btn-word')?.textContent ?? null, b.classList.contains('dz-on'), b.getAttribute('aria-label')]; };
+      return 1; })()`);
+    const calls = () => J(pv, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const at0 = await J(pv, `[window.__w('root.children.0'), window.__w('root.children.1'), window.__w('root.children.2')]`);
+    await click(pv, await J(pv, `window.__center(window.__part('root.children.0'))`));
+    await sleep(200);
+    const scr = await calls();
+    await pv.evaluate(`(window.__calls.length = 0, 1)`);
+    const words = [];
+    const fan = await J(pv, `window.__center(window.__part('root.children.1'))`);
+    for (let i = 0; i < 2; i++) { await click(pv, fan); await sleep(250); words.push(await J(pv, `window.__w('root.children.1')`)); }
+    const sog = await J(pv, `window.__center(window.__part('root.children.2'))`);
+    await click(pv, sog); await sleep(250); words.push(await J(pv, `window.__w('root.children.2')`));
+    const fans = await calls();
+    check('The main card\'s free tile: a script button with data is one script.turn_on with the data as variables; a cycling fan of three speeds steps 33, then 66 (Low, Mid), one with no speeds turns on (On), each named "<name>, <word>"',
+      JSON.stringify(scr) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.stofa_timi', variables: { hours: '4', quiet: true } }]])
+      && JSON.stringify(fans) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.stofa_vifta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.stofa_vifta', percentage: 66 }],
+        ['fan', 'turn_on', { entity_id: 'fan.stofa_sog' }]])
+      && JSON.stringify(at0.slice(1)) === JSON.stringify([['Off', false, 'Stofa vifta, Off'], ['Off', false, 'Stofa sog, Off']]) && at0[0][2] === null
+      && JSON.stringify(words) === JSON.stringify([['Low', true, 'Stofa vifta, Low'], ['Mid', true, 'Stofa vifta, Mid'], ['On', true, 'Stofa sog, On']]), JSON.stringify({ at0, scr, fans, words }));
+    await pv.evaluate(`(window.__card.inert = true, window.__calls.length = 0, window.__part('root.children.0').click(), window.__part('root.children.1').click(), 1)`);
+    await sleep(200);
+    check('…an inert card\'s script and cycle buttons call nothing', (await calls()).length === 0, JSON.stringify(await calls()));
+    await pv.close();
   }
 
   // A registry change with the same states: a device renamed in Home Assistant,
@@ -3100,6 +3137,13 @@ const srv = await serve(PORT, {
   '/fake-pages.json': JSON.stringify(pagesFleet()),
   '/fake-shapes.json': JSON.stringify(shapeFleet()),
   '/fake-act.json': JSON.stringify(actFleet()),
+  // The act fleet and a script and two fans on no device: one of three speeds, one with none.
+  '/fake-act2.json': JSON.stringify((() => { const f = actFleet();
+    const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; f.entities[id] = { entity_id: id, platform: 'template' }; };
+    add('script.stofa_timi', 'off', { friendly_name: 'Stofa tími' });
+    add('fan.stofa_vifta', 'off', { friendly_name: 'Stofa vifta', percentage: 0, percentage_step: 100 / 3, supported_features: 1 });
+    add('fan.stofa_sog', 'off', { friendly_name: 'Stofa sog', supported_features: 0 });
+    return f; })()),
   // The dimmer's effect list as one string, as a broken integration might send it.
   '/fake-throw.json': JSON.stringify({ ...fleet, states: { ...fleet.states, 'light.herbergi_dimmer_light_0': {
     ...fleet.states['light.herbergi_dimmer_light_0'], attributes: { ...fleet.states['light.herbergi_dimmer_light_0'].attributes, effect_list: 'Regnbogi' } } } }),

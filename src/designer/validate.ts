@@ -542,6 +542,12 @@ export function validateDesign(raw: unknown):
         if (typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.entity.split('.')[0] !== 'fan') {
           err(`${path}.entity`, `a button with cycle steps a fan's speed, so it cannot drive ${JSON.stringify(n.entity.split('.')[0].slice(0, 40))} entities`);
         }
+        // A fan fills a switch blank: no other kind holds one.
+        if (panel && typeof n.blank === 'string') {
+          const b = n.blank === ITEM_BLANK ? listOf : n.blank;
+          const kind = b !== undefined ? kindOf(b) : undefined;
+          if (kind && kind !== 'switch') err(`${path}.blank`, `a button with cycle steps a fan's speed; ${b!.slice(0, 40)} is a ${kind} blank`);
+        }
         const refused = NOT_WITH_CYCLE.filter(k => n[k] !== undefined);
         for (const k of refused) err(`${path}.${k}`, `a button with cycle steps the fan's speed, so it has no ${k}`);
         if (refused.length) { n = { ...n }; for (const k of refused) delete n[k]; }
@@ -555,9 +561,16 @@ export function validateDesign(raw: unknown):
       if ((fixed !== undefined && fixed !== 'script') || (n.entity === undefined && n.blank === undefined)) err(`${path}.data`, 'button has no data here: data is what a script is given, so it goes on a button on a script');
       else if (typeof d !== 'object' || d === null || Array.isArray(d)) err(`${path}.data`, 'data must be a map of names to values: what the script is given');
       else {
+        // A script fills a scene blank: the kind for what a press runs.
+        if (panel && typeof n.blank === 'string') {
+          const b = n.blank === ITEM_BLANK ? listOf : n.blank;
+          const kind = b !== undefined ? kindOf(b) : undefined;
+          if (kind && kind !== 'scene') err(`${path}.blank`, `a button with data runs a script; ${b!.slice(0, 40)} is a ${kind} blank`);
+        }
         const keys = Object.keys(d);
         if (keys.length > MAX_SCRIPT_DATA) err(`${path}.data`, `data holds at most ${MAX_SCRIPT_DATA} values`);
         for (const k of keys.slice(0, MAX_SCRIPT_DATA)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') { err(`${path}.data`, `a value in data cannot be called ${k}: that name is reserved`); continue; }
           if (!DATA_KEY.test(k)) { err(`${path}.data`, `${JSON.stringify(k.slice(0, 40))} is not a name a script takes: lower-case letters, digits and _, at most 32 characters`); continue; }
           const v = (d as Record<string, unknown>)[k];
           const ok = typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 100);

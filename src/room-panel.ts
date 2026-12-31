@@ -278,7 +278,7 @@ export class HddRoomPanel extends LitElement {
       const st = overlayPending(this.hass.states as unknown as States, this._pending)[entityId];
       const c = cycleCall(entityId, st);
       if (!c) return;
-      this._ask(entityId, { percentage: c.percentage });
+      this._ask(entityId, c.pending);
       this._call(c.domain, c.service, c.data);
     },
     effect: (entityId, effect) => {

@@ -189,7 +189,9 @@ function build(config: unknown): { design: TileDesign; fill: PanelFill } {
   // Pages pass through as written (the validator judges them); a light's
   // `more` reaches its fill item only when it names one of them.
   const pages = read(config, 'pages');
-  const hasPages = pages !== undefined && pages !== null;
+  // Only a map is pages: a list or words there was ignored before pages
+  // existed, and still is.
+  const hasPages = isObj(pages);
   for (const l of lights) {
     const m = read(l.raw, 'more');
     if (hasPages && typeof m === 'string' && m !== PAGE_BACK && isObj(pages) && Object.prototype.hasOwnProperty.call(pages, m) && isObj(pages[m])) l.more = m;

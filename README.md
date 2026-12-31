@@ -1803,17 +1803,21 @@ fill:
   shown is not watched: the panel redraws only for what the page on screen
   reads, and turning to a page draws it as things are then.
 - **The controls a page is for**: a `button` on a `script` runs it (a short
-  pressed look, no on or off), and with `data` calls it with those values, as
-  Home Assistant's own dashboards do — `data: { hours: "1" }` on
-  `script.eldhus_timi` is the service `script.eldhus_timi` with `hours: "1"`
-  (at most 8 values, each a name of lower-case letters, digits and `_` and
-  text, a number or true / false; never drawn). `effect: <name>` on a light's
+  pressed look, no on or off), and with `data` starts it with those values as
+  its variables — `data: { hours: "1" }` on `script.eldhus_timi` is
+  `script.turn_on` with `entity_id: script.eldhus_timi` and `variables: { hours:
+  "1" }` (at most 8 values, each a name of lower-case letters, digits and `_`
+  and text, a number or true / false; never drawn; on a blank, the blank is of
+  kind `scene`). `effect: <name>` on a light's
   button turns the light on with that effect, and the button looks on while
   the light runs it. `cycle: true` on a fan's button steps its speed with each
   press, Off → Low → Mid → High → Off on a fan of three speeds (its
-  `percentage_step`), the word showing the speed; a fan of other speeds steps
-  through them and shows the percentage, and one of more than 6 speeds steps
-  25, 50, 75 and 100 %. A press from the top speed turns the fan off. Sliders:
+  `percentage_step`; 33, 66 and 100 %, as Home Assistant spaces them), the
+  word showing the speed; a fan of other speeds steps through them and shows
+  the percentage, and one of more than 6 speeds steps 25, 50, 75 and 100 %. A
+  press from the top speed turns the fan off. A fan with no speeds (neither a
+  speed feature nor a `percentage_step`) is Off and On. On a blank, the blank
+  is of kind `switch`. Sliders:
   `of: hue` (a rainbow strip, `hs_color` at full saturation), `of: white` (the
   white channel of an RGBW or RGBWW light, its colour kept; on an RGBWW light
   the warm and cool channels keep their ratio, the larger set to the slider;

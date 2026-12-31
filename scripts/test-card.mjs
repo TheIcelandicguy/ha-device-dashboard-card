@@ -4052,7 +4052,9 @@ try {
         { type: 'button', go: 'back', data: { hours: '1' }, at: at(7, 1, 1, 1) },
         { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', data: { hours: '4' } }] },
         { type: 'toggle', entity: 'script.eldhus_timi', data: { hours: '1' }, at: at(8, 1, 1, 1) },
-      ])), [
+        { type: 'button', entity: 'script.eldhus_timi', data: { ['__proto__']: 'x', constructor: 'y', prototype: 'z' }, at: at(9, 1, 1, 1) },
+        { type: 'each', of: 'senur', at: at(1, 4, 12, 2), children: [{ type: 'button', blank: 'item', data: { hours: '4' } }] },
+      ], { blanks: { ...BL, senur: { kind: 'scene', list: true } } })), [
         'root.children[1].data: button has no data here: data is what a script is given, so it goes on a button on a script',
         'root.children[2].data: data must be a map of names to values: what the script is given',
         'root.children[3].data: data holds at most 8 values',
@@ -4065,8 +4067,12 @@ try {
         'root.children[5].data.e: a value in data must be text (at most 100 characters), a number or true / false',
         'root.children[5].data.f: a value in data must be text (at most 100 characters), a number or true / false',
         'root.children[6].data: button has no data here: data is what a script is given, so it goes on a button on a script',
+        'root.children[7].children[0].blank: a button with data runs a script; lights is a light blank',
         'root.children[8].data: toggle has no data',
         'root.children[8].entity: a toggle cannot switch "script" entities; it can switch light, switch, fan, input_boolean, valve',
+        'root.children[9].data: a value in data cannot be called __proto__: that name is reserved',
+        'root.children[9].data: a value in data cannot be called constructor: that name is reserved',
+        'root.children[9].data: a value in data cannot be called prototype: that name is reserved',
       ]);
       eq('…a free tile takes a script button with data', errs({ free: true, root: row({ type: 'button', entity: 'script.eldhus_timi', data: { hours: '4' } }) }), []);
       eq('cycle: true on a fan button; refused on another fixed domain, not a boolean, with dim, effect, data or go; a blank allowed', errs(P([
@@ -4078,12 +4084,14 @@ try {
         { type: 'button', entity: 'fan.eldhus_vifta', cycle: false, at: at(6, 1, 1, 1) },
         { type: 'each', of: 'lights', at: at(1, 2, 12, 2), children: [{ type: 'button', blank: 'item', cycle: true }] },
         { type: 'toggle', entity: 'fan.eldhus_vifta', cycle: true, at: at(7, 1, 1, 1) },
-      ])), [
+        { type: 'each', of: 'rofar', at: at(1, 4, 12, 2), children: [{ type: 'button', blank: 'item', cycle: true }] },
+      ], { blanks: { ...BL, rofar: { kind: 'switch', list: true } } })), [
         'root.children[1].entity: a button with cycle steps a fan\'s speed, so it cannot drive "light" entities',
         'root.children[2].cycle: cycle must be true or false: true steps the fan\'s speed with each press',
         'root.children[3].dim: a button with cycle steps the fan\'s speed, so it has no dim',
         'root.children[3].data: a button with cycle steps the fan\'s speed, so it has no data',
         'root.children[4].cycle: a button with go turns the page, so it has no cycle',
+        'root.children[6].children[0].blank: a button with cycle steps a fan\'s speed; lights is a light blank',
         'root.children[7].cycle: toggle has no cycle',
       ]);
       eq('…a free tile takes a fan cycle button', errs({ free: true, root: row({ type: 'button', entity: 'fan.eldhus_vifta', cycle: true }) }), []);
@@ -9229,8 +9237,26 @@ try {
       if (typeof v === 'object') return '';
       return String(v);
     };
-    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {}, go() {}, effect() {}, hue() {}, white() {}, speed() {} };
+    /** As flat, but as the browser gets it: an attribute bound to `nothing`
+     *  is not written at all (flat prints it empty). */
+    const rendered = (v) => {
+      if (v === null || v === undefined || typeof v === 'symbol' || typeof v === 'function') return '';
+      if (Array.isArray(v)) return v.map(rendered).join('');
+      if (typeof v === 'object' && Array.isArray(v.strings) && Array.isArray(v.values)) {
+        return v.strings.reduce((acc, s, i) => {
+          if (i >= v.values.length) return acc + s;
+          const val = v.values[i], before = acc + s;
+          if (typeof val === 'symbol' && /\s[^\s=<>]+=$/.test(before)) return before.replace(/\s[^\s=<>]+=$/, '');
+          return before + rendered(val);
+        }, '');
+      }
+      if (typeof v === 'object' && v._$litDirective$) return JSON.stringify(v.values ?? []);
+      if (typeof v === 'object') return '';
+      return String(v);
+    };
+    const NOOP = { toggle() {}, setValue() {}, press() {}, tap() {}, hold() {}, dim() {}, kelvin() {}, setTemperature() {}, go() {}, effect() {}, cycle() {}, hue() {}, white() {}, speed() {} };
     const draw = (x) => flat(drn.renderDesign(x, NOOP, 'special:0'));
+    const drawR = (x) => rendered(drn.renderDesign(x, NOOP, 'special:0')).replace(/"/g, '');
 
     eq('press.ts: #89\'s numbers', [pr.HOLD_MS, pr.SLOP_PX, pr.SEND_MS, pr.PENDING_MS, pr.KELVIN_STEP, pr.SETPOINT_STEP, pr.DIM_KEY_STEP], [400, 14, 200, 4000, 50, 0.5, 10]);
     eq('panelColumns: 1; 2 for 2 or 4; 3 up to 6; else 4',
@@ -9373,49 +9399,62 @@ try {
         { domain: 'script', service: 'turn_on', data: { entity_id: 'script.eldhus_kaffi' } },
         null, false, false,
       ]);
-      eq('buttonCall with data: a script is called by its object id with the data as its variables (a copy), as Home Assistant\'s dashboards do; another domain ignores data', (() => {
+      eq('buttonCall with data: script.turn_on with the data as its variables (a copy), which starts the script and returns at once; another domain ignores data', (() => {
         const d = { hours: '1' };
-        const c = pr.buttonCall('script.artika_timi', { state: 'off', attributes: {} }, d);
-        return [c, c.data !== d, pr.buttonCall('script.artika_timi', { state: 'off', attributes: {} }, { hours: '4', quiet: true, n: 2 }),
-          pr.buttonCall('script.artika_timi', { state: 'unavailable', attributes: {} }, d),
+        const c = pr.buttonCall('script.vifta_timi', { state: 'off', attributes: {} }, d);
+        return [c, c.data.variables !== d, pr.buttonCall('script.vifta_timi', { state: 'off', attributes: {} }, { hours: '4', quiet: true, n: 2 }),
+          pr.buttonCall('script.vifta_timi', { state: 'unavailable', attributes: {} }, d),
           pr.buttonCall('light.eldhus_rond', { state: 'off', attributes: {} }, d)];
       })(), [
-        { domain: 'script', service: 'artika_timi', data: { hours: '1' } }, true,
-        { domain: 'script', service: 'artika_timi', data: { hours: '4', quiet: true, n: 2 } },
+        { domain: 'script', service: 'turn_on', data: { entity_id: 'script.vifta_timi', variables: { hours: '1' } } }, true,
+        { domain: 'script', service: 'turn_on', data: { entity_id: 'script.vifta_timi', variables: { hours: '4', quiet: true, n: 2 } } },
         null,
         { domain: 'homeassistant', service: 'turn_on', data: { entity_id: 'light.eldhus_rond' }, on: true },
       ]);
       {
-        const F = (state, percentage, step) => ({ state, attributes: { ...(percentage !== undefined ? { percentage } : {}), ...(step !== undefined ? { percentage_step: step } : {}) } });
-        const next = (st) => { const c = pr.cycleCall('fan.eldhus_vifta', st); return c && (c.service === 'turn_off' ? 'off' : c.data.percentage); };
-        const W = { off: 'Off', low: 'Low', mid: 'Mid', high: 'High' };
+        const F = (state, percentage, step, features) => ({ state, attributes: { ...(percentage !== undefined ? { percentage } : {}), ...(step !== undefined ? { percentage_step: step } : {}),
+          ...(features !== undefined ? { supported_features: features } : {}) } });
+        const next = (st) => { const c = pr.cycleCall('fan.eldhus_vifta', st); return c && (c.service === 'turn_off' ? 'off' : c.service === 'turn_on' ? 'on' : c.data.percentage); };
+        const W = { off: 'Off', on: 'On', low: 'Low', mid: 'Mid', high: 'High' };
         eq('cycleStops: the fan\'s speeds above off; more than MAX_CYCLE_SPEEDS (6) speeds step 25, 50, 75, 100', [
           pr.MAX_CYCLE_SPEEDS, pr.cycleStops(100 / 3), pr.cycleStops(25), pr.cycleStops(50), pr.cycleStops(1), pr.cycleStops(100 / 6), pr.cycleStops(100 / 7),
-        ], [6, [33, 67, 100], [25, 50, 75, 100], [50, 100], [25, 50, 75, 100], [17, 33, 50, 67, 83, 100], [25, 50, 75, 100]]);
+        ], [6, [33, 66, 100], [25, 50, 75, 100], [50, 100], [25, 50, 75, 100], [16, 33, 50, 66, 83, 100], [25, 50, 75, 100]]);
         eq('cycleCall: the next speed from each, wrapping to fan.turn_off from the top; off or at 0 is Off whatever percentage says (steps 33.33, 25, 50, 1)', [
-          [F('off', 67, 100 / 3), F('on', 0, 100 / 3), F('on', 33, 100 / 3), F('on', 67, 100 / 3), F('on', 100, 100 / 3), F('on', 40, 100 / 3)].map(next),
+          [F('off', 67, 100 / 3), F('on', 0, 100 / 3), F('on', 33, 100 / 3), F('on', 66, 100 / 3), F('on', 67, 100 / 3), F('on', 100, 100 / 3), F('on', 40, 100 / 3)].map(next),
           [F('off', 50, 25), F('on', 25, 25), F('on', 50, 25), F('on', 75, 25), F('on', 100, 25)].map(next),
           [F('off', undefined, 50), F('on', 50, 50), F('on', 100, 50)].map(next),
           [F('off', 3, 1), F('on', 3, 1), F('on', 25, 1), F('on', 60, 1), F('on', 100, 1)].map(next),
-          [F('on', 50)].map(next), next({ state: 'unavailable', attributes: {} }), pr.cycleCall('light.eldhus_rond', F('on', 50)),
+          [F('on', 50), F('off'), F('on', undefined, undefined, 0), F('off', undefined, undefined, 1), F('on', 50, undefined, 1)].map(next),
+          next({ state: 'unavailable', attributes: {} }), pr.cycleCall('light.eldhus_rond', F('on', 50)),
+          [pr.cycleCall('fan.eldhus_vifta', F('off')).pending, pr.cycleCall('fan.eldhus_vifta', F('on')).pending, pr.cycleCall('fan.eldhus_vifta', F('on', 33, 100 / 3)).pending],
         ], [
-          [33, 33, 67, 100, 'off', 67],
+          [33, 33, 66, 100, 100, 'off', 66],
           [25, 50, 75, 100, 'off'],
           [50, 100, 'off'],
           [25, 50, 50, 75, 'off'],
-          [75], null, null,
+          ['off', 'on', 'off', 25, 75], null, null,
+          [{ on: true }, { on: false }, { percentage: 66 }],
         ]);
-        eq('…quick presses step on from the pending speed: twice from Off is 33 then 67', (() => {
+        eq('…a fan with no speeds (no SET_SPEED feature and no percentage_step) is Off and On: fan.turn_on / fan.turn_off', [
+          pr.cycleCall('fan.eldhus_vifta', F('off')), pr.cycleCall('fan.eldhus_vifta', F('on', 100)), pr.fanSpeeds(F('on')), pr.fanSpeeds(F('on', 50, undefined, 1)), pr.fanSpeeds(F('on', 50, 25)),
+        ], [
+          { domain: 'fan', service: 'turn_on', data: { entity_id: 'fan.eldhus_vifta' }, pending: { on: true } },
+          { domain: 'fan', service: 'turn_off', data: { entity_id: 'fan.eldhus_vifta' }, pending: { on: false } }, false, true, true,
+        ]);
+        eq('…quick presses step on from the pending speed: twice from Off is 33 then 66', (() => {
           const S = { 'fan.eldhus_vifta': F('off', 0, 100 / 3) };
           const a = pr.cycleCall('fan.eldhus_vifta', pr.overlayPending(S, {})['fan.eldhus_vifta']);
-          const P1 = pr.pendingAsk({}, 'fan.eldhus_vifta', { percentage: a.percentage }, 0);
+          const P1 = pr.pendingAsk({}, 'fan.eldhus_vifta', a.pending, 0);
           const b = pr.cycleCall('fan.eldhus_vifta', pr.overlayPending(S, P1)['fan.eldhus_vifta']);
           return [a.data.percentage, b.data.percentage];
-        })(), [33, 67]);
+        })(), [33, 66]);
         eq('cycleWord: three speeds Off / Low / Mid / High; any other number Off or the percentage', [
           [F('off', 67, 100 / 3), F('on', 33, 100 / 3), F('on', 67, 100 / 3), F('on', 100, 100 / 3)].map(st => pr.cycleWord(st, W)),
           [F('off', 50, 25), F('on', 75, 25), F('on', 50, 50), F('on', 42, 1)].map(st => pr.cycleWord(st, W)),
-        ], [['Off', 'Low', 'Mid', 'High'], ['Off', '75%', '50%', '42%']]);
+          [F('on', 66, 100 / 3), F('on'), F('off')].map(st => pr.cycleWord(st, W)),
+          [F('off', 0, 100 / 3), F('on', 33, 100 / 3), F('on', 66, 100 / 3), F('on', 100, 100 / 3)].map(st => pr.cycleWord(st, {
+            off: loc.translate('is', 'design.off'), on: loc.translate('is', 'design.on'), low: loc.translate('is', 'design.low'), mid: loc.translate('is', 'design.mid'), high: loc.translate('is', 'design.high') })),
+        ], [['Off', 'Low', 'Mid', 'High'], ['Off', '75%', '50%', '42%'], ['Mid', 'On', 'Off'], [loc.translate('is', 'design.off'), 'Lágt', 'Mið', 'Hátt']]);
       }
       eq('effectOn: the light on and its effect the name; effectCall turns the light on with it', [
         pr.effectOn({ state: 'on', attributes: { effect: 'Regnbogi' } }, 'Regnbogi'), pr.effectOn({ state: 'off', attributes: { effect: 'Regnbogi' } }, 'Regnbogi'),
@@ -9445,7 +9484,7 @@ try {
         pr.fanPct(FAN), pr.fanPct({ ...FAN, state: 'off' }), pr.fanPct({ state: 'on', attributes: {} }), pr.fanPct(undefined),
         pr.speedCall('fan.eldhus_vifta', 33), pr.speedCall('fan.eldhus_vifta', 0),
       ], [
-        33.333333333333336, 1, 1, [0, 33, 67, 100], [0, 25, 50, 75, 100], 101, 1, [0, 33, 67, 100], [0, 100],
+        33.333333333333336, 1, 1, [0, 33, 66, 100], [0, 25, 50, 75, 100], 101, 1, [0, 33, 66, 100], [0, 100],
         67, 0, 100, 0,
         { domain: 'fan', service: 'set_percentage', data: { entity_id: 'fan.eldhus_vifta', percentage: 33 } },
         { domain: 'fan', service: 'set_percentage', data: { entity_id: 'fan.eldhus_vifta', percentage: 0 } },
@@ -9627,9 +9666,9 @@ try {
         html.includes('class=dz-root dz-fit ') && html.includes('class=dz-canvas dz-cv-fit ') && html.includes('grid-template-rows:repeat(10, minmax(0, 1fr))'), html.slice(0, 300));
       ok('…a list block is one dz-cv-item dz-cv-list carrying its data-p, an even grid of cells', /class=dz-cv-item dz-cv-list [^>]*data-p=root\.children\.4>/.test(html)
         && html.includes('grid-template-columns:repeat(2, minmax(0, 1fr))') && (html.match(/class=dz-cv-cell/g) ?? []).length === 4 + 2 + 2, html.match(/dz-cv-list[^>]*>/)?.[0]);
-      const b = q({ root: btn(0), bound: 0, tileStyle: {} });
+      const b = drawR({ root: btn(0), bound: 0, tileStyle: {} });
       ok('…a dimming button is a <button> with dz-button dz-btn dz-on dz-dim, aria-pressed true, its fill as --dz-fill, icon, name and word',
-        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true aria-description=Arrow keys change the brightness. aria-label= ?disabled=false')
+        b.includes('<button class=dz-button dz-btn dz-on dz-dim ') && b.includes('--dz-fill:50%') && b.includes('aria-pressed=true aria-description=Arrow keys change the brightness. ?disabled=false') && !b.includes('aria-label')
         && b.includes('.icon=mdi:lightbulb') && b.includes('<span class=dz-btn-name>Ljós</span>') && b.includes('<span class=dz-btn-word>50%</span>'), b);
       const g = q({ root: btn(3), bound: 0, tileStyle: {} });
       ok('…a gone one is dz-unavailable and disabled', g.includes('dz-unavailable') && g.includes('?disabled=true'), g);
@@ -9833,25 +9872,25 @@ try {
         && wn.includes(' disabled') && ss.includes('dz-kelvin dz-speed') && ss.includes('min=0 max=3 step=1') && ss.includes('.value=2') && ss.includes('aria-valuetext=67%'), [hs, ws, wn, ss].join('\n'));
       ok('…placed on a canvas, a strip fills its box as the warm–cool one does', placed(hue).includes('dz-cv-slider dz-cv-kelvin') && placed(speed).includes('dz-cv-slider dz-cv-kelvin'), placed(hue));
       {
-        const DD = dc.compileDesign({ name: 'Tími', panel: true, screen: { width: 464, height: 404 }, blanks: { lights: { kind: 'light', list: true } }, root: { type: 'canvas', children: [
+        const DD = dc.compileDesign({ name: 'Tími', panel: true, screen: { width: 464, height: 404 }, blanks: { senur: { kind: 'scene', list: true } }, root: { type: 'canvas', children: [
           { type: 'button', entity: 'script.eldhus_timi', name: '1 klst', data: { hours: 'HOURS-ONE' }, at: at(1, 1, 4, 3) },
-          { type: 'each', of: 'lights', at: at(5, 1, 8, 3), children: [{ type: 'button', blank: 'item', data: { hours: 'HOURS-FOUR' } }] },
+          { type: 'each', of: 'senur', at: at(5, 1, 8, 3), children: [{ type: 'button', blank: 'item', data: { hours: 'HOURS-FOUR' } }] },
         ] } });
         const SD = { ...SP, 'script.eldhus_timi': { state: 'off', attributes: { friendly_name: 'Eldhús tími' } } };
-        const dx = xp.expandFree(DD, SD, { fill: { lights: ['script.eldhus_timi', 'light.eldhus_loft'] }, labels: LBL, entityName: NAME });
+        const dx = xp.expandFree(DD, SD, { fill: { senur: ['script.eldhus_timi', 'light.eldhus_loft'] }, labels: LBL, entityName: NAME });
         const [tb, tl] = dx.root.children;
         const markup = q(dx);
         eq('a script button keeps its data for the call (a frozen copy), a blank filled with a script too, one filled with a light none', [
           tb.scriptData, Object.isFrozen(tb.scriptData), tl.children[0].children[0].scriptData, tl.children[1].children[0].scriptData,
         ], [{ hours: 'HOURS-ONE' }, true, { hours: 'HOURS-FOUR' }, undefined]);
         ok('…and its data is never drawn: not in the markup, no style, no attribute', !markup.includes('HOURS') && !markup.includes('hours'), markup);
-        const CD = dc.compileDesign({ name: 'Vifta', panel: true, screen: { width: 464, height: 404 }, blanks: { lights: { kind: 'light', list: true } }, root: { type: 'canvas', children: [
+        const CD = dc.compileDesign({ name: 'Vifta', panel: true, screen: { width: 464, height: 404 }, blanks: { rofar: { kind: 'switch', list: true } }, root: { type: 'canvas', children: [
           { type: 'button', entity: 'fan.eldhus_vifta', cycle: true, at: at(1, 1, 4, 3) },
           { type: 'button', entity: 'fan.eldhus_vifta', at: at(5, 1, 4, 3) },
-          { type: 'each', of: 'lights', at: at(1, 4, 12, 3), children: [{ type: 'button', blank: 'item', cycle: true }] },
+          { type: 'each', of: 'rofar', at: at(1, 4, 12, 3), children: [{ type: 'button', blank: 'item', cycle: true }] },
         ] } });
         const LC = { ...LBL, low: 'Low', mid: 'Mid', high: 'High' };
-        const cx = (st) => xp.expandFree(CD, { ...SP, 'fan.eldhus_vifta': st }, { fill: { lights: ['light.eldhus_loft'] }, labels: LC, entityName: NAME });
+        const cx = (st) => xp.expandFree(CD, { ...SP, 'fan.eldhus_vifta': st }, { fill: { rofar: ['light.eldhus_loft'] }, labels: LC, entityName: NAME });
         const c67 = cx(SP['fan.eldhus_vifta']), cOff = cx({ state: 'off', attributes: { friendly_name: 'Eldhús vifta', percentage: 67, percentage_step: 100 / 3 } });
         const cGone = cx({ state: 'unavailable', attributes: { friendly_name: 'Eldhús vifta' } });
         const [cb, plain, cl] = c67.root.children;
@@ -9859,8 +9898,9 @@ try {
           cb.cycle, cb.word, cb.reading.on, cOff.root.children[0].word, cOff.root.children[0].reading.on, cGone.root.children[0].word, cGone.root.children[0].reading.available,
           plain.cycle, cl.children[0].children[0].cycle,
         ], [true, 'Mid', true, 'Off', false, 'Offline', false, undefined, undefined]);
-        const cm = one(cb);
-        ok('…drawn with the on look, named "<name>, <word>"', cm.includes('dz-btn dz-on') && cm.includes('aria-label=Eldhús vifta, Mid'), cm);
+        const cm = drawR({ root: cb, bound: 0, tileStyle: {} }), pm = drawR({ root: plain, bound: 0, tileStyle: {} });
+        ok('…drawn with the on look, named "<name>, <word>" in the rendered markup; a plain fan button has no label of its own',
+          cm.includes('dz-btn dz-on') && cm.includes('aria-label=Eldhús vifta, Mid') && !pm.includes('aria-label'), [cm, pm].join('\n'));
       }
     }
     eq('the main card redraws on a pending value at once (_designPending is local state)', up.LOCAL_RENDER_KEYS.includes('_designPending'), true);
@@ -10113,6 +10153,9 @@ try {
           dv.validateDesign(bad.design).errors?.[0]?.message, rp.legacyToDesign({ lights: ['light.a'], pages: null }).design.pages,
           rp.legacyToDesign({ lights: [{ entity: 'light.a', more: 'meira' }], pages: null }).fill.lights,
         ], ['a page\'s root must be a canvas: the whole screen', undefined, ['light.a']]);
+        eq('…pages that is not a map (a list, words) is ignored as before: no pages, a light\'s more dropped, the design valid', [
+          ...[[MEIRA], 'meira', 3].flatMap(pg => { const o = rp.legacyToDesign({ lights: [{ entity: 'light.a', more: 'meira' }], pages: pg }); return [o.design.pages, o.fill.lights, valid(o.design)]; }),
+        ], [undefined, ['light.a'], true, undefined, ['light.a'], true, undefined, ['light.a'], true]);
       }
       eq('panelHeight: the config\'s height (a number, or its text with or without px), else the window below the card, at least 240', [
         rp.panelHeight(348, 900, 0), rp.panelHeight('404', 900, 0), rp.panelHeight('350px', 900, 0), rp.panelHeight(' 320.6 PX ', 900, 0), rp.panelHeight('350 em', 600, 0),

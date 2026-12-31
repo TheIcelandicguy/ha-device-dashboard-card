@@ -421,9 +421,10 @@ function pressNode(node: DesignNode, ctx: Ctx, path: string, ref: Ref, id: strin
     };
   }
   if (node.cycle === true && domainOf(id) === 'fan') {
-    // A fan's speed, stepped: on while it runs, the word its speed.
+    // A fan's speed, stepped: on while it runs, the word its speed (On / Off
+    // for a fan with no speeds).
     const on = !gone && st?.state === 'on';
-    const word = gone ? ctx.labels.offline : cycleWord(st, { off: ctx.labels.off, low: ctx.labels.low ?? 'Low', mid: ctx.labels.mid ?? 'Mid', high: ctx.labels.high ?? 'High' });
+    const word = gone ? ctx.labels.offline : cycleWord(st, { off: ctx.labels.off, on: ctx.labels.on, low: ctx.labels.low ?? 'Low', mid: ctx.labels.mid ?? 'Mid', high: ctx.labels.high ?? 'High' });
     return {
       type: 'button', style: node.style ?? EMPTY, path, entityId: id, cycle: true, word,
       reading: { text: word, available: !gone, on },

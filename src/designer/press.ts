@@ -193,9 +193,9 @@ export function buttonCall(entityId: string, st: StateLike | undefined, scriptDa
   if (buttonGone(entityId, st)) return null;
   const d = domainOf(entityId);
   const data = { entity_id: entityId };
-  // A script given data is called by name with it as its variables, as Home
-  // Assistant's dashboards do (`script.turn_on` would not pass them on).
-  if (d === 'script' && scriptData) return { domain: 'script', service: entityId.slice(7), data: { ...scriptData } };
+  // A script given data is started with it as its variables: `script.turn_on`
+  // returns at once, where calling the script by name waits for it to finish.
+  if (d === 'script' && scriptData) return { domain: 'script', service: 'turn_on', data: { entity_id: entityId, variables: { ...scriptData } } };
   if (d === 'scene' || d === 'script') return { domain: d, service: 'turn_on', data };
   const on = !buttonOn(entityId, st);
   if (d === 'climate') return { domain: 'climate', service: on ? 'turn_on' : 'turn_off', data, on };
@@ -291,13 +291,14 @@ export function fanStep(st: StateLike | undefined): number {
 }
 
 /** A speed slider's stops: 0 and every step to 100, as whole percents. With n =
- *  round(100 / step) speeds (at least 1, at most 100) stop i is round(i × 100 /
- *  n), so a fan of three speeds (step 33.33…) is 0, 33, 67, 100 and never sends
- *  99.99. The slider's value is the stop's index, as the warm–cool one's. */
+ *  round(100 / step) speeds (at least 1, at most 100) stop i is floor(i × 100 /
+ *  n), the last 100, so a fan of three speeds (step 33.33…) is 0, 33, 66, 100,
+ *  the percentages Home Assistant gives its speeds: 67 would read as the top
+ *  one. The slider's value is the stop's index, as the warm–cool one's. */
 export function fanStops(step: number): number[] {
   const n = Math.max(1, Math.min(100, Math.round(100 / (step > 0 ? step : 1))));
   const out: number[] = [];
-  for (let i = 0; i <= n; i++) out.push(i === n ? 100 : Math.round((i * 100) / n));
+  for (let i = 0; i <= n; i++) out.push(i === n ? 100 : Math.floor((i * 100) / n));
   return out;
 }
 
@@ -309,12 +310,20 @@ export function fanPct(st: StateLike | undefined): number {
   return p === undefined ? 100 : Math.max(0, Math.min(100, Math.round(p)));
 }
 
+/** Whether a fan has speeds: the SET_SPEED feature (bit 1 of
+ *  `supported_features`) or a `percentage_step`. One without is Off and On. */
+export function fanSpeeds(st: StateLike | undefined): boolean {
+  const f = finite(st?.attributes?.supported_features);
+  const s = finite(st?.attributes?.percentage_step);
+  return (f !== undefined && (Math.trunc(f) & 1) === 1) || (s !== undefined && s > 0);
+}
+
 /** A cycle button steps a fan through at most this many speeds; a fan with
  *  more (a step of 1, say) steps 25, 50, 75 and 100. */
 export const MAX_CYCLE_SPEEDS = 6;
 
 /** The speeds a cycle button steps through, above Off: the fan's own stops
- *  (`fanStops`, 0 left out; 33.33 → 33, 67, 100), or 25, 50, 75, 100 when it
+ *  (`fanStops`, 0 left out; 33.33 → 33, 66, 100), or 25, 50, 75, 100 when it
  *  has more than `MAX_CYCLE_SPEEDS`. */
 export function cycleStops(step: number): number[] {
   const all = fanStops(step).slice(1);
@@ -332,21 +341,29 @@ export function cycleIndex(st: StateLike | undefined, stops: readonly number[]):
 }
 
 /** A cycle button's press: the next speed (`fan.set_percentage`), or from
- *  the top one `fan.turn_off`. `percentage` is what the press leaves it at,
- *  for the host's pending value. Read from the states with the pending
- *  overlay, so quick presses step on from the speed already asked for. */
+ *  the top one `fan.turn_off`; a fan with no speeds (`fanSpeeds`) is turned
+ *  on or off. `pending` is what the press leaves it at, for the host's
+ *  pending value. Read from the states with the pending overlay, so quick
+ *  presses step on from the speed already asked for. */
 export function cycleCall(entityId: string, st: StateLike | undefined):
-  { domain: 'fan'; service: string; data: Record<string, unknown>; percentage: number } | null {
+  { domain: 'fan'; service: string; data: Record<string, unknown>; pending: PendingValues } | null {
   if (domainOf(entityId) !== 'fan' || buttonGone(entityId, st)) return null;
+  const data = { entity_id: entityId };
+  if (!fanSpeeds(st)) {
+    const on = st?.state !== 'on';
+    return { domain: 'fan', service: on ? 'turn_on' : 'turn_off', data, pending: { on } };
+  }
   const stops = cycleStops(fanStep(st));
   const i = cycleIndex(st, stops);
-  if (i >= stops.length) return { domain: 'fan', service: 'turn_off', data: { entity_id: entityId }, percentage: 0 };
-  return { domain: 'fan', service: 'set_percentage', data: { entity_id: entityId, percentage: stops[i] }, percentage: stops[i] };
+  if (i >= stops.length) return { domain: 'fan', service: 'turn_off', data, pending: { percentage: 0 } };
+  return { domain: 'fan', service: 'set_percentage', data: { entity_id: entityId, percentage: stops[i] }, pending: { percentage: stops[i] } };
 }
 
 /** A cycle button's word: with three speeds Off / Low / Mid / High (`words`),
- *  with any other number Off or the percentage ("67%"). */
-export function cycleWord(st: StateLike | undefined, words: { off: string; low: string; mid: string; high: string }): string {
+ *  with any other number Off or the percentage ("66%"); a fan with no speeds
+ *  Off or On. */
+export function cycleWord(st: StateLike | undefined, words: { off: string; on: string; low: string; mid: string; high: string }): string {
+  if (!fanSpeeds(st)) return st?.state === 'on' ? words.on : words.off;
   const stops = cycleStops(fanStep(st));
   const i = cycleIndex(st, stops);
   if (i === 0) return words.off;

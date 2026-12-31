@@ -242,15 +242,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   config and a reconnect returning to the main page, the tile beside the box
   toggling once and a hold-and-drag over the box dimming, the effect, hue
   (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips, a script
-  (`script.turn_on`) and two buttons on one script with `data` (the service by
-  its object id, `hours` 1 then 4), the speed strip in 33.33 % steps (67, 33,
-  0 and the fan off), a cycle button on a fan of three speeds (four presses:
-  33, 67, 100, `fan.turn_off`, the words Low / Mid / High / Off; Enter), an
+  (`script.turn_on`) and two buttons on one script with `data` (`script.turn_on`
+  with the data as `variables`, `hours` 1 then 4), the speed strip in 33.33 %
+  steps (66, 33, 0 and the fan off), a cycle button on a fan of three speeds
+  (four presses: 33, 66, 100, `fan.turn_off`, the words Low / Mid / High / Off;
+  Enter), an
   unrelated push and one for an entity only the hidden page names drawing
   nothing (a page not shown is not watched) and the page then drawn as things
   are, inert turning no page and calling nothing, #89's config with `pages:`
   and a light's `more:` (one naming no page dropped) and invalid pages' error
-  line. `--panel-shot <name{v}.png>` saves #89's config at
+  line; then on the main card a free tile's script button with `data`
+  (`script.turn_on` with the data as `variables`) and two cycling fans on no
+  device (three speeds: 33, then 66, Low / Mid; none: `fan.turn_on`, On), and
+  an inert card calling nothing. `--panel-shot <name{v}.png>` saves #89's config at
   464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`); `--pages-shot
   <dir>` the pages panel's main page and fan page as `pages-main.png` and
   `pages-more.png` there.
@@ -988,20 +992,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     drag resting on a value not sent yet),
     `nextSetpoint`, `buttonCall(entityId, state, data?)` (light, switch,
     input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene or a
-    script `turn_on` — a script with `data` by its object id, the data as its
-    variables —, a climate `climate.turn_on` / `turn_off`; nothing for a
+    script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
+    which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
     colour (`hasHue`, `hueOf`, `hueData`: `hs_color` [h, 100]), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
     — both W when both are 0 —, read back as the larger), the fan (`fanStep`,
-    `fanStops(step)` — round(100 / step) stops, 33.33 → 0, 33, 67, 100 —,
+    `fanStops(step)` — round(100 / step) stops, each floor(i × 100 / n), the last
+    100: 33.33 → 0, 33, 66, 100, as Home Assistant spaces three speeds (67
+    would read as the top one) —, `fanSpeeds` (the SET_SPEED feature, bit 1 of
+    `supported_features`, or a `percentage_step`),
     `fanPct`, `speedCall`: `fan.set_percentage`, 0 its off) and the cycle
     button (`MAX_CYCLE_SPEEDS` 6, `cycleStops` — the fan's stops above 0, or 25,
     50, 75, 100 past six —, `cycleIndex`, `cycleCall` — the next stop, or
-    `fan.turn_off` from the top, read from the states with the pending overlay
-    so quick presses step on —, `cycleWord`: Off / Low / Mid / High with three
-    speeds, else Off or the percentage), the pending shape (`Pending`: `on`,
+    `fan.turn_off` from the top, a fan with no speeds `fan.turn_on` / `turn_off`,
+    its `pending` the value it leaves, read from the states with the pending
+    overlay so quick presses step on; the current stop is the nearest, so 66 and
+    67 both read as the middle one —, `cycleWord`: Off / Low / Mid / High with
+    three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
     `brightness`, `kelvin`, `temperature`, `hue`, `white`, `percentage`, `held`; `PendingMap`),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,

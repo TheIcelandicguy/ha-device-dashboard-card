@@ -14,10 +14,11 @@ itself still toggles and dims; a button with `go: <page>` or `go: back` turns
 pages. The main page comes back after a minute with no touch, when the config
 changes and when the card is shown again. A panel set up before panel designs
 takes `pages:` and a light's `more:` too. New controls for those pages, and
-for free tiles: a script button (with `data`, the script is called with those
-values, so one script can serve a 1 hour and a 4 hour button), a light effect
-button, a fan cycle button (Off → Low → Mid → High → Off on a fan of three
-speeds), and sliders for a light's colour, its white channel and a fan's
+for free tiles: a script button (with `data`, the script is started with those
+values as its variables, so one script can serve a 1 hour and a 4 hour button),
+a light effect button, a fan cycle button (Off → Low → Mid → High → Off on a fan
+of three speeds, at 33, 66 and 100 %; Off ↔ On on a fan with no speeds), and
+sliders for a light's colour, its white channel and a fan's
 speed.
 
 ### A wide dimming button dims left to right
