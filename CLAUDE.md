@@ -60,7 +60,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 ## Commands
 
 - `npm run build` — production bundle (also auto-deploys to `Z:\www\community\ha-device-dashboard\` on Windows when `Z:\configuration.yaml` exists; anywhere else the deploy is skipped and nothing is created).
+- `npm run build:local` — the same bundles with no copy to `Z:` and no resource bump, for work that is not ready for the live dashboard.
 - `npm run watch` — rebuild + auto-deploy on change.
+- `npm run build:room` — the panel card (`src/room-panel.ts`) alone, into
+  `.tmp-room/ddc-room-panel.js`, for a Home Assistant whose card does not have
+  it yet. Not part of a release and not deployed; the card's own bundle
+  carries the panel, and its define guard lets both load. The environment
+  variable `ROOM_TAG`, a tag (`scripts/room-tag.mjs`: two or more lower-case
+  words joined by `-`), builds it under another element and card type — set
+  to `hdd-room-panel-next` it gives `custom:hdd-room-panel-next` in
+  `.tmp-room/ddc-room-panel-next.js`, named so in the card picker — to try a
+  new panel beside the one a display runs; unset, everything is as before
+  (`test:card` checks both).
+- `npm run build:room:local` — the same panel file, never copied anywhere
+  (`HDD_NO_DEPLOY`), `ROOM_TAG` honoured. `check:designs -- on --room-next
+  <file>` loads that file beside the card on one page and checks both draw.
 - `npm run typecheck` — `tsc --noEmit`.
 - `npm run lint` — ESLint over `src`.
 - `npm run check:docs` — cross-check `docs/` against `src/` (vocabularies, per-profile
@@ -181,7 +195,69 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   redrawn with its tone, a person coming home redrawn and a second change
   waiting out the 2 s window, Ekkert in Icelandic, and a clock and a date redrawn
   by the minute tick with the page's clock moved (`__clockShift`) to just before
-  the minute turns, the timer gone with the card.
+  the minute turns, the timer gone with the card; then a free tile's buttons,
+  stepper and warm–cool slider on entities on no device (`/fake-act.json`):
+  a tap one `homeassistant.turn_off` shown at once and back after 4 s, a scene
+  `scene.turn_on`, a pending value dropped when the state comes back, a 32 px
+  slide calling nothing, a 400 ms hold and a drag sending `brightness_pct` a
+  few times ending at the drag's value, Enter and Space, arrows dimming by 10,
+  the stepper by click and arrows, kelvin by arrows and by a drag (multiples of
+  50, the last the slider's), a kelvin asked for kept over an unrelated push,
+  a 2202–6535 K light stepping 3050 and reaching 6535 and 2202, ten ArrowUp
+  repeats sending at most three calls ending at 100, the held look and pending
+  gone when the card turns inert mid-press, a press when the card is taken off
+  the page and put back leaving no held look and the next tap working, a
+  switch of a `confirm_off` device asking first (one `turn_off` on the prompt's
+  button, `turn_on` with no prompt), an inert card calling nothing from real or
+  scripted presses, and by touch (CDP touch events) a quick swipe scrolling the
+  page with no call and a hold-then-drag dimming with the page still; then the
+  panel card (`custom:hdd-room-panel`) from the same bundle, on a page the wall
+  display's size (dpr 2) with the card at its top (fleet `/fake-panel.json`,
+  invented Stofa entities, no registry): #89's config at 464 × 404 and
+  464 × 348 — the box the window's height, every part inside it, nothing
+  scrolling and no text cut (wider than its box or outside its cell), #89's
+  order by position, the title, 21.4 °C, 45 % and 1213 W (12.5 W and 1.2 kW) —;
+  a tap on a light (`homeassistant.turn_on`, shown at once), a hold-and-drag
+  dimming (`light.turn_on` `brightness_pct`), a scene (`scene.turn_on`), the
+  warm–cool strip by an arrow (`color_temp_kelvin` 3050), a heating switch
+  (`homeassistant.turn_off`) and a thermostat's + then − (21.5, then 21); a push
+  of an entity it does not show drawing nothing (the card's `render` counted)
+  and one it shows drawing once; inert dropping what a press asked for and
+  calling nothing; `height: 300` and a window turned from 404 to 348 px high;
+  1, 2, 4, 6 and 8 lights, scenes and warm–cool, heating as a switch and a
+  thermostat, readings present and absent, kW power, an unavailable light and
+  one that does not exist (grey, disabled, Offline), each at both heights;
+  Icelandic words; the error tiles (no design, not a panel, an invalid panel)
+  and `setConfig` throwing only for a config that is not an object; and a YAML
+  panel design with a fill — its 10 rows sharing the box inside its 4 px
+  padding at both heights, 1 / 4 / 7 lights in 1 / 2 / 4 columns, an empty
+  list's box, an unfilled blank's hole, the heat colours and a wide cell's
+  button laid along it; then pages (fleet `/fake-pages.json`: the panel fleet
+  and an invented Eldhús with an RGBW light in an effect, an RGBWW one, four
+  scripts and fans in thirds): the More box measured (square, at least 36 px,
+  at most 34 % of the tile's shorter side, in its top inline-end corner; 37 px
+  on a 108 × 110 tile), a tap and Enter on it turning the page with no call,
+  `designRects` naming the page's paths, Back, the idle return (timeouts of a
+  minute or more kept and run by hand, a press re-arming the one timer), a new
+  config and a reconnect returning to the main page, the tile beside the box
+  toggling once and a hold-and-drag over the box dimming, the effect, hue
+  (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips, a script
+  (`script.turn_on`) and two buttons on one script with `data` (`script.turn_on`
+  with the data as `variables`, `hours` 1 then 4), the speed strip in 33.33 %
+  steps (66, 33, 0 and the fan off), a cycle button on a fan of three speeds
+  (four presses: 33, 66, 100, `fan.turn_off`, the words Low / Mid / High / Off;
+  Enter), an
+  unrelated push and one for an entity only the hidden page names drawing
+  nothing (a page not shown is not watched) and the page then drawn as things
+  are, inert turning no page and calling nothing, #89's config with `pages:`
+  and a light's `more:` (one naming no page dropped) and invalid pages' error
+  line; then on the main card a free tile's script button with `data`
+  (`script.turn_on` with the data as `variables`) and two cycling fans on no
+  device (three speeds: 33, then 66, Low / Mid; none: `fan.turn_on`, On), and
+  an inert card calling nothing. `--panel-shot <name{v}.png>` saves #89's config at
+  464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`); `--pages-shot
+  <dir>` the pages panel's main page and fan page as `pages-main.png` and
+  `pages-more.png` there.
   Not in `npm test`. Run it after touching `_tileShell`,
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
@@ -689,6 +765,47 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
     of profiles). A key set to `undefined` counts as absent, so it cannot split
     the verdict between an object and its JSON in `compiledFor`'s cache.
+    On a free design (and a panel) a `button` (`entity`, `dim`, `look: heat`, an
+    `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
+    `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
+    with `of: brightness | color_temp` (a `light.*` entity; no `min` / `max` for
+    `color_temp`, and `of: hue | white` (a light) or `speed` (a fan), none
+    taking `min` / `max`) are valid with a fixed `entity`; a button's entity
+    must be in `BUTTON_DOMAINS` (light, switch, input_boolean, fan, scene,
+    climate, script). A button may also carry `effect` (a light's effect, a
+    string of at most 60, with an entity or blank, never with `dim`), `data` on
+    a script (a flat map of at most `MAX_SCRIPT_DATA` 8: names of lower-case
+    letters, digits and `_`, at most 32, and text of at most 100, a finite number
+    or a boolean; on a fixed entity that is not a script, or a button with
+    neither entity nor blank, "button has no data here"; never drawn) and
+    `cycle: true` on a fan (not with `dim`, `effect` or `data`). On a panel
+    only: `pages` (a map of at most `MAX_PANEL_PAGES` 12, names under the blank
+    rules and never `PAGE_BACK` `back`, each `{ title?, root }` with a canvas
+    root checked as the main one; the node and depth caps count over the whole
+    design; an unknown page named, cut to 40), a button's `go` (a page or
+    `back`; alone: not with `entity`, `blank`, `dim`, `look`, `effect`, `more`
+    or `cycle`) and `more` (a page, on a button that fills its box: placed on
+    the canvas or the only part of an `each`). Messages on a page's parts carry
+    `pages.<name>.root.children[N]`. A device
+    design refuses all three by name. **Panels:** `panel: true` implies `free` and
+    follows every free rule in its own words ("a panel cannot…"), plus `screen`
+    (required; each side a whole `SCREEN_MIN` 200 – `SCREEN_MAX` 4000), `blanks`
+    (at most `MAX_BLANKS` 40; a name matching `BLANK_NAME`, at most
+    `MAX_BLANK_NAME` 32 long, never `ITEM_BLANK` `item` nor a reserved name
+    (`prototype`, or one `Object.prototype` carries: `constructor`…), and quoted
+    in a message cut to 40; `kind` from `BLANK_KINDS`; `label` a string of at most 60; `list`
+    only true), a `canvas` root whose parts end on `panelRows(screen)` or above
+    (`round(12 × height / width)`, 4–48: 10 at 464 × 404; it never throws, and
+    a side that is not a positive finite number reads as 4), and of `tile` only
+    `background` and `padding`. A part reads one of `entity`, `blank` (declared;
+    `blank: item` only inside an each over a list blank; a list blank never as a
+    part's `blank`; a `text` blank only on a text or a badge, and a text reads
+    only a `text` blank) or a value's `sum` (a list blank); a value's `digits` is
+    0–2; an each repeats over a list blank (`of: <name>`, `columns` 1–6), never
+    `channels`. No `states` and no `info` on a panel. `screen`, `blanks`,
+    `blank`, `sum`, `digits` and a list each anywhere else are refused by name.
+    The "expected one of" lists name `button`, `stepper` and the new keys on a
+    panel only, so a tile design's messages read as they did.
   - `compile.ts` — `compiledFor`: validate once, cache by object identity then by
     the design's JSON (64 entries). The hot path. A design with `own_only: true`
     gets `ownEntities`, every `entity` it names once each, built here so the
@@ -696,6 +813,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     and the error list was not cut short, as `appliesTo`. A free design gets
     `free: true`, an invalid one too whenever its raw `free` is the boolean true
     (whatever else failed: it only ever keeps a design off device tiles).
+    A panel gets `panel: true` and `free: true` (an invalid one too, read off
+    its raw `panel`), and a valid one `rows` (`panelRows`) and `blanks`, a
+    fresh copy of own keys only with no `undefined` entries (`{}` when it
+    declares none). Panels have their own card (`custom:hdd-room-panel`,
+    `src/room-panel.ts`): the main card never draws one in Special tiles, the editor's conflicts name a panel in `special_tiles` and a
+    rung that picks one ("…is a panel"), and the designer leaves panels out of
+    both lists, offers them no device, and will not publish one, put one on a
+    rung or in `special_tiles` (`PANEL_NOT_HERE` in `config-ops.ts`). `namedEntities` names fixed entities only, never a
+    blank.
     `usesRoles` counts the parts only: a role named in `states` alone does not
     make a design need one, so a design of text and states draws everywhere and
     its states apply where the role resolves.
@@ -722,7 +848,46 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     through `opts.info(node)` as an entity reading (no `entityId`), or `—`
     without it; `alert: true` with a number puts `tone` (`warn` above zero,
     `clear` at zero) on the drawn node, and its `max` (the list's length) is not
-    copied.
+    copied. `opts.pending` (a `PendingMap`, press.ts) is laid over the states
+    first (`overlayPending`; the same object when nothing is pending), so what a
+    press asked for shows before Home Assistant answers.
+    The new parts, on a free design or a panel: a `button` is a node with
+    `entityId`, `name` (a fill item's, then the part's, then a scene's `name`
+    attribute, the entity's name, its friendly name, the id), `iconName` (the
+    item's, the part's, the entity's, else by kind: scene `mdi:palette`, climate
+    `mdi:radiator`, `look: heat` `mdi:heating-coil`, fan `mdi:fan`, else
+    `mdi:lightbulb`), `word` (Offline, nothing on a scene, the percentage of a
+    dimmable light that is on, On / Off), `dim` only on a dimmable light,
+    `look`, `held` from pending, `hint` on a dimming one (`labels.dimHint`, its
+    `aria-description`), and a reading (`on`, never on a scene;
+    `available` false when the entity is missing or unavailable, or unknown
+    except on a scene). A `stepper` reads the setpoint (`21.0°`, `–` without
+    one), `word` the temperature now (or Offline), `on` while `hvac_action` is
+    heating, `step` (the thermostat's, else `SETPOINT_STEP` 0.5), `min` / `max`
+    (its own, else 5–35) and `stepLabels` (`labels.lower` / `raise` + name). A
+    slider `of: color_temp` (labelled "<name> colour temperature",
+    `labels.colourTemp`) is not drawn on a light without a white scale;
+    else `min` / `max` its kelvin range (2000–6500 without one) and the kelvin
+    while on; `of: brightness` reads as the brightness role. A value's `sum`
+    adds its list's power readings in watts (kW × 1000, an entity once; nothing
+    when none is a number): one decimal under 10, else whole, `unit` or W;
+    `digits` fixes the decimals of any number a value shows (its unit then in
+    the text). On a panel (`compiled.panel`): `opts.fill` (`PanelFill`, a blank
+    name to a `FillValue`: an entity id, `{ entity, name?, icon? }`, or for a
+    list a list of them — one item alone is a list of one; a text blank's fill
+    is its words; anything else, or an id that is not one, is unfilled) fills
+    the blanks. A fill of the wrong kind draws nothing: a button only on a
+    `BUTTON_DOMAINS` entity, a stepper only on a climate, a slider `of:
+    brightness` or `color_temp` only on a light; a list fill draws its first
+    `MAX_FILL_ITEMS` (40). A part on an unfilled blank is not drawn (its cells stay empty),
+    except a text or a Label (`badge`) with its own `text`, which shows it; a
+    filled text blank's words win over `text`; a filled reading that is unavailable draws nothing
+    (a fixed entity still draws `—`). An each over a list blank on the canvas is
+    one `grid` with `list: true`, the block's `at` and `style`, `columns` its
+    own or `panelColumns(n)`, and a `column` cell per item (an item whose parts
+    all drop keeps its cell; no items, an empty box); `item` reads the item. A
+    panel's canvas root gets `fit: true` and `rows` the panel's (`panelRows`),
+    not the lowest row its parts reach.
     Every `DrawNode` carries `path`, its source node's place (`root.children.1`);
     every repeat of an `each` shares it, and the index is the source's. A canvas
     root is always drawn (empty too) with `rows`, the lowest row its *design*
@@ -761,7 +926,119 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `.dz-ctl` stays the switch's own size, centred — it stops pointer events, so a
     box-sized one would swallow the tile tap — and a slider's runs the box's length
     (`dz-cv-vert`: its height). Focus rings in a canvas are inset (`outline-offset:
-    -2px`), so the box's clip never cuts them.
+    -2px`), so the box's clip never cuts them. A `fit` canvas (a panel) is
+    `dz-cv-fit` with rows `repeat(rows, minmax(0, 1fr))` sharing its box's
+    height, inside `dz-root dz-fit` (both `height: 100%`: its host gives it a
+    height); a list block is `dz-cv-item dz-cv-list` (its `data-p`, an even
+    grid of `dz-cv-cell`s, each a size container). A `button` is a real
+    `<button class="dz-button dz-btn">` (`dz-on`, `dz-dim` with its fill as
+    `--dz-fill`, `dz-held`, `dz-heat`, `dz-unavailable` and `disabled`;
+    `aria-pressed` except on a scene; `ha-icon.dz-btn-icon`, `.dz-btn-name`,
+    `.dz-btn-word`), a `stepper` a `role="group"` named by its thermostat with
+    − and + `<button>`s named from `stepLabels` around `.dz-step-val`, and a
+    slider `of: color_temp` a range input over `kelvinStops(range)` (`dz-kelvin`,
+    `min` 0, `max` the last stop, step 1, the value the nearest stop,
+    `aria-valuetext` "3000 K"); the setpoint is `aria-live="polite"`. Their listeners are `gestures.ts`'s; render
+    itself calls nothing, and a design with none of them draws as before. On a
+    canvas a button or stepper fills its box; a cell three times as wide as
+    high lays a button out along it (`@container (min-aspect-ratio: 3/1)`),
+    and a dimming button in a box or cell at least twice as wide as high
+    draws its fill from the inline start, full height, `--dz-fill` wide
+    (`@container (min-aspect-ratio: 2/1)` on that box's `::before`; the
+    markup is the same), where `gestures.ts` drags it sideways.
+    On a panel only (`.dz-cv-fit`; a free tile is unchanged): a container's
+    text is sized against its box and capped at #89's sizes (`m` 17 px, `l` 22,
+    `xl` 26), a panel value's `split` unit drawn in `.dz-unit-sm` (.62 em), a
+    button's text `clamp(12px, 19cqh, 16px)` with its name on up to three
+    lines (soft hyphens honoured), the icon 1.5 em in a cell under 125 px
+    high, a scene button (`dz-scene`) a centred column with an amber icon and
+    its name on one line, and a stepper's − and + its box's height. A button
+    whose entity is of a kind it cannot press (`BUTTON_DOMAINS`) is drawn
+    with its name in the offline look and does nothing.
+    `DesignActions` — what a host gives `renderDesign` — is `toggle`,
+    `setValue`, `press`, and for these parts `tap(entityId, data?)` (a script
+    button's `data`, from the draw node's `scriptData`, never drawn), `hold(entityId,
+    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
+    `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
+    effect)`, `cycle(entityId)`, `hue` / `white` / `speed(entityId, value, send)`;
+    with `send` false only show it. A button with `more` is followed by a
+    `<button class="dz-more">` (a separate template, so a button without it
+    draws as before; the tile gets `dz-has-more`), named "<more>: <name>", a
+    square `min(44px, 34cqmin)` of its box in the top inline-end corner (on a
+    canvas part offset by `margin: calc(8% / w)`, the item's padding); its press
+    is the button machinery's with `act`, so a tap on it never reaches the tile
+    and a drag that began on the tile still dims over it. A go button (`dz-go`)
+    has no `aria-pressed` and no word, a script button (`dz-script`) neither, a
+    cycle button the word of its speed and `aria-label` "<name>, <word>". The
+    hue, white and speed sliders are range inputs (`dz-kelvin dz-hue|white|speed`,
+    0–359, 0–100, the index of `fanStops(step)`), disabled when off.
+  - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
+    by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
+    `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
+    `DIM_SIDEWAYS_RATIO` 2;
+    the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
+    hold fixes the drag's axis —, `pressMove` — the hold decided from where
+    the press was before the move, so a late timer still dims —, `pressEnd`:
+    a tap, or a dim with its last value), `sendDue`, `dimKey` (Up and Right
+    brighter on either shape), `dragPct`, `dimAxis(width, height)` (`x` from
+    `DIM_SIDEWAYS_RATIO` times as wide as high, else `y`), `dimDragPct(axis,
+    startPct, d, size, rtl)` (up the height on `y`; toward the inline end over
+    the width on `x`, the other axis counting for nothing; a short one as
+    60 px), `nearestKelvin` / `kelvinRange`,
+    `kelvinStops(range)` (the range's ends and every multiple of 50 between:
+    the slider's stops, so a 2202–6535 K light steps 2202, 2250 … 6500, 6535)
+    and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
+    every `SEND_MS`, with the wait for the trailing send), `pressFlush` (a held
+    drag resting on a value not sent yet),
+    `nextSetpoint`, `buttonCall(entityId, state, data?)` (light, switch,
+    input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene or a
+    script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
+    which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
+    gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
+    colour (`hasHue`, `hueOf`, `hueData`: `hs_color` [h, 100]), the white channel
+    (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
+    light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
+    — both W when both are 0 —, read back as the larger), the fan (`fanStep`,
+    `fanStops(step)` — round(100 / step) stops, each floor(i × 100 / n), the last
+    100: 33.33 → 0, 33, 66, 100, as Home Assistant spaces three speeds (67
+    would read as the top one) —, `fanSpeeds` (the SET_SPEED feature, bit 1 of
+    `supported_features`, or a `percentage_step`),
+    `fanPct`, `speedCall`: `fan.set_percentage`, 0 its off) and the cycle
+    button (`MAX_CYCLE_SPEEDS` 6, `cycleStops` — the fan's stops above 0, or 25,
+    50, 75, 100 past six —, `cycleIndex`, `cycleCall` — the next stop, or
+    `fan.turn_off` from the top, a fan with no speeds `fan.turn_on` / `turn_off`,
+    its `pending` the value it leaves, read from the states with the pending
+    overlay so quick presses step on; the current stop is the nearest, so 66 and
+    67 both read as the middle one —, `cycleWord`: Off / Low / Mid / High with
+    three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
+    `brightness`, `kelvin`, `temperature`, `hue`, `white`, `percentage`, `held`; `PendingMap`),
+    `overlayPending`, `pendingSettled` (every value an entry holds answered by
+    the state: on / off, brightness within 1, kelvin nearer than half a stop,
+    the setpoint; a held look never), and the host's bookkeeping as pure
+    functions: `pendingAsk(map, id, values, now)` (the values replace the last,
+    a held look kept; the same map when equal), `pendingHold`, `pendingSettle(
+    map, states, now)` (values answered or `PENDING_MS` old dropped, a held look
+    `PENDING_MS` after its last hold or drag; the same map when nothing went)
+    and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`.
+  - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
+    every host, so a host writes no pointer code: a button's pointer down /
+    move / up / cancel (pointer capture, the hold timer, `navigator.vibrate`),
+    a non-passive `touchmove` that stops the page scrolling once a hold has
+    fired (before it a finger scrolls; the button is `touch-action: pan-y`, on a
+    panel `none`) and, held, keeps the touch and pointer moves from the page's
+    own swipe handlers (`stopPropagation`), the drag's axis taken when the
+    hold fires (`shapeOf`: `dimAxis` over the button's rectangle when it fills
+    a `.dz-cv-item` or `.dz-cv-cell` — where the fill's container query can
+    follow —, else `y`; the page's `direction` for `rtl`), a tap acting on its release (`pointerup`), however long it
+    was held — Android sends no click after a long touch — and the click after
+    any pointer press suppressed (a keyboard click, `detail` 0, always
+    presses), so nothing acts twice; arrow keys dimming, the
+    kelvin input mapped to its stop; a held drag, the kelvin input and the arrow
+    keys of a button and a stepper sent at most every `SEND_MS` through
+    `throttleStep`, with a trailing send of the last value; a cancelled press
+    sends its last dim. A press counts only while its element is on the page
+    and holds the pointer: the hold timer firing for one that does not ends it,
+    and a stale press never blocks the next.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile
     element's style (`--sc-tile-bg`; `--sc-accent` + `--sc-graph-line`, and
     `--sc-accent-glow` for a 6-digit hex only; `--tile-radius`, `padding`,
@@ -1011,6 +1288,67 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
   drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
+- `src/room-panel.ts` — `custom:hdd-room-panel`, the panel card: one room on
+  one small wall display, a host of the design engine. `setConfig` throws only
+  for a config that is not an object; `panelSource` gives the design and fill
+  (or the old config converted), `compiledFor` checks it, and render is
+  `expandFree(compiled, states, { fill, pending, labels, entityName })` and
+  `renderDesign(…, actions, 'panel')`, or an error tile in words, never a path
+  (no design: `room.no_design`; not a panel: `room.not_panel`; an invalid
+  panel: its name, `room.invalid` and its first error; a throw). A `language`
+  that is not a string is Home Assistant's. Its `DesignActions` are the main card's free-tile ones
+  without `confirm_off` (#89 had none): every call through `_call`, nothing
+  while `inert`, a refused call dropping its pending value; pending kept with
+  `pendingAsk` / `pendingHold` / `pendingSettle` and one timer at
+  `pendingNextExpiry`, settled on each new `hass`, cleared on disconnect and by
+  a `MutationObserver` when it turns `inert`. `shouldUpdate` redraws for any
+  change but `hass`, a new language, or a change to an entity `watchedIds`
+  names. The box is `panelHeight(config.height, innerHeight, top)`, measured on
+  resize, orientation change, a frame and 600 ms after it is attached; the
+  design's `tile.background` and `padding` (4 px when unset) go on it, with
+  #89's palette as `--sc-*` variables. `getStubConfig(hass)` is `stubConfig`,
+  the card picker entry is `pickerEntry(tag)`, and the element is defined under
+  `ROOM_TAG_DEFAULT` unless the build set `__ROOM_TAG__` (`ROOM_TAG`, above);
+  `designRects()` as the main card's (the shown page's parts, paths
+  `pages.<name>.root.children.N`). The measuring frame and timer are
+  cancelled on disconnect. The page shown (`_page`, `''` the main one) is
+  local state: a go button or More box turns it (never on an inert card, and
+  calling nothing), and it returns to the main page on `setConfig`, on
+  disconnect and reconnect, and after `PAGE_IDLE_MS` with no pointer or key on
+  the card (one timer, re-armed by capture listeners, cleared on disconnect).
+- `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
+  test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that
+  is not an object is `{}`; the old keys alone are converted; neither is
+  `{ error: 'none' }`), `legacyToDesign(config)` → `{ design, fill }` (never
+  throws, always valid: the header as one `row` part 3 rows high — the title
+  blank growing (`size: l`), so the readings sit at the right: temperature
+  `digits: 1` `unit: '°'` and humidity `digits: 0`, grey `#b4bcc4` at `size: m`,
+  and the watts, teal `#38d9c0` at `size: xl`, a `sum` over a `power` list blank
+  of every row's `power` (a list too), once each —, the lights an `each` over a
+  `lights` list blank of dimming buttons in `panelColumns` columns, per light a
+  `scenes_<n>` scene list as an `each` (`sceneColumns`: up to four in a row,
+  more as two rows, six as three columns) and a warm–cool `slider` on the fixed
+  light, then per heating row a `heating_<n>` blank, a climate a stepper and
+  anything else a button with `look: heat`; names and icons in the fill; lists
+  of one row read as lists, at most `LEGACY_MAX_ITEMS` (40) each; a light or
+  heating row of a kind a button cannot press is kept (the expander draws it
+  offline); 40 blanks served heating first. Rows in the `LEGACY_ROWS` (30) of
+  a screen 464 wide and 30 square cells high (`LEGACY_SCREEN` 464 × 404 gives
+  the proportions; a row is about 13.5 px of 404): header 3 (#89's 40 px), a
+  scene line 5 (its 58 px button), the strip 4 (44 px), a heating button's row
+  6 (its 60 px still at 348 px high) and a thermostat's 5, the lights taking what is left; while a line of
+  lights would get less than 4 rows (two columns or fewer) or 6, the scene,
+  strip and heating rows step down to 5 / 4 / 5, 5 / 4 / 4, then 4 / 3 / 4
+  (`STEPS`); past that the screen gets more rows, up to 48;
+  past that the parts under the lights go 2, 3 or 4 a row, 3 rows high, the last
+  left out; a config's `pages` passed through as written and a light's `more`
+  kept only for a page it has), `watchedIds(design, fill, page?)` (the page
+  shown — the main one when absent or undeclared — and the fill; a page not
+  shown is not watched), `goPage(design, to)` (a declared page, else `''`, the
+  main one), `PAGE_IDLE_MS` 60000, `fillNames(fill)`,
+  `panelHeight` (a number or a string of px, `"350px"`; `PANEL_MIN_HEIGHT` 240
+  when measured), `panelSource` (a `design` of `null` is no design),
+  `ROOM_TAG_DEFAULT`, `pickerEntry(tag)` and `stubConfig(states, tag)`.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
@@ -2105,7 +2443,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   at each tick (never an interval, which keeps its own beat after a late tick),
   while a shown free tile has a clock or date, stopped on disconnect; back on
   the page the card renders at once. Without
-  either nothing changes: no reader, no timer. Nothing else in the card
+  either nothing changes: no reader, no timer. A free tile's buttons, stepper
+  and warm–cool slider act through `_designActions`' `tap` (`buttonCall` over
+  the states with pending laid on; a press that would turn off an entity of a
+  device with `confirm_off` — the discovered device, else the registry's —
+  opens the card's own prompt first, which runs the press), `dim` (`light.turn_on`
+  `brightness_pct`), `kelvin` (`color_temp_kelvin`) and `setTemperature`
+  (`climate.set_temperature`), each through `_call` and calling nothing on an
+  inert card. What each asked for is `_designPending` (in
+  `LOCAL_RENDER_KEYS`, so it draws at once), kept with press.ts's
+  `pendingAsk` / `pendingHold` / `pendingSettle` (on each new `hass`, in
+  `willUpdate`) and one timer at `pendingNextExpiry`. Clearing is never
+  blocked by `inert`, only calls are: `hold(id, false)` always clears, and the
+  map and the timer are emptied on disconnect and when the card turns inert (a
+  `MutationObserver` on the `inert` attribute). Nothing else in the card
   knows about free tiles: discovery, views, counts, Needs attention and the
   detail sheet never see one.
 - **All three tile shells are one `_tileShell()`, built with `lit/static-html`**, so

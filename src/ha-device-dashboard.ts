@@ -58,6 +58,10 @@ import { resolveRoles, type RoleLabels } from './designer/roles';
 import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type OwnerRegistry } from './designer/expand';
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
+import {
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
+  type PendingMap, type PendingValues,
+} from './designer/press';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';
@@ -181,7 +185,7 @@ export class HADeviceDashboard extends LitElement {
   private _detailAreaKey: string | undefined;
   /** A turn-off waiting on the `confirm_off` prompt: the entity to switch and
    *  the device name to put in the question. Null when nothing is pending. */
-  @state() private _confirmOff: { entityId: string; name: string } | null = null;
+  @state() private _confirmOff: { entityId: string; name: string; apply?: () => void } | null = null;
   @state() private _detailHistoryRange: DetailHistoryRange = 24;
   @state() private _activeViewId: string | null = null;
   /** One-time notice: delegatable devices exist but native controls are off. */
@@ -195,6 +199,17 @@ export class HADeviceDashboard extends LitElement {
   /** Needs-attention summary expanded. Collapsed by default: the count is the
    *  signal, the list is the follow-up. */
   @state() private _attentionOpen = false;
+  /** What a free tile's button, warm–cool slider or stepper asked for, laid
+   *  over the states (`overlayPending`) until Home Assistant answers or
+   *  `PENDING_MS` passes; `held` while a dimming button is held. Kept by
+   *  press.ts's pending functions, which return a new object only on a change,
+   *  so a press redraws at once (`LOCAL_RENDER_KEYS`) and nothing else does.
+   *  One timer (`_pendingTimer`) runs `pendingSettle` at the next expiry. */
+  @state() private _designPending: PendingMap = {};
+  private _pendingTimer: number | null = null;
+  /** Watches the platform's `inert` attribute: a card turning inert drops what
+   *  is pending, so nothing it asked for, or a held look, stays drawn. */
+  private _inertWatch: MutationObserver | null = null;
   /** Set once when this card is HA's edit-dialog live preview (data-edit-preview
    *  on the host), so we can cap its height on mobile — see static styles. */
   private _editPreviewChecked = false;
@@ -402,7 +417,8 @@ export class HADeviceDashboard extends LitElement {
       // Own keys only, so an id such as `constructor` never reaches the prototype.
       if (typeof id !== 'string' || !Object.prototype.hasOwnProperty.call(designs, id)) return;
       const compiled = compiledFor(designs[id]);
-      if (compiled.free !== true) return;
+      // A panel is drawn by the panel card, never in Special tiles.
+      if (compiled.free !== true || compiled.panel === true) return;
       tiles.push({ index, id, compiled });
       if (!compiled.ok) return;
       for (const e of namedEntities(compiled.design)) entities.add(e);
@@ -428,6 +444,10 @@ export class HADeviceDashboard extends LitElement {
     this._loadActiveView();
     this._loadCustomizations();
     window.addEventListener('keydown', this._onWindowKeydown);
+    if (typeof MutationObserver !== 'undefined') {
+      this._inertWatch ??= new MutationObserver(() => { if (this.inert) this._clearPending(); });
+      this._inertWatch.observe(this, { attributes: true, attributeFilter: ['inert'] });
+    }
     if (this.hasUpdated) {
       this._syncClock();
       // Its last render was the time it left the page with.
@@ -474,12 +494,14 @@ export class HADeviceDashboard extends LitElement {
     if (e.key === 'Escape' && this._detailDevice) this._closeDetailSheet();
   };
 
-  protected willUpdate(): void {
+  protected willUpdate(changed: Map<string, unknown>): void {
     // Point t() at the viewer's language before anything renders. Set here
     // rather than in a hass setter because every render path goes through
     // willUpdate, including the first — and it must run before the early
     // return below, which only guards the edit-preview probe.
     setLanguage(this.hass?.language);
+    // Home Assistant has answered a free tile's press: its word replaces the press's.
+    if (changed.has('hass') && this.hass) this._setPending(pendingSettle(this._designPending, this.hass.states as unknown as States, Date.now()));
 
     // Detect HA's edit-dialog live PREVIEW PANE once (ancestors are stable) and
     // flag the host with data-edit-preview. HA's mobile edit dialog stacks the
@@ -513,6 +535,9 @@ export class HADeviceDashboard extends LitElement {
     this._endInputHold();
     this._endDimDrag(false);
     this._clearTapTimers();
+    // A free tile's pending values stand in for answers this card will not hear.
+    this._inertWatch?.disconnect();
+    this._clearPending();
     // Queued fetches are dropped; ones already in flight are left to finish and
     // balance their own counters in `finally` — zeroing a counter under them
     // sent it negative, which lifted the concurrency cap after a reconnect.
@@ -1715,6 +1740,7 @@ export class HADeviceDashboard extends LitElement {
             <button class="cf-go" @click=${async () => {
               const p = pending;
               this._confirmOff = null;
+              if (p.apply) { if (!this.inert) p.apply(); return; }
               await this._applyToggle(p.entityId, true);
             }}>${t('action.turn_off')}</button>
           </div>
@@ -3605,6 +3631,11 @@ export class HADeviceDashboard extends LitElement {
         on: t('design.on'), off: t('design.off'), open: t('design.open'), closed: t('design.closed'),
         online: t('design.online'), offline: t('design.offline'),
         upToDate: t('design.up_to_date'), update: t('design.update'),
+        lower: t('design.lower'), raise: t('design.raise'),
+        colourTemp: t('design.colour_temp'), dimHint: t('design.dim_hint'),
+        more: t('design.more'), back: t('design.back'),
+        hue: t('design.hue'), white: t('design.white'), speed: t('design.speed'),
+        low: t('design.low'), mid: t('design.mid'), high: t('design.high'),
       } };
     }
     return this._designLabelCache.labels;
@@ -3717,6 +3748,85 @@ export class HADeviceDashboard extends LitElement {
    *  goes through `_call()` and `confirm_off` still guards a switch-off. Built
    *  once; each method looks up what it needs when it is tapped. */
   private readonly _designActions: DesignActions = {
+    // A free tile's button, dimming button, warm–cool slider and stepper: the
+    // call through `_call`, what it asks for laid over the states until Home
+    // Assistant answers. An inert card asks and calls nothing; ending a held
+    // look is never blocked.
+    tap: (entityId, data) => {
+      if (this.inert) return;
+      const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
+      const call = buttonCall(entityId, st, data);
+      if (!call) return;
+      const go = () => {
+        if (call.on !== undefined) this._ask(entityId, { on: call.on });
+        void this._call(call.domain, call.service, call.data);
+      };
+      // confirm_off guards a free tile's button as it guards the device's own
+      // toggle: the device the entity is on, by discovery or by the registry.
+      const device = call.on === false ? this._deviceOwning(entityId) : undefined;
+      const reg = this.hass as any;
+      const deviceId: string | undefined = device?.device_id ?? (call.on === false ? reg.entities?.[entityId]?.device_id : undefined);
+      if (deviceId && this._config.device_styles?.[deviceId]?.confirm_off) {
+        const name = device?.name ?? reg.devices?.[deviceId]?.name_by_user ?? reg.devices?.[deviceId]?.name ?? entityId;
+        this._confirmOff = { entityId, name: String(name), apply: go };
+        return;
+      }
+      go();
+    },
+    hold: (entityId, held) => {
+      if (held && this.inert) return;
+      this._setPending(pendingHold(this._designPending, entityId, held, Date.now()));
+    },
+    dim: (entityId, pct, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { on: true, brightness: pct });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: pct });
+    },
+    kelvin: (entityId, kelvin, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { on: true, kelvin });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, color_temp_kelvin: kelvin });
+    },
+    setTemperature: (entityId, temperature, send = true) => {
+      if (this.inert) return;
+      this._ask(entityId, { temperature });
+      if (send) void this._call('climate', 'set_temperature', { entity_id: entityId, temperature });
+    },
+    cycle: (entityId) => {
+      if (this.inert) return;
+      const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
+      const c = cycleCall(entityId, st);
+      if (!c) return;
+      this._ask(entityId, c.pending);
+      void this._call(c.domain, c.service, c.data);
+    },
+    // Pages are a panel's: a tile on the dashboard has none to turn to.
+    go: () => {},
+    // An effect, a colour, a white channel or a fan's speed, from a free
+    // tile's part. confirm_off is for switching a device off, so none of
+    // these asks; a fan's 0 % is its own off.
+    effect: (entityId, effect) => {
+      if (this.inert) return;
+      const c = effectCall(entityId, effect);
+      void this._call(c.domain, c.service, c.data);
+    },
+    hue: (entityId, hue, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { on: true, hue });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...hueData(hue) });
+    },
+    white: (entityId, white, send) => {
+      if (this.inert) return;
+      const data = whiteData(this.hass.states[entityId] as any, white);
+      if (!data) return;
+      this._ask(entityId, { on: true, white });
+      if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
+    },
+    speed: (entityId, percentage, send) => {
+      if (this.inert) return;
+      this._ask(entityId, { percentage });
+      if (send) { const c = speedCall(entityId, percentage); void this._call(c.domain, c.service, c.data); }
+    },
     toggle: (entityId) => {
       const st = this.hass?.states[entityId];
       if (!st || st.state === 'unavailable' || st.state === 'unknown') return;
@@ -3746,6 +3856,30 @@ export class HADeviceDashboard extends LitElement {
       else fireEvent(this as any, 'hass-more-info' as any, { entityId } as any);
     },
   };
+
+  /** What a press asked for, laid over the states (`pendingAsk`). */
+  private _ask(entityId: string, values: PendingValues): void {
+    this._setPending(pendingAsk(this._designPending, entityId, values, Date.now()));
+  }
+
+  /** Store the pending map (a change only when the pending functions made a
+   *  new one) and keep the one timer at its next expiry. */
+  private _setPending(next: PendingMap): void {
+    if (next !== this._designPending) this._designPending = next;
+    if (this._pendingTimer != null) { clearTimeout(this._pendingTimer); this._pendingTimer = null; }
+    const at = pendingNextExpiry(next);
+    if (at === undefined || !this.isConnected) return;
+    this._pendingTimer = window.setTimeout(() => {
+      this._pendingTimer = null;
+      this._setPending(pendingSettle(this._designPending, (this.hass?.states ?? {}) as unknown as States, Date.now()));
+    }, Math.max(0, at - Date.now()) + 5);
+  }
+
+  /** Nothing pending, no timer: off the page, or turned inert. */
+  private _clearPending(): void {
+    if (this._pendingTimer != null) { clearTimeout(this._pendingTimer); this._pendingTimer = null; }
+    if (Object.keys(this._designPending).length) this._designPending = {};
+  }
 
   // ── Tile click / long-press ────────────────────────────────────────────────
 
@@ -4088,6 +4222,7 @@ export class HADeviceDashboard extends LitElement {
         labels: this._designLabels(),
         entityName: (id) => (states[id]?.attributes?.friendly_name as string | undefined) || id,
         ...(info ? { info } : {}),
+        pending: this._designPending,
       });
       const tile = s.compiled.design?.tile;
       const look = tile ? tileLook(tile, tile.span === undefined ? 1 : cols) : undefined;

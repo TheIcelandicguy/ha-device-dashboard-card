@@ -17,8 +17,8 @@
  *
  * Pure: no DOM, no Lit. Never throws, whatever it is given.
  */
-import type { DesignNode, DeviceProfile, TileDesign } from '../types';
-import { validateDesign, MAX_DESIGN_ERRORS, MAX_DESIGN_NODES, type DesignError } from './validate';
+import type { BlankDef, DesignNode, DeviceProfile, TileDesign } from '../types';
+import { panelRows, validateDesign, MAX_DESIGN_ERRORS, MAX_DESIGN_NODES, type DesignError } from './validate';
 
 export interface CompiledDesign {
   ok: boolean;
@@ -52,6 +52,16 @@ export interface CompiledDesign {
    * Absent otherwise (a device design, or a `free` that is not a boolean).
    */
   free?: true;
+  /**
+   * True for a panel (`panel: true`), valid or not, read off the raw object as
+   * `free` is; a panel always has `free` too. The panel card draws it; a
+   * device tile never does, and neither does Special tiles.
+   */
+  panel?: true;
+  /** A valid panel's rows: `panelRows(screen)`. Absent otherwise. */
+  rows?: number;
+  /** A valid panel's blanks, by name (`{}` when it declares none). Absent otherwise. */
+  blanks?: Record<string, BlankDef>;
   /** Stable hash of the design's JSON; the cache key. */
   hash: string;
 }
@@ -110,19 +120,43 @@ function build(raw: unknown, json: string | undefined): CompiledDesign {
   const v = validateDesign(raw);
   if (v.ok === true) {
     const own = v.design.own_only === true ? { ownEntities: namedEntities(v.design) } : {};
-    const free = v.design.free === true ? { free: true as const } : {};
-    return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own, ...free };
+    const free = v.design.free === true || v.design.panel === true ? { free: true as const } : {};
+    // The validator has checked the screen of a valid panel.
+    const panel = v.design.panel === true && v.design.screen
+      ? { panel: true as const, rows: panelRows(v.design.screen), blanks: cleanBlanks(v.design.blanks) } : {};
+    return { ok: true, errors: [], design: v.design, usesRoles: bindsRole(v.design), hash, ...own, ...free, ...panel };
   }
   const errors = (v as { errors: DesignError[] }).errors;
   return { ok: false, errors, usesRoles: false, hash, ...readableAppliesTo(raw, errors), ...readableOwnOnly(raw, errors), ...readableFree(raw) };
 }
 
+/** A valid panel's blanks as a fresh object: own keys only, every entry and
+ *  its keys set to `undefined` left out, so an equal design compiled from
+ *  another object (the cache by JSON) has the same blanks, and the caller's
+ *  object is never handed out. */
+function cleanBlanks(raw: Record<string, BlankDef> | undefined): Record<string, BlankDef> {
+  const out: Record<string, BlankDef> = {};
+  if (!raw) return out;
+  for (const name of Object.keys(raw)) {
+    const d = raw[name];
+    if (d === undefined) continue;
+    const c: BlankDef = { kind: d.kind };
+    if (d.label !== undefined) c.label = d.label;
+    if (d.list === true) c.list = true;
+    out[name] = c;
+  }
+  return out;
+}
+
 /** `free` off a design that failed validation: the boolean true, read off the
  *  raw object. Only that value passes the validator, so it is readable whatever
- *  else failed; the safe direction, since it only ever keeps a design off device tiles. */
-function readableFree(raw: unknown): { free?: true } {
+ *  else failed; the safe direction, since it only ever keeps a design off device tiles.
+ *  `panel: true` is read the same way and brings `free` with it. */
+function readableFree(raw: unknown): { free?: true; panel?: true } {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-  return (raw as { free?: unknown }).free === true ? { free: true } : {};
+  const r = raw as { free?: unknown; panel?: unknown };
+  if (r.panel === true) return { free: true, panel: true };
+  return r.free === true ? { free: true } : {};
 }
 
 /** Every string `entity` in the tree, once each, in tree order. Walks at most

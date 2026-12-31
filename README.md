@@ -1475,8 +1475,9 @@ designs:
 - **What it may hold**: rows, columns, grids or a canvas, spaces, `text` with its
   own `text`, and `value`, `bar`, `toggle` (light, switch, fan, input_boolean,
   valve) and `badge` with a fixed `entity` — a badge may have its own `text`
-  instead. Anything that reads a device is refused by name: a `role`, a `channel`,
-  a text's `source`, a `slider`, an `icon`, an `each`, `states`, `applies_to` and
+  instead; and the `button`, `stepper` and `slider` with `of` below. Anything
+  that reads a device is refused by name: a `role`, a `channel`, a text's
+  `source`, any other `slider`, an `icon`, an `each`, `states`, `applies_to` and
   `own_only`.
 - **Where it shows**: on a card without views, always; in a view only when that
   view has `show_special: true` (the Views tab's **Show Special tiles section**
@@ -1495,6 +1496,49 @@ designs:
   `special_tiles` that is not a list draws nothing, and the Conflicts panel says
   how to write it — as it does when the card has views and none of them shows
   Special tiles.
+
+#### Buttons, a warm–cool slider and a stepper on a free tile
+
+Three parts made for a wall: big buttons, the white scale of a light and a
+thermostat's setpoint. YAML only for now.
+
+```yaml
+designs:
+  stofa:
+    name: Stofa
+    free: true
+    root:
+      type: canvas
+      children:
+        - { type: button, entity: light.stofa_loft, dim: true, at: { x: 1, y: 1, w: 4, h: 3 } }
+        - { type: button, entity: scene.stofa_kvold, name: Kvöld, icon: mdi:weather-night, at: { x: 5, y: 1, w: 4, h: 3 } }
+        - { type: button, entity: switch.herbergi_golfhiti, look: heat, at: { x: 9, y: 1, w: 4, h: 3 } }
+        - { type: slider, of: color_temp, entity: light.stofa_loft, at: { x: 1, y: 4, w: 12, h: 1 } }
+        - { type: stepper, entity: climate.herbergi_ofn, at: { x: 1, y: 5, w: 12, h: 2 } }
+```
+
+- **`button`** — a light, switch, input_boolean, fan, scene or climate. A tap
+  turns it on or off (a scene: turns it on; a climate: on or off). It shows its
+  name, an icon and On / Off, or a dimmable light's brightness, amber while on;
+  `look: heat` draws it blue, red while heating. `name` and `icon` override the
+  entity's. With `dim: true` on a dimmable light, press and hold (0.4 s), then
+  drag up or down to dim; a quick swipe still scrolls the page. On a canvas, a
+  button at least twice as wide as it is high (a lone light across a panel) is
+  dragged left to right instead, and its fill grows from the left (from the
+  right on a right-to-left page). Arrow keys dim it too, on either shape (Right
+  and Up brighter), Enter and Space press it. An unavailable one reads Offline and cannot
+  be pressed. A button that would turn off something on a device with
+  `confirm_off` asks first, as the device's tile does.
+- **`slider` with `of: color_temp`** — a light's warm–cool scale, in steps of
+  50 K over the light's own range, its two ends included (a 2202–6535 K light
+  goes 2202, 2250 … 6500, 6535); not drawn on a light without one. `of:
+  brightness` is its brightness.
+- **`stepper`** — a thermostat: − and + by its own step (0.5° when it names
+  none), the setpoint between them and the temperature now beside it.
+
+What a press asked for shows at once and stays for 4 s, or until Home Assistant
+reports it. Nothing is called from the tile designer's previews unless Live
+controls is on.
 
 #### House info on a free tile
 
@@ -1678,6 +1722,210 @@ rendering a blank page. Style and layout overrides: everything a view rung can c
 `sort_by`, and a chrome `style` sub-object.
 
 ---
+
+## Room panel
+
+`custom:hdd-room-panel` is a separate small card for a wall display that shows
+one room all day. It draws a **panel design**: one screen, laid out once on a
+grid of 12 columns, with **blanks** where each display fills in its own room.
+It fills the screen from where it starts and never scrolls, so put it alone in
+a `type: panel` view. YAML only for now.
+
+```yaml
+type: custom:hdd-room-panel
+design:
+  name: Herbergi
+  panel: true
+  screen: { width: 464, height: 404 }     # a 4" Shelly Wall Display: 10 rows
+  blanks:
+    title: { kind: text, label: Room name }
+    hiti: { kind: sensor, label: Temperature }
+    afl: { kind: sensor, list: true, label: Power meters }
+    ljos: { kind: light, list: true, label: Lights }
+    senur: { kind: scene, list: true, label: Scenes }
+    ofn: { kind: climate, label: Radiator }
+  root:
+    type: canvas
+    children:
+      - { type: text, blank: title, style: { weight: medium }, at: { x: 1, y: 1, w: 6, h: 1 } }
+      - { type: value, blank: hiti, digits: 1, at: { x: 7, y: 1, w: 3, h: 1 } }
+      - { type: value, sum: afl, style: { color: "#38d9c0" }, at: { x: 10, y: 1, w: 3, h: 1 } }
+      - type: each
+        of: ljos
+        at: { x: 1, y: 2, w: 12, h: 5 }
+        children: [{ type: button, blank: item, dim: true }]
+      - type: each
+        of: senur
+        at: { x: 1, y: 7, w: 12, h: 2 }
+        children: [{ type: button, blank: item }]
+      - { type: stepper, blank: ofn, at: { x: 1, y: 9, w: 12, h: 2 } }
+fill:
+  title: Herbergi
+  hiti: sensor.herbergi_hiti
+  afl: [sensor.herbergi_loft_afl, sensor.herbergi_golfhiti_afl]
+  ljos:
+    - light.herbergi_loft
+    - { entity: light.herbergi_lampi, name: Lampi }
+    - { entity: switch.herbergi_seria, icon: "mdi:string-lights" }
+  senur: [scene.herbergi_kvold, scene.herbergi_lestur]
+  ofn: climate.herbergi_ofn
+```
+
+- **`screen`** is the size the design is laid out at; its rows are
+  `round(12 × height / width)` (10 at 464 × 404). On the display they share
+  the card's box, whatever its height, so the same design fills a 464 × 348
+  page too, a little flatter.
+- **`blanks`** name what each display fills in, each with a `kind`: `light`,
+  `switch`, `heating` (a heating switch or a thermostat), `climate`, `sensor`,
+  `scene` or `text` (words, such as the room's name). `list: true` takes a
+  list. A part reads a blank with `blank: <name>`; an `each` with `of: <name>`
+  repeats its part once per item of a list blank, as an even grid (`columns`,
+  1–6, or 1 / 2 / 3 / 4 by how many), each repeat reading `blank: item`.
+- **`fill`** fills them in: an entity id, or `{ entity, name, icon }` where
+  the display should use its own name or icon; a list for a list blank; words
+  for a `text` blank. A blank left unfilled leaves its place empty.
+- **The parts** are a free tile's: `text`, `value` (`digits` for the decimals,
+  `sum: <list blank>` for the watts of every power sensor in it, kW counted as
+  1000 W), `badge`, `button` (a tap toggles; `dim: true` dims by press, hold
+  and drag, sideways on a button at least twice as wide as high; `look: heat`), the warm–cool `slider` (`of: color_temp` on a
+  light), `stepper` (a thermostat's − and +), and rows and columns, each
+  placed with `at`. The design's `tile` may set `background` and `padding`.
+- **`pages`** are more screens of the same panel: `pages: { <name>: { title, root } }`,
+  at most 12, each root a canvas laid out as the main one (`title` is for you
+  and is not drawn). `more: <page>` on a button placed on the canvas (or the
+  only part of an `each`) puts a **More** box in its top corner — a square of
+  44 px, or 34 % (about a third) of the tile's shorter side when the tile is
+  smaller, 37 px on a 108 × 110 tile — that opens the page; the tile itself
+  still toggles and dims. A button with `go: <page>` turns to a page and
+  `go: back` to the main one; it has an icon and a name (More / Back) and no
+  on or off. The main page comes back by itself after a minute with no touch,
+  when the config changes and when the card is shown again. A page that is not
+  shown is not watched: the panel redraws only for what the page on screen
+  reads, and turning to a page draws it as things are then.
+- **The controls a page is for**: a `button` on a `script` runs it (a short
+  pressed look, no on or off), and with `data` starts it with those values as
+  its variables — `data: { hours: "1" }` on `script.eldhus_timi` is
+  `script.turn_on` with `entity_id: script.eldhus_timi` and `variables: { hours:
+  "1" }` (at most 8 values, each a name of lower-case letters, digits and `_`
+  and text, a number or true / false; never drawn; on a blank, the blank is of
+  kind `scene`). `effect: <name>` on a light's
+  button turns the light on with that effect, and the button looks on while
+  the light runs it. `cycle: true` on a fan's button steps its speed with each
+  press, Off → Low → Mid → High → Off on a fan of three speeds (its
+  `percentage_step`; 33, 66 and 100 %, as Home Assistant spaces them), the
+  word showing the speed; a fan of other speeds steps through them and shows
+  the percentage, and one of more than 6 speeds steps 25, 50, 75 and 100 %. A
+  press from the top speed turns the fan off. A fan with no speeds (neither a
+  speed feature nor a `percentage_step`) is Off and On. On a blank, the blank
+  is of kind `switch`. Sliders:
+  `of: hue` (a rainbow strip, `hs_color` at full saturation), `of: white` (the
+  white channel of an RGBW or RGBWW light, its colour kept; on an RGBWW light
+  the warm and cool channels keep their ratio, the larger set to the slider;
+  disabled on a light with no white channel) and `of: speed` (a fan's
+  `percentage`, in its own steps; 0 turns it off). Free tiles take these too,
+  on fixed entities; `pages`, `go` and `more` are for panels only.
+- `height` (pixels, `350` or `"350px"`) sets the box's height instead of filling the window;
+  `language: is` or `en` sets the panel's own words (Home Assistant's language
+  when unset).
+
+**A panel set up before panel designs still draws and presses as before.** A
+config with no `design` (or `design: null`) but `title`, `temperature`,
+`humidity`, `lights` and `heating` is turned into a panel design and its fill
+when the card loads, and draws the same parts in the same order, at the same
+text sizes, with the header, scene rows and warm–cool strip at the same heights
+on a 464 × 404 screen (shorter in proportion on a 464 × 348 one) and heating
+rows at least as tall on both:
+
+```yaml
+type: custom:hdd-room-panel
+title: Stofa
+temperature: sensor.stofa_hiti
+humidity: sensor.stofa_raki
+lights:
+  - entity: light.stofa_loft
+    name: Loft
+    power: sensor.stofa_loft_afl
+    color_temp: true
+    scenes:
+      - { entity: scene.stofa_kvold, name: Kvöld, icon: "mdi:weather-night" }
+      - scene.stofa_lestur
+  - light.stofa_lampi
+heating:
+  - entity: switch.stofa_golfhiti
+    name: Gólfhiti
+    power: [sensor.stofa_golfhiti_afl]
+  - climate.stofa_ofn
+```
+
+The header (the title, the temperature, the humidity and the watts of every
+`power` sensor listed), the lights as an even grid of dimming buttons, each
+light's `scenes` as a row of buttons and its warm–cool slider
+(`color_temp: true`), then a row per heating entity: a switch is a heating
+button, a `climate` a stepper. When it all does not fit, the heating rows get
+shorter first, then everything is drawn smaller, never cut or scrolled. `icon`
+and `name` work on any row, and a row's `power` may be one sensor or a list.
+
+A button works for a `light`, `switch`, `input_boolean`, `fan`, `scene`,
+`climate` or `script` (light, switch, climate and scene are the ones in real
+use; a script runs, with no on or off). A light
+or heating row of another kind (a `cover`, a `group`) is still
+drawn, with its name, greyed out as if offline, and pressing it does nothing; a
+row with no entity is left out.
+
+What looks different from the card before panel designs:
+
+- The header's readings sit at the right of one line with the title, and a
+  title too long for its room ends in "…" rather than pushing them off.
+- Light tiles share the space evenly in a grid; a long name wraps at its soft
+  hyphens onto up to three lines and ends in "…" past that.
+- Six or more scenes on one light are two rows of buttons rather than one, so
+  no name is cut.
+- A heating button is taller on a 464 × 404 screen (about 73 px), so that it
+  keeps the original's 60 px on a 464 × 348 one; scene rows and the warm–cool
+  strip are shorter in proportion there.
+- On a screen that cannot fit everything at the original heights, the heating
+  rows, then the scene rows and strip, get shorter before anything is cut.
+- A slow press on a light or heating button now switches it on a touch screen
+  too (it acts when the finger lifts).
+- `color_temp: true` on a light that has no warm–cool scale leaves an empty
+  row where the strip would be (the layout is made before the light's modes are
+  known); remove the key on such a light.
+- A scene with an icon of its own shows that icon when its row names none.
+- A light tile at least twice as wide as it is high (one light across the
+  screen, or four lights in two columns) dims by holding and dragging left to
+  right, and its brightness fill grows from the left; a squarer one still dims
+  up and down.
+
+**Pages on a panel set up before panel designs.** Such a config takes `pages:`
+as a panel design does, laid out on its screen of 12 columns and at least 30
+rows, and a light takes `more: <page>` for a More box on its tile. A `more`
+naming a page that is not there is left out; pages that are not valid show the
+error line. Parts on its pages name their entities:
+
+```yaml
+type: custom:hdd-room-panel
+title: Eldhús
+temperature: sensor.eldhus_hiti
+lights:
+  - { entity: light.eldhus_rond, name: Rönd, more: vifta }
+  - light.eldhus_loft
+pages:
+  vifta:
+    title: Vifta og kaffi
+    root:
+      type: canvas
+      children:
+        - { type: button, entity: script.eldhus_kaffi, name: Kaffi, at: { x: 1, y: 1, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_bless, name: Bless, at: { x: 7, y: 1, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_vifta_timi, name: 1 klst, data: { hours: "1" }, at: { x: 1, y: 9, w: 6, h: 8 } }
+        - { type: button, entity: script.eldhus_vifta_timi, name: 4 klst, data: { hours: "4" }, at: { x: 7, y: 9, w: 6, h: 8 } }
+        - { type: button, entity: fan.eldhus_vifta, cycle: true, at: { x: 1, y: 17, w: 4, h: 7 } }
+        - { type: slider, of: speed, entity: fan.eldhus_vifta, at: { x: 5, y: 17, w: 8, h: 7 } }
+        - { type: button, go: back, at: { x: 1, y: 24, w: 12, h: 7 } }
+```
+
+A design that is not a panel, or a config with neither a design nor lights and
+heating, shows a line saying so instead.
 
 ## Visual editor
 

@@ -178,7 +178,13 @@ export function devicesForDesign(devices: readonly HADevice[], config: Config, d
 
 /** A free design: `free` is the boolean true, valid or not — what the card reads. */
 function isFreeDesign(design: unknown): boolean {
-  return isPlainObject(design) && design.free === true;
+  return isPlainObject(design) && (design.free === true || design.panel === true);
+}
+
+/** A panel (`panel: true`, valid or not): drawn by the panel card, so the
+ *  designer leaves it out of both lists until it learns panels. */
+export function isPanelDesign(design: unknown): boolean {
+  return isPlainObject(design) && design.panel === true;
 }
 
 /** The chip a free design's row carries in both lists, in place of its kinds. */
@@ -264,7 +270,7 @@ export interface MyDesignRow {
 
 /** "My designs": the store's list, each with whether the card carries it. */
 export function myDesignRows(privates: readonly PrivateDesign[], config: Config): MyDesignRow[] {
-  return privates.map(p => {
+  return privates.filter(p => !isPanelDesign(p.design)).map(p => {
     const at = p.publishedAs ?? p.id;
     const s0 = p.publishedAs ? publishedStatus(config, at, p.design) : 'unpublished';
     const s = s0 === 'differs' && publishedOwnership({ config, publishedAs: p.publishedAs, sig: p.publishedSig, earlier: p.publishedBefore, design: p.design }) === 'foreign' ? 'foreign' : s0;
@@ -361,7 +367,7 @@ export interface DashboardRow {
 
 /** "On this dashboard": the keys of the card's `designs`, in config order. */
 export function dashboardRows(privates: readonly PrivateDesign[], config: Config): DashboardRow[] {
-  return Object.entries(designsOf(config)).map(([id, d]) => ({
+  return Object.entries(designsOf(config)).filter(([, d]) => !isPanelDesign(d)).map(([id, d]) => ({
     id,
     name: designName(d, id),
     kinds: isFreeDesign(d) ? '' : kindsLabel(isPlainObject(d) ? d.applies_to : undefined),

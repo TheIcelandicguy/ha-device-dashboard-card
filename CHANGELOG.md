@@ -5,6 +5,66 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Pages on a room panel, and the controls they are for
+
+A room panel's design can have `pages`: more screens of the same panel. A
+button with `more: <page>` gets a More box in its top corner (44 px, or about a
+third of a smaller tile's shorter side) that opens the page, while the tile
+itself still toggles and dims; a button with `go: <page>` or `go: back` turns
+pages. The main page comes back after a minute with no touch, when the config
+changes and when the card is shown again. A panel set up before panel designs
+takes `pages:` and a light's `more:` too. New controls for those pages, and
+for free tiles: a script button (with `data`, the script is started with those
+values as its variables, so one script can serve a 1 hour and a 4 hour button),
+a light effect button, a fan cycle button (Off → Low → Mid → High → Off on a fan
+of three speeds, at 33, 66 and 100 %; Off ↔ On on a fan with no speeds), and
+sliders for a light's colour, its white channel and a fan's
+speed.
+
+### A wide dimming button dims left to right
+
+A dimming button (`dim: true`) on a canvas that is at least twice as wide as it
+is high — a lone light across a wall panel, or the four light tiles of a panel
+set up before panel designs — is now held and dragged left
+to right (right to left on a right-to-left page), and its brightness fill grows
+from the left to match. Up and down had too little room on such a button. A
+square or tall button still dims up and down, arrow keys work on either shape,
+and once the hold has fired a sideways drag neither scrolls the page nor reaches
+a swipe handler on it.
+
+### A room panel for small wall displays
+
+A second card in the bundle, `custom:hdd-room-panel`: one room on one small
+screen, such as a 4" Shelly Wall Display, filling the screen and never
+scrolling. It draws a panel design (`design:` with `panel: true`): one screen
+laid out once on 12 columns, with blanks each display fills in for its own room
+(`fill:` — the room's name, its sensors, its lights, scenes and heating), drawn
+by the same engine as tile designs, so a tap toggles, a dimmable light dims by
+press, hold and drag, a scene runs, a light's warm–cool slider and a
+thermostat's − and + work as on a free tile. A config without a design — `title`,
+`temperature`, `humidity`, `lights` (with `scenes` and `color_temp: true`) and
+`heating` — still draws and presses as before: it is turned into a panel design
+when the card loads, the same parts in the same order at the same text sizes,
+smaller rather than cut when they do not fit; the README's "Room panel" lists
+what looks different. `ROOM_TAG` builds the panel file under another card type,
+to try it beside the one a display runs. YAML only for now.
+
+### Buttons, a warm–cool slider and a stepper on a free tile
+
+A free tile can now hold big `button`s (a light, switch, input_boolean, fan,
+scene or climate: a tap turns it on or off, a scene on; `dim: true` on a
+dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
+the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
+color_temp`, in steps of 50 K over the light's own range) and a thermostat's
+`stepper` (− and + by its own step). They are real buttons: Enter and Space
+press them and arrow keys dim, step and slide; a press acts when the finger or
+mouse lets go, so a slow press works on a touch screen too, and a swipe still
+does nothing. A button that would turn off
+something on a device with `confirm_off` asks first. What a press asked for shows at
+once and stays for 4 s or until Home Assistant reports it. YAML only for now;
+see "Buttons, a warm–cool slider and a stepper on a free tile" in the README. A
+free tile without them draws as before.
+
 ### House info on a free tile
 
 A value or a Label on a free tile can show a fact about the house instead of an

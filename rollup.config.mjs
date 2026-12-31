@@ -4,6 +4,7 @@ import terser     from '@rollup/plugin-terser';
 import fs         from 'fs';
 import path       from 'path';
 import { spawnSync } from 'child_process';
+import { ROOM_TAG_DEFAULT, roomFile, roomTag } from './scripts/room-tag.mjs';
 
 const dev = process.env.ROLLUP_WATCH === 'true';
 
@@ -14,8 +15,10 @@ const HA_DIR = 'Z:/www/community/ha-device-dashboard';
 // (the shared deploy tool's own precondition). Anywhere else `Z:/…` is a
 // relative path, and the mkdir this used to do created a literal `Z:` folder
 // in the checkout on Linux, macOS and CI.
+// `HDD_NO_DEPLOY=1` builds without copying or bumping, for work that is not
+// ready for the live dashboard (`npm run build:local`).
 const canDeploy = () =>
-  process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
+  !process.env.HDD_NO_DEPLOY && process.platform === 'win32' && fs.existsSync('Z:/configuration.yaml');
 
 /** Set when any copy to Z: failed in this run. The bump then does not run: a
  *  new `?v=` in front of an old file would tell the browser it has a build it
@@ -64,7 +67,26 @@ const plugins = (deploy) => [
   deploy,
 ].filter(Boolean);
 
-export default [
+// `npm run build:room` — the room panel alone, for a Home Assistant whose card
+// does not have it yet. Not part of a release and never deployed by itself (no
+// copy step, whatever HDD_NO_DEPLOY says; `build:room:local` sets it anyway);
+// the card's own bundle carries the panel. `ROOM_TAG` builds it under another
+// element name and file (scripts/room-tag.mjs), so one display can try it while
+// the others keep theirs; unset, the build is the one it always was.
+export function roomBuild(env) {
+  const tag = roomTag(env.ROOM_TAG);
+  return {
+    input:  'src/room-panel.ts',
+    output: {
+      file: `.tmp-room/${roomFile(tag)}`, format: 'iife', name: 'hddRoomPanel', strict: true,
+      // Read by src/room-panel.ts; written only for another tag.
+      ...(tag === ROOM_TAG_DEFAULT ? {} : { intro: `var __ROOM_TAG__ = ${JSON.stringify(tag)};` }),
+    },
+    plugins: plugins(null),
+  };
+}
+
+export default process.env.ROOM_ONLY ? roomBuild(process.env) : [
   // The card. Everything a dashboard needs to draw. An IIFE, so a resource
   // registered as plain JavaScript (a classic script) declares no globals and
   // runs in strict mode; a module resource runs it the same way. The designer's

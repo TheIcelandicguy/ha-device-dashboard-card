@@ -721,10 +721,13 @@ export function freeTextNote(free: boolean, source: string | undefined): string 
 export const FREE_PREVIEW_CAPTION = 'As it shows in Special tiles.';
 export const FREE_PREVIEW_NARROW = 'On a 150 px tile.';
 
-/** A free design: `free` is the boolean true, valid or not — what the card
- *  reads (`compiledFor`'s `free`). It belongs to no device. */
+/** A free design: `free` (or `panel`, which implies it) is the boolean true,
+ *  valid or not — what the card reads (`compiledFor`'s `free`). It belongs to
+ *  no device. */
 export function isFree(design: unknown): boolean {
-  return !!design && typeof design === 'object' && (design as { free?: unknown }).free === true;
+  if (!design || typeof design !== 'object') return false;
+  const d = design as { free?: unknown; panel?: unknown };
+  return d.free === true || d.panel === true;
 }
 
 /** What a design-level key a free tile cannot have is called, for `designErrorText`. */

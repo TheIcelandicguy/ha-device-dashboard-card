@@ -32,12 +32,61 @@ import { styleMap } from 'lit/directives/style-map.js';
 import type { ChannelRole, DesignColor, DesignStyle, DesignToken } from '../types';
 import type { DrawNode, Expanded } from './expand';
 import { CANVAS_COLUMNS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, HEX_COLOR, type DesignError } from './validate';
+import { fanStops, kelvinStopIndex, kelvinStops, nextSetpoint } from './press';
+import {
+  buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, kelvinInput, noMenu, stepperKey, stripInput,
+  type ButtonInfo,
+} from './gestures';
 
+/**
+ * What a design's controls do, implemented by the host that draws it (the main
+ * card; the panel card). `render.ts` binds these and calls nothing itself; the
+ * timing of a hold and a drag is `gestures.ts` over `press.ts`, so a host only
+ * acts. Every member is given entity ids the design named or a fill filled in.
+ */
 export interface DesignActions {
   toggle(entityId: string): void;
-  /** `role` is 'brightness' | 'cover' | 'climate'; `value` is in the role's own unit. */
+  /** `role` is 'brightness' | 'cover' | 'climate'; `value` is in the role's own unit.
+   *  A slider with `of: brightness` sends 'brightness'. */
   setValue(role: ChannelRole, entityId: string, value: number): void;
   press(entityId: string): void; // an input channel
+  /** A button pressed (a tap, a click, Enter or Space): the host makes the call
+   *  `buttonCall` gives for the entity's state, and may lay its `on` over the
+   *  states as pending. `data`: a script button's own (`buttonCall` passes it). */
+  tap(entityId: string, data?: Readonly<Record<string, string | number | boolean>>): void;
+  /** A dimming button's hold began (true) or ended (false): the held look,
+   *  passed back as `pending[entityId].held`. */
+  hold(entityId: string, held: boolean): void;
+  /** A dimming button's brightness, 1–100, from a drag or an arrow key: show it
+   *  (pending), and call `light.turn_on` with `brightness_pct` when `send`
+   *  (at most every `SEND_MS` while dragging or a key repeats; the last value
+   *  always). */
+  dim(entityId: string, pct: number, send: boolean): void;
+  /** The warm–cool slider's kelvin (a multiple of 50 inside the light's own
+   *  range, or one of its ends): show it, and call `light.turn_on` with
+   *  `color_temp_kelvin` when `send`. */
+  kelvin(entityId: string, kelvin: number, send: boolean): void;
+  /** A stepper's − or +: the next setpoint, already on the thermostat's step
+   *  and inside its range: show it, and call `climate.set_temperature` unless
+   *  `send` is false (a key repeating, between sends). */
+  setTemperature(entityId: string, temperature: number, send?: boolean): void;
+  /** A panel's go button or More box: show that page (`back`: the main one).
+   *  Calls nothing; a host that is not a panel does nothing. */
+  go(page: string): void;
+  /** A cycle button pressed: the fan's next speed (`cycleCall` over the
+   *  states with what is pending laid over them). */
+  cycle(entityId: string): void;
+  /** An effect button pressed: `light.turn_on` with that `effect`. */
+  effect(entityId: string, effect: string): void;
+  /** The colour slider's hue, whole degrees 0–359: show it, and call
+   *  `light.turn_on` with `hs_color: [hue, 100]` when `send`. */
+  hue(entityId: string, hue: number, send: boolean): void;
+  /** The white slider, 0–100: show it, and call `light.turn_on` with the
+   *  colour kept and the white set (`whiteData`) when `send`. */
+  white(entityId: string, pct: number, send: boolean): void;
+  /** The speed slider, a whole percent on the fan's step: show it, and call
+   *  `fan.set_percentage` when `send` (0 turns the fan off). */
+  speed(entityId: string, pct: number, send: boolean): void;
 }
 
 // Fixed lookup tables: a design value picks a row, it is never pasted in.
@@ -97,11 +146,12 @@ export function canvasRows(rows: unknown): number {
 }
 
 /** The class a placed part's item gets, per kind of part: a fixed table. A
- *  container on a canvas is a `dz-cv-box`, a Per channel block a `dz-cv-each`. */
+ *  container on a canvas is a `dz-cv-box`, a Per channel block a `dz-cv-each`,
+ *  a list block a `dz-cv-list`. */
 const CV_CLASS: Record<Exclude<DrawNode['type'], 'canvas'>, string> = {
   row: 'dz-cv-box', column: 'dz-cv-box', grid: 'dz-cv-box', text: 'dz-cv-text', icon: 'dz-cv-icon',
   value: 'dz-cv-value', bar: 'dz-cv-bar', badge: 'dz-cv-badge', toggle: 'dz-cv-toggle', slider: 'dz-cv-slider',
-  spacer: 'dz-cv-spacer',
+  spacer: 'dz-cv-spacer', button: 'dz-cv-button', stepper: 'dz-cv-stepper',
 };
 
 /** Fill fraction of a bar, 0–1; an unreadable value is empty. */
@@ -194,6 +244,8 @@ function drawToggle(n: DrawNode, a: DesignActions): TemplateResult {
 }
 
 function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
+  if (n.of === 'color_temp') return drawKelvin(n, a);
+  if (n.of === 'hue' || n.of === 'white' || n.of === 'speed') return drawStrip(n, a);
   const role = n.role;
   const { lo, hi, step } = sliderRange(n);
   const val = clamp(n.reading?.value, lo, hi, lo);
@@ -220,6 +272,124 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} @input=${fill} @change=${change}>`);
+}
+
+/** The warm–cool strip: a range input over the light's own kelvin range, its
+ *  track the white scale; no knob while the light is off or in a colour. Its
+ *  value is a stop's index (`kelvinStops`: the range's ends and every multiple
+ *  of 50 between), so it steps on the 50s whatever the light's range and both
+ *  ends can be set; `aria-valuetext` says the kelvin. Native, so arrow keys,
+ *  Home, End and a screen reader work as on any slider. */
+function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
+  const lo = clamp(n.min, 1000, 12000, 2000);
+  const hi = Math.max(lo + 50, clamp(n.max, 1000, 12000, 6500));
+  const range: [number, number] = [lo, hi];
+  const stops = kelvinStops(range);
+  const k = n.reading?.value;
+  const id = n.entityId ?? '';
+  const off = !n.reading?.available || !n.entityId;
+  const cls = classes(n, 'dz-kelvin' + (k === undefined ? ' dz-k-none' : ''));
+  const val = String(k === undefined ? 0 : kelvinStopIndex(k, stops));
+  return control(n, off
+    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
+        .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} disabled>`
+    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
+        .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'}
+        @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`);
+}
+
+/** The colour, white and speed strips: a range input with the warm–cool
+ *  strip's look and its track drawn for what it sets (a rainbow, black to white,
+ *  off to full). Colour is 0–359 degrees, white 0–100 %, a speed a stop's index
+ *  over `fanStops` of the fan's step (so 33.33 steps send 33, 67, 100);
+ *  `aria-valuetext` says the degrees or the percent. Disabled while the entity is
+ *  gone, and a white strip on a light with no white channel, a colour strip on
+ *  one with no colour. */
+function drawStrip(n: DrawNode, a: DesignActions): TemplateResult {
+  const kind = n.of as 'hue' | 'white' | 'speed';
+  const id = n.entityId ?? '';
+  const off = !n.reading?.available || !n.entityId;
+  const stops = kind === 'speed' ? fanStops(n.step ?? 1) : undefined;
+  const max = stops ? stops.length - 1 : kind === 'hue' ? 359 : 100;
+  const v = clamp(n.reading?.value, 0, kind === 'hue' ? 359 : 100, 0);
+  const val = String(stops ? kelvinStopIndex(v, stops) : Math.round(v));
+  const cls = classes(n, 'dz-kelvin dz-' + kind);
+  const label = n.label ?? kind;
+  return control(n, off
+    ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${max} step="1"
+        .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'} disabled>`
+    : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${max} step="1"
+        .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'}
+        @input=${(e: Event) => stripInput(e, id, kind, stops, a, false)} @change=${(e: Event) => stripInput(e, id, kind, stops, a, true)}>`);
+}
+
+/** A button: icon, name and word, pressed by a click, a tap, Enter or Space.
+ *  A scene has no pressed state; a dimming one draws its brightness as a fill
+ *  (`--dz-fill`) and takes a hold-and-drag and arrow keys. Grey and disabled
+ *  while its entity is gone. */
+function drawButton(n: DrawNode, a: DesignActions, cells = 0): TemplateResult {
+  const id = n.entityId ?? '';
+  const off = !n.reading?.available;
+  const on = !off && n.reading?.on === true;
+  // A go button turns the page, an effect button sets its effect; any other is a tap.
+  const go = n.go, effect = n.effect;
+  const sd = n.scriptData;
+  const act = go !== undefined ? () => a.go(go) : effect !== undefined ? () => a.effect(id, effect)
+    : n.cycle ? () => a.cycle(id) : sd ? () => a.tap(id, sd) : undefined;
+  const info: ButtonInfo = { entityId: id, dim: n.dim === true, on, pct: n.reading?.value ?? 0, ...(act ? { act } : {}) };
+  const cls = classes(n, 'dz-btn' + (n.look === 'heat' ? ' dz-heat' : '') + (on ? ' dz-on' : '')
+    + (n.dim ? ' dz-dim' : '') + (n.held ? ' dz-held' : '') + (id.startsWith('scene.') ? ' dz-scene' : '')
+    + (n.go !== undefined ? ' dz-go' : '') + (n.momentary ? ' dz-script' : '') + (n.more ? ' dz-has-more' : ''));
+  const fill: Record<string, string> = n.dim ? { '--dz-fill': `${on ? clamp(n.reading?.value, 0, 100, 0) : 0}%` } : {};
+  const btn = html`<button class=${cls} style=${boxStyle(n.style, n, fill)} data-p=${n.path}
+    aria-pressed=${n.reading?.on === undefined ? nothing : on ? 'true' : 'false'} aria-description=${n.hint ?? nothing} aria-label=${n.cycle ? `${n.name}, ${n.word ?? ''}` : nothing} ?disabled=${off}
+    @pointerdown=${off ? nothing : (e: PointerEvent) => buttonDown(e, info, a)} @pointermove=${buttonMove}
+    @pointerup=${buttonUp} @pointercancel=${buttonCancel} @lostpointercapture=${buttonCancel}
+    @touchmove=${buttonTouchMove} @contextmenu=${n.dim ? noMenu : nothing}
+    @click=${(e: MouseEvent) => buttonClick(e, id, a, act)}
+    @keydown=${n.dim ? (e: KeyboardEvent) => buttonKey(e, info, a) : nothing}><ha-icon class="dz-btn-icon" aria-hidden="true" .icon=${n.iconName}></ha-icon><span class="dz-btn-name">${n.name}</span>${
+    n.word !== undefined ? html`<span class="dz-btn-word">${n.word}</span>` : nothing}</button>`;
+  return n.more ? html`${btn}${drawMore(n.more, a, cells)}` : btn;
+}
+
+/**
+ * The More box: a button of its own after the tile's (one cannot hold the
+ * other), in the box's top inline-end corner, opening `page`. A square of
+ * min(44px, 34cqmin) — a third of the box's shorter side, so 36.7 px on a
+ * 108 × 110 cell and 44 px from a 130 px side, never more — drawn by
+ * `.dz-more`. `cells` is the width in cells of a part placed on a canvas,
+ * whose item pads its box by 8 % of a cell: the margin, 8 % of the item's
+ * width over its cells, puts the box on the tile's own corner. In a list
+ * cell there is no padding. Pressed as a button is (on the pointer's release
+ * within the slop, Enter or Space); a press on it is never the tile's.
+ */
+function drawMore(more: { page: string; label: string }, a: DesignActions, cells: number): TemplateResult {
+  const act = () => a.go(more.page);
+  const info: ButtonInfo = { entityId: '', dim: false, on: false, pct: 0, act };
+  const w = Math.round(clamp(cells, 0, CANVAS_COLUMNS, 0));
+  return html`<button class="dz-more" style=${styleMap(w ? { margin: `calc(8% / ${w})` } : {})} aria-label=${more.label}
+    @pointerdown=${(e: PointerEvent) => buttonDown(e, info, a)} @pointermove=${buttonMove} @pointerup=${buttonUp}
+    @pointercancel=${buttonCancel} @lostpointercapture=${buttonCancel} @contextmenu=${noMenu}
+    @click=${(e: MouseEvent) => buttonClick(e, '', a, act)}><ha-icon aria-hidden="true" .icon=${'mdi:dots-horizontal'}></ha-icon></button>`;
+}
+
+/** A thermostat's setpoint between − and +, the room's temperature beside its
+ *  name; arrow keys on either button step it too. The next values are worked
+ *  out here from what the node carries (`nextSetpoint`), so two quick presses
+ *  step from the value drawn. */
+function drawStepper(n: DrawNode, a: DesignActions): TemplateResult {
+  const id = n.entityId ?? '';
+  const off = !n.reading?.available;
+  const t = n.reading?.value;
+  const r = { min: n.min, max: n.max, step: n.step };
+  const up = t !== undefined ? nextSetpoint(t, 1, r) : 0;
+  const down = t !== undefined ? nextSetpoint(t, -1, r) : 0;
+  const [lower, raise] = n.stepLabels ?? ['Lower', 'Raise'];
+  const key = (e: KeyboardEvent) => stepperKey(e, id, up, down, a);
+  return html`<div class=${classes(n, 'dz-heat' + (n.reading?.on ? ' dz-on' : ''))} style=${boxStyle(n.style, n)} data-p=${n.path}
+    role="group" aria-label=${n.label ?? n.name ?? id}><ha-icon class="dz-btn-icon" aria-hidden="true" .icon=${n.iconName}></ha-icon><span class="dz-btn-name">${n.name}</span><span class="dz-step-now">${n.word ?? ''}</span><button class="dz-step-btn" aria-label=${lower} ?disabled=${off}
+    @click=${off ? nothing : () => a.setTemperature(id, down)} @keydown=${off ? nothing : key}>−</button><span class="dz-step-val" aria-live="polite">${n.reading?.text ?? '–'}</span><button class="dz-step-btn" aria-label=${raise} ?disabled=${off}
+    @click=${off ? nothing : () => a.setTemperature(id, up)} @keydown=${off ? nothing : key}>+</button></div>`;
 }
 
 /** The icon a role shows: its off icon when the reading is off, else its on icon. */
@@ -255,16 +425,33 @@ function drawBar(n: DrawNode): TemplateResult {
 
 /** One part on a canvas: an item placed on the grid, the part filling it. */
 function drawPlaced(n: DrawNode, a: DesignActions): TemplateResult {
+  if (n.list) return drawList(n, a);
   const kind = n.perChannel ? 'dz-cv-each' : has(CV_CLASS, n.type) ? CV_CLASS[n.type as keyof typeof CV_CLASS] : '';
   // A vertical slider's control runs the box's height instead of its width.
-  const vert = n.type === 'slider' && n.orientation === 'vertical' ? ' dz-cv-vert' : '';
+  const strip = n.of === 'color_temp' || n.of === 'hue' || n.of === 'white' || n.of === 'speed';
+  const vert = n.type === 'slider' && n.orientation === 'vertical' ? ' dz-cv-vert' : strip ? ' dz-cv-kelvin' : '';
   return html`<div class="dz-cv-item ${kind}${vert}" style=${styleMap(canvasPlacement(n.at))}>${n.perChannel
-    ? (n.children ?? []).map((c) => drawNode(c, a)) : drawNode(n, a)}</div>`;
+    ? (n.children ?? []).map((c) => drawNode(c, a)) : n.more ? drawButton(n, a, n.at?.w) : drawNode(n, a)}</div>`;
+}
+
+/** A list block on a canvas: one item placed on the grid, an even grid of
+ *  `columns` inside it, one cell (a size container) per item holding that
+ *  item's parts. An empty list is the empty box. The item carries the block's
+ *  `data-p`, so an empty one can still be found. */
+function drawList(n: DrawNode, a: DesignActions): TemplateResult {
+  const kids = n.children ?? [];
+  const cols = Math.round(clamp(n.columns, 1, 6, 1));
+  const rows = Math.max(1, Math.ceil(kids.length / cols));
+  const grid = { ...canvasPlacement(n.at), 'grid-template-columns': `repeat(${cols}, minmax(0, 1fr))`, 'grid-template-rows': `repeat(${rows}, minmax(0, 1fr))` };
+  return html`<div class="dz-cv-item dz-cv-list" style=${boxStyle(n.style, n, grid)} data-p=${n.path}>${
+    kids.map((c) => html`<div class="dz-cv-cell">${(c.children ?? []).map((k) => drawNode(k, a))}</div>`)}</div>`;
 }
 
 function drawCanvas(n: DrawNode, a: DesignActions): TemplateResult {
-  const rows = styleMap({ 'grid-template-rows': `repeat(${canvasRows(n.rows)}, calc(100cqw / ${CANVAS_COLUMNS}))` });
-  return html`<div class=${classes(n, '')} style=${boxStyle(n.style, n)}><div class="dz-cv-grid" style=${rows} data-p=${n.path}>${
+  // A panel's rows fill the box it is given; a tile's are square, 100cqw / 12.
+  const rows = styleMap({ 'grid-template-rows': n.fit
+    ? `repeat(${canvasRows(n.rows)}, minmax(0, 1fr))` : `repeat(${canvasRows(n.rows)}, calc(100cqw / ${CANVAS_COLUMNS}))` });
+  return html`<div class=${classes(n, n.fit ? 'dz-cv-fit' : '')} style=${boxStyle(n.style, n)}><div class="dz-cv-grid" style=${rows} data-p=${n.path}>${
     (n.children ?? []).map((c) => drawPlaced(c, a))}</div></div>`;
 }
 
@@ -275,6 +462,8 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
       return html`<div class=${classes(n, 'dz-box')} style=${boxStyle(n.style, n)} data-p=${n.path}>${(n.children ?? []).map((c) => drawNode(c, a))}</div>`;
     case 'text': return html`<span class=${classes(n, 'dz-text')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
     case 'value': if (n.icon) return drawValueWithIcon(n);
+      // A panel's number: a unit after a space drawn smaller ("1213 W").
+      if (n.split?.small) return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.split.num}<span class="dz-unit-sm">${n.split.unit}</span></span>`;
       return html`<span class=${classes(n, 'dz-value')} style=${boxStyle(n.style, n)} data-p=${n.path}>${valueText(n)}</span>`;
     case 'badge': return html`<span class=${classes(n, 'dz-badge')} style=${boxStyle(n.style, n)} data-p=${n.path}>${n.text}</span>`;
     case 'spacer': return html`<span class=${classes(n, 'dz-spacer')} style=${boxStyle(n.style, n)} data-p=${n.path}></span>`;
@@ -282,6 +471,8 @@ function drawNode(n: DrawNode, a: DesignActions): TemplateResult {
     case 'bar': return drawBar(n);
     case 'toggle': return drawToggle(n, a);
     case 'slider': return drawSlider(n, a);
+    case 'button': return drawButton(n, a);
+    case 'stepper': return drawStepper(n, a);
     default: return html`${nothing}`;
   }
 }
@@ -291,7 +482,7 @@ export function renderDesign(expanded: Expanded, actions: DesignActions, deviceI
   const wrap = { type: 'column', style: expanded.tileStyle, path: '' } as DrawNode;
   // A state's tile-level size / align / justify reach the wrapper as classes, the
   // same mapping a container gets; box styles go through boxStyle as before.
-  const cls = styleClasses(expanded.tileStyle, ['dz-root']).join(' ');
+  const cls = styleClasses(expanded.tileStyle, ['dz-root', expanded.root.fit ? 'dz-fit' : '']).filter(Boolean).join(' ');
   return html`<div class=${cls} style=${boxStyle(wrap.style, wrap)} data-d=${deviceId}>${drawNode(expanded.root, actions)}</div>`;
 }
 

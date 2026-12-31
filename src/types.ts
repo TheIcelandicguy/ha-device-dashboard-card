@@ -1154,9 +1154,17 @@ export interface RoleReading {
 // ─── Designed tiles: the design format ──────────────────────────────────────────
 
 /** What a design node is: five containers (row, column, grid, each, and canvas,
- *  which is a root only) and eight leaves. */
+ *  which is a root only) and ten leaves. `button` and `stepper` are for free
+ *  tiles and panels only; a device design refuses them by name. */
 export type DesignNodeType = 'row' | 'column' | 'grid' | 'each' | 'canvas'
-  | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer';
+  | 'text' | 'icon' | 'value' | 'bar' | 'badge' | 'toggle' | 'slider' | 'spacer'
+  | 'button' | 'stepper';
+
+/** What a slider on a free tile or a panel sets, with `of`: a light's
+ *  brightness, its colour temperature over the light's own kelvin range, its
+ *  hue (`hue`, the rainbow), the white channel of an RGBW / RGBWW light
+ *  (`white`, the colour kept), or a fan's speed (`speed`, on its own step). */
+export type SliderOf = 'brightness' | 'color_temp' | 'hue' | 'white' | 'speed';
 
 /** Where a part sits on a canvas, in cells: `x` and `y` are the 1-based column
  *  and row of its top left cell, `w` and `h` its width and height. Whole numbers;
@@ -1198,9 +1206,12 @@ export interface DesignNode {
   /** Every child of a canvas, and only those: its cells. Two children of one
    *  canvas never share a cell. */
   at?: DesignAt;
-  /** each: what to repeat over */
-  of?: 'channels';
-  /** grid, 1–6 */
+  /** each: what to repeat over — `channels` on a device design, or on a panel
+   *  the name of a list blank (`blanks`). slider, on a free tile or a panel:
+   *  what it sets (`SliderOf`); a device design's slider says it by `role`. */
+  of?: 'channels' | SliderOf | string;
+  /** grid, 1–6; and an each over a list blank on a panel, 1–6 (absent: the
+   *  panel card's even grid for that many items). */
   columns?: number;
   /** The role this node reads or drives. Exclusive with `entity`. */
   role?: DesignRole;
@@ -1216,8 +1227,9 @@ export interface DesignNode {
    *  without `show: list`); the validator refuses it elsewhere. */
   unit?: string;
   /** value, with a `role` only: draw the role's icon before the number. A fixed
-   *  `entity` has no role, so no role icon. */
-  icon?: boolean;
+   *  `entity` has no role, so no role icon. button: an icon name (`mdi:lamp`,
+   *  `ICON_NAME` in validate.ts) drawn in place of the entity's own. */
+  icon?: boolean | string;
   /** toggle: `switch` (absent; today's sliding switch), `button` (a round power
    *  button) or `pill` (the On / Off word in a rounded box). An `input` toggle
    *  shaped `button` or `pill` is momentary and never shows as on; `switch` (or no
@@ -1246,8 +1258,82 @@ export interface DesignNode {
   /** With `info`: amber while the number is not zero, teal at zero. Only on an
    *  item with a number (`INFO_NUMBER_KEYS`): not `ha_version`, `clock`, `date`. */
   alert?: boolean;
+  /** On a panel only: the name of one of the design's `blanks`, read where an
+   *  `entity` (or a text's `text`) would be — text, value, bar, toggle, slider,
+   *  button, stepper, badge. Inside an each over a list blank, `item` is that
+   *  item. A blank a display left unfilled draws nothing. Never with `entity`
+   *  or `sum`. */
+  blank?: string;
+  /** value, on a panel only: the name of a list blank whose readings are added
+   *  up (power: a kW sensor counted as kW). Never with `entity` or `blank`. */
+  sum?: string;
+  /** value, on a panel only: decimals shown, a whole number 0–2. */
+  digits?: number;
+  /** button: show the light's brightness as a fill, and hold then drag to dim. */
+  dim?: boolean;
+  /** button: `heat` gives the heating colours (blue off, red on, grey offline);
+   *  absent, the light colours (amber on). */
+  look?: 'heat';
+  /** button: the name shown in place of the entity's own; at most
+   *  `MAX_LABEL_LENGTH` characters, plain text. */
+  name?: string;
+  /** button, on a panel only: switch to one of the design's `pages`, or
+   *  `back` to the main page, in place of an `entity` or a `blank`. It calls
+   *  nothing; it takes `name` and `icon`, never `dim`, `look`, `effect` or
+   *  `more`. */
+  go?: string;
+  /** button with an entity or a blank, on a panel only: a small corner box
+   *  (the More box) that switches to this page of the design's `pages`. The
+   *  rest of the button presses and dims as before. */
+  more?: string;
+  /** button on a light (a fixed entity or a blank): turn the light on with
+   *  this effect; drawn on while the light is on with that effect. Plain
+   *  text, at most `MAX_LABEL_LENGTH` characters; never with `dim`. */
+  effect?: string;
+  /** button on a script: what the script is given when pressed —
+   *  `script.turn_on` with these as its `variables`, which starts the script
+   *  and returns at once. At most `MAX_SCRIPT_DATA` entries,
+   *  each a name (`[a-z_][a-z0-9_]*`, at most 32 characters) and text (at most
+   *  100 characters), a number or a boolean. Never drawn. On a blank it is
+   *  used only when the blank is filled with a script, and only on a blank of
+   *  kind `scene`. */
+  data?: Record<string, string | number | boolean>;
+  /** button on a fan: each press steps its speed, Off → the fan's speeds in
+   *  turn → Off (`cycleStops`; a fan of more than `MAX_CYCLE_SPEEDS` speeds
+   *  steps 25, 50, 75, 100), and the word says the speed. Never with `dim`,
+   *  `effect`, `go` or `data`. A fan with no speeds (no SET_SPEED feature
+   *  and no `percentage_step`) is Off and On. On a blank it is used only when
+   *  the blank is filled with a fan, and only on a blank of kind `switch`. */
+  cycle?: boolean;
   style?: DesignStyle;
 }
+
+/** One of a panel's `pages`: a second screen of the same panel, laid out on
+ *  the same rows, reached by a button's `go` or `more`. */
+export interface PanelPage {
+  /** Kept for the designer; the panel card does not draw it. */
+  title?: string;
+  /** A canvas, validated as the design's own `root`. */
+  root: DesignNode;
+}
+
+/** What a panel's blank is filled with: a light, a switch, a heating switch or
+ *  thermostat (`heating`), a thermostat, a sensor, a scene, or plain words
+ *  (`text`, such as the room's name). `BLANK_KINDS` in validate.ts. */
+export type BlankKind = 'light' | 'switch' | 'heating' | 'climate' | 'sensor' | 'scene' | 'text';
+
+/** One of a panel's `blanks`: what each display fills in. */
+export interface BlankDef {
+  kind: BlankKind;
+  /** What the designer and the panel card's editor call it. */
+  label?: string;
+  /** A list: read by an each (`of: <name>`) or a value's `sum`, never by a part. */
+  list?: true;
+}
+
+/** A panel's screen, px: what the designer draws it at, and where its rows
+ *  come from (`panelRows`). Each side a whole number 200–4000. */
+export interface PanelScreen { width: number; height: number }
 
 /** A house info item a free design's value or Label can show. */
 export type InfoKey =
@@ -1303,11 +1389,25 @@ export interface TileDesign {
   /** A free tile: belongs to no device. Drawn only where `special_tiles` names
    *  it, never on a device tile (every device rung skips it). It may hold only
    *  containers, spacers, own text, and values, bars, toggles and Labels with a
-   *  fixed `entity` (a Label may have its own `text` instead), and values and
-   *  Labels with a house info item (`info`); the validator
-   *  refuses roles, channels, a text's `source`, sliders, icons, Per channel
+   *  fixed `entity` (a Label may have its own `text` instead), values and
+   *  Labels with a house info item (`info`), and buttons, steppers and sliders
+   *  with `of` on a fixed `entity`; the validator
+   *  refuses roles, channels, a text's `source`, sliders without `of`, icons, Per channel
    *  blocks, `states`, `applies_to` and `own_only` on it. */
   free?: boolean;
+  /** A panel: one screen for the panel card (`custom:hdd-room-panel`), never a
+   *  tile. Implies `free` and follows every free rule, plus: a `canvas` root
+   *  whose parts end on `panelRows(screen)` or above, `blanks` its parts may
+   *  read, each over a list blank, `sum`, `digits`; no `states`, no `info`, and
+   *  of `tile` only `background` and `padding`. */
+  panel?: true;
+  /** A panel's screen, required with `panel`. */
+  screen?: PanelScreen;
+  /** A panel's blanks, by name (`BLANK_NAME`, not `item`), at most `MAX_BLANKS`. */
+  blanks?: Record<string, BlankDef>;
+  /** A panel's other pages, by name (as a blank's name, not `back`), at most
+   *  `MAX_PANEL_PAGES`. The design's `root` is the main page. */
+  pages?: Record<string, PanelPage>;
   root: DesignNode;
   states?: DesignState[];
   /** The tile's own look and width. */

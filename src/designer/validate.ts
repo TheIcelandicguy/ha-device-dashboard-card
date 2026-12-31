@@ -12,7 +12,8 @@
  * whole has the empty path `''`.
  */
 import type {
-  ChannelRole, DesignAt, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole, InfoKey, TileDesign,
+  BlankDef, BlankKind, ChannelRole, DesignAt, DesignColor, DesignNode, DesignNodeType, DesignRole, DesignState, DesignTile, DesignToken, DeviceRole,
+  InfoKey, PanelScreen, TileDesign,
 } from '../types';
 import { ALL_PROFILES } from '../helpers';
 
@@ -38,6 +39,54 @@ export const CANVAS_MAX_ROWS = 48;
 /** The least height of a canvas, in rows: an empty one, or one whose parts end higher up. */
 export const CANVAS_EMPTY_ROWS = 4;
 
+/** A panel's screen: each side, px, a whole number from `SCREEN_MIN` to `SCREEN_MAX`. */
+export const SCREEN_MIN = 200;
+export const SCREEN_MAX = 4000;
+/** A panel declares at most this many blanks. */
+export const MAX_BLANKS = 40;
+/** A blank's name: a lower-case word, a letter first. */
+export const BLANK_NAME = /^[a-z][a-z0-9_]*$/;
+/** What a part inside an each over a list blank reads as that each's item, so
+ *  no blank may have it as its name. */
+export const ITEM_BLANK = 'item';
+/** A blank's name is at most this long. */
+export const MAX_BLANK_NAME = 32;
+/** A blank's label and a button's name are plain text of at most this many characters. */
+export const MAX_LABEL_LENGTH = 60;
+/** An icon name as Home Assistant writes one (`mdi:lamp`): lower-case letters,
+ *  digits, `-` and `_`, a colon between. Nothing that could be CSS or markup. */
+export const ICON_NAME = /^[a-z0-9_-]+:[a-z0-9_-]+$/;
+/** An icon name is at most this long. */
+const MAX_ICON_NAME = 64;
+/**
+ * Domains a `button` with a fixed `entity` may name. A light, switch,
+ * input_boolean or fan is switched through `homeassistant.turn_on` /
+ * `turn_off` (so a helper group of lights or switches works too), a scene or a
+ * script turned on, a thermostat switched between off and its last mode. A cover,
+ * valve, lock or media player has no on/off such a press could send.
+ */
+export const BUTTON_DOMAINS: readonly string[] = ['light', 'switch', 'input_boolean', 'fan', 'scene', 'climate', 'script'];
+/** A panel holds at most this many pages beside its main one. */
+export const MAX_PANEL_PAGES = 12;
+/** A script button's `data` holds at most this many values. */
+export const MAX_SCRIPT_DATA = 8;
+/** A name in a script button's `data`: what a script's field may be called. */
+const DATA_KEY = /^[a-z_][a-z0-9_]{0,31}$/;
+/** What a button's `go` names to return to the main page (`root`). No page
+ *  may have it as its name; there is no history, so it is always the main page. */
+export const PAGE_BACK = 'back';
+
+/** A panel's rows: `round(12 × height / width)`, clamped to 4–48 — 10 on a
+ *  464 × 404 screen. Its cells stretch a little to fill the screen exactly.
+ *  Anything that is not a usable screen reads as the least, 4. */
+export function panelRows(screen: PanelScreen): number {
+  let w: unknown, h: unknown;
+  try { w = screen?.width; h = screen?.height; } catch { return CANVAS_EMPTY_ROWS; }
+  if (typeof w !== 'number' || typeof h !== 'number' || !(w > 0) || !Number.isFinite(w) || !Number.isFinite(h)) return CANVAS_EMPTY_ROWS;
+  const rows = Math.round((CANVAS_COLUMNS * h) / w);
+  return Math.min(CANVAS_MAX_ROWS, Math.max(CANVAS_EMPTY_ROWS, Number.isFinite(rows) ? rows : CANVAS_EMPTY_ROWS));
+}
+
 // Keyed by the unions so a role added to a type cannot be forgotten here.
 const DEVICE_ROLE_SET: Record<DeviceRole, true> = {
   battery: true, signal: true, online: true, update: true, temperature: true, humidity: true,
@@ -47,8 +96,43 @@ const CHANNEL_ROLE_SET: Record<ChannelRole, true> = {
 };
 const NODE_TYPE_SET: Record<DesignNodeType, true> = {
   row: true, column: true, grid: true, each: true, canvas: true, text: true, icon: true, value: true,
-  bar: true, badge: true, toggle: true, slider: true, spacer: true,
+  bar: true, badge: true, toggle: true, slider: true, spacer: true, button: true, stepper: true,
 };
+const BLANK_KIND_SET: Record<BlankKind, true> = {
+  light: true, switch: true, heating: true, climate: true, sensor: true, scene: true, text: true,
+};
+/** What a panel's blank can be filled with. */
+export const BLANK_KINDS = Object.keys(BLANK_KIND_SET) as BlankKind[];
+const BLANK_KEY_SET: Record<keyof BlankDef, true> = { kind: true, label: true, list: true };
+const SCREEN_KEY_SET: Record<keyof PanelScreen, true> = { width: true, height: true };
+/** What a slider on a free tile or a panel may set (`of`). */
+const SLIDER_OF = new Set<string>(['brightness', 'color_temp', 'hue', 'white', 'speed']);
+/** What each `of` sets, in a message, and the domain it drives. */
+const SLIDER_SETS: Record<string, [string, string]> = {
+  brightness: ["a light's brightness", 'light'], color_temp: ["a light's colour temperature", 'light'],
+  hue: ["a light's colour", 'light'], white: ["a light's white channel", 'light'], speed: ["a fan's speed", 'fan'],
+};
+/** Why a slider of each kind has no min or max: its range is its own. */
+const SLIDER_OWN_RANGE: Record<string, string> = {
+  color_temp: "a warm–cool slider runs over the light's own range",
+  hue: 'a colour slider runs round the whole colour wheel',
+  white: 'a white slider runs from 0 to 100 %',
+  speed: "a speed slider runs over the fan's own steps",
+};
+/** Of the tile block a panel takes only these. */
+const PANEL_TILE_KEYS = new Set<string>(['background', 'padding']);
+/** Types and keys a message offers only on a panel, so that a tile design's
+ *  messages read as they did before panels. A free tile may still use the
+ *  parts; it is only not offered them by an "expected one of" list. */
+const PANEL_TYPES = new Set<string>(['button', 'stepper']);
+const PANEL_NODE_KEYS = new Set<string>(['blank', 'sum', 'digits', 'dim', 'look', 'name', 'go', 'more', 'effect', 'data', 'cycle']);
+const PANEL_DESIGN_KEYS = new Set<string>(['panel', 'screen', 'blanks', 'pages']);
+/** A page's keys. */
+const PAGE_KEY_SET: Record<'title' | 'root', true> = { title: true, root: true };
+/** What a button with `go` cannot also have: it turns the page and does nothing else. */
+const NOT_WITH_GO = ['dim', 'look', 'effect', 'more', 'cycle'] as const;
+/** What a button with `cycle` cannot also have: each press steps the fan's speed. */
+const NOT_WITH_CYCLE = ['dim', 'effect', 'data'] as const;
 const TOKEN_SET: Record<DesignToken, true> = {
   accent: true, text: true, muted: true, surface: true, warn: true, ok: true,
 };
@@ -84,6 +168,8 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
   type: true, children: true, at: true, of: true, columns: true, role: true, channel: true, entity: true,
   source: true, text: true, unit: true, icon: true, shape: true, thickness: true, orientation: true, min: true, max: true, style: true,
   info: true, area: true, show: true, alert: true,
+  blank: true, sum: true, digits: true, dim: true, look: true, name: true,
+  go: true, more: true, effect: true, data: true, cycle: true,
 };
 
 /** The keys each node type reads, beside `type`, `at` and `style`, which every
@@ -94,17 +180,21 @@ const NODE_KEY_SET: Record<keyof DesignNode, true> = {
 const TYPE_KEYS: Record<DesignNodeType, ReadonlyArray<keyof DesignNode>> = {
   row: ['children'], column: ['children'], canvas: ['children'],
   grid: ['children', 'columns'],
-  each: ['children', 'of'],
+  // `columns` only over a list blank, on a panel.
+  each: ['children', 'of', 'columns'],
   // A text given a role takes that role's `states` style.
-  text: ['source', 'text', 'role', 'channel'],
+  text: ['source', 'text', 'role', 'channel', 'blank'],
   icon: ['role', 'channel', 'entity'],
   // `max` on a value is a house info list's length.
-  value: ['role', 'channel', 'entity', 'unit', 'info', 'area', 'show', 'alert', 'max'],
-  bar: ['role', 'channel', 'entity', 'min', 'max', 'orientation'],
-  badge: ['role', 'channel', 'entity', 'text', 'info', 'area', 'show', 'alert', 'max'],
-  toggle: ['role', 'channel', 'entity'],
-  slider: ['role', 'channel', 'entity', 'min', 'max', 'orientation'],
+  value: ['role', 'channel', 'entity', 'unit', 'info', 'area', 'show', 'alert', 'max', 'blank', 'sum', 'digits'],
+  bar: ['role', 'channel', 'entity', 'min', 'max', 'orientation', 'blank'],
+  badge: ['role', 'channel', 'entity', 'text', 'info', 'area', 'show', 'alert', 'max', 'blank'],
+  toggle: ['role', 'channel', 'entity', 'blank'],
+  // `of` on a free tile or a panel: what it sets.
+  slider: ['role', 'channel', 'entity', 'min', 'max', 'orientation', 'of', 'blank'],
   spacer: [],
+  button: ['entity', 'blank', 'dim', 'look', 'name', 'go', 'more', 'effect', 'data', 'cycle'],
+  stepper: ['entity', 'blank'],
 };
 /** Keys whose wrong-type message is their own: `children` ("cannot have
  *  children"), `icon`, `shape`, `thickness`, and `info` with the keys that only
@@ -159,7 +249,10 @@ export const INFO_DEFAULT_NAMES = 3;
 export const isInfoKey = (v: unknown): v is InfoKey => typeof v === 'string' && Object.prototype.hasOwnProperty.call(INFO_KEY_SET, v);
 const SHAPE_SET: Record<NonNullable<DesignNode['shape']>, true> = { switch: true, button: true, pill: true };
 const THICK_SET: Record<NonNullable<DesignNode['thickness']>, true> = { s: true, m: true, l: true };
-const DESIGN_KEY_SET: Record<keyof TileDesign, true> = { name: true, applies_to: true, own_only: true, free: true, root: true, states: true, tile: true };
+const DESIGN_KEY_SET: Record<keyof TileDesign, true> = {
+  name: true, applies_to: true, own_only: true, free: true, root: true, states: true, tile: true, panel: true, screen: true, blanks: true,
+  pages: true,
+};
 const TILE_KEY_SET: Record<keyof DesignTile, true> = {
   background: true, accent: true, radius: true, padding: true, min_height: true, span: true,
 };
@@ -219,10 +312,22 @@ export function validateDesign(raw: unknown):
     if (errors.length < MAX_DESIGN_ERRORS) errors.push({ path, message });
   };
   const full = (): boolean => errors.length >= MAX_DESIGN_ERRORS;
-  /** `free: true` on the design: its nodes may read no device. */
+  /** `free: true` on the design, or a panel: its nodes may read no device. */
   let free = false;
+  /** `panel: true`: a screen for the panel card, with blanks. */
+  let panel = false;
+  /** A panel's rows and its screen in words, when the screen is valid. */
+  let rows: number | undefined;
+  let screenText = '';
+  /** A panel's blanks, when `blanks` is an object. */
+  let blanks: Record<string, unknown> | undefined;
+  /** Where a free design's messages say the part is. */
+  const on = (): string => panel ? 'a panel' : 'a free tile';
   /** A node reads a fixed entity: what `own_only` keeps the design to. */
   let namesEntity = false;
+  /** A panel's pages whose names are valid: what `go` and `more` may name. */
+  const pageNames = new Set<string>();
+  const unknownPage = (name: string): string => `${JSON.stringify(name.slice(0, 40))} is not under pages; declare the page there first`;
 
   /** `role` / `channel` pair, shared by nodes and `states[].when`. */
   const checkRoleChannel = (o: Record<string, unknown>, path: string, inEach: boolean): void => {
@@ -265,11 +370,66 @@ export function validateDesign(raw: unknown):
   /** One error per key the format does not have, naming it. A key set to
    *  `undefined` is a key left out, as JSON (and so the compile cache's key)
    *  has it. */
-  const checkKeys = (o: Record<string, unknown>, allowed: Record<string, true>, path: string, what: string): void => {
+  const checkKeys = (o: Record<string, unknown>, allowed: Record<string, true>, path: string, what: string, hide?: ReadonlySet<string>): void => {
     for (const key of Object.keys(o)) {
       if (o[key] !== undefined && !own(allowed, key)) {
-        err(path ? `${path}.${key}` : key, `unknown key ${JSON.stringify(key.slice(0, 40))} on ${what}; expected one of ${Object.keys(allowed).join(', ')}`);
+        const listed = Object.keys(allowed).filter(k => !hide?.has(k));
+        err(path ? `${path}.${key}` : key, `unknown key ${JSON.stringify(key.slice(0, 40))} on ${what}; expected one of ${listed.join(', ')}`);
       }
+    }
+  };
+
+  /** A blank named on this panel (its value given). */
+  const declared = (name: string): boolean => blanks !== undefined && own(blanks, name) && blanks[name] !== undefined;
+  const undeclared = (name: string): string => `${JSON.stringify(name.slice(0, 40))} is not under blanks; declare it there first`;
+  /** The declared blank's kind, when it is one of `BLANK_KINDS`. */
+  const kindOf = (name: string): BlankKind | undefined => {
+    const d = declared(name) ? blanks![name] : undefined;
+    return isObj(d) && typeof d.kind === 'string' && own(BLANK_KIND_SET, d.kind) ? d.kind as BlankKind : undefined;
+  };
+  const isList = (name: string): boolean => declared(name) && isObj(blanks![name]) && (blanks![name] as Record<string, unknown>).list === true;
+  /** A text blank holds words: a text or a badge shows it; a text shows only words. */
+  const checkKind = (name: string, type: string, path: string): void => {
+    const kind = kindOf(name);
+    if (!kind) return;
+    if (kind === 'text' && type !== 'text' && type !== 'badge') {
+      err(`${path}.blank`, `${name.slice(0, 40)} is a text blank, words a display fills in; only a text or a badge can show it`);
+    } else if (kind !== 'text' && type === 'text') {
+      err(`${path}.blank`, `a text shows words, so it reads a text blank; ${name.slice(0, 40)} is a ${kind} blank`);
+    }
+  };
+
+  /** A panel's `blank`, `sum`, `digits` and their one-of rule; on any other
+   *  design each is refused by name. `listOf` is the blank the nearest each
+   *  on a panel repeats over, which `blank: item` reads. */
+  const checkBlanks = (n: Record<string, unknown>, path: string, type: string, listOf: string | undefined): void => {
+    if (n.blank !== undefined) {
+      const b = n.blank;
+      if (!panel) err(`${path}.blank`, 'blank is for panels: a blank is what each display fills in. Give the part an entity');
+      else if (typeof b !== 'string') err(`${path}.blank`, 'blank must be the name of a blank');
+      else if (b === ITEM_BLANK) {
+        if (listOf === undefined) err(`${path}.blank`, 'blank: item is the item of a list block, so it goes only inside an each over a list blank');
+        else if (isList(listOf)) checkKind(listOf, type, path);
+      } else if (!declared(b)) err(`${path}.blank`, undeclared(b));
+      else if (isList(b)) err(`${path}.blank`, `${b.slice(0, 40)} is a list: put the part in an each with of: ${b.slice(0, 40)} and read blank: item`);
+      else checkKind(b, type, path);
+    }
+    if (n.sum !== undefined) {
+      const s = n.sum;
+      if (!panel) err(`${path}.sum`, 'sum is for panels: it adds up the readings of a list blank');
+      else if (typeof s !== 'string') err(`${path}.sum`, 'sum must be the name of a list blank');
+      else if (s === ITEM_BLANK) err(`${path}.sum`, 'sum adds up a list blank; item is one entity');
+      else if (!declared(s)) err(`${path}.sum`, undeclared(s));
+      else if (!isList(s) && isObj(blanks![s])) err(`${path}.sum`, `sum adds up a list; ${s.slice(0, 40)} is not a list`);
+    }
+    if (n.digits !== undefined) {
+      if (!panel) err(`${path}.digits`, 'digits is for a value on a panel');
+      else if (!isWhole(n.digits, 0, 2)) err(`${path}.digits`, 'digits must be a whole number from 0 to 2');
+    }
+    if (panel) {
+      if (n.entity !== undefined && n.blank !== undefined) err(`${path}.blank`, 'use either entity or blank, not both');
+      if (n.entity !== undefined && n.sum !== undefined) err(`${path}.sum`, 'use either entity or sum, not both');
+      if (n.blank !== undefined && n.sum !== undefined) err(`${path}.sum`, 'use either blank or sum, not both');
     }
   };
 
@@ -302,6 +462,7 @@ export function validateDesign(raw: unknown):
     if (!has && n.max !== undefined && (type === 'value' || type === 'badge')) err(`${path}.max`, 'max applies to a value or a badge only with info and show: list');
     if (!has) return;
     if (!free) { err(`${path}.info`, 'info is for free tiles: a device tile shows its own device'); return; }
+    if (panel) { err(`${path}.info`, 'info is not on a panel: house info counts the main card\'s devices, and the panel card discovers none'); return; }
     if (type !== 'value' && type !== 'badge') { err(`${path}.info`, `info applies only to a value or a badge, not a ${type}`); return; }
     const key = isInfoKey(n.info) ? INFO_KEY_SET[n.info] : undefined;
     if (!key) {
@@ -332,12 +493,100 @@ export function validateDesign(raw: unknown):
   };
 
   /** `parent` is the type of the node holding this one; the root has none. */
-  const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean, parent: string | undefined): void => {
-    checkKeys(n, NODE_KEY_SET, path, 'a node');
+  /** A button's `go`, `more` and `effect`. `fills`: the button fills its box
+   *  (placed on a canvas, or an each's only part), where a More box can go.
+   *  Returns the node without the keys a `go` refused, so they add nothing more. */
+  const checkPages = (n: Record<string, unknown>, path: string, type: string, fills: boolean, listOf: string | undefined): Record<string, unknown> => {
+    if (type !== 'button') return n;
+    if (n.go !== undefined) {
+      const g = n.go;
+      if (!panel) err(`${path}.go`, 'go is for panels: it turns the panel to another of its pages');
+      else if (typeof g !== 'string') err(`${path}.go`, 'go must be the name of a page, or back');
+      else if (g !== PAGE_BACK && !pageNames.has(g)) err(`${path}.go`, unknownPage(g));
+      if (panel) {
+        if (n.entity !== undefined) err(`${path}.go`, 'use either entity or go, not both');
+        if (n.blank !== undefined) err(`${path}.go`, 'use either blank or go, not both');
+        const refused = NOT_WITH_GO.filter(k => n[k] !== undefined);
+        for (const k of refused) err(`${path}.${k}`, `a button with go turns the page, so it has no ${k}`);
+        if (refused.length) { n = { ...n }; for (const k of refused) delete n[k]; }
+      }
+    }
+    if (n.more !== undefined) {
+      const m = n.more;
+      if (!panel) err(`${path}.more`, 'more is for panels: it opens another page of the panel');
+      else if (typeof m !== 'string') err(`${path}.more`, 'more must be the name of a page');
+      else if (!pageNames.has(m)) err(`${path}.more`, unknownPage(m));
+      else if (!fills) err(`${path}.more`, 'more goes on a button that fills its box: a part placed on the canvas, or the only part of an each');
+    }
+    if (n.effect !== undefined) {
+      const e = n.effect;
+      if (typeof e !== 'string' || e.length === 0 || e.length > MAX_LABEL_LENGTH) {
+        err(`${path}.effect`, `effect must be the name of one of the light's effects, at most ${MAX_LABEL_LENGTH} characters`);
+      }
+      if (typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.entity.split('.')[0] !== 'light') {
+        err(`${path}.entity`, `an effect button sets a light's effect, so it cannot drive ${JSON.stringify(n.entity.split('.')[0].slice(0, 40))} entities`);
+      }
+      if (panel && typeof n.blank === 'string') {
+        const b = n.blank === ITEM_BLANK ? listOf : n.blank;
+        const kind = b !== undefined ? kindOf(b) : undefined;
+        if (kind && kind !== 'light') err(`${path}.blank`, `an effect button sets a light's effect; ${b!.slice(0, 40)} is a ${kind} blank`);
+      }
+      if (n.dim !== undefined) {
+        err(`${path}.dim`, 'a button with an effect sets that effect, so it has no dim');
+        n = { ...n }; delete n.dim;
+      }
+    }
+    if (n.cycle !== undefined) {
+      if (typeof n.cycle !== 'boolean') err(`${path}.cycle`, "cycle must be true or false: true steps the fan's speed with each press");
+      else if (n.cycle) {
+        if (typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.entity.split('.')[0] !== 'fan') {
+          err(`${path}.entity`, `a button with cycle steps a fan's speed, so it cannot drive ${JSON.stringify(n.entity.split('.')[0].slice(0, 40))} entities`);
+        }
+        // A fan fills a switch blank: no other kind holds one.
+        if (panel && typeof n.blank === 'string') {
+          const b = n.blank === ITEM_BLANK ? listOf : n.blank;
+          const kind = b !== undefined ? kindOf(b) : undefined;
+          if (kind && kind !== 'switch') err(`${path}.blank`, `a button with cycle steps a fan's speed; ${b!.slice(0, 40)} is a ${kind} blank`);
+        }
+        const refused = NOT_WITH_CYCLE.filter(k => n[k] !== undefined);
+        for (const k of refused) err(`${path}.${k}`, `a button with cycle steps the fan's speed, so it has no ${k}`);
+        if (refused.length) { n = { ...n }; for (const k of refused) delete n[k]; }
+      }
+    }
+    if (n.data !== undefined) {
+      const d = n.data;
+      // Only a script is given data: a fixed entity on another domain, or a
+      // button with no entity and no blank (a go button), has none.
+      const fixed = typeof n.entity === 'string' && ENTITY_ID.test(n.entity) ? n.entity.split('.')[0] : undefined;
+      if ((fixed !== undefined && fixed !== 'script') || (n.entity === undefined && n.blank === undefined)) err(`${path}.data`, 'button has no data here: data is what a script is given, so it goes on a button on a script');
+      else if (typeof d !== 'object' || d === null || Array.isArray(d)) err(`${path}.data`, 'data must be a map of names to values: what the script is given');
+      else {
+        // A script fills a scene blank: the kind for what a press runs.
+        if (panel && typeof n.blank === 'string') {
+          const b = n.blank === ITEM_BLANK ? listOf : n.blank;
+          const kind = b !== undefined ? kindOf(b) : undefined;
+          if (kind && kind !== 'scene') err(`${path}.blank`, `a button with data runs a script; ${b!.slice(0, 40)} is a ${kind} blank`);
+        }
+        const keys = Object.keys(d);
+        if (keys.length > MAX_SCRIPT_DATA) err(`${path}.data`, `data holds at most ${MAX_SCRIPT_DATA} values`);
+        for (const k of keys.slice(0, MAX_SCRIPT_DATA)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') { err(`${path}.data`, `a value in data cannot be called ${k}: that name is reserved`); continue; }
+          if (!DATA_KEY.test(k)) { err(`${path}.data`, `${JSON.stringify(k.slice(0, 40))} is not a name a script takes: lower-case letters, digits and _, at most 32 characters`); continue; }
+          const v = (d as Record<string, unknown>)[k];
+          const ok = typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 100);
+          if (!ok) err(`${path}.data.${k}`, 'a value in data must be text (at most 100 characters), a number or true / false');
+        }
+      }
+    }
+    return n;
+  };
+
+  const checkNode = (n: Record<string, unknown>, path: string, inEach: boolean, parent: string | undefined, listOf: string | undefined, fills: boolean): void => {
+    checkKeys(n, NODE_KEY_SET, path, 'a node', panel ? undefined : PANEL_NODE_KEYS);
     const type = n.type;
     if (typeof type !== 'string' || !own(NODE_TYPE_SET, type)) {
       // A canvas is offered only where it may go: at the root.
-      const types = Object.keys(NODE_TYPE_SET).filter(t => t !== 'canvas' || path === 'root');
+      const types = Object.keys(NODE_TYPE_SET).filter(t => (t !== 'canvas' || parent === undefined) && (panel || !PANEL_TYPES.has(t)));
       err(`${path}.type`, `unknown node type ${typeof type === 'string' ? JSON.stringify(type.slice(0, 40)) : '(missing)'}; expected one of ${types.join(', ')}`);
       return;
     }
@@ -364,17 +613,33 @@ export function validateDesign(raw: unknown):
       if (!Array.isArray(n.children) || n.children.length === 0) err(`${path}.children`, `${type} needs a non-empty children list`);
     } else if (n.children !== undefined) {
       // Only a root may be a canvas, so below the root the message reads as it always has.
-      err(`${path}.children`, `${type} cannot have children; only row, column, grid${path === 'root' ? ', each and canvas' : ' and each'} can`);
+      err(`${path}.children`, `${type} cannot have children; only row, column, grid${parent === undefined ? ', each and canvas' : ' and each'} can`);
     }
     if (parent === 'canvas') {
       if (type === 'spacer') err(path, 'a spacer cannot go on a canvas; an empty cell is the space');
       if (n.at === undefined) err(path, 'a part on a canvas needs at: its column x, row y, width w and height h, in cells');
       else checkAt(n.at, path);
+      // A panel's rows are its screen's: nothing below the last one.
+      if (panel && rows !== undefined && atInBounds(n.at) && n.at.y + n.at.h - 1 > rows) {
+        err(`${path}.at`, `${type} reaches row ${n.at.y + n.at.h - 1}; a ${screenText} screen has ${rows} rows`);
+      }
     } else if (n.at !== undefined) {
       err(`${path}.at`, 'at applies only to a part placed on a canvas');
     }
     if (type === 'each') {
-      if (n.of !== 'channels') err(`${path}.of`, 'each needs of: channels');
+      if (!panel) {
+        if (n.of !== 'channels') err(`${path}.of`, 'each needs of: channels');
+        if (n.columns !== undefined) err(`${path}.columns`, 'each has no columns');
+      } else {
+        // On a panel an each repeats over a list blank.
+        const of = n.of;
+        if (of === 'channels') err(`${path}.of`, 'a panel has no channels: an each on a panel repeats over a list blank (of: <name>)');
+        else if (typeof of !== 'string') err(`${path}.of`, 'each on a panel needs of: the name of a list blank');
+        else if (of === ITEM_BLANK) err(`${path}.of`, 'an each repeats over a list blank; item is one entity');
+        else if (!declared(of)) err(`${path}.of`, undeclared(of));
+        else if (!isList(of) && isObj(blanks![of])) err(`${path}.of`, `${of.slice(0, 40)} is not a list, so an each cannot repeat over it`);
+        if (of !== 'channels' && n.columns !== undefined && !isWhole(n.columns, 1, 6)) err(`${path}.columns`, 'columns must be a whole number from 1 to 6');
+      }
       if (inEach) err(path, 'each cannot be nested inside another each');
     }
     if (type === 'grid' && n.columns !== undefined &&
@@ -382,23 +647,65 @@ export function validateDesign(raw: unknown):
       err(`${path}.columns`, 'columns must be a whole number from 1 to 6');
     }
 
+    n = checkPages(n, path, type, fills, listOf);
+    // A slider with `of` (on a free tile or a panel) sets what `of` says on a
+    // fixed entity or a blank; a device design's slider says it by its role.
+    const ofSlider = free && type === 'slider' && n.of !== undefined;
     if (free) {
-      // A free tile belongs to no device: nothing on it may read one.
-      if (own(NOT_FREE, type)) err(path, `a free tile cannot hold ${NOT_FREE[type]}: ${NOT_FREE[type]} reads a device's roles`);
+      // A free tile belongs to no device: nothing on it may read one. A panel's
+      // each repeats over a list blank (judged above); a slider with `of` reads
+      // an entity.
+      if (panel && type === 'slider' && n.of === undefined) err(path, 'a slider on a panel needs of: brightness, color_temp, hue, white or speed, what it sets');
+      else if (own(NOT_FREE, type) && !ofSlider && !(panel && type === 'each')) {
+        err(path, `${on()} cannot hold ${NOT_FREE[type]}: ${NOT_FREE[type]} reads a device's roles`);
+      }
+      const instead = panel ? 'Give it an entity or a blank instead' : 'Give it an entity instead';
       if (n.role !== undefined && isRole(n.role)) {
-        err(`${path}.role`, `${type} on a free tile cannot read a role: a free tile belongs to no device. Give it an entity instead`);
+        err(`${path}.role`, `${type} on ${on()} cannot read a role: ${on()} belongs to no device. ${instead}`);
       }
-      if (n.channel !== undefined) err(`${path}.channel`, `${type} on a free tile has no channel: a free tile belongs to no device`);
+      if (n.channel !== undefined) err(`${path}.channel`, `${type} on ${on()} has no channel: ${on()} belongs to no device`);
       if (type === 'text' && n.source !== undefined) {
-        err(`${path}.source`, `text on a free tile cannot show the device's ${String(n.source).slice(0, 40)}: a free tile belongs to no device. Give it its own text`);
+        err(`${path}.source`, `text on ${on()} cannot show the device's ${String(n.source).slice(0, 40)}: ${on()} belongs to no device. Give it its own text${panel ? ' or a blank' : ''}`);
       }
-      if ((type === 'value' || type === 'bar' || type === 'toggle') && n.role === undefined && n.entity === undefined && n.info === undefined) {
-        err(path, `${type} on a free tile needs an entity to ${type === 'toggle' ? 'switch' : 'read'}`);
+      // A panel's button may turn the page instead (`go`).
+      const reads = n.entity !== undefined || n.blank !== undefined || (panel && type === 'button' && n.go !== undefined);
+      if ((type === 'value' || type === 'bar' || type === 'toggle') && n.role === undefined && !reads && n.info === undefined && n.sum === undefined) {
+        const what = !panel ? 'an entity' : type === 'value' ? 'an entity, a blank or a sum' : 'an entity or a blank';
+        err(path, `${type} on ${on()} needs ${what} to ${type === 'toggle' ? 'switch' : 'read'}`);
       }
-      if (type === 'badge' && n.role === undefined && n.entity === undefined && n.text === undefined && n.info === undefined) {
-        err(path, 'badge on a free tile needs a text or an entity');
+      if (type === 'badge' && n.role === undefined && !reads && n.text === undefined && n.info === undefined) {
+        err(path, panel ? 'badge on a panel needs a text, an entity or a blank' : 'badge on a free tile needs a text or an entity');
+      }
+      if ((type === 'button' || type === 'stepper' || ofSlider) && !reads) {
+        const verb = type === 'button' ? 'press' : type === 'stepper' ? 'set' : 'drive';
+        err(path, `${type} on ${on()} needs an entity${panel ? ' or a blank' : ''} to ${verb}`);
+      }
+    } else {
+      // The parts that act on a fixed entity or a blank are not a device tile's.
+      if (type === 'button') err(path, 'button is for free tiles and panels: on a device tile a toggle switches the device');
+      if (type === 'stepper') err(path, 'stepper is for free tiles and panels: on a device tile a slider with the climate role sets the thermostat');
+      if (type === 'slider' && n.of !== undefined) {
+        err(`${path}.of`, 'of on a slider is for free tiles and panels: on a device tile a slider\'s role says what it drives');
       }
     }
+    if (ofSlider) {
+      if (typeof n.of !== 'string' || !SLIDER_OF.has(n.of)) err(`${path}.of`, 'of must be brightness, color_temp, hue, white or speed: what the slider sets');
+      else {
+        const [sets, domain] = SLIDER_SETS[n.of];
+        if (typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.entity.split('.')[0] !== domain) {
+          err(`${path}.entity`, `a slider sets ${sets}, so it cannot drive ${JSON.stringify(n.entity.split('.')[0].slice(0, 40))} entities`);
+        }
+        const range = SLIDER_OWN_RANGE[n.of];
+        if (range) {
+          // Its range is its own: the light's kelvin, the colour wheel, 0–100 %, the fan's steps.
+          for (const k of ['min', 'max'] as const) {
+            if (n[k] !== undefined) err(`${path}.${k}`, `${range}, so it has no ${k}`);
+          }
+          n = { ...n, min: undefined, max: undefined };
+        }
+      }
+    }
+    checkBlanks(n, path, type, listOf);
     checkInfo(n, path, type);
     // On a free design a channel has had its one message above.
     checkRoleChannel(free ? { ...n, channel: undefined } : n, path, inEach);
@@ -421,8 +728,8 @@ export function validateDesign(raw: unknown):
       err(path, type === 'toggle' ? 'toggle needs a role (state or input) or an entity to switch' : 'slider needs a role (brightness, cover or climate) to drive');
     }
     // A slider's action is chosen by its role (brightness, position, temperature);
-    // a bare entity gives it nothing to send.
-    if (type === 'slider' && n.entity !== undefined) {
+    // a bare entity gives it nothing to send — unless `of` says what it sets.
+    if (type === 'slider' && n.entity !== undefined && !ofSlider) {
       err(`${path}.entity`, 'a slider needs a role (brightness, cover or climate), not an entity');
     }
     if (type === 'toggle' && typeof n.entity === 'string' && ENTITY_ID.test(n.entity) && n.role === undefined) {
@@ -431,8 +738,26 @@ export function validateDesign(raw: unknown):
         err(`${path}.entity`, `a toggle cannot switch ${JSON.stringify(domain.slice(0, 40))} entities; it can switch ${TOGGLE_ENTITY_DOMAINS.join(', ')}`);
       }
     }
+    if (type === 'button' && typeof n.entity === 'string' && ENTITY_ID.test(n.entity)) {
+      const domain = n.entity.split('.')[0];
+      if (!BUTTON_DOMAINS.includes(domain)) {
+        err(`${path}.entity`, `a button cannot press ${JSON.stringify(domain.slice(0, 40))} entities; it can press ${BUTTON_DOMAINS.join(', ')}`);
+      }
+    }
+    if (type === 'stepper' && typeof n.entity === 'string' && ENTITY_ID.test(n.entity)) {
+      const domain = n.entity.split('.')[0];
+      if (domain !== 'climate') err(`${path}.entity`, `a stepper sets a thermostat, so it reads a climate entity, not ${JSON.stringify(domain.slice(0, 40))}`);
+    }
+    if (n.name !== undefined) {
+      if (typeof n.name !== 'string') err(`${path}.name`, 'name must be a string');
+      else if (n.name.length > MAX_LABEL_LENGTH) err(`${path}.name`, `name is at most ${MAX_LABEL_LENGTH} characters`);
+    }
+    if (n.look !== undefined && n.look !== 'heat') err(`${path}.look`, 'look must be heat, or left out');
+    if (n.dim !== undefined && typeof n.dim !== 'boolean') err(`${path}.dim`, 'dim must be true or false');
     if (type === 'text') {
-      if (n.source === undefined && n.text === undefined) err(path, free ? 'text on a free tile needs a text' : 'text needs a source (name, area, model) or a text');
+      if (n.source === undefined && n.text === undefined && n.blank === undefined) {
+        err(path, panel ? 'text on a panel needs a text or a blank' : free ? 'text on a free tile needs a text' : 'text needs a source (name, area, model) or a text');
+      }
       else if (!free && n.source !== undefined && n.source !== 'name' && n.source !== 'area' && n.source !== 'model') {
         err(`${path}.source`, 'source must be name, area or model');
       }
@@ -441,7 +766,12 @@ export function validateDesign(raw: unknown):
       err(`${path}.text`, 'text must be a string');
     }
     if (n.unit !== undefined && typeof n.unit !== 'string') err(`${path}.unit`, 'unit must be a string');
-    if (n.icon !== undefined) {
+    if (n.icon !== undefined && type === 'button') {
+      // A button's icon is a name, drawn as an icon and nothing else.
+      if (typeof n.icon !== 'string' || n.icon.length > MAX_ICON_NAME || !ICON_NAME.test(n.icon)) {
+        err(`${path}.icon`, 'icon on a button must be an icon name such as mdi:lamp');
+      }
+    } else if (n.icon !== undefined) {
       if (typeof n.icon !== 'boolean') err(`${path}.icon`, 'icon must be true or false');
       else if (type !== 'value') err(`${path}.icon`, 'icon applies only to a value');
       else if (n.role === undefined) err(`${path}.icon`, 'icon needs a role; a fixed entity has no role icon');
@@ -492,12 +822,66 @@ export function validateDesign(raw: unknown):
       err('', 'a design must be an object with a root node');
       return { ok: false, errors };
     }
-    checkKeys(raw, DESIGN_KEY_SET, '', 'a design');
+    checkKeys(raw, DESIGN_KEY_SET, '', 'a design', raw.panel === true ? undefined : PANEL_DESIGN_KEYS);
     if (raw.name !== undefined && typeof raw.name !== 'string') err('name', 'name must be a string');
     if (raw.free !== undefined && typeof raw.free !== 'boolean') err('free', 'free must be true or false');
-    free = raw.free === true;
+    if (raw.panel !== undefined && raw.panel !== true) err('panel', 'panel must be true; leave it out for a tile');
+    panel = raw.panel === true;
+    if (panel && raw.free === false) err('free', 'a panel is always free; leave free out or set it to true');
+    free = raw.free === true || panel;
+    /** What a design-level key that reads a device is refused with. */
+    const notOnFree = (key: string): string => panel ? `a panel is drawn by the panel card, never on a device tile, so it has no ${key}` : NOT_ON_FREE(key);
 
-    if (free && raw.applies_to !== undefined) err('applies_to', NOT_ON_FREE('applies_to'));
+    if (!panel) {
+      // A `panel` that is not true has had its message: no second one for its screen.
+      if (raw.panel === undefined && raw.screen !== undefined) err('screen', 'screen applies only to a panel (panel: true)');
+      if (raw.panel === undefined && raw.blanks !== undefined) err('blanks', 'blanks apply only to a panel (panel: true)');
+      if (raw.panel === undefined && raw.pages !== undefined) err('pages', 'pages apply only to a panel (panel: true)');
+    } else {
+      const sc = raw.screen;
+      if (sc === undefined) err('screen', 'a panel needs a screen: its width and height in px');
+      else if (!isObj(sc)) err('screen', 'screen must be an object with width and height, in px');
+      else {
+        checkKeys(sc, SCREEN_KEY_SET, 'screen', 'a screen');
+        let whole = true;
+        for (const k of ['width', 'height'] as const) {
+          if (!isWhole(sc[k], SCREEN_MIN, SCREEN_MAX)) { err(`screen.${k}`, `${k} must be a whole number from ${SCREEN_MIN} to ${SCREEN_MAX} (px)`); whole = false; }
+        }
+        if (whole) {
+          rows = panelRows(sc as unknown as PanelScreen);
+          screenText = `${String(sc.width)} × ${String(sc.height)}`;
+        }
+      }
+      const b = raw.blanks;
+      if (b !== undefined && !isObj(b)) err('blanks', 'blanks must be an object: each blank\'s name, then its kind');
+      else if (isObj(b)) {
+        blanks = b;
+        const names = Object.keys(b).filter(k => b[k] !== undefined);
+        if (names.length > MAX_BLANKS) err('blanks', `at most ${MAX_BLANKS} blanks`);
+        else {
+          for (const name of names) {
+            if (full()) break;
+            const p = `blanks.${name.slice(0, 40)}`;
+            if (name === ITEM_BLANK) err(p, 'item is the name a list block gives each of its items; call the blank something else');
+            else if (!BLANK_NAME.test(name)) err(p, 'a blank\'s name is a lower-case word: a letter, then letters, digits or _');
+            // A name a plain object already answers to (`constructor`) would read as filled.
+            else if (name === 'prototype' || own(Object.prototype, name)) err(p, `a blank cannot be called ${name}: that name is reserved`);
+            else if (name.length > MAX_BLANK_NAME) err(p, `a blank's name is at most ${MAX_BLANK_NAME} characters`);
+            const d = b[name];
+            if (!isObj(d)) { err(p, 'a blank must be an object with a kind'); continue; }
+            checkKeys(d, BLANK_KEY_SET, p, 'a blank');
+            if (typeof d.kind !== 'string' || !own(BLANK_KIND_SET, d.kind)) err(`${p}.kind`, `kind must be one of ${BLANK_KINDS.join(', ')}`);
+            if (d.label !== undefined) {
+              if (typeof d.label !== 'string') err(`${p}.label`, 'label must be a string');
+              else if (d.label.length > MAX_LABEL_LENGTH) err(`${p}.label`, `label is at most ${MAX_LABEL_LENGTH} characters`);
+            }
+            if (d.list !== undefined && d.list !== true) err(`${p}.list`, 'list must be true, or left out');
+          }
+        }
+      }
+    }
+
+    if (free && raw.applies_to !== undefined) err('applies_to', notOnFree('applies_to'));
     else if (raw.applies_to !== undefined) {
       if (!Array.isArray(raw.applies_to)) err('applies_to', 'applies_to must be a list of device types');
       else if (raw.applies_to.length > MAX_APPLIES_TO) err('applies_to', `at most ${MAX_APPLIES_TO} device types`);
@@ -512,13 +896,20 @@ export function validateDesign(raw: unknown):
       }
     }
 
-    if (free && raw.own_only !== undefined) err('own_only', NOT_ON_FREE('own_only'));
+    if (free && raw.own_only !== undefined) err('own_only', notOnFree('own_only'));
     else if (raw.own_only !== undefined && typeof raw.own_only !== 'boolean') err('own_only', 'own_only must be true or false');
 
     if (raw.tile !== undefined) {
-      const t = raw.tile;
-      if (!isObj(t)) err('tile', 'tile must be an object');
+      const given = raw.tile;
+      if (!isObj(given)) err('tile', 'tile must be an object');
       else {
+        let t: Record<string, unknown> = given;
+        if (panel) {
+          // A panel is a screen, not a tile in a grid: only its background and padding.
+          const refused = Object.keys(given).filter(k => given[k] !== undefined && own(TILE_KEY_SET, k) && !PANEL_TILE_KEYS.has(k));
+          for (const k of refused) err(`tile.${k}`, 'a panel takes only background and padding from tile');
+          if (refused.length) { t = { ...given }; for (const k of refused) delete t[k]; }
+        }
         checkKeys(t, TILE_KEY_SET, 'tile', 'a tile');
         for (const k of ['background', 'accent'] as const) {
           if (t[k] !== undefined && !isDesignColor(t[k])) {
@@ -535,7 +926,8 @@ export function validateDesign(raw: unknown):
       }
     }
 
-    if (free && raw.states !== undefined) err('states', 'a free tile has no states: every when reads a device role');
+    if (panel && raw.states !== undefined) err('states', 'a panel has no states: a button\'s look gives it its colours');
+    else if (free && raw.states !== undefined) err('states', 'a free tile has no states: every when reads a device role');
     else if (raw.states !== undefined) {
       if (!Array.isArray(raw.states)) err('states', 'states must be a list');
       else if (raw.states.length > MAX_DESIGN_STATES) err('states', `at most ${MAX_DESIGN_STATES} states`);
@@ -567,25 +959,80 @@ export function validateDesign(raw: unknown):
       }
     }
 
+    // A panel's pages: each a canvas walked as the main root, after it, with
+    // the node and depth caps counted over the whole design.
+    const pageRoots: Array<{ node: unknown; path: string }> = [];
+    if (panel && raw.pages !== undefined) {
+      const pg = raw.pages;
+      if (!isObj(pg)) err('pages', 'pages must be an object: each page\'s name, then its root');
+      else {
+        const names = Object.keys(pg).filter(k => pg[k] !== undefined);
+        if (names.length > MAX_PANEL_PAGES) err('pages', `at most ${MAX_PANEL_PAGES} pages`);
+        else {
+          for (const name of names) {
+            if (full()) break;
+            const p = `pages.${name.slice(0, 40)}`;
+            let named = false;
+            if (name === PAGE_BACK) err(p, 'a page cannot be called back: go: back returns to the main page');
+            else if (!BLANK_NAME.test(name)) err(p, 'a page\'s name is a lower-case word: a letter, then letters, digits or _');
+            else if (name === 'prototype' || own(Object.prototype, name)) err(p, `a page cannot be called ${name}: that name is reserved`);
+            else if (name.length > MAX_BLANK_NAME) err(p, `a page's name is at most ${MAX_BLANK_NAME} characters`);
+            else named = true;
+            const d = pg[name];
+            if (!isObj(d)) { err(p, 'a page must be an object with a root'); continue; }
+            checkKeys(d, PAGE_KEY_SET, p, 'a page');
+            if (d.title !== undefined) {
+              if (typeof d.title !== 'string') err(`${p}.title`, 'title must be a string');
+              else if (d.title.length > MAX_LABEL_LENGTH) err(`${p}.title`, `title is at most ${MAX_LABEL_LENGTH} characters`);
+            }
+            if (d.root === undefined) err(`${p}.root`, 'a page needs a root: a canvas, the whole screen');
+            else if (!isObj(d.root) || d.root.type !== 'canvas') err(`${p}.root`, 'a page\'s root must be a canvas: the whole screen');
+            else if (named) {
+              pageNames.add(name);
+              pageRoots.push({ node: d.root, path: `${p}.root` });
+            }
+          }
+        }
+      }
+    }
+
     if (raw.root === undefined) err('root', 'a design needs a root node');
     else {
+      if (panel && isObj(raw.root) && raw.root.type !== 'canvas') err('root', 'a panel\'s root must be a canvas: the whole screen');
       // Explicit stack: depth and node count are checked before a node is queued,
-      // so the walk is bounded however the input is shaped.
-      interface Item { node: unknown; path: string; depth: number; inEach: boolean; parent: string | undefined }
-      const stack: Item[] = [{ node: raw.root, path: 'root', depth: 1, inEach: false, parent: undefined }];
-      let count = 1;
+      // so the walk is bounded however the input is shaped. `listOf` is the
+      // blank the nearest each on a panel repeats over; `fills`, that the node
+      // fills its box (a canvas's part, or an each's only one).
+      interface Item { node: unknown; path: string; depth: number; inEach: boolean; parent: string | undefined; listOf: string | undefined; fills: boolean }
+      const stack: Item[] = [];
+      // The main root walked first, then each page's in order.
+      for (let i = pageRoots.length - 1; i >= 0; i--) {
+        stack.push({ node: pageRoots[i].node, path: pageRoots[i].path, depth: 1, inEach: false, parent: undefined, listOf: undefined, fills: false });
+      }
+      stack.push({ node: raw.root, path: 'root', depth: 1, inEach: false, parent: undefined, listOf: undefined, fills: false });
+      let count = 0;
       let tooMany = false;
       while (stack.length && !full()) {
-        const { node, path, depth, inEach, parent } = stack.pop()!;
+        const { node, path, depth, inEach, parent, listOf, fills } = stack.pop()!;
+        if (depth === 1) {
+          // A root is a node too, counted as it comes.
+          if (count >= MAX_DESIGN_NODES) {
+            if (!tooMany) err(path, `more than ${MAX_DESIGN_NODES} nodes`);
+            tooMany = true;
+            continue;
+          }
+          count++;
+        }
         if (depth > MAX_DESIGN_DEPTH) {
           err(path, `nested deeper than ${MAX_DESIGN_DEPTH} levels`);
           continue;
         }
         if (!isObj(node)) { err(path, 'a node must be an object with a type'); continue; }
-        checkNode(node, path, inEach, parent);
+        checkNode(node, path, inEach, parent, listOf, fills);
         if (!Array.isArray(node.children) || !CONTAINERS.has(String(node.type))) continue;
         if (node.type === 'canvas') checkOverlap(node.children, path);
         const childInEach = inEach || node.type === 'each';
+        const childList = panel && node.type === 'each' && typeof node.of === 'string' ? node.of : listOf;
         const queued: Item[] = [];
         for (let i = 0; i < node.children.length; i++) {
           if (count >= MAX_DESIGN_NODES) {
@@ -594,7 +1041,8 @@ export function validateDesign(raw: unknown):
             break;
           }
           count++;
-          queued.push({ node: node.children[i], path: `${path}.children[${i}]`, depth: depth + 1, inEach: childInEach, parent: String(node.type) });
+          const fillsBox = node.type === 'canvas' || (node.type === 'each' && node.children.length === 1);
+          queued.push({ node: node.children[i], path: `${path}.children[${i}]`, depth: depth + 1, inEach: childInEach, parent: String(node.type), listOf: childList, fills: fillsBox });
         }
         for (let i = queued.length - 1; i >= 0; i--) stack.push(queued[i]);
       }

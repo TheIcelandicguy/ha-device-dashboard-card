@@ -640,7 +640,11 @@ src/
                         rather than entity ids. Built on channels.ts. Pure.
   designer/validate.ts  validateDesign() — turns untrusted YAML-derived data into
                         a typed TileDesign or a capped list of path-tagged
-                        errors, with depth and node limits. Pure.
+                        errors, with depth and node limits. Also the panel
+                        format (`panel: true`: a screen, blanks, an each over a
+                        list blank, `sum`, buttons and steppers), which only
+                        the room panel card draws: Special tiles skips a panel
+                        and the designer leaves panels out. Pure.
   designer/compile.ts   compiledFor() — validates a tile design once and caches the
                         result (by object identity, then by the design's JSON,
                         64 entries) so the render path never re-validates. Pure.
@@ -652,7 +656,22 @@ src/
                         that draws an expanded design. Fixed lookup tables only:
                         no design string reaches CSS or HTML unescaped. Each
                         node's element gets `data-p` (its path), the wrapper
-                        `data-d` (the device id).
+                        `data-d` (the device id). Draws a free tile's buttons,
+                        stepper and warm–cool slider, a panel's fit canvas and
+                        its list blocks; calls nothing itself.
+  designer/press.ts     The numbers and timing of a press, pure: the hold
+                        (400 ms, 14 px), which way a held drag dims (sideways
+                        on a button twice as wide as high, else up and down),
+                        the send rate while dragging (200 ms),
+                        how long an asked-for state shows (4 s), which call a
+                        button makes, kelvin in 50s (the range's ends kept),
+                        setpoint steps, the throttle for keys and drags, and
+                        the pending values laid over the states, with the
+                        bookkeeping a host keeps for them (ask, hold, settle,
+                        next expiry) as pure functions.
+  designer/gestures.ts  The DOM listeners render.ts puts on those parts —
+                        pointer, touch, click and keys — so the card and the
+                        panel card share one press and write none of their own.
   designer/tile-look.ts tileLook() — a design's `tile` block as the tile's inline
                         style (background, accent, radius, padding, min-height;
                         colours through colorValue, numbers clamped again) and
@@ -758,6 +777,30 @@ Each tile style is a standalone render function called by the main card:
 - `tile-context.ts` — the `TileCtx` type and helper interfaces (SensorChip,
   TrvInfo, CoverInfo, GraphEntity, FirmwareInfo, VirtualControl, …) passed into
   every renderer.
+
+### Room panel — `src/room-panel.ts`
+
+`custom:hdd-room-panel`, a second, small card in the same bundle: one room on
+one small wall display, filling the window below where it starts (or `height`)
+and never scrolling. It hosts the design engine: its `design` (a panel,
+`panel: true`) goes through `compiledFor`, `expandFree` with the config's
+`fill`, and `renderDesign`, so its parts, presses, holds and drags are a free
+tile's (`designer/gestures.ts`); the card makes the calls, keeps what a press
+asked for (`designer/press.ts`'s pending helpers) and redraws only when an
+entity the design or the fill names changes. It does no discovery, so its work
+does not grow with the fleet.
+
+`room-panel-logic.ts` is its pure half, covered by `test:card`: `panelSource`
+(the config's design and fill, or the old config converted, or an error),
+`legacyToDesign` (the config of before panel designs — title, readings, lights
+with scenes and warm–cool, heating — as a panel design and its fill, laid out in
+30 rows on the proportions of a 464 × 404 screen, at the original's heights for
+the header, scene rows, strip and heating rows, and shrunk in a fixed order when
+it does not fit), `watchedIds`, `fillNames`, `panelHeight`, `pickerEntry` and
+`stubConfig`. `npm run build:room` builds it alone into `.tmp-room/`, and
+the environment variable `ROOM_TAG`, set to a tag, builds it under another element and card type, so a new panel
+can be tried beside the one a display runs (`npm run build:room:local` never
+copies it anywhere).
 
 ### Detail view — `src/detail/detail-sheet.ts`
 

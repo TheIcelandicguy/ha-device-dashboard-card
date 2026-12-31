@@ -33,6 +33,28 @@ export interface RoleLabels {
   upToDate: string;
   /** An update role that is on but names no version. */
   update: string;
+  /** A stepper's − and + buttons are named "<lower> <name>", "<raise> <name>";
+   *  'Lower' / 'Raise' when absent. */
+  lower?: string;
+  raise?: string;
+  /** A warm–cool slider is named "<light> <colourTemp>"; 'colour temperature'
+   *  when absent. */
+  colourTemp?: string;
+  /** What a dimming button's description says: that arrow keys dim it. */
+  dimHint?: string;
+  /** A panel's More box is named "<more>: <name>", and a go button to a page
+   *  says it; a go button back says `back`. 'More' / 'Back' when absent. */
+  more?: string;
+  back?: string;
+  /** A fan's three cycle speeds. */
+  low?: string;
+  mid?: string;
+  high?: string;
+  /** The colour, white and speed sliders are named "<entity> <hue>" and so
+   *  on; 'colour', 'white', 'speed' when absent. */
+  hue?: string;
+  white?: string;
+  speed?: string;
 }
 
 export const ENGLISH_ROLE_LABELS: RoleLabels = Object.freeze({

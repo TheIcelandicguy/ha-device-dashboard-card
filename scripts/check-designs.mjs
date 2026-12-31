@@ -21,6 +21,11 @@
  *   --snapshot <file>    also compare on a hass snapshot JSON you saved yourself
  *                        ({ states, entities, devices, areas }); local only —
  *                        never commit one, it is your household
+ *   --panel-shot <name{v}.png>  save the panel card with #89's config at
+ *                        464 × 404 ({v} -464x404) and 464 × 348 (-464x348), and
+ *                        each of the six shapes ({v} -a-404 … -f-348), dpr 2
+ *   --room-next <file>   the panel file built under another tag (ROOM_TAG,
+ *                        `npm run build:room:local`), loaded beside the card
  *   CHROME=<path>        Chrome's path, when it is not in the default place
  *   CHROME_NO_SANDBOX=1  add --no-sandbox --disable-dev-shm-usage (CI on Linux)
  *
@@ -55,6 +60,12 @@
  * tile, a light going off and a person coming home redrawn (the second inside
  * the 2 s window), the none word in Icelandic, and a clock redrawn by the
  * minute tick with the page's clock moved to just before the minute turns.
+ * Then the panel card (`custom:hdd-room-panel`) from the same bundle, on a page
+ * the wall display's size: #89's config at 464 × 404 and 464 × 348 (inside the
+ * box, nothing cut or scrolling, in #89's order), its gestures' calls, a push it
+ * does not show drawing nothing, inert, an explicit height and a resize, many
+ * sizes of config, Icelandic, the error tiles, and a YAML panel design's fit
+ * canvas, list blocks and holes.
  *
  * BASELINE. For the fixed fleet and the fixed on-state configs, every designed
  * tile's `innerHTML` and the size of each `[data-p]` element are kept in
@@ -87,6 +98,12 @@ const bundles = {
     ? (opt('--reference') ? readFileSync(opt('--reference'))
       : execFileSync('git', ['show', 'master:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20 }))
     : Buffer.from(''),
+  // The room panel as #89 shipped it, for the "same calls" comparison; absent
+  // from a clone without that history, which then says so and skips it.
+  original: (() => { try { return execFileSync('git', ['show', '55e9927:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } })(),
+  // `--room-next <file>`: the stand-alone panel built under another tag
+  // (`ROOM_TAG=hdd-room-panel-next npm run build:room:local`), loaded beside the card.
+  next: opt('--room-next') ? readFileSync(opt('--room-next')) : null,
 };
 const SNAPSHOT = opt('--snapshot') ? readFileSync(opt('--snapshot')) : undefined;
 const BASELINE_FILE = join('scripts', 'fixtures', 'designs-on-baseline.json');
@@ -215,6 +232,122 @@ function freeFleet() {
   return f;
 }
 
+/** The free fleet and what a free tile's buttons, warm–cool slider and stepper
+ *  act on, all on no device: two lights (one with a white scale), a scene and a
+ *  thermostat. */
+function actFleet() {
+  const f = freeFleet();
+  const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; f.entities[id] = { entity_id: id, platform: 'template' }; };
+  add('light.stofa_loft', 'on', { friendly_name: 'Stofa loft', brightness: 128, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3000, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  add('light.stofa_lampi', 'off', { friendly_name: 'Stofa lampi', supported_color_modes: ['brightness'] });
+  add('scene.stofa_kvold', 'unknown', { friendly_name: 'Stofa kvöld' });
+  add('light.stofa_rond', 'on', { friendly_name: 'Stofa rönd', brightness: 200, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3002, min_color_temp_kelvin: 2202, max_color_temp_kelvin: 6535 });
+  add('climate.herbergi_ofn', 'heat', { friendly_name: 'Herbergi ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating', min_temp: 7, max_temp: 26 });
+  return f;
+}
+
+/** The panel card's room: invented Stofa lights, scenes, heating and sensors,
+ *  an unavailable light, and a sensor no panel shows. No registry: the panel
+ *  card reads states only. */
+function panelFleet() {
+  const states = {};
+  const add = (id, state, attributes) => { states[id] = { ...st(state, attributes), entity_id: id }; };
+  add('light.stofa_loft', 'on', { friendly_name: 'Stofa loftljós', brightness: 128, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3000, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  add('light.stofa_lampi', 'off', { friendly_name: 'Stofa lampi', supported_color_modes: ['brightness'] });
+  add('light.stofa_veggljos', 'on', { friendly_name: 'Stofa veggljós', supported_color_modes: ['onoff'] });
+  add('light.stofa_ovirkt', 'unavailable', { friendly_name: 'Stofa óvirkt' });
+  for (let i = 1; i <= 8; i++) add(`light.stofa_ljos_${i}`, i % 2 ? 'on' : 'off', { friendly_name: `Stofa ljós ${i}`, brightness: 200, supported_color_modes: ['brightness'] });
+  add('switch.stofa_seria', 'off', { friendly_name: 'Stofa sería' });
+  add('scene.stofa_kvold', 'unknown', { friendly_name: 'Stofa kvöld' });
+  add('scene.stofa_lestur', 'unknown', { friendly_name: 'Stofa lestur' });
+  add('switch.stofa_golfhiti', 'on', { friendly_name: 'Stofa gólfhiti' });
+  add('climate.stofa_ofn', 'heat', { friendly_name: 'Stofa ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating', min_temp: 5, max_temp: 30, target_temp_step: 0.5 });
+  add('sensor.stofa_hiti', '21.36', { unit_of_measurement: '°C', device_class: 'temperature' });
+  add('sensor.stofa_raki', '45.2', { unit_of_measurement: '%', device_class: 'humidity' });
+  add('sensor.stofa_loft_afl', '12.5', { unit_of_measurement: 'W', device_class: 'power' });
+  add('sensor.stofa_golfhiti_afl', '1.2', { unit_of_measurement: 'kW', device_class: 'power' });
+  add('sensor.stofa_ovidkomandi', '3', { unit_of_measurement: 'W' });
+  return { states, language: 'en' };
+}
+
+/** Six rooms of #89 configs, a–f: lights by name and icon, power on some, a
+ *  heating switch with three power sensors, a light with six scenes, switches
+ *  as lights, names with soft hyphens, a thermostat. Invented Icelandic names. */
+function shapeFleet() {
+  const states = {};
+  const add = (id, state, attributes) => { states[id] = { ...st(state, attributes), entity_id: id }; };
+  const dim = (b) => ({ brightness: b, supported_color_modes: ['brightness'] });
+  add('sensor.rymi_hiti', '21.36', { unit_of_measurement: '°C', device_class: 'temperature' });
+  add('sensor.rymi_raki', '45.2', { unit_of_measurement: '%', device_class: 'humidity' });
+  for (let i = 1; i <= 10; i++) add(`sensor.rymi_afl_${i}`, String(5 + i * 7.25), { unit_of_measurement: 'W', device_class: 'power' });
+  add('sensor.rymi_afl_kw', '1.2', { unit_of_measurement: 'kW', device_class: 'power' });
+  ['Loftljós', 'Lampi', 'Veggljós', 'Borðljós', 'Gluggi', 'Hilla'].forEach((n, i) => add(`light.stofa_${i + 1}`, i % 2 ? 'off' : 'on', { friendly_name: `Stofa ${n}`, ...dim(60 + i * 30) }));
+  add('switch.stofa_golfhiti', 'on', { friendly_name: 'Stofa gólfhiti' });
+  ['Loft', 'Lampi', 'Spegill'].forEach((n, i) => add(`light.bad_${i + 1}`, i ? 'off' : 'on', { friendly_name: `Bað ${n}`, ...dim(180) }));
+  add('light.eldhus_loft', 'on', { friendly_name: 'Eldhús loft', ...dim(200) });
+  add('switch.eldhus_bekkur', 'off', { friendly_name: 'Eldhús bekkur' });
+  add('switch.eldhus_golfhiti', 'off', { friendly_name: 'Eldhús gólfhiti' });
+  add('light.forstofa_loft', 'off', { friendly_name: 'Forstofa loft', ...dim(100) });
+  add('switch.forstofa_hiti', 'on', { friendly_name: 'Forstofa hiti' });
+  add('light.herbergi_loft', 'on', { friendly_name: 'Herbergi loft', brightness: 150, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
+    color_temp_kelvin: 3000, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  ['Morgunn', 'Lestur', 'Kvöldstemning', 'Bíó', 'Næturljós', 'Hreingerning'].forEach((n, i) => add(`scene.herbergi_${i + 1}`, 'unknown', { friendly_name: `Herbergi ${n}` }));
+  add('switch.herbergi_hiti', 'off', { friendly_name: 'Herbergi hiti' });
+  for (let i = 1; i <= 3; i++) add(`light.hus_${i}`, i === 2 ? 'off' : 'on', { friendly_name: `Hús ljós ${i}`, ...dim(90 + i * 40) });
+  for (let i = 1; i <= 4; i++) add(`switch.hus_${i}`, i % 2 ? 'on' : 'off', { friendly_name: `Hús rofi ${i}` });
+  add('climate.hus_ofn', 'heat', { friendly_name: 'Hús ofn', temperature: 21, current_temperature: 19.5, hvac_action: 'heating', min_temp: 5, max_temp: 30, target_temp_step: 0.5 });
+  return { states, language: 'is' };
+}
+
+/** The panel fleet and a kitchen for pages: an RGBW light in an effect, an
+ *  RGBWW one, plain lights, four scripts and a fan in thirds. Invented names. */
+function pagesFleet() {
+  const f = panelFleet();
+  const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; };
+  add('light.eldhus_rond', 'on', { friendly_name: 'Eldhús rönd', brightness: 200, supported_color_modes: ['rgbw'], color_mode: 'rgbw',
+    rgbw_color: [255, 128, 0, 50], hs_color: [30, 100], effect_list: ['Regnbogi', 'Kertaljós'], effect: 'Regnbogi' });
+  add('light.eldhus_bord', 'on', { friendly_name: 'Eldhús borð', brightness: 150, supported_color_modes: ['rgbww'], color_mode: 'rgbww',
+    rgbww_color: [0, 0, 255, 100, 50], hs_color: [240, 100] });
+  add('light.eldhus_lampi', 'off', { friendly_name: 'Eldhús lampi', supported_color_modes: ['brightness'] });
+  add('light.eldhus_loft', 'on', { friendly_name: 'Eldhús loft', brightness: 120, supported_color_modes: ['brightness'] });
+  add('light.eldhus_vegg', 'off', { friendly_name: 'Eldhús veggljós', supported_color_modes: ['onoff'] });
+  add('light.eldhus_hilla', 'off', { friendly_name: 'Eldhús hilla', supported_color_modes: ['onoff'] });
+  for (const [id, n] of [['kaffi', 'Kaffi'], ['timi', 'Vifta tími'], ['bless', 'Bless']]) add(`script.eldhus_${id}`, 'off', { friendly_name: n });
+  add('fan.eldhus_vifta', 'on', { friendly_name: 'Eldhús vifta', percentage: 33, percentage_step: 100 / 3 });
+  add('fan.eldhus_hetta', 'off', { friendly_name: 'Eldhús hetta', percentage: 0, percentage_step: 100 / 3 });
+  return f;
+}
+
+const ROOM = 'custom:hdd-room-panel';
+const SHAPE_HEAD = (title) => ({ type: ROOM, title, temperature: 'sensor.rymi_hiti', humidity: 'sensor.rymi_raki', language: 'is' });
+const SHAPE_ICONS = ['mdi:ceiling-light', 'mdi:lamp', 'mdi:wall-sconce', 'mdi:desk-lamp', 'mdi:window-closed', 'mdi:bookshelf'];
+/** #89 configs of six shapes, each at 464 × 404 and 464 × 348. */
+const PANEL_SHAPES = {
+  a: { ...SHAPE_HEAD('Stofa'),
+    lights: ['Loftljós', 'Lampi', 'Veggljós', 'Borðljós', 'Gluggi', 'Hilla'].map((n, i) => ({ entity: `light.stofa_${i + 1}`, name: n, icon: SHAPE_ICONS[i], ...(i < 3 ? { power: `sensor.rymi_afl_${i + 1}` } : {}) })),
+    heating: [{ entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', icon: 'mdi:heating-coil', power: ['sensor.rymi_afl_4', 'sensor.rymi_afl_5', 'sensor.rymi_afl_kw'] }] },
+  b: { ...SHAPE_HEAD('Baðherbergi'), lights: [1, 2, 3].map(i => ({ entity: `light.bad_${i}`, power: `sensor.rymi_afl_${i}` })) },
+  c: { ...SHAPE_HEAD('Eldhús'), lights: ['light.eldhus_loft', 'switch.eldhus_bekkur'], heating: ['switch.eldhus_golfhiti'] },
+  d: { ...SHAPE_HEAD('Forstofa'), lights: ['light.forstofa_loft'], heating: ['switch.forstofa_hiti'] },
+  e: { ...SHAPE_HEAD('Herbergi'),
+    lights: [{ entity: 'light.herbergi_loft', color_temp: true, scenes: [['Morgunn', 'mdi:weather-sunny'], ['Lestur', 'mdi:book-open'], ['Kvöldstemning', 'mdi:weather-night'],
+      ['Bíó', 'mdi:movie'], ['Næturljós', 'mdi:lightbulb-night'], ['Hreingerning', 'mdi:broom']].map(([name, icon], i) => ({ entity: `scene.herbergi_${i + 1}`, name, icon })) }],
+    heating: ['switch.herbergi_hiti'] },
+  f: { ...SHAPE_HEAD('Hús'),
+    lights: [
+      { entity: 'light.hus_1', name: 'Barna\u00ADherbergis\u00ADljós', power: 'sensor.rymi_afl_1' },
+      { entity: 'light.hus_2', name: 'Herbergi + stofa', power: 'sensor.rymi_afl_2' },
+      { entity: 'light.hus_3', name: 'Gangur', power: 'sensor.rymi_afl_3' },
+      { entity: 'switch.hus_1', name: 'Baðherbergis\u00ADspegill', power: 'sensor.rymi_afl_4' },
+      { entity: 'switch.hus_2', name: 'Sería', power: 'sensor.rymi_afl_5' },
+      { entity: 'switch.hus_3', name: 'Útiljós', power: 'sensor.rymi_afl_6' },
+      { entity: 'switch.hus_4', name: 'Pallur', power: 'sensor.rymi_afl_7' }],
+    heating: [{ entity: 'climate.hus_ofn', name: 'Ofn' }] },
+};
+
 /** The free fleet, two people and Home Assistant's version: what house info
  *  reads beyond the card's devices. */
 function infoFleet() {
@@ -308,13 +441,14 @@ async function launch(port) {
 function serve(port, extra) {
   const srv = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    const b = u.pathname.match(/^\/(reference|branch)\.js$/);
-    if (b) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(bundles[b[1]]); }
+    const b = u.pathname.match(/^\/(reference|branch|original|next)\.js$/);
+    if (b && bundles[b[1]]) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(bundles[b[1]]); }
     if (extra[u.pathname]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(extra[u.pathname]); }
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#111;font-family:sans-serif}
       #host{width:1180px;padding:10px}</style></head><body><div id="host"></div>
-      <script type="module" src="/${u.searchParams.get('b')}.js"></script></body></html>`);
+      <script type="module" src="/${u.searchParams.get('b')}.js"></script>${
+  u.searchParams.get('also') ? `<script src="/${u.searchParams.get('also')}.js"></script>` : ''}</body></html>`);
   });
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
@@ -1588,6 +1722,17 @@ async function runOn(b, port) {
   await pz2.close();
   check('…a card with no devices draws its free tiles instead of "No devices found", and says it when nothing free is listed',
     zero.special === 4 && !zero.empty && zero.devTiles === 0 && zero2.special === 0 && zero2.empty, JSON.stringify([zero, zero2]));
+  // A panel is the panel card's: Special tiles never draws one, valid or not.
+  const PANEL = { name: 'Herbergi', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+    { type: 'text', text: 'Herbergi', at: at(1, 1, 6, 1) }, { type: 'button', entity: 'light.stofa_loft', at: at(1, 2, 4, 2) }] } };
+  const ppn = await mount({ type: 'custom:ha-device-dashboard', areas: [], designs: { uti: FREE_ROWS, herb: PANEL, brot: { ...PANEL, states: [] } },
+    special_tiles: [{ design: 'herb' }, { design: 'uti' }, { design: 'brot' }] }, '/fake-free.json');
+  const pn = await J(ppn, `(() => { const r = window.__card.shadowRoot;
+    return { special: r.querySelectorAll('.special-grid > .tile').length, errors: r.querySelectorAll('.special-grid .dz-error').length,
+      ids: [...r.querySelectorAll('.special-grid .dz-root')].map(e => e.dataset.d) }; })()`);
+  await ppn.close();
+  check('…a panel in special_tiles, valid or not, draws nothing there; the free tile beside it still draws',
+    pn.special === 1 && pn.errors === 0 && JSON.stringify(pn.ids) === '["special:1"]', JSON.stringify(pn));
   // special_tiles written wrongly: a bare id, a map, a string, entries with no
   // design. Each draws no free tile and throws nothing; the device tiles stay.
   const pw = await mount(FREE_CONFIG, '/fake-free.json');
@@ -1700,6 +1845,1235 @@ async function runOn(b, port) {
     c0.clock === c0.want && c0.date === c0.wantDate && c0.second >= 50 && c1.clock === c1.want && c1.clock !== c0.clock && c0.timer, JSON.stringify([c0, c1]));
   check('…the minute timer stops when the card leaves the page', gone === false, String(gone));
 
+  // ── A free tile's buttons, warm–cool slider and stepper: what a press does ──
+  // On entities on no device (the card discovers none of them): a dimmable light
+  // with a white scale, a second light, a scene, a helper and a thermostat.
+  {
+    const ACT = { name: 'Stofa', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'light.stofa_loft', dim: true, at: at(1, 1, 4, 3) },
+      { type: 'button', entity: 'scene.stofa_kvold', at: at(5, 1, 4, 3) },
+      { type: 'button', entity: 'input_boolean.gestir', name: 'Gestir', at: at(9, 1, 4, 3) },
+      { type: 'stepper', entity: 'climate.herbergi_ofn', at: at(1, 4, 12, 2) },
+      { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', at: at(1, 6, 12, 1) },
+      // Five columns, not six: a box twice as wide as high would be dimmed sideways.
+      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 7, 5, 3) },
+      { type: 'slider', of: 'color_temp', entity: 'light.stofa_rond', at: at(7, 7, 6, 1) },
+      { type: 'button', entity: 'switch.eldhus_relay_switch_0', at: at(7, 8, 6, 2) },
+    ] } };
+    const ACT_CONFIG = { type: 'custom:ha-device-dashboard', designs: { stofa: ACT }, special_tiles: [{ design: 'stofa' }], device_styles: { pm1: { confirm_off: true } } };
+    const actMount = async () => {
+      const pp = await mount(ACT_CONFIG, '/fake-act.json');
+      await pp.evaluate(`(() => { const r = window.__card.shadowRoot;
+        window.__part = (path) => r.querySelector('.special-grid [data-p="' + path + '"]');
+        window.__btn = (path) => { const el = window.__part(path); return el && { cls: el.className, word: el.querySelector('.dz-btn-word')?.textContent ?? null,
+          pressed: el.getAttribute('aria-pressed'), fill: el.style.getPropertyValue('--dz-fill') }; };
+        return 1; })()`);
+      return pp;
+    };
+    const svc = (pp) => J(pp, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const centre = (pp, path) => J(pp, `window.__center(window.__part(${JSON.stringify(path)}))`);
+    const mouse = (pp, type, xy, buttons) => pp.S('Input.dispatchMouseEvent', { type, x: xy.x, y: xy.y, button: 'left', buttons, clickCount: 1 });
+    const LOFT = 'root.children.0', SCENE = 'root.children.1', GEST = 'root.children.2', STEP = 'root.children.3', KEL = 'root.children.4', LAMPI = 'root.children.5', ODD = 'root.children.6', RELAY = 'root.children.7';
+
+    const pa = await actMount();
+    const drawn = await J(pa, `(() => { const s = window.__part('${STEP}');
+      return { loft: window.__btn('${LOFT}'), scene: window.__btn('${SCENE}'), gest: window.__btn('${GEST}'), tag: window.__part('${LOFT}').tagName,
+        stepper: s && { role: s.getAttribute('role'), label: s.getAttribute('aria-label'), buttons: [...s.querySelectorAll('button')].map(b => b.getAttribute('aria-label')), val: s.querySelector('.dz-step-val')?.textContent },
+        kel: (() => { const k = window.__part('${KEL}'); return k && { min: k.min, max: k.max, step: k.step, value: k.value, text: k.getAttribute('aria-valuetext') }; })() }; })()`);
+    check('A free tile\'s buttons are <button>s with pressed states (none on a scene), the stepper a named group, the warm–cool slider at the light\'s kelvin',
+      drawn.tag === 'BUTTON' && drawn.loft?.pressed === 'true' && drawn.loft.word === '50%' && drawn.loft.fill === '50%' && /\bdz-dim\b/.test(drawn.loft.cls)
+      && drawn.scene?.pressed === null && drawn.gest?.pressed === 'false' && drawn.gest.word === 'Off'
+      && drawn.stepper?.role === 'group' && drawn.stepper.label === 'Herbergi ofn' && JSON.stringify(drawn.stepper.buttons) === '["Lower Herbergi ofn","Raise Herbergi ofn"]' && drawn.stepper.val === '21.0°'
+      && drawn.kel?.min === '0' && drawn.kel.max === '86' && drawn.kel.step === '1' && drawn.kel.value === '16' && drawn.kel.text === '3000 K', JSON.stringify(drawn));
+    await click(pa, await centre(pa, LOFT));
+    const tap1 = await svc(pa);
+    const shown1 = await J(pa, `window.__btn('${LOFT}')`);
+    check('…a tap on the light is one homeassistant.turn_off, and the button shows Off at once, before any state comes back',
+      JSON.stringify(tap1) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'light.stofa_loft' }]]) && shown1.word === 'Off' && shown1.pressed === 'false', JSON.stringify([tap1, shown1]));
+    await sleep(4300);
+    const back = await J(pa, `window.__card.updateComplete.then(() => window.__btn('${LOFT}'))`);
+    check('…with no state coming back, the button returns to what Home Assistant says after 4 s', back.word === '50%' && back.pressed === 'true', JSON.stringify(back));
+    await reset(pa);
+    await click(pa, await centre(pa, SCENE));
+    await click(pa, await centre(pa, GEST));
+    const tap2 = await svc(pa);
+    check('…a scene button is scene.turn_on; a helper\'s is homeassistant.turn_on', JSON.stringify(tap2) === JSON.stringify([
+      ['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }], ['homeassistant', 'turn_on', { entity_id: 'input_boolean.gestir' }]]), JSON.stringify(tap2));
+    // The state comes back: the pending value is dropped at once, not after 4 s.
+    await pa.evaluate(`window.__push({ 'input_boolean.gestir': { state: 'on' } })`);
+    const settled = await J(pa, `({ p: window.__card._designPending['input_boolean.gestir'] ?? null, b: window.__btn('${GEST}') })`);
+    check('…when Home Assistant reports the new state, the pending value goes', settled.p === null && settled.b.word === 'On', JSON.stringify(settled));
+    // A press that wanders before the hold is neither a tap nor a dim.
+    await reset(pa);
+    const lc = await centre(pa, LAMPI);
+    await mouse(pa, 'mousePressed', lc, 1);
+    for (let i = 1; i <= 4; i++) { await sleep(20); await mouse(pa, 'mouseMoved', { x: lc.x + i * 8, y: lc.y }, 1); }
+    await mouse(pa, 'mouseReleased', { x: lc.x + 32, y: lc.y }, 0);
+    await sleep(200);
+    check('…a press that slides 32 px before 400 ms calls nothing', (await svc(pa)).length === 0, JSON.stringify(await svc(pa)));
+    // Hold and drag up: light.turn_on with brightness_pct, a few at most, never a toggle.
+    await reset(pa);
+    await mouse(pa, 'mousePressed', lc, 1);
+    await sleep(520);
+    const heldLook = await J(pa, `window.__btn('${LAMPI}').cls`);
+    const ys = [];
+    for (let i = 1; i <= 12; i++) { await sleep(50); ys.push(lc.y - i * 4); await mouse(pa, 'mouseMoved', { x: lc.x, y: lc.y - i * 4 }, 1); }
+    const during = await J(pa, `window.__btn('${LAMPI}')`);
+    await mouse(pa, 'mouseReleased', { x: lc.x, y: lc.y - 48 }, 0);
+    await sleep(300);
+    const dimCalls = await svc(pa);
+    const after = await J(pa, `window.__btn('${LAMPI}')`);
+    const h = await J(pa, `window.__part('${LAMPI}').clientHeight`);
+    const want = Math.max(1, Math.min(100, Math.round(1 + 48 / Math.max(60, h) * 100)));
+    check('…held 400 ms the lamp turns held; dragged 48 px up it sends light.turn_on brightness_pct a few times (200 ms apart), ending at the drag\'s value, no toggle',
+      /\bdz-held\b/.test(heldLook) && dimCalls.length >= 2 && dimCalls.length <= 5 && dimCalls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.stofa_lampi' && Number.isInteger(c[2].brightness_pct))
+      && dimCalls.at(-1)[2].brightness_pct === want && during.word === `${want}%` && !/\bdz-held\b/.test(after.cls) && after.word === `${want}%`,
+      JSON.stringify({ heldLook, dimCalls, during, after, want, h }));
+    // Keyboard: Enter and Space on a button, arrows on a dimming one, the stepper, the slider.
+    await reset(pa);
+    const keys = async (path, ...ks) => {
+      await pa.evaluate(`(window.__part(${JSON.stringify(path)}).focus(), 1)`);
+      for (const k of ks) {
+        const def = { Enter: ['Enter', 13, '\r'], ' ': ['Space', 32, ' '], ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowRight: ['ArrowRight', 39], ArrowLeft: ['ArrowLeft', 37] }[k];
+        await pa.S('Input.dispatchKeyEvent', { type: def[2] ? 'keyDown' : 'rawKeyDown', key: k, code: def[0], windowsVirtualKeyCode: def[1], ...(def[2] ? { text: def[2] } : {}) });
+        await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: def[0], windowsVirtualKeyCode: def[1] });
+        await sleep(120);
+      }
+    };
+    await keys(SCENE, 'Enter', ' ');
+    const kb1 = await svc(pa);
+    await reset(pa);
+    await keys(LOFT, 'ArrowUp');
+    const kb2 = await svc(pa);
+    await reset(pa);
+    await pa.evaluate(`(window.__part('${STEP}').querySelectorAll('button')[1].focus(), 1)`);
+    await click(pa, await J(pa, `window.__center(window.__part('${STEP}').querySelectorAll('button')[1])`));
+    const st1 = await svc(pa);
+    const stVal = await J(pa, `window.__part('${STEP}').querySelector('.dz-step-val').textContent`);
+    await reset(pa);
+    await pa.evaluate(`(window.__part('${STEP}').querySelectorAll('button')[0].focus(), 1)`);
+    for (const k of ['ArrowDown', 'ArrowDown']) {
+      await pa.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: 40 });
+      await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: 40 });
+      await sleep(150);
+    }
+    const st2 = await svc(pa);
+    check('…by keyboard: Enter and Space press a button (one call each); an arrow dims a dimming button by 10',
+      JSON.stringify(kb1) === JSON.stringify([['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }], ['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }]])
+      && JSON.stringify(kb2) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.stofa_loft', brightness_pct: 60 }]]), JSON.stringify([kb1, kb2]));
+    check('…the stepper: + is one climate.set_temperature half a degree up, shown at once; arrow keys step from what it shows',
+      JSON.stringify(st1) === JSON.stringify([['climate', 'set_temperature', { entity_id: 'climate.herbergi_ofn', temperature: 21.5 }]]) && stVal === '21.5°'
+      && JSON.stringify(st2.map(c => c[2].temperature)) === '[21,20.5]', JSON.stringify([st1, stVal, st2]));
+    await reset(pa);
+    await keys(KEL, 'ArrowRight', 'ArrowRight');
+    const kk = await svc(pa);
+    await reset(pa);
+    // A mouse drag along the slider: kelvin in steps of 50, sent at most every 200 ms, the last one sent.
+    const kr = await J(pa, `(() => { const r = window.__part('${KEL}').getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; })()`);
+    await mouse(pa, 'mousePressed', { x: kr.x + kr.w * 0.2, y: kr.y }, 1);
+    for (let i = 1; i <= 15; i++) { await sleep(30); await mouse(pa, 'mouseMoved', { x: kr.x + kr.w * (0.2 + i * 0.04), y: kr.y }, 1); }
+    await mouse(pa, 'mouseReleased', { x: kr.x + kr.w * 0.8, y: kr.y }, 0);
+    await sleep(300);
+    const kd = await svc(pa);
+    const kv = await J(pa, `parseInt(window.__part('${KEL}').getAttribute('aria-valuetext'))`);
+    check('…the warm–cool slider: arrow keys send light.turn_on color_temp_kelvin 50 at a time; a drag sends a few, each a multiple of 50, the last the slider\'s',
+      JSON.stringify(kk.map(c => [c[0], c[1], c[2].color_temp_kelvin])) === JSON.stringify([['light', 'turn_on', 3050], ['light', 'turn_on', 3100]])
+      && kd.length >= 2 && kd.length < 15 && kd.every(c => c[0] === 'light' && c[2].color_temp_kelvin % 50 === 0 && c[2].color_temp_kelvin >= 2200 && c[2].color_temp_kelvin <= 6500)
+      && kd.at(-1)[2].color_temp_kelvin === kv, JSON.stringify([kk, kd, kv]));
+    // A kelvin asked for stays while an unrelated entity changes: only the light's own answer (or 4 s) ends it.
+    await sleep(4500);
+    await reset(pa);
+    await keys(KEL, 'ArrowLeft');
+    const kAsk = await J(pa, `({ v: window.__part('${KEL}').getAttribute('aria-valuetext'), p: window.__card._designPending['light.stofa_loft'] ?? null })`);
+    await pa.evaluate(`window.__push({ 'input_boolean.gestir': { state: 'off' } })`);
+    const kKept = await J(pa, `({ v: window.__part('${KEL}').getAttribute('aria-valuetext'), p: window.__card._designPending['light.stofa_loft'] ?? null })`);
+    check('…a kelvin asked for stays over an unrelated push (Home Assistant has not answered it)',
+      kAsk.p?.kelvin !== undefined && kKept.p?.kelvin === kAsk.p.kelvin && kKept.v === kAsk.v && kKept.v !== '3000 K', JSON.stringify([kAsk, kKept]));
+    // A light whose white range is not on the 50s: stops on multiples of 50, both ends reachable.
+    await sleep(4500);
+    await reset(pa);
+    await keys(ODD, 'ArrowRight');
+    await pa.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    await sleep(300);
+    await pa.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 });
+    await sleep(300);
+    const oddCalls = (await svc(pa)).map(c => c[2].color_temp_kelvin);
+    check('…on a 2202–6535 K light the slider sends 3050 from 3002 K, then its two ends, 6535 and 2202',
+      JSON.stringify(oddCalls) === '[3050,6535,2202]', JSON.stringify(oddCalls));
+    // A key held down on a dimming button: a few calls, the last the value it ended on.
+    await sleep(4500);
+    await reset(pa);
+    await pa.evaluate(`(window.__part('${LOFT}').focus(), 1)`);
+    for (let i = 0; i < 10; i++) {
+      await pa.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38, autoRepeat: i > 0 });
+      await sleep(30);
+    }
+    await pa.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+    await sleep(400);
+    const rep = (await svc(pa)).map(c => c[2].brightness_pct);
+    check('…ArrowUp held on a dimming button (10 repeats in 300 ms) sends at most 3 calls, the last 100',
+      rep.length >= 1 && rep.length <= 3 && rep.at(-1) === 100, JSON.stringify(rep));
+    // The held look ends however the press ends: the card turned inert mid-press, or taken off the page mid-press.
+    await sleep(4500);
+    await reset(pa);
+    const lc2 = await centre(pa, LAMPI);
+    await mouse(pa, 'mousePressed', lc2, 1);
+    await sleep(550);
+    const wasHeld = await J(pa, `window.__btn('${LAMPI}').cls`);
+    await pa.evaluate(`(window.__card.inert = true, 1)`);
+    await mouse(pa, 'mouseMoved', { x: lc2.x, y: lc2.y - 20 }, 1);
+    await mouse(pa, 'mouseReleased', { x: lc2.x, y: lc2.y - 20 }, 0);
+    await sleep(200);
+    const inertEnd = await J(pa, `window.__card.updateComplete.then(() => ({ cls: window.__btn('${LAMPI}').cls, p: window.__card._designPending, calls: window.__calls.filter(c => c.kind === 'service').length }))`);
+    await pa.evaluate(`(window.__card.inert = false, 1)`);
+    check('…a dimming button held, then the card made inert, then let go: the held look and every pending value are gone, nothing called',
+      /\bdz-held\b/.test(wasHeld) && !/\bdz-held\b/.test(inertEnd.cls) && JSON.stringify(inertEnd.p) === '{}' && inertEnd.calls === 0, JSON.stringify([wasHeld, inertEnd]));
+    await reset(pa);
+    await click(pa, await centre(pa, LOFT));
+    const inertPend = await J(pa, `(async () => { const before = Object.keys(window.__card._designPending); window.__card.inert = true;
+      await new Promise(r => setTimeout(r, 100)); await window.__card.updateComplete; const after = window.__card._designPending;
+      window.__card.inert = false; return { before, after, word: window.__btn('${LOFT}').word }; })()`);
+    check('…a card turning inert drops what was pending at once (the button shows Home Assistant\'s state again)',
+      JSON.stringify(inertPend.before) === '["light.stofa_loft"]' && JSON.stringify(inertPend.after) === '{}' && inertPend.word === '50%', JSON.stringify(inertPend));
+    await sleep(300);
+    await reset(pa);
+    await mouse(pa, 'mousePressed', lc2, 1);
+    await sleep(100);
+    await pa.evaluate(`(() => { const c = window.__card; window.__host = c.parentNode; c.remove(); return 1; })()`);
+    await sleep(100);
+    await pa.evaluate(`(window.__host.appendChild(window.__card), 1)`);
+    await sleep(600);
+    await mouse(pa, 'mouseReleased', lc2, 0);
+    await sleep(200);
+    const back1 = await J(pa, `window.__card.updateComplete.then(() => ({ cls: window.__btn('${LAMPI}').cls, p: window.__card._designPending }))`);
+    // …and taken off, let go while off the page, put back after the hold's time.
+    await mouse(pa, 'mousePressed', lc2, 1);
+    await sleep(100);
+    await pa.evaluate(`(() => { const c = window.__card; window.__host = c.parentNode; c.remove(); return 1; })()`);
+    await sleep(100);
+    await mouse(pa, 'mouseReleased', lc2, 0);
+    await sleep(500);
+    await pa.evaluate(`(window.__host.appendChild(window.__card), 1)`);
+    await sleep(300);
+    const back2 = await J(pa, `window.__card.updateComplete.then(() => ({ cls: window.__btn('${LAMPI}').cls, p: window.__card._designPending }))`);
+    await reset(pa);
+    await click(pa, await centre(pa, LAMPI));
+    const after2 = await svc(pa);
+    check('…a press when the card is taken off the page and put back: no held look stays, and the next tap presses the button',
+      !/\bdz-held\b/.test(back1.cls) && !back1.p['light.stofa_lampi']?.held && !/\bdz-held\b/.test(back2.cls) && !back2.p['light.stofa_lampi']?.held
+      && JSON.stringify(after2) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'light.stofa_lampi' }]]), JSON.stringify([back1, back2, after2]));
+    // confirm_off on the device a free tile's button switches: the card asks first, as its own toggle does.
+    await sleep(4500);
+    await reset(pa);
+    await click(pa, await centre(pa, RELAY));
+    const asked = await J(pa, `({ calls: window.__calls.filter(c => c.kind === 'service').length, box: !!window.__card.shadowRoot.querySelector('.cf-box'),
+      title: window.__card.shadowRoot.querySelector('.cf-title')?.textContent ?? null })`);
+    if (asked.box) await click(pa, await J(pa, `window.__center(window.__card.shadowRoot.querySelector('.cf-go'))`));
+    const confirmed = await J(pa, `window.__card.updateComplete.then(() => ({ calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data]),
+      box: !!window.__card.shadowRoot.querySelector('.cf-box'), word: window.__btn('${RELAY}').word }))`);
+    await reset(pa);
+    await click(pa, await centre(pa, RELAY));
+    const turnOn = await svc(pa);
+    check('…confirm_off on Eldhús relay: its free-tile button asks before turning it off (no call), Turn off makes the one call and shows Off; turning it on asks nothing',
+      asked.calls === 0 && asked.box && /Eldhús relay/.test(asked.title ?? '')
+      && JSON.stringify(confirmed.calls) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.eldhus_relay_switch_0' }]]) && !confirmed.box && confirmed.word === 'Off'
+      && JSON.stringify(turnOn) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'switch.eldhus_relay_switch_0' }]]), JSON.stringify([asked, confirmed, turnOn]));
+    // Inert: real and scripted presses call nothing (once what was asked above has run out).
+    await sleep(4500);
+    await reset(pa);
+    await pa.evaluate(`(window.__card.inert = true, 1)`);
+    await click(pa, await centre(pa, GEST));
+    await pa.evaluate(`(() => { window.__part('${GEST}').click(); window.__part('${STEP}').querySelectorAll('button')[1].click();
+      const k = window.__part('${KEL}'); k.value = '4000'; k.dispatchEvent(new Event('input', { bubbles: true })); k.dispatchEvent(new Event('change', { bubbles: true }));
+      const b = window.__part('${LAMPI}'); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); return 1; })()`);
+    await sleep(600);
+    const inertCalls = await J(pa, `({ calls: window.__calls.filter(c => c.kind === 'service'), pending: Object.keys(window.__card._designPending) })`);
+    check('…an inert card calls nothing and shows nothing pending, from real or scripted presses, keys and slider changes',
+      inertCalls.calls.length === 0 && inertCalls.pending.length === 0, JSON.stringify(inertCalls));
+    await pa.close();
+
+    // Touch: a quick swipe over a button scrolls the page and presses nothing; a
+    // hold then a drag dims, and the page does not move.
+    const pt = await actMount();
+    await pt.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await pt.evaluate(`(() => { const s = document.createElement('div'); s.style.height = '3000px'; document.body.appendChild(s); window.scrollTo(0, 0); return 1; })()`);
+    const touch = async (type, pts) => pt.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(p => ({ x: p.x, y: p.y })) });
+    const tc = await J(pt, `window.__center(window.__part('${LAMPI}'))`);
+    await touch('touchStart', [tc]);
+    for (let i = 1; i <= 8; i++) { await sleep(16); await touch('touchMove', [{ x: tc.x, y: tc.y - i * 15 }]); }
+    await touch('touchEnd', []);
+    await sleep(500);
+    const swipe = await J(pt, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').length })`);
+    await pt.evaluate(`(window.scrollTo(0, 0), 1)`);
+    await sleep(200);
+    await reset(pt);
+    const tc2 = await J(pt, `window.__center(window.__part('${LAMPI}'))`);
+    await touch('touchStart', [tc2]);
+    await sleep(550);
+    for (let i = 1; i <= 10; i++) { await sleep(40); await touch('touchMove', [{ x: tc2.x, y: tc2.y - i * 5 }]); }
+    await touch('touchEnd', []);
+    await sleep(400);
+    const holdDrag = await J(pt, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data.brightness_pct ?? null]) })`);
+    // A slow touch press on a button that does not dim, with no click after it
+    // (Android sends none after a long press): pressed once, when the finger lifts.
+    await reset(pt);
+    await pt.evaluate(`(async () => { const b = window.__part('${GEST}'); const c = window.__center(b);
+      const ev = (t) => b.dispatchEvent(new PointerEvent(t, { pointerId: 42, pointerType: 'touch', isPrimary: true, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true }));
+      ev('pointerdown'); await new Promise(r => setTimeout(r, 900)); ev('pointerup'); return 1; })()`);
+    await sleep(200);
+    const slowFree = await svc(pt);
+    await pt.close();
+    check('…by touch: a 900 ms press on a free tile\'s helper button with no click after it switches it once',
+      JSON.stringify(slowFree) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'input_boolean.gestir' }]]), JSON.stringify(slowFree));
+    check('…by touch: a quick swipe over a dimming button scrolls the page and calls nothing', swipe.y > 0 && swipe.calls === 0, JSON.stringify(swipe));
+    check('…by touch: held, then dragged up 50 px, it dims (light.turn_on brightness_pct only) and the page stays put',
+      holdDrag.y === 0 && holdDrag.calls.length >= 1 && holdDrag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1), JSON.stringify(holdDrag));
+
+    // A wide dimming button on a free tile, on a page that scrolls both ways: a
+    // quick swipe still scrolls; held, a sideways drag dims, the page stays put
+    // and no touchmove reaches the page.
+    const WIDE_FREE = { type: 'custom:ha-device-dashboard', special_tiles: [{ design: 'breidur' }], designs: { breidur: { name: 'Stofa', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 1, 12, 2) }] } } } };
+    const pw = await mount(WIDE_FREE, '/fake-act.json');
+    await pw.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await pw.evaluate(`(() => { const s = document.createElement('div'); s.style.cssText = 'height:3000px;width:3000px'; document.body.appendChild(s); window.scrollTo(0, 0);
+      window.__wb = window.__card.shadowRoot.querySelector('.special-grid [data-p="root.children.0"]'); window.__seen = 0;
+      window.addEventListener('touchmove', () => { window.__seen++; }, { passive: true }); return 1; })()`);
+    const wtouch = async (type, pts) => pw.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(p => ({ x: p.x, y: p.y })) });
+    const wb = await J(pw, `(() => { const r = window.__wb.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
+    const wc = { x: wb.l + wb.w * 0.25, y: wb.t + wb.h / 2 };
+    await wtouch('touchStart', [wc]);
+    for (let i = 1; i <= 8; i++) { await sleep(16); await wtouch('touchMove', [{ x: wc.x, y: wc.y - i * 15 }]); }
+    await wtouch('touchEnd', []);
+    await sleep(500);
+    const wSwipe = await J(pw, `({ y: window.scrollY, calls: window.__calls.filter(c => c.kind === 'service').length })`);
+    await pw.evaluate(`(window.scrollTo(0, 0), window.__calls.length = 0, 1)`);
+    await sleep(300);
+    const wc2 = await J(pw, `(() => { const r = window.__wb.getBoundingClientRect(); return { x: r.left + r.width * 0.25, y: r.top + r.height / 2 }; })()`);
+    await wtouch('touchStart', [wc2]);
+    await sleep(550);
+    await pw.evaluate(`(window.__seen = 0, 1)`);
+    for (let i = 1; i <= 10; i++) { await sleep(40); await wtouch('touchMove', [{ x: wc2.x + i * 8, y: wc2.y + (i % 2 ? 3 : -3) }]); }
+    await wtouch('touchEnd', []);
+    await sleep(400);
+    const wHeld = await J(pw, `({ x: window.scrollX, y: window.scrollY, seen: window.__seen, calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data.brightness_pct ?? null]) })`);
+    await pw.close();
+    check('…a wide dimming button on a free tile: a quick swipe over it still scrolls the page and calls nothing', wSwipe.y > 0 && wSwipe.calls === 0, JSON.stringify(wSwipe));
+    check('…held, then dragged 80 px sideways, it dims (light.turn_on brightness_pct only); the page scrolls neither way and sees no touchmove',
+      wb.w >= 2 * wb.h && wHeld.x === 0 && wHeld.y === 0 && wHeld.seen === 0 && wHeld.calls.length >= 1 && wHeld.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2] > 1),
+      JSON.stringify({ wb, wHeld }));
+  }
+
+  // ── The panel card (custom:hdd-room-panel): a panel design on a wall display ──
+  // The real card from the bundle under test, on a page the display's size with
+  // the card at its top, so its box is the window's height. The fleet is
+  // invented; every call goes to the spy.
+  {
+    const PANEL_TYP = { type: 'custom:hdd-room-panel', title: 'Stofa', temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki',
+      lights: [
+        { entity: 'light.stofa_loft', name: 'Loft', power: 'sensor.stofa_loft_afl', color_temp: true,
+          scenes: [{ entity: 'scene.stofa_kvold', name: 'Kvöld', icon: 'mdi:weather-night' }, 'scene.stofa_lestur'] },
+        'light.stofa_lampi', { entity: 'light.stofa_veggljos', name: 'Veggljós' }, { entity: 'switch.stofa_seria', icon: 'mdi:string-lights' }],
+      heating: [{ entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', power: ['sensor.stofa_golfhiti_afl', 'sensor.stofa_loft_afl'] }, 'climate.stofa_ofn'] };
+    const PANEL_MOUNT = (config, fleetUrl) => `(async () => {
+      const snap = await (await fetch(${JSON.stringify(fleetUrl)})).json();
+      window.__calls = [];
+      const hass = { ...snap, callService: (domain, service, data) => { window.__calls.push({ kind: 'service', domain, service, data }); return Promise.resolve(); } };
+      window.__hass = hass;
+      const host = document.getElementById('host'); host.style.cssText = 'width:464px;padding:0';
+      await customElements.whenDefined('hdd-room-panel');
+      const card = document.createElement('hdd-room-panel');
+      window.__card = card; card.__renders = 0;
+      const render = card.render.bind(card); card.render = () => { card.__renders++; return render(); };
+      let threw = null;
+      try { card.setConfig(${JSON.stringify(config)}); } catch (e) { threw = String(e.message); }
+      card.hass = hass;
+      host.appendChild(card);
+      await card.updateComplete; await new Promise(r => setTimeout(r, 750)); await card.updateComplete;
+      window.__calls.length = 0;
+      window.__push = async (changes) => {
+        const states = { ...window.__hass.states };
+        for (const [id, c] of Object.entries(changes)) states[id] = { ...states[id], ...(c.state !== undefined ? { state: c.state } : {}), attributes: { ...states[id]?.attributes, ...(c.attributes ?? {}) } };
+        window.__hass = { ...window.__hass, states }; card.hass = window.__hass;
+        await new Promise(r => setTimeout(r, 60)); await card.updateComplete;
+      };
+      const r = card.shadowRoot;
+      window.__part = (path) => r.querySelector('[data-p="' + path + '"]');
+      window.__cell = (path, i) => window.__part(path)?.querySelectorAll(':scope > .dz-cv-cell')[i]?.firstElementChild;
+      window.__center = (el) => { const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+      return threw;
+    })()`;
+    // `icons`: a stand-in ha-icon, a square of --mdc-icon-size in its colour, so an
+    // icon's size and colour can be measured (the page has no Home Assistant).
+    const ICON_STAND_IN = `customElements.define('ha-icon', class extends HTMLElement {
+      connectedCallback() { Object.assign(this.style, { display: 'inline-block', width: 'var(--mdc-icon-size, 24px)', height: 'var(--mdc-icon-size, 24px)',
+        background: 'currentColor', borderRadius: '30%', flex: 'none' }); } });`;
+    const panelPage = async (config, { w = 464, h = 404, fleet = '/fake-panel.json', bundle = 'branch', also = '', icons = false } = {}) => {
+      const p = await b.page();
+      await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT + (icons ? ';\n' + ICON_STAND_IN : '') });
+      await p.S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false });
+      await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=${bundle}${also ? `&also=${also}` : ''}` });
+      await sleep(800);
+      p.threw = await p.evaluate(PANEL_MOUNT(config, fleet));
+      return p;
+    };
+    const svc = (p) => J(p, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const clear = (p) => p.evaluate(`(window.__calls.length = 0, 1)`);
+    const mouseP = (p, type, xy, buttons) => p.S('Input.dispatchMouseEvent', { type, x: xy.x, y: xy.y, button: 'left', buttons, clickCount: 1 });
+    const keyP = async (p, k) => {
+      const code = { ArrowUp: 38, ArrowDown: 40, ArrowRight: 39, ArrowLeft: 37 }[k];
+      await p.S('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: code });
+      await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k, windowsVirtualKeyCode: code });
+      await sleep(150);
+    };
+    /** The box, every part, and whatever is cut or scrolls. */
+    const geometry = (p) => J(p, `(() => { const r = window.__card.shadowRoot; const panel = r.querySelector('.panel');
+      const R = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+      const box = R(panel);
+      // Each placed part by its box on the canvas (its element can be smaller).
+      const parts = [...r.querySelectorAll('[data-p]')].filter(el => /^root\\.children\\.\\d+$/.test(el.dataset.p))
+        .map(el => ({ p: el.dataset.p, ...R(el.closest('.dz-cv-item') ?? el) }));
+      const inside = (a, o) => a.l >= o.l - .5 && a.r <= o.r + .5 && a.t >= o.t - .5 && a.b <= o.b + .5;
+      const cut = [];
+      for (const el of r.querySelectorAll('.dz-btn-name, .dz-btn-word, .dz-step-val, .dz-step-now, .dz-text, .dz-value, .dz-btn-icon, .dz-step-btn, .dz-kelvin')) {
+        const holder = el.closest('.dz-cv-cell, .dz-cv-item');
+        const b = R(el);
+        if (!b.w && !b.h) continue;
+        if (el.scrollWidth > el.clientWidth + 1 || (holder && !inside(b, R(holder))) || !inside(b, box)) cut.push([el.className, el.textContent.trim(), b, holder && R(holder)]);
+      }
+      return { box, vh: innerHeight, scroll: [panel.scrollHeight - panel.clientHeight, document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth],
+        outside: parts.filter(q => !inside(q, box)).map(q => q.p), parts: parts.map(q => [q.p, Math.round(q.t), Math.round(q.l)]), cut,
+        text: panel.textContent.replace(/\\s+/g, ' ').trim() }; })()`);
+    const shot = async (p, v) => {
+      const name = opt('--panel-shot');
+      if (!name) return;
+      const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(name.replace('{v}', v), Buffer.from(data, 'base64'));
+    };
+    // --pages-shot <dir>: the pages section's two screens, saved there.
+    const shot2 = async (p, file) => {
+      const dir = opt('--pages-shot');
+      if (!dir) return;
+      const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(dir, file), Buffer.from(data, 'base64'));
+    };
+    const fits = (g) => Math.abs(g.box.h - g.vh) < 1 && !g.outside.length && g.scroll.every(s => s <= 1) && !g.cut.length;
+
+    // #89's config, unchanged, at both screen heights.
+    const ORDER = ['root.children.0', 'root.children.1', 'root.children.2', 'root.children.3', 'root.children.4', 'root.children.5'];
+    for (const h of [404, 348]) {
+      const p = await panelPage(PANEL_TYP, { h });
+      const g = await geometry(p);
+      await shot(p, `-464x${h}`);
+      const tops = g.parts.map(q => q[1]);
+      const ordered = JSON.stringify(g.parts.map(q => q[0])) === JSON.stringify(ORDER)
+        && tops.every((t, i, a) => i === 0 || t > a[i - 1]);
+      check(`Panel card, #89's config at 464 × ${h}: the box is the window's height, every part inside it, nothing scrolls or is cut, in #89's order (header, lights, scenes, warm–cool, heating)`,
+        !p.threw && fits(g) && ordered, JSON.stringify({ threw: p.threw, box: g.box, vh: g.vh, scroll: g.scroll, outside: g.outside, parts: g.parts, cut: g.cut.slice(0, 4) }));
+      check(`…at ${h}: the title, 21.4°, 45%, 1213 W (12.5 W and 1.2 kW) as #89 wrote them, the lights by their names, both scenes, the heating rows`,
+        ['Stofa', '21.4°', '45%', '1213 W', 'Loft', 'Stofa lampi', 'Veggljós', 'Stofa sería', 'Kvöld', 'Stofa lestur', 'Gólfhiti', 'Stofa ofn'].every(s => g.text.includes(s)), g.text);
+      await p.close();
+    }
+
+    // The same gestures make the same calls as #89.
+    {
+      const p = await panelPage(PANEL_TYP);
+      const LIGHTS = 'root.children.1', SCENES = 'root.children.2', STRIP = 'root.children.3', HEAT = 'root.children.4', OFN = 'root.children.5';
+      await click(p, await J(p, `window.__center(window.__cell('${LIGHTS}', 1))`));
+      const tap = await svc(p);
+      const tapWord = await J(p, `window.__cell('${LIGHTS}', 1).querySelector('.dz-btn-word').textContent`);
+      await clear(p);
+      const lc = await J(p, `window.__center(window.__cell('${LIGHTS}', 0))`);
+      const lr = await J(p, `(() => { const r = window.__cell('${LIGHTS}', 0).getBoundingClientRect(); return [r.width, r.height]; })()`);
+      await mouseP(p, 'mousePressed', lc, 1);
+      await sleep(520);
+      // Four lights' cells are wide and short (about 222 × 47): dragged sideways.
+      for (let i = 1; i <= 10; i++) { await sleep(50); await mouseP(p, 'mouseMoved', { x: lc.x + i * 4, y: lc.y }, 1); }
+      await mouseP(p, 'mouseReleased', { x: lc.x + 40, y: lc.y }, 0);
+      await sleep(300);
+      const dim = await svc(p);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__cell('${SCENES}', 0))`));
+      const scene = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${STRIP}').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      const strip = await svc(p);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${HEAT}'))`));
+      const heat = await svc(p);
+      await clear(p);
+      const plus = await J(p, `window.__center(window.__part('${OFN}').querySelectorAll('button')[1])`);
+      const minus = await J(p, `window.__center(window.__part('${OFN}').querySelectorAll('button')[0])`);
+      await click(p, plus);
+      await sleep(300);
+      await click(p, minus);
+      await sleep(300);
+      const step = await svc(p);
+      check('Panel card, gestures: a tap on an unlit light is homeassistant.turn_on, shown at once', JSON.stringify(tap) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'light.stofa_lampi' }]]) && tapWord === 'On', JSON.stringify([tap, tapWord]));
+      check('…held and dragged right (its cell is over twice as wide as high), a light dims (light.turn_on brightness_pct, no toggle)', lr[0] >= 2 * lr[1] && dim.length >= 1 && dim.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.stofa_loft' && Number.isInteger(c[2].brightness_pct)), JSON.stringify({ dim, lr }));
+      check('…a scene button is scene.turn_on; the warm–cool strip sends light.turn_on color_temp_kelvin; a heating switch is homeassistant.turn_off',
+        JSON.stringify(scene) === JSON.stringify([['scene', 'turn_on', { entity_id: 'scene.stofa_kvold' }]])
+        && strip.length === 1 && strip[0][0] === 'light' && strip[0][2].entity_id === 'light.stofa_loft' && strip[0][2].color_temp_kelvin === 3050
+        && JSON.stringify(heat) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.stofa_golfhiti' }]]), JSON.stringify([scene, strip, heat]));
+      check('…a thermostat\'s + then − set 21.5 then 21', JSON.stringify(step.map(c => [c[0], c[1], c[2].temperature])) === JSON.stringify([['climate', 'set_temperature', 21.5], ['climate', 'set_temperature', 21]]), JSON.stringify(step));
+
+      // A slow press on a button that does not dim acts when the finger lifts, as
+      // #89 did: Android sends no click after a long press. The click that may
+      // follow is not a second press, and Enter presses it once.
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(async () => { const b = window.__part('${HEAT}'); const c = window.__center(b);
+        const ev = (t) => b.dispatchEvent(new PointerEvent(t, { pointerId: 41, pointerType: 'touch', isPrimary: true, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true }));
+        ev('pointerdown'); await new Promise(r => setTimeout(r, 900)); ev('pointerup'); return 1; })()`);
+      await sleep(200);
+      const slow = await svc(p);
+      await sleep(4500);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${HEAT}'))`));
+      await sleep(300);
+      const once = await svc(p);
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(window.__part('${HEAT}').focus(), 1)`);
+      await p.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(300);
+      const enter = await svc(p);
+      const OFF = JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.stofa_golfhiti' }]]);
+      check('…a 900 ms touch press on the heating switch with no click after it (as Android sends none) switches it once; a mouse click once, not twice; Enter once',
+        JSON.stringify(slow) === OFF && JSON.stringify(once) === OFF && JSON.stringify(enter) === OFF, JSON.stringify({ slow, once, enter }));
+
+      // Redraws: only for what it shows (once what the presses asked for has expired).
+      await sleep(4500);
+      const before = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'sensor.stofa_ovidkomandi': { state: '7' } })`);
+      const unrelated = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'sensor.stofa_hiti': { state: '22.04' } })`);
+      const related = await J(p, `({ n: window.__card.__renders, t: window.__card.shadowRoot.textContent.includes('22.0°') })`);
+      check('…a push changing nothing it shows draws nothing; one changing its temperature draws it at once', unrelated === before && related.n === before + 1 && related.t, JSON.stringify({ before, unrelated, related }));
+
+      // Inert: nothing calls, nothing kept.
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__cell('${LIGHTS}', 2))`));
+      await p.evaluate(`(window.__card.inert = true, 1)`);
+      await sleep(100);
+      const pendingGone = await J(p, `Object.keys(window.__card._pending).length`);
+      await clear(p);
+      await p.evaluate(`(() => { const r = window.__card.shadowRoot;
+        window.__cell('${LIGHTS}', 0).click(); window.__cell('${SCENES}', 0).click();
+        window.__part('${OFN}').querySelectorAll('button')[1].click(); return 1; })()`);
+      await sleep(300);
+      check('…turned inert, what a press asked for is dropped, and scripted presses call nothing', pendingGone === 0 && (await svc(p)).length === 0, JSON.stringify({ pendingGone, calls: await svc(p) }));
+      await p.close();
+    }
+
+    // The box: an explicit height, and a window that changes size.
+    {
+      const p = await panelPage({ ...PANEL_TYP, height: 300 });
+      const g1 = await geometry(p);
+      await p.close();
+      const q = await panelPage(PANEL_TYP);
+      await q.S('Emulation.setDeviceMetricsOverride', { width: 464, height: 348, deviceScaleFactor: 2, mobile: false });
+      await sleep(400);
+      const g2 = await geometry(q);
+      await q.close();
+      check('Panel card, the box: height: 300 is 300 px whatever the window; turned to 348 px high it follows, nothing outside', Math.abs(g1.box.h - 300) < 1 && !g1.outside.length && fits(g2), JSON.stringify({ g1: g1.box, g2: { box: g2.box, vh: g2.vh, outside: g2.outside, cut: g2.cut.slice(0, 3) } }));
+    }
+
+    // Many sizes of #89's config, every one inside both screens.
+    {
+      const lightsOf = (n) => Array.from({ length: n }, (_, i) => `light.stofa_ljos_${i + 1}`);
+      const cases = {
+        '1 light': { title: 'Stofa', lights: lightsOf(1), heating: ['switch.stofa_golfhiti'] },
+        '2 lights': { title: 'Stofa', lights: lightsOf(2), heating: ['climate.stofa_ofn'] },
+        '4 lights': { title: 'Stofa', temperature: 'sensor.stofa_hiti', lights: lightsOf(4), heating: ['switch.stofa_golfhiti', 'climate.stofa_ofn'] },
+        '6 lights, no readings': { title: 'Stofa', lights: lightsOf(6), heating: ['switch.stofa_golfhiti'] },
+        '8 lights with scenes and warm–cool': { title: 'Stofa', humidity: 'sensor.stofa_raki',
+          lights: [{ entity: 'light.stofa_loft', color_temp: true, scenes: ['scene.stofa_kvold', 'scene.stofa_lestur'], power: 'sensor.stofa_loft_afl' }, ...lightsOf(7)],
+          heating: ['switch.stofa_golfhiti', 'climate.stofa_ofn'] },
+        'an unavailable and a missing light': { title: 'Stofa', lights: ['light.stofa_lampi', 'light.stofa_ovirkt', 'light.stofa_engin'] },
+        'kW power alone': { lights: [{ entity: 'light.stofa_lampi', power: 'sensor.stofa_golfhiti_afl' }] },
+      };
+      const bad = [];
+      let offline = null;
+      for (const [name, c] of Object.entries(cases)) {
+        for (const h of [404, 348]) {
+          const p = await panelPage({ type: 'custom:hdd-room-panel', ...c }, { h });
+          const g = await geometry(p);
+          if (!fits(g) || p.threw) bad.push([name, h, { outside: g.outside, scroll: g.scroll, cut: g.cut.slice(0, 2), threw: p.threw }]);
+          if (name.startsWith('an unavailable') && h === 404) offline = await J(p, `[...window.__part('root.children.1').querySelectorAll('.dz-btn')].map(b => [b.classList.contains('dz-unavailable'), b.disabled, b.querySelector('.dz-btn-word')?.textContent])`);
+          if (name === 'kW power alone' && h === 404 && !g.text.includes('1200 W')) bad.push([name, 'watts', g.text]);
+          await p.close();
+        }
+      }
+      check('Panel card: 1, 2, 4, 6 and 8 lights, scenes and warm–cool, heating as a switch and a thermostat, readings present and absent, kW power — every one inside 464 × 404 and 464 × 348, nothing cut or scrolling', bad.length === 0, JSON.stringify(bad));
+      check('…an unavailable light and one that does not exist are drawn grey, disabled, Offline', JSON.stringify(offline) === JSON.stringify([[false, false, 'Off'], [true, true, 'Offline'], [true, true, 'Offline']]), JSON.stringify(offline));
+    }
+
+    // Icelandic.
+    {
+      const p = await panelPage({ ...PANEL_TYP, language: 'is' });
+      const w = await J(p, `({ words: [...window.__card.shadowRoot.querySelectorAll('.dz-btn-word')].map(e => e.textContent), strip: window.__part('root.children.3').getAttribute('aria-label') })`);
+      await p.close();
+      check('Panel card in Icelandic: Kveikt / Slökkt, and the strip is Loft litahiti', w.words.includes('Kveikt') && w.words.includes('Slökkt') && !w.words.includes('On') && w.strip === 'Loft litahiti', JSON.stringify(w));
+    }
+
+    // Six shapes of #89 config: nothing harder to read or press than #89 drew it.
+    // #89 drew light names and words at 16 px (a long name wrapped at its soft hyphens, onto three lines at four tiles a row), scene
+    // rows 58 px of 404 with a 24 px amber icon over a 13 px name, the warm–cool
+    // strip 44 px, a heating row 60 px (at both heights), the header's title 22 px, temperature and
+    // humidity 17 px ("21.4°  45%") and the watts 26 px teal with a 16 px W, all
+    // at the right. Scene rows and the strip scale with the screen (×348 / 404);
+    // type does not shrink.
+    {
+      const SHAPE_M = `(() => { const r = window.__card.shadowRoot; const panel = r.querySelector('.panel');
+        const R = (el) => el.getBoundingClientRect(); const fs = (el) => parseFloat(getComputedStyle(el).fontSize);
+        const pb = R(panel);
+        const btns = [...r.querySelectorAll('.dz-btn')].map(b => { const n = b.querySelector('.dz-btn-name'), w = b.querySelector('.dz-btn-word'), i = b.querySelector('.dz-btn-icon');
+          const bb = R(b), nb = R(n), ib = R(i), lh = parseFloat(getComputedStyle(n).lineHeight);
+          const out = (e) => { const x = R(e); return x.top < bb.top - .5 || x.bottom > bb.bottom + .5 || x.left < bb.left - .5 || x.right > bb.right + .5; };
+          return { scene: b.classList.contains('dz-scene'), heat: b.classList.contains('dz-heat'), name: n.textContent, word: w?.textContent ?? null, nfs: fs(n), wfs: w ? fs(w) : null,
+            cut: n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1 || out(n) || (w ? out(w) : false) || out(i) || ib.width < 1,
+            lines: Math.round(nb.height / lh), h: Math.round(bb.height * 10) / 10, icon: i.icon, iconPx: Math.round(ib.width), iconColour: getComputedStyle(i).color }; });
+        const head = [...r.querySelectorAll('[data-p^="root.children.0.children."]')].map(e => { const b = R(e); const u = e.querySelector('.dz-unit-sm');
+          return { t: e.textContent, fs: fs(e), l: b.left - pb.left, r: pb.right - b.right, w: b.width, colour: getComputedStyle(e).color, unit: u ? fs(u) : null }; });
+        const strip = r.querySelector('input.dz-kelvin'); const stepper = r.querySelector('.dz-stepper');
+        return { btns, head, strip: strip && R(strip).height, stepper: stepper && R(stepper).height,
+          steps: [...r.querySelectorAll('.dz-step-btn')].map(e => Math.min(R(e).width, R(e).height)) }; })()`;
+      const bad = [];
+      for (const [name, c] of Object.entries(PANEL_SHAPES)) {
+        for (const h of [404, 348]) {
+          const p = await panelPage(c, { h, fleet: '/fake-shapes.json', icons: true });
+          const drawn = await J(p, `!!window.__card?.shadowRoot?.querySelector('.panel')`);
+          if (p.threw || !drawn) { bad.push([name, h, 'not drawn', p.threw]); await p.close(); continue; }
+          const g = await geometry(p);
+          const m = await J(p, SHAPE_M);
+          await shot(p, `-${name}-${h}`);
+          await p.close();
+          const k = h / 404;
+          const why = [];
+          if (p.threw || !fits(g)) why.push(['fits', p.threw, g.outside, g.scroll, g.cut.slice(0, 2)]);
+          const lights = m.btns.filter(x => !x.scene && !x.heat);
+          if (lights.some(x => x.nfs < 16 || (x.wfs !== null && x.wfs < 16))) why.push(['light text under 16 px', lights.map(x => [x.name, x.nfs, x.wfs])]);
+          if (m.btns.some(x => x.cut)) why.push(['cut', m.btns.filter(x => x.cut).map(x => x.name)]);
+          if (lights.some(x => x.iconPx < 24)) why.push(['light icon', lights.map(x => x.iconPx)]);
+          const heat = m.btns.filter(x => x.heat);
+          if (heat.some(x => x.h < 59)) why.push(['heating row', heat.map(x => x.h)]);
+          if (m.steps.some(x => x < 48)) why.push(['stepper buttons', m.steps]);
+          const [title, ...reads] = m.head;
+          const watts = reads.find(x => /W$/.test(x.t));
+          if (!title || title.fs < 22 || title.l > 14) why.push(['title', title]);
+          if (reads.length < 2 || reads[0].t !== '21.4°' || reads[1].t !== '45%' || reads.slice(0, 2).some(x => x.fs < 17 || x.colour !== 'rgb(180, 188, 196)')) why.push(['readings', reads]);
+          if (!reads.length) why.push(['no readings', m.head]);
+          else if (reads.at(-1).r > 14 || reads.some((x, i) => i && reads[i - 1].r - x.r - x.w > 14)) why.push(['not packed at the right', reads.map(x => [x.t, Math.round(x.l), Math.round(x.r)])]);
+          if (c.lights.some(l => l.power) || c.heating?.some(l => l.power)) {
+            if (!watts || watts.fs < 26 || watts.colour !== 'rgb(56, 217, 192)' || Math.abs(watts.unit - 16) > 0.6) why.push(['watts', watts]);
+          }
+          if (name === 'a') {
+            if (JSON.stringify(lights.map(x => x.icon)) !== JSON.stringify(SHAPE_ICONS) || heat[0]?.icon !== 'mdi:heating-coil' || watts?.t !== '1334 W'
+              || lights.some((x, i) => (i % 2 === 0) !== /%$/.test(x.word))) why.push(['a: icons, percentages, watts', lights.map(x => [x.icon, x.word]), heat[0]?.icon, watts?.t]);
+          }
+          if (name === 'e') {
+            const sc = m.btns.filter(x => x.scene);
+            if (sc.length !== 6 || sc.some(x => x.nfs < 13 || x.lines !== 1 || x.h < 58 * k - 1 || x.iconColour !== 'rgb(245, 166, 35)' || x.iconPx < 22)) why.push(['scenes', sc]);
+            if (!(m.strip >= 44 * k - 1)) why.push(['strip', m.strip]);
+          }
+          if (name === 'f') {
+            const two = lights.filter(x => /\u00AD/.test(x.name));
+            if (two.length !== 2 || two.some(x => x.lines < 2 || x.lines > 3) || !lights.some(x => x.name === 'Herbergi + stofa')) why.push(['soft hyphens', two]);
+          }
+          if (why.length) bad.push([name, h, why]);
+        }
+      }
+      check('Panel card, six shapes of #89 config at 464 × 404 and 464 × 348: light names and words at 16 px or more (a long name wrapping at its soft hyphens onto two or three lines, as #89 did), nothing cut, every icon; scene rows and the strip at #89\'s heights (scaled), six scene names whole, icons amber; heating buttons 60 px and a thermostat\'s − and + 48 px at both heights, as #89 drew them; the header 22 / 17 / 26 px, "21.4°" and "45%", packed at the right, the watts teal with a 16 px W',
+        bad.length === 0, JSON.stringify(bad));
+    }
+
+    // Under another tag (ROOM_TAG), the stand-alone file loads beside the card's own panel, each its own element.
+    if (bundles.next) {
+      const p = await panelPage({ ...PANEL_TYP }, { also: 'next' });
+      const two = await J(p, `(async () => { await customElements.whenDefined('hdd-room-panel-next');
+        const a = customElements.get('hdd-room-panel'), n = customElements.get('hdd-room-panel-next');
+        const c = document.createElement('hdd-room-panel-next'); c.setConfig({ ...${JSON.stringify(PANEL_TYP)}, type: 'custom:hdd-room-panel-next', height: 200 });
+        c.hass = window.__hass; document.body.appendChild(c); await c.updateComplete; await new Promise(r => setTimeout(r, 300));
+        return { distinct: !!a && !!n && a !== n, both: [window.__card, c].map(x => x.shadowRoot.querySelectorAll('.dz-btn').length),
+          types: (window.customCards || []).map(x => x.type).filter(t => /room-panel/.test(t)) }; })()`);
+      await p.close();
+      check('ROOM_TAG: the stand-alone file built as hdd-room-panel-next defines that element beside the card\'s hdd-room-panel on one page; both draw; the card picker lists both',
+        two.distinct && two.both.every(n => n > 5) && JSON.stringify([...two.types].sort()) === JSON.stringify(['hdd-room-panel', 'hdd-room-panel-next']), JSON.stringify(two));
+    } else console.log('  NOTE: no --room-next file, so the panel under another tag was not loaded');
+
+    // The same presses as #89 itself makes them: #89's own bundle on the same config.
+    if (bundles.original) {
+      const SEL = { original: { light: '.tile', scene: '.scenes button', step: '.thermo button' }, branch: { light: '.dz-btn', scene: '.dz-btn.dz-scene', step: '.dz-step-btn' } };
+      const calls = {};
+      for (const bundle of ['original', 'branch']) {
+        const p = await panelPage(PANEL_TYP, { bundle });
+        const at = (sel, text, i = 0) => J(p, `(() => { const els = [...window.__card.shadowRoot.querySelectorAll(${JSON.stringify(sel)})].filter(e => !${JSON.stringify(text)} || e.textContent.includes(${JSON.stringify(text)}));
+          return window.__center(els[${i}]); })()`);
+        const s = SEL[bundle];
+        const out = [];
+        for (const [sel, text, i] of [[s.light, 'Stofa lampi'], [s.light, 'Loft'], [s.scene, 'Kvöld'], [s.scene, 'lestur'], [s.light, 'Gólfhiti'], [s.step, '', 1], [s.step, '', 0]]) {
+          await click(p, await at(sel, text, i));
+          await sleep(300);
+          out.push(await svc(p));
+          await clear(p);
+        }
+        calls[bundle] = out;
+        await p.close();
+      }
+      check('…and the same taps make the same calls as #89\'s own bundle (55e9927): two lights, two scenes, the heating switch, the thermostat\'s + and −',
+        JSON.stringify(calls.original) === JSON.stringify(calls.branch) && calls.branch.every(c => c.length === 1), JSON.stringify(calls));
+    } else console.log('  NOTE: #89\'s bundle (55e9927) is not in this clone, so the calls were not compared with it');
+
+    // Errors, in words, never a blank screen or a throw.
+    {
+      const p1 = await panelPage({ type: 'custom:hdd-room-panel' });
+      const e1 = await J(p1, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+      const thrown = await J(p1, `(() => { const c = document.createElement('hdd-room-panel'); const out = [];
+        for (const x of [null, 7, 'Stofa', []]) { try { c.setConfig(x); out.push('ok'); } catch { out.push('threw'); } }
+        try { c.setConfig({ lights: 'light.a', heating: { x: 1 } }); out.push('ok'); } catch { out.push('threw'); }
+        return out; })()`);
+      await p1.close();
+      const p2 = await panelPage({ type: 'custom:hdd-room-panel', design: { name: 'Flís', free: true, root: { type: 'canvas', children: [] } } });
+      const e2 = await J(p2, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+      await p2.close();
+      const p3 = await panelPage({ type: 'custom:hdd-room-panel', design: { name: 'Brotið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'bogus', at: at(1, 1, 2, 2) }, { type: 'text', text: 'Stofa', at: at(1, 1, 30, 1) }] } } });
+      const e3 = await J(p3, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+      await p3.close();
+      const p4 = await panelPage({ ...PANEL_TYP, language: 5 });
+      const e4 = await J(p4, `({ err: !!window.__card.shadowRoot.querySelector('.dz-error'), btns: window.__card.shadowRoot.querySelectorAll('.dz-btn').length })`);
+      await p4.close();
+      const p5 = await panelPage({ ...PANEL_TYP, design: null, height: '300px' });
+      const e5 = await J(p5, `({ btns: window.__card.shadowRoot.querySelectorAll('.dz-btn').length, h: window.__card.shadowRoot.querySelector('.panel').getBoundingClientRect().height })`);
+      await p5.close();
+      check('Panel card errors: no design and no lights says so; a design that is not a panel says so; an invalid panel names itself and its first error in words, no path; setConfig throws only for a config that is not an object',
+        /nothing to draw/.test(e1 ?? '') && /not a panel/.test(e2 ?? '') && /Brotið/.test(e3 ?? '') && /bogus/.test(e3 ?? '') && !/root\./.test(e3 ?? '') && !/whole number/.test(e3 ?? '')
+        && JSON.stringify(thrown) === JSON.stringify(['threw', 'threw', 'threw', 'threw', 'ok']), JSON.stringify({ e1, e2, e3, thrown }));
+      check('…a language that is not text is Home Assistant\'s; an empty design: beside the old keys draws the old keys; height: "300px" is read',
+        !e4.err && e4.btns > 5 && e5.btns > 5 && Math.abs(e5.h - 300) < 1, JSON.stringify({ e4, e5 }));
+    }
+
+    // A panel design written in YAML, with a fill: the fit canvas, list blocks, holes and the heat look.
+    {
+      const BL = { title: { kind: 'text' }, temperature: { kind: 'sensor' }, lights: { kind: 'light', list: true },
+        heating: { kind: 'heating', list: true }, scenes: { kind: 'scene', list: true }, ofn: { kind: 'climate' }, raki: { kind: 'sensor' } };
+      const PANEL = { name: 'Stofa', panel: true, screen: { width: 464, height: 404 }, blanks: BL, root: { type: 'canvas', children: [
+        { type: 'text', blank: 'title', text: 'Stofa', at: at(1, 1, 6, 1) },
+        { type: 'value', blank: 'temperature', digits: 1, at: at(7, 1, 3, 1) },
+        { type: 'value', blank: 'raki', at: at(10, 1, 3, 1) },
+        { type: 'each', of: 'lights', at: at(1, 2, 8, 4), children: [{ type: 'button', blank: 'item', dim: true }] },
+        { type: 'each', of: 'heating', at: at(1, 6, 12, 1), children: [{ type: 'button', blank: 'item', look: 'heat' }] },
+        { type: 'each', of: 'scenes', at: at(1, 7, 12, 1), children: [{ type: 'button', blank: 'item' }] },
+        { type: 'stepper', blank: 'ofn', at: at(1, 8, 12, 1) },
+      ] } };
+      const fillOf = (n) => ({ title: 'Stofa', temperature: 'sensor.stofa_hiti', lights: Array.from({ length: n }, (_, i) => `light.stofa_ljos_${i + 1}`),
+        heating: ['climate.stofa_ofn', 'switch.stofa_seria'], scenes: [], ofn: 'climate.stofa_ofn' });
+      const measure = async (h, n) => {
+        const p = await panelPage({ type: 'custom:hdd-room-panel', design: PANEL, fill: fillOf(n) }, { h });
+        const m = await J(p, `(() => { const root = window.__card.shadowRoot;
+          const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+          const box = R(root.querySelector('.panel')); const grid = root.querySelector('.dz-cv-grid');
+          const parts = [...root.querySelectorAll('[data-p]')].map(el => ({ p: el.dataset.p, ...R(el) }));
+          const list = (p) => { const el = root.querySelector('.dz-cv-list[data-p="' + p + '"]'); if (!el) return null;
+            const cells = [...el.querySelectorAll(':scope > .dz-cv-cell')].map(R);
+            return { box: R(el), cells: cells.length, cols: new Set(cells.map(c => Math.round(c.l))).size,
+              inside: cells.every(c => c.l >= R(el).l - .5 && c.r <= R(el).r + .5 && c.t >= R(el).t - .5 && c.b <= R(el).b + .5),
+              even: new Set(cells.map(c => Math.round(c.w))).size <= 1 }; };
+          const heat = [...root.querySelectorAll('.dz-btn.dz-heat')].map(el => ({ on: el.classList.contains('dz-on'), border: getComputedStyle(el).borderTopColor }));
+          const btns = [...root.querySelectorAll('.dz-cv-cell > .dz-btn')].map(el => { const c = R(el.parentElement); return { wide: c.w / c.h >= 3, dir: getComputedStyle(el).flexDirection }; });
+          const btn = root.querySelector('.dz-cv-list .dz-btn');
+          return { root: root.querySelector('.dz-root')?.className, canvas: root.querySelector('.dz-canvas')?.className, box, grid: grid && R(grid),
+            rows: grid && getComputedStyle(grid).gridTemplateRows.split(' ').map(Number.parseFloat),
+            outside: parts.filter(q => q.l < box.l - .5 || q.r > box.r + .5 || q.t < box.t - .5 || q.b > box.b + .5).map(q => q.p),
+            paths: parts.map(q => q.p), lights: list('root.children.3'), heating: list('root.children.4'), scenes: list('root.children.5'), heat, btns,
+            touch: btn && getComputedStyle(btn).touchAction }; })()`);
+        await p.close();
+        return m;
+      };
+      const tall = await measure(404, 4);
+      const short = await measure(348, 4);
+      const counts = [];
+      for (const n of [1, 4, 7]) { const m = await measure(404, n); counts.push([m.lights?.cells, m.lights?.cols, m.lights?.inside, m.lights?.even]); }
+      // The box's own padding (4 px) is the only space the rows do not share.
+      const shares = (m) => m.grid && Math.abs(m.grid.b - (m.box.b - 4)) < 1 && Math.abs(m.grid.t - (m.box.t + 4)) < 1 && m.rows.length === 10
+        && new Set(m.rows.map(r => Math.round(r))).size === 1;
+      check('Panel card, a YAML panel design: dz-fit / dz-cv-fit, its 10 rows sharing the whole box at 464 × 404 and 464 × 348, every part inside',
+        /\bdz-fit\b/.test(tall.root) && /\bdz-cv-fit\b/.test(tall.canvas) && shares(tall) && shares(short) && !tall.outside.length && !short.outside.length,
+        JSON.stringify({ tall: { root: tall.root, canvas: tall.canvas, box: tall.box, grid: tall.grid, rows: tall.rows, outside: tall.outside },
+          short: { grid: short.grid, rows: short.rows, outside: short.outside } }));
+      check('…a list block is an even grid: 1, 4 and 7 lights take 1, 2 and 4 columns, every cell inside the block',
+        JSON.stringify(counts) === JSON.stringify([[1, 1, true, true], [4, 2, true, true], [7, 4, true, true]]), JSON.stringify(counts));
+      check('…an empty list is an empty box in its place; an unfilled blank leaves its cells empty (no element)',
+        tall.scenes?.cells === 0 && tall.scenes.box.w > 50 && tall.paths.includes('root.children.5') && !tall.paths.includes('root.children.2') && tall.paths.includes('root.children.1'),
+        JSON.stringify({ scenes: tall.scenes, paths: tall.paths }));
+      check('…heating buttons: red while heating, blue when off; a button in a cell three times as wide as high lies along it, the others stand; no touch scrolling on a panel',
+        JSON.stringify(tall.heat) === JSON.stringify([{ on: true, border: 'rgb(240, 68, 56)' }, { on: false, border: 'rgb(61, 139, 253)' }])
+        && tall.btns.some(x => x.wide) && tall.btns.some(x => !x.wide) && tall.btns.every(x => (x.dir === 'row') === x.wide) && tall.touch === 'none', JSON.stringify({ heat: tall.heat, btns: tall.btns, touch: tall.touch }));
+    }
+
+    // Hold to dim follows the button's shape: a lone light across the panel (wide
+    // and short) is dragged sideways and fills from the left; a squarish one is
+    // dragged up and fills from the foot, as before.
+    {
+      const DIMS = { type: 'custom:hdd-room-panel', design: { name: 'Stofa', panel: true, screen: { width: 464, height: 348 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'light.stofa_loft', dim: true, at: at(1, 1, 12, 1) },
+        { type: 'button', entity: 'light.stofa_lampi', dim: true, at: at(1, 2, 4, 3) },
+        { type: 'text', text: 'Stofa', at: at(1, 6, 4, 1) },
+      ] } } };
+      const WIDE = 'root.children.0', SQUARE = 'root.children.1';
+      const p = await panelPage(DIMS, { h: 348 });
+      // Loft at 25 %, lampi at 50 %.
+      const start = () => p.evaluate(`window.__push({ 'light.stofa_loft': { state: 'on', attributes: { brightness: 64 } }, 'light.stofa_lampi': { state: 'on', attributes: { brightness: 128 } } }).then(() => 1)`);
+      await start();
+      const geom = (path) => J(p, `(() => { const b = window.__part(${JSON.stringify(path)}); const r = b.getBoundingClientRect(); const f = getComputedStyle(b, '::before');
+        return { l: r.left, t: r.top, w: r.width, h: r.height, cw: b.clientWidth, ch: b.clientHeight, fw: parseFloat(f.width), fh: parseFloat(f.height), fl: parseFloat(f.left), ft: parseFloat(f.top),
+          fill: b.style.getPropertyValue('--dz-fill'), held: b.classList.contains('dz-held') }; })()`);
+      const pcts = (calls, id) => calls.filter(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === id).map(c => c[2].brightness_pct);
+      const onlyDims = (calls, id) => calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === id && Number.isInteger(c[2].brightness_pct));
+      const near = (a, b, d) => Math.abs(a - b) <= d;
+      const wide0 = await geom(WIDE), sq0 = await geom(SQUARE);
+      // A held mouse drag along the wide button, 25 % to 75 % of its width.
+      await clear(p);
+      const y = wide0.t + wide0.h / 2, x25 = wide0.l + wide0.w * 0.25, x75 = wide0.l + wide0.w * 0.75;
+      await mouseP(p, 'mousePressed', { x: x25, y }, 1);
+      await sleep(520);
+      for (let i = 1; i <= 20; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: x25 + (x75 - x25) * i / 20, y }, 1); }
+      await sleep(60);
+      const midWide = await geom(WIDE);
+      await mouseP(p, 'mouseReleased', { x: x75, y }, 0);
+      await sleep(300);
+      const sideCalls = await svc(p);
+      const sidePcts = pcts(sideCalls, 'light.stofa_loft');
+      check('Panel card, hold to dim on a wide button (a lone light across the panel): held and dragged from 25 % to 75 % of its width, it sends light.turn_on brightness_pct from about 25 to about 75',
+        wide0.w >= 2 * wide0.h && sidePcts.length >= 2 && onlyDims(sideCalls, 'light.stofa_loft') && sidePcts[0] <= 31 && near(sidePcts.at(-1), 75, 2) && sidePcts.every((v, i, a) => i === 0 || v >= a[i - 1]),
+        JSON.stringify({ wide0, sideCalls }));
+      check('…its fill is drawn from the left, full height, as wide as the brightness (about 75 % of the button)',
+        midWide.held && near(midWide.fw / midWide.cw, 0.75, 0.03) && near(midWide.fh, midWide.ch, 1) && near(midWide.fl, 0, 1) && near(midWide.ft, 0, 1)
+        && near(wide0.fw / wide0.cw, 0.25, 0.02), JSON.stringify({ wide0, midWide }));
+      // Up and down on the same wide button, the same distance: next to nothing.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const cx = wide0.l + wide0.w / 2;
+      await mouseP(p, 'mousePressed', { x: cx, y }, 1);
+      await sleep(520);
+      const dy = wide0.w / 2;
+      for (let i = 1; i <= 20; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: cx, y: y + dy * i / 20 }, 1); }
+      await mouseP(p, 'mouseReleased', { x: cx, y: y + dy }, 0);
+      await sleep(300);
+      const vertCalls = await svc(p);
+      check('…a held drag of the same distance down it changes little (no call, or within 3 % of 25)',
+        pcts(vertCalls, 'light.stofa_loft').every(v => near(v, 25, 3)) && onlyDims(vertCalls, 'light.stofa_loft'), JSON.stringify(vertCalls));
+      // The squarish button still dims up and down, its fill rising from the foot.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const sc = { x: sq0.l + sq0.w / 2, y: sq0.t + sq0.h / 2 };
+      await mouseP(p, 'mousePressed', sc, 1);
+      await sleep(520);
+      for (let i = 1; i <= 10; i++) { await sleep(40); await mouseP(p, 'mouseMoved', { x: sc.x, y: sc.y - i * 4 }, 1); }
+      await sleep(60);
+      const midSq = await geom(SQUARE);
+      await mouseP(p, 'mouseReleased', { x: sc.x, y: sc.y - 40 }, 0);
+      await sleep(300);
+      const upCalls = await svc(p);
+      const want = Math.round(50 + 40 / Math.max(60, sq0.ch) * 100);
+      await sleep(4300);
+      await start();
+      await clear(p);
+      await mouseP(p, 'mousePressed', sc, 1);
+      await sleep(520);
+      for (let i = 1; i <= 10; i++) { await sleep(40); await mouseP(p, 'mouseMoved', { x: sc.x + i * 4, y: sc.y }, 1); }
+      await mouseP(p, 'mouseReleased', { x: sc.x + 40, y: sc.y }, 0);
+      await sleep(300);
+      const sideSq = await svc(p);
+      check('…a squarish dimming button is still dragged up (40 px up: brightness_pct from 50 to its height\'s share), and a sideways drag on it calls nothing',
+        sq0.w < 2 * sq0.h && pcts(upCalls, 'light.stofa_lampi').length >= 1 && onlyDims(upCalls, 'light.stofa_lampi') && pcts(upCalls, 'light.stofa_lampi').at(-1) === want && sideSq.length === 0,
+        JSON.stringify({ sq0, upCalls, want, sideSq }));
+      check('…and its fill still rises from the foot: full width, as high as the brightness',
+        near(sq0.fw, sq0.cw, 1) && near(sq0.fh / sq0.ch, 0.5, 0.02) && near(midSq.fw, midSq.cw, 1) && near(midSq.fh / midSq.ch, want / 100, 0.03) && near(midSq.ft + midSq.fh, midSq.ch, 1),
+        JSON.stringify({ sq0, midSq, want }));
+      // Arrow keys on either shape: Right and Up brighter, Left and Down dimmer.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      const keyed = [];
+      for (const path of [WIDE, SQUARE]) {
+        await p.evaluate(`(window.__part(${JSON.stringify(path)}).focus(), 1)`);
+        for (const k of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown']) { await keyP(p, k); await sleep(120); }
+      }
+      await sleep(300);
+      keyed.push(...pcts(await svc(p), 'light.stofa_loft'), '|', ...pcts(await svc(p), 'light.stofa_lampi'));
+      check('…arrow keys on either: Right and Up brighter, Left and Down dimmer, 10 a press',
+        JSON.stringify(keyed) === JSON.stringify([35, 45, 35, 25, '|', 60, 70, 60, 50]), JSON.stringify(keyed));
+      // The wide button by touch, and the shot halfway.
+      await sleep(4300);
+      await start();
+      await clear(p);
+      await p.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      const touchP = (type, pts) => p.S('Input.dispatchTouchEvent', { type, touchPoints: pts.map(q => ({ x: q.x, y: q.y })) });
+      await touchP('touchStart', [{ x: x25, y }]);
+      await sleep(550);
+      for (let i = 1; i <= 20; i++) { await sleep(30); await touchP('touchMove', [{ x: x25 + (x75 - x25) * i / 20, y }]); }
+      await touchP('touchEnd', []);
+      await sleep(300);
+      const touchCalls = await svc(p);
+      check('…the wide button by touch: held and dragged from 25 % to 75 % of its width, it dims to about 75',
+        pcts(touchCalls, 'light.stofa_loft').length >= 1 && onlyDims(touchCalls, 'light.stofa_loft') && near(pcts(touchCalls, 'light.stofa_loft').at(-1), 75, 2), JSON.stringify(touchCalls));
+      const dimShot = opt('--dim-shot');
+      if (dimShot) {
+        await sleep(4300);
+        await start();
+        const x50 = wide0.l + wide0.w * 0.5;
+        await touchP('touchStart', [{ x: x25, y }]);
+        await sleep(550);
+        for (let i = 1; i <= 10; i++) { await sleep(30); await touchP('touchMove', [{ x: x25 + (x50 - x25) * i / 10, y }]); }
+        await sleep(300);
+        const { data } = await p.S('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(dimShot, Buffer.from(data, 'base64'));
+        await touchP('touchEnd', []);
+      }
+      await p.close();
+    }
+
+    // Pages: a More box on a tile opens another page of the panel, a go button
+    // turns back. Kitchen lights, four scripts and a fan, all invented. A page
+    // not shown is not watched: a push for an entity only it names draws
+    // nothing, and turning to it draws it from the states of that moment.
+    {
+      const PD = { name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'text', text: 'Eldhús', at: at(1, 1, 12, 1) },
+        { type: 'button', entity: 'light.eldhus_rond', dim: true, more: 'litur', at: at(1, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_bord', dim: true, more: 'vifta', at: at(5, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_lampi', dim: true, at: at(9, 2, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_loft', dim: true, at: at(1, 6, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_vegg', at: at(5, 6, 4, 4) },
+        { type: 'button', entity: 'light.eldhus_hilla', at: at(9, 6, 4, 4) },
+      ] }, pages: {
+        litur: { title: 'Litur', root: { type: 'canvas', children: [
+          { type: 'slider', of: 'hue', entity: 'light.eldhus_rond', at: at(1, 1, 12, 2) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_rond', at: at(1, 3, 12, 2) },
+          { type: 'slider', of: 'white', entity: 'light.eldhus_lampi', at: at(1, 5, 12, 2) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Regnbogi', at: at(1, 7, 4, 3) },
+          { type: 'button', entity: 'light.eldhus_rond', effect: 'Kertaljós', at: at(5, 7, 4, 3) },
+          { type: 'button', go: 'back', at: at(9, 7, 4, 3) },
+        ] } },
+        vifta: { title: 'Vifta', root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_timi', name: '1 klst', data: { hours: '1' }, at: at(4, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_timi', name: '4 klst', data: { hours: '4' }, at: at(7, 1, 3, 3) },
+          { type: 'button', entity: 'script.eldhus_bless', at: at(10, 1, 3, 3) },
+          { type: 'button', entity: 'fan.eldhus_vifta', at: at(1, 4, 4, 3) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(5, 4, 8, 3) },
+          { type: 'button', go: 'back', at: at(1, 7, 12, 3) },
+        ] } },
+      } };
+      const CFG = { type: 'custom:hdd-room-panel', design: PD };
+      const RO = 'root.children.1', BO = 'root.children.2', LA = 'root.children.3';
+      const L = 'pages.litur.root.children.', V = 'pages.vifta.root.children.';
+      // The idle timer is driven by hand: every timeout of a minute or more is kept, not run.
+      const LONG = `(() => { window.__long = []; const st = window.setTimeout.bind(window), ct = window.clearTimeout.bind(window);
+        window.setTimeout = (f, d, ...x) => d >= 60000 ? (window.__long.push({ f, d }), -window.__long.length) : st(f, d, ...x);
+        window.clearTimeout = (id) => id < 0 ? (window.__long[-id - 1] = null) : ct(id);
+        window.__liveLong = () => window.__long.filter(Boolean).map(t => t.d);
+        window.__fireLong = async () => { const fs = window.__long.filter(Boolean); window.__long = []; fs.forEach(t => t.f()); await window.__card.updateComplete; };
+        return 1; })()`;
+      const page = (p) => J(p, `window.__card._page`);
+      const shown = (p) => J(p, `[...window.__card.shadowRoot.querySelectorAll('[data-p]')].map(e => e.dataset.p).filter(x => /^(root|pages\\.\\w+\\.root)\\.children\\.\\d+$/.test(x))`);
+      const p = await panelPage(CFG, { fleet: '/fake-pages.json', icons: true });
+      await p.evaluate(LONG);
+      const more = (path) => `window.__part('${path}').parentElement.querySelector('.dz-more')`;
+      const g = await J(p, `(() => { const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        const one = (path) => { const t = window.__part(path), m = t.parentElement.querySelector('.dz-more');
+          return m && { tile: R(t), box: R(m), tag: m.tagName, label: m.getAttribute('aria-label'), icon: m.querySelector('ha-icon')?.icon, cls: t.className }; };
+        return { ro: one('${RO}'), bo: one('${BO}'), la: window.__part('${LA}').parentElement.querySelector('.dz-more'), n: window.__card.shadowRoot.querySelectorAll('.dz-more').length }; })()`);
+      const sized = (m) => m && m.box.w === m.box.h && m.box.w >= 36 && m.box.w <= Math.min(m.tile.w, m.tile.h) * 0.34 + 0.5
+        && Math.abs(m.box.t - m.tile.t) <= 1 && Math.abs(m.box.r - m.tile.r) <= 1 && m.box.l >= m.tile.l && m.box.b <= m.tile.b;
+      check('Panel pages: two tiles with more: have a More box, a <button> in the top inline-end corner of the tile, square, at least 36 px and at most 34 % (about a third) of the shorter side, named "More: <name>" with three dots; a tile without more has none',
+        sized(g.ro) && sized(g.bo) && g.ro.tag === 'BUTTON' && g.ro.label === 'More: Eldhús rönd' && g.bo.label === 'More: Eldhús borð' && g.ro.icon === 'mdi:dots-horizontal'
+        && /dz-has-more/.test(g.ro.cls) && g.la === null && g.n === 2, JSON.stringify(g));
+      await shot2(p, 'pages-main.png');
+      // A tap on the box: the page, no call.
+      await clear(p);
+      await click(p, await J(p, `window.__center(${more(RO)})`));
+      await sleep(200);
+      const toLitur = { page: await page(p), parts: await shown(p), calls: await svc(p), long: await J(p, `window.__liveLong()`) };
+      check('…a tap on the More box shows that page (its parts by pages.<name>.root.children.N) and calls nothing; the idle timer runs (60 s)',
+        toLitur.page === 'litur' && toLitur.parts.length === 6 && toLitur.parts.every(x => x.startsWith(L)) && toLitur.calls.length === 0
+        && JSON.stringify(toLitur.long) === '[60000]', JSON.stringify(toLitur));
+      const rects = await J(p, `window.__card.designRects().map(r => r.path)`);
+      check('…designRects names the shown page\'s parts only, by the same paths', rects.length > 0 && rects.every(x => x.startsWith('pages.litur.root')), JSON.stringify(rects));
+      const looks = await J(p, `(() => { const q = (path) => window.__part(path); const s = (path) => { const e = q(path); return e && { cls: e.className, min: e.min, max: e.max, value: e.value, label: e.getAttribute('aria-label'), text: e.getAttribute('aria-valuetext'), disabled: e.disabled }; };
+        return { hue: s('${L}0'), white: s('${L}1'), plain: s('${L}2'), rain: q('${L}3').className, candle: q('${L}4').className, back: [q('${L}5').className, q('${L}5').textContent.trim()],
+          title: window.__card.shadowRoot.textContent.includes('Litur') }; })()`);
+      check('…the page: a hue strip at the light\'s hue (0 to 359), a white strip at its white (50 of 255: 20 %), a white strip on a light with no white channel disabled; the Regnbogi effect button on (the light is on in it), Kertaljós not; Back with no on look; the page\'s title not drawn',
+        /dz-hue/.test(looks.hue.cls) && looks.hue.min === '0' && looks.hue.max === '359' && looks.hue.value === '30' && looks.hue.label === 'Eldhús rönd colour'
+        && /dz-white/.test(looks.white.cls) && looks.white.value === '20' && !looks.white.disabled && looks.plain.disabled
+        && /dz-on/.test(looks.rain) && !/dz-on/.test(looks.candle) && /dz-go/.test(looks.back[0]) && !/dz-on/.test(looks.back[0]) && looks.back[1] === 'Back' && !looks.title, JSON.stringify(looks));
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${L}4'))`));
+      await sleep(200);
+      const eff = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${L}0').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(200);
+      const hue = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${L}1').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(200);
+      const white = await svc(p);
+      check('…Kertaljós sends light.turn_on effect; the hue strip by arrow key light.turn_on hs_color [31, 100]; the white strip light.turn_on rgbw_color with the colour kept (21 %: 54)',
+        JSON.stringify(eff) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', effect: 'Kertaljós' }]])
+        && JSON.stringify(hue) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', hs_color: [31, 100] }]])
+        && JSON.stringify(white) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', rgbw_color: [255, 128, 0, 54] }]]), JSON.stringify({ eff, hue, white }));
+      // Back.
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(200);
+      const back = { page: await page(p), parts: (await shown(p)).length, calls: await svc(p), long: await J(p, `window.__liveLong()`) };
+      check('…Back returns to the main page, calls nothing, and stops the idle timer', back.page === '' && back.parts === 7 && back.calls.length === 0 && back.long.length === 0, JSON.stringify(back));
+      // The tile itself still toggles once, and a hold-and-drag over the box still dims.
+      await sleep(4500);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${RO}'))`));
+      await sleep(300);
+      const tap = { calls: await svc(p), page: await page(p) };
+      await sleep(4500);
+      await clear(p);
+      const tr = await J(p, `(() => { const r = window.__part('${RO}').getBoundingClientRect(), m = ${more(RO)}.getBoundingClientRect();
+        return { x: r.left + r.width * 0.4, y: r.bottom - r.height * 0.2, mx: m.left + m.width / 2, my: m.top + m.height / 2 }; })()`);
+      await mouseP(p, 'mousePressed', { x: tr.x, y: tr.y }, 1);
+      await sleep(520);
+      for (let i = 1; i <= 12; i++) { await sleep(30); await mouseP(p, 'mouseMoved', { x: tr.x + (tr.mx - tr.x) * i / 12, y: tr.y + (tr.my - tr.y) * i / 12 }, 1); }
+      await mouseP(p, 'mouseReleased', { x: tr.mx, y: tr.my }, 0);
+      await sleep(300);
+      const drag = { calls: await svc(p), page: await page(p) };
+      check('…a tap on the tile with a More box toggles it once and turns no page; held and dragged up over the box it dims (light.turn_on brightness_pct only) and turns no page',
+        JSON.stringify(tap.calls) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'light.eldhus_rond' }]]) && tap.page === ''
+        && drag.calls.length >= 1 && drag.calls.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.eldhus_rond' && Number.isInteger(c[2].brightness_pct))
+        && drag.calls.at(-1)[2].brightness_pct > 78 && drag.page === '', JSON.stringify({ tap, drag }));
+      // Idle: a minute with no pointer or key returns; a press re-arms it.
+      await sleep(4500);
+      await clear(p);
+      await p.evaluate(`(${more(BO)}.focus(), 1)`);
+      await p.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await p.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(200);
+      const byKey = await page(p);
+      const armed = await J(p, `window.__long.length`);
+      await p.evaluate(`(window.__card.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), 1)`);
+      await sleep(100);
+      const rearmed = { all: await J(p, `window.__long.length`), live: await J(p, `window.__liveLong()`) };
+      await p.evaluate(`window.__fireLong()`);
+      await sleep(100);
+      const idle = { page: await page(p), parts: (await shown(p)).length, calls: await svc(p) };
+      check('…Enter on the other More box opens its page; a press on the card re-arms the one idle timer; when it runs out the main page is back, nothing called',
+        byKey === 'vifta' && rearmed.all > armed && rearmed.live.length === 1 && idle.page === '' && idle.parts === 7 && idle.calls.length === 0, JSON.stringify({ byKey, armed, rearmed, idle }));
+      // The fan page: scripts, the fan, its speed.
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      await shot2(p, 'pages-more.png');
+      const fanLook = await J(p, `(() => { const s = window.__part('${V}5'); const k = window.__part('${V}0');
+        return { max: s.max, value: s.value, text: s.getAttribute('aria-valuetext'), label: s.getAttribute('aria-label'), cls: s.className, script: k.className, word: k.querySelector('.dz-btn-word')?.textContent ?? null }; })()`);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${V}0'))`));
+      await sleep(300);
+      const script = await svc(p);
+      await clear(p);
+      await click(p, await J(p, `window.__center(window.__part('${V}1'))`));
+      await sleep(300);
+      await click(p, await J(p, `window.__center(window.__part('${V}2'))`));
+      await sleep(300);
+      const timers = await svc(p);
+      await clear(p);
+      await p.evaluate(`(window.__part('${V}5').focus(), 1)`);
+      await keyP(p, 'ArrowRight');
+      await sleep(300);
+      const up = await svc(p);
+      await clear(p);
+      await keyP(p, 'ArrowLeft'); await sleep(300);
+      await keyP(p, 'ArrowLeft'); await sleep(300);
+      const down = await svc(p);
+      const fanOff = await J(p, `({ on: window.__part('${V}4').classList.contains('dz-on'), value: window.__part('${V}5').value })`);
+      check('…the fan page: a script button with no on look and no word, the speed strip in 33.33 % steps (4 stops, at 33 %)',
+        /dz-script/.test(fanLook.script) && !/dz-on/.test(fanLook.script) && !fanLook.word && /dz-speed/.test(fanLook.cls) && fanLook.max === '3' && fanLook.value === '1' && fanLook.text === '33%' && fanLook.label === 'Eldhús vifta speed', JSON.stringify(fanLook));
+      check('…a script runs by script.turn_on once; two buttons on one script with data start it by script.turn_on with their own as variables (hours 1, then 4); the speed strip sends fan.set_percentage 66, then 33 and 0, and at 0 the fan shows off',
+        JSON.stringify(script) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]])
+        && JSON.stringify(timers) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_timi', variables: { hours: '1' } }], ['script', 'turn_on', { entity_id: 'script.eldhus_timi', variables: { hours: '4' } }]])
+        && JSON.stringify(up) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 66 }]])
+        && JSON.stringify(down) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_vifta', percentage: 0 }]])
+        && !fanOff.on && fanOff.value === '0', JSON.stringify({ script, timers, up, down, fanOff }));
+      // Redraws: the shown page's entities only.
+      await sleep(4500);
+      let n0 = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'light.eldhus_hilla': { state: 'on' } })`);
+      const hidMain = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'fan.eldhus_vifta': { state: 'on', attributes: { percentage: 100 } } })`);
+      const fanPush = { n: await J(p, `window.__card.__renders`), v: await J(p, `window.__part('${V}5').value`) };
+      check('…on the fan page, a push for a light only the main page shows draws nothing; one for the fan draws it',
+        hidMain === n0 && fanPush.n === n0 + 1 && fanPush.v === '3', JSON.stringify({ n0, hidMain, fanPush }));
+      await click(p, await J(p, `window.__center(window.__part('${V}6'))`));
+      await sleep(200);
+      n0 = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'sensor.stofa_ovidkomandi': { state: '9' } })`);
+      const unrel = await J(p, `window.__card.__renders`);
+      await p.evaluate(`window.__push({ 'fan.eldhus_vifta': { state: 'on', attributes: { percentage: 67 } }, 'script.eldhus_kaffi': { state: 'on' } })`);
+      const hidden = await J(p, `window.__card.__renders`);
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      const fresh = await J(p, `window.__part('${V}5').value`);
+      check('…on the main page an unrelated push draws nothing, nor does one for entities only the hidden fan page names; turning to it draws the fan as it is now (67 %, read as the middle stop)',
+        unrel === n0 && hidden === n0 && fresh === '2', JSON.stringify({ n0, unrel, hidden, fresh }));
+      // A config change returns to the main page.
+      await p.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
+      const cfgPage = { page: await page(p), parts: (await shown(p)).length, long: await J(p, `window.__liveLong()`) };
+      check('…a new config shows the main page, with no idle timer', cfgPage.page === '' && cfgPage.parts === 7 && cfgPage.long.length === 0, JSON.stringify(cfgPage));
+      // Off the page and back: the main page.
+      await click(p, await J(p, `window.__center(${more(BO)})`));
+      await sleep(200);
+      const before = await page(p);
+      await p.evaluate(`(async () => { const c = window.__card, h = c.parentElement; h.removeChild(c); const gone = window.__liveLong().length; h.appendChild(c); await c.updateComplete; window.__gone = gone; return 1; })()`);
+      const reconnect = { before, page: await page(p), gone: await J(p, `window.__gone`) };
+      check('…taken off the page and put back, the panel shows its main page (the idle timer cleared on the way)', reconnect.before === 'vifta' && reconnect.page === '' && reconnect.gone === 0, JSON.stringify(reconnect));
+      // Inert: no page turns, nothing called.
+      await click(p, await J(p, `window.__center(${more(RO)})`));
+      await sleep(200);
+      await p.evaluate(`(window.__card.inert = true, 1)`);
+      await sleep(100);
+      await clear(p);
+      await p.evaluate(`(() => { window.__part('${L}5').click(); window.__part('${L}3').click();
+        const h = window.__part('${L}0'); h.value = '200'; h.dispatchEvent(new Event('input', { bubbles: true })); h.dispatchEvent(new Event('change', { bubbles: true }));
+        const w = window.__part('${L}1'); w.value = '80'; w.dispatchEvent(new Event('input', { bubbles: true })); w.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(300);
+      const inertOn = { page: await page(p), calls: await svc(p) };
+      await p.evaluate(`(window.__card.inert = false, 1)`);
+      await click(p, await J(p, `window.__center(window.__part('${L}5'))`));
+      await sleep(200);
+      await p.evaluate(`(window.__card.inert = true, 1)`);
+      await p.evaluate(`(${more(RO)}.click(), 1)`);
+      await sleep(200);
+      const inertMain = { page: await page(p), calls: await svc(p) };
+      check('…an inert panel turns no page (Back, a More box) and calls nothing (an effect, the hue and white strips)',
+        inertOn.page === 'litur' && inertOn.calls.length === 0 && inertMain.page === '' && inertMain.calls.length === 0, JSON.stringify({ inertOn, inertMain }));
+      await p.close();
+
+      // The More box on a 108 × 110 tile.
+      const SMALL = { type: 'custom:hdd-room-panel', design: { name: 'Lítið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'light.eldhus_rond', more: 'litur', at: at(1, 1, 3, 3) },
+        { type: 'text', text: 'Eldhús', at: at(4, 4, 9, 1) },
+      ] }, pages: { litur: { root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: at(1, 1, 4, 1) }] } } } } };
+      const ps = await panelPage(SMALL, { h: 396, fleet: '/fake-pages.json' });
+      const sm = await J(ps, `(() => { const t = window.__part('root.children.0'), m = t.parentElement.querySelector('.dz-more'); const R = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; };
+        return { tile: R(t), box: R(m) }; })()`);
+      check('…on a 108 × 110 tile the More box is about 37 px (34 % of the shorter side, capped at 44 px), inside the tile in its top inline-end corner',
+        Math.abs(sm.tile.w - 108) <= 2 && Math.abs(sm.tile.h - 110) <= 4 && sm.box.w >= 36 && sm.box.w <= 38 && sized(sm), JSON.stringify(sm));
+      await ps.close();
+
+      // A cycle button on a fan of three speeds: each press the next, the word its speed.
+      const CYC = { type: 'custom:hdd-room-panel', design: { name: 'Hetta', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'fan.eldhus_hetta', cycle: true, at: at(1, 1, 4, 4) },
+      ] } } };
+      const pc = await panelPage(CYC, { fleet: '/fake-pages.json' });
+      const cyc = [];
+      const cword = () => J(pc, `(() => { const b = window.__part('root.children.0'); return [b.querySelector('.dz-btn-word')?.textContent ?? null, b.classList.contains('dz-on'), b.getAttribute('aria-label')]; })()`);
+      const cbtn = await J(pc, `window.__center(window.__part('root.children.0'))`);
+      for (let i = 0; i < 4; i++) { await click(pc, cbtn); await sleep(250); cyc.push(await cword()); }
+      const cycCalls = await svc(pc);
+      await sleep(4500);
+      await clear(pc);
+      await pc.evaluate(`(window.__part('root.children.0').focus(), 1)`);
+      await pc.S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await pc.S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await sleep(250);
+      const cycKey = await svc(pc);
+      check('…a cycle button on a fan of three speeds: four quick presses from Off send fan.set_percentage 33, 66, 100, then fan.turn_off, the word Low, Mid, High, Off and the on look while it runs, named "<name>, <word>"; Enter steps it',
+        JSON.stringify(cycCalls) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 66 }],
+          ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 100 }], ['fan', 'turn_off', { entity_id: 'fan.eldhus_hetta' }]])
+        && JSON.stringify(cyc) === JSON.stringify([['Low', true, 'Eldhús hetta, Low'], ['Mid', true, 'Eldhús hetta, Mid'], ['High', true, 'Eldhús hetta, High'], ['Off', false, 'Eldhús hetta, Off']])
+        && JSON.stringify(cycKey) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }]]), JSON.stringify({ cycCalls, cyc, cycKey }));
+      await pc.evaluate(`(window.__card.inert = true, window.__calls.length = 0, window.__part('root.children.0').click(), 1)`);
+      await sleep(200);
+      check('…an inert panel\'s cycle button calls nothing', (await svc(pc)).length === 0, JSON.stringify(await svc(pc)));
+      await pc.close();
+
+      // #89's config: a light's more: and pages:.
+      const OLD = { type: 'custom:hdd-room-panel', title: 'Eldhús', temperature: 'sensor.stofa_hiti',
+        lights: [{ entity: 'light.eldhus_rond', name: 'Rönd', more: 'vifta' }, 'light.eldhus_lampi', { entity: 'light.eldhus_loft', more: 'enginn' }],
+        pages: { vifta: { root: { type: 'canvas', children: [
+          { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 6, 10) },
+          { type: 'button', entity: 'script.eldhus_bless', at: at(7, 1, 6, 10) },
+          { type: 'slider', of: 'speed', entity: 'fan.eldhus_vifta', at: at(1, 11, 12, 8) },
+          { type: 'button', go: 'back', at: at(1, 19, 12, 8) },
+        ] } } } };
+      const po = await panelPage(OLD, { fleet: '/fake-pages.json' });
+      const om = await J(po, `(() => { const ms = [...window.__card.shadowRoot.querySelectorAll('.dz-more')]; return { n: ms.length, label: ms[0]?.getAttribute('aria-label') ?? null }; })()`);
+      await clear(po);
+      await click(po, await J(po, `window.__center(window.__card.shadowRoot.querySelector('.dz-more'))`));
+      await sleep(200);
+      const oPage = { page: await page(po), parts: await shown(po), calls: await svc(po) };
+      await click(po, await J(po, `window.__center(window.__part('pages.vifta.root.children.0'))`));
+      await sleep(200);
+      const oScript = await svc(po);
+      await click(po, await J(po, `window.__center(window.__part('pages.vifta.root.children.3'))`));
+      await sleep(200);
+      const oBack = await page(po);
+      check('…#89\'s config with pages: and a light\'s more: one More box (the more naming no page dropped, no error), its page by a tap with no call, a script on it, Back',
+        !po.threw && om.n === 1 && om.label === 'More: Rönd' && oPage.page === 'vifta' && oPage.parts.length === 4 && oPage.calls.length === 0
+        && JSON.stringify(oScript) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]]) && oBack === '', JSON.stringify({ om, oPage, oScript, oBack }));
+      await po.close();
+      const BAD = { ...OLD, pages: { vifta: { root: { type: 'row', children: [] } } } };
+      const pb = await panelPage(BAD, { fleet: '/fake-pages.json' });
+      const bad = await J(pb, `window.__card.shadowRoot.querySelector('.dz-error')?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+      check('…pages that are not valid draw the error tile with the first message in words', !!bad && bad.includes("a page's root must be a canvas: the whole screen") && !bad.includes('pages.'), JSON.stringify(bad));
+      await pb.close();
+    }
+  }
+
+  // ── The page controls on the main card: a free tile's script button with data
+  // and a cycling fan, on entities on no device ──
+  {
+    const T = { name: 'Vifta', free: true, root: { type: 'canvas', children: [
+      { type: 'button', entity: 'script.stofa_timi', name: '4 klst', data: { hours: '4', quiet: true }, at: at(1, 1, 4, 3) },
+      { type: 'button', entity: 'fan.stofa_vifta', cycle: true, at: at(5, 1, 4, 3) },
+      { type: 'button', entity: 'fan.stofa_sog', cycle: true, at: at(9, 1, 4, 3) },
+    ] } };
+    const pv = await mount({ type: 'custom:ha-device-dashboard', designs: { vifta: T }, special_tiles: [{ design: 'vifta' }] }, '/fake-act2.json');
+    await pv.evaluate(`(() => { const r = window.__card.shadowRoot;
+      window.__part = (path) => r.querySelector('.special-grid [data-p="' + path + '"]');
+      window.__w = (path) => { const b = window.__part(path); return b && [b.querySelector('.dz-btn-word')?.textContent ?? null, b.classList.contains('dz-on'), b.getAttribute('aria-label')]; };
+      return 1; })()`);
+    const calls = () => J(pv, `window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data])`);
+    const at0 = await J(pv, `[window.__w('root.children.0'), window.__w('root.children.1'), window.__w('root.children.2')]`);
+    await click(pv, await J(pv, `window.__center(window.__part('root.children.0'))`));
+    await sleep(200);
+    const scr = await calls();
+    await pv.evaluate(`(window.__calls.length = 0, 1)`);
+    const words = [];
+    const fan = await J(pv, `window.__center(window.__part('root.children.1'))`);
+    for (let i = 0; i < 2; i++) { await click(pv, fan); await sleep(250); words.push(await J(pv, `window.__w('root.children.1')`)); }
+    const sog = await J(pv, `window.__center(window.__part('root.children.2'))`);
+    await click(pv, sog); await sleep(250); words.push(await J(pv, `window.__w('root.children.2')`));
+    const fans = await calls();
+    check('The main card\'s free tile: a script button with data is one script.turn_on with the data as variables; a cycling fan of three speeds steps 33, then 66 (Low, Mid), one with no speeds turns on (On), each named "<name>, <word>"',
+      JSON.stringify(scr) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.stofa_timi', variables: { hours: '4', quiet: true } }]])
+      && JSON.stringify(fans) === JSON.stringify([['fan', 'set_percentage', { entity_id: 'fan.stofa_vifta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.stofa_vifta', percentage: 66 }],
+        ['fan', 'turn_on', { entity_id: 'fan.stofa_sog' }]])
+      && JSON.stringify(at0.slice(1)) === JSON.stringify([['Off', false, 'Stofa vifta, Off'], ['Off', false, 'Stofa sog, Off']]) && at0[0][2] === null
+      && JSON.stringify(words) === JSON.stringify([['Low', true, 'Stofa vifta, Low'], ['Mid', true, 'Stofa vifta, Mid'], ['On', true, 'Stofa sog, On']]), JSON.stringify({ at0, scr, fans, words }));
+    await pv.evaluate(`(window.__card.inert = true, window.__calls.length = 0, window.__part('root.children.0').click(), window.__part('root.children.1').click(), 1)`);
+    await sleep(200);
+    check('…an inert card\'s script and cycle buttons call nothing', (await calls()).length === 0, JSON.stringify(await calls()));
+    await pv.close();
+  }
+
   // A registry change with the same states: a device renamed in Home Assistant,
   // then a room renamed. Home Assistant hands over new devices / areas objects
   // and nothing else changes, so no state push would ever redraw the card.
@@ -1759,6 +3133,17 @@ const srv = await serve(PORT, {
   '/fake-free.json': JSON.stringify(freeFleet()),
   '/fake-free-is.json': JSON.stringify({ ...freeFleet(), language: 'is', locale: { ...fleet.locale, language: 'is' } }),
   '/fake-info.json': JSON.stringify(infoFleet()),
+  '/fake-panel.json': JSON.stringify(panelFleet()),
+  '/fake-pages.json': JSON.stringify(pagesFleet()),
+  '/fake-shapes.json': JSON.stringify(shapeFleet()),
+  '/fake-act.json': JSON.stringify(actFleet()),
+  // The act fleet and a script and two fans on no device: one of three speeds, one with none.
+  '/fake-act2.json': JSON.stringify((() => { const f = actFleet();
+    const add = (id, state, attributes) => { f.states[id] = { ...st(state, attributes), entity_id: id }; f.entities[id] = { entity_id: id, platform: 'template' }; };
+    add('script.stofa_timi', 'off', { friendly_name: 'Stofa tími' });
+    add('fan.stofa_vifta', 'off', { friendly_name: 'Stofa vifta', percentage: 0, percentage_step: 100 / 3, supported_features: 1 });
+    add('fan.stofa_sog', 'off', { friendly_name: 'Stofa sog', supported_features: 0 });
+    return f; })()),
   // The dimmer's effect list as one string, as a broken integration might send it.
   '/fake-throw.json': JSON.stringify({ ...fleet, states: { ...fleet.states, 'light.herbergi_dimmer_light_0': {
     ...fleet.states['light.herbergi_dimmer_light_0'], attributes: { ...fleet.states['light.herbergi_dimmer_light_0'].attributes, effect_list: 'Regnbogi' } } } }),
