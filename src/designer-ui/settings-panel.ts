@@ -134,7 +134,8 @@ import {
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
 import {
-  ICON_WHY, PANEL_HEADING, PANEL_SCREENS, buttonReadsPatch, digitsPatch, iconNamePatch, screenChoiceOf, screenSide, screenText, sliderReadsPatch, sliderSets,
+  ICON_WHY, PANEL_HEADING, PANEL_SCREENS, SCREEN_MISSING, buttonReadsPatch, digitsPatch, iconNamePatch, lookOffered, screenChoiceOf, screenSide, screenText,
+  sliderReadsPatch, sliderSets,
 } from './panel-model';
 import type { PanelScreen } from '../types';
 import {
@@ -214,6 +215,9 @@ export class HddDzSettings extends LitElement {
   @property({ type: Boolean }) panel = false;
   /** A panel's screen, and its rows (0 on a tile: 48). */
   @property({ attribute: false }) screen?: PanelScreen;
+  /** The panel was stored with no usable screen: `screen` is the default it is
+   *  drawn on, and the settings say so (`SCREEN_MISSING`). */
+  @property({ type: Boolean }) screenMissing = false;
   @property({ type: Number }) rows = 0;
   /** Home Assistant's states, on a panel: what a slider's Sets and a button's
    *  Dim on hold and Cycle speeds offer for its entity. */
@@ -483,8 +487,8 @@ export class HddDzSettings extends LitElement {
           <input id="dz-set-dim" type="checkbox" .checked=${live(n.dim === true)}
             @change=${(e: Event) => this._patch({ dim: (e.target as HTMLInputElement).checked || undefined })}>
         </div>` : nothing}
-      ${this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
-        v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false)}
+      ${lookOffered(n) ? this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
+        v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false) : nothing}
       ${d === 'fan' ? html`
         <div class="field check">
           <label for="dz-set-cycle">Cycle speeds</label>
@@ -515,7 +519,8 @@ export class HddDzSettings extends LitElement {
   private _panelSettings(): TemplateResult {
     const t = this.tile ?? {};
     const screen = this.screen ?? { width: 464, height: 404 };
-    const choice = this._customScreen ? 'custom' : screenChoiceOf(screen);
+    const missing = this.screenMissing && !this._customScreen;
+    const choice = this._customScreen ? 'custom' : missing ? '' : screenChoiceOf(screen);
     const side = (key: 'width' | 'height', label: string): TemplateResult => html`
       <div class="field">
         <label for="dz-set-screen-${key}">${label} <span class="hint">px</span></label>
@@ -524,7 +529,7 @@ export class HddDzSettings extends LitElement {
             const input = e.target as HTMLInputElement;
             const r = screenSide(input.value);
             if (!r.ok) { this._screenWhy = ''; void this.updateComplete.then(() => { this._screenWhy = r.reason; }); input.value = String(screen[key]); return; }
-            if (r.value === screen[key]) { input.value = String(r.value); this._screenWhy = r.note ?? ''; return; }
+            if (r.value === screen[key] && !this.screenMissing) { input.value = String(r.value); this._screenWhy = r.note ?? ''; return; }
             const ok = this._sendScreen({ ...screen, [key]: r.value }, r.note);
             input.value = String(ok ? r.value : screen[key]);
           }}>
@@ -535,7 +540,7 @@ export class HddDzSettings extends LitElement {
         <h4>${PANEL_HEADING}</h4>
         <div class="field">
           <label for="dz-set-screen">Screen</label>
-          <select id="dz-set-screen" data-value=${choice} aria-describedby="dz-set-screen-now dz-set-screen-why"
+          <select id="dz-set-screen" data-value=${choice} aria-describedby="${missing ? 'dz-set-screen-missing ' : ''}dz-set-screen-now dz-set-screen-why"
             @change=${(e: Event) => {
               const v = (e.target as HTMLSelectElement).value;
               if (v === 'custom') { this._customScreen = true; return; }
@@ -544,9 +549,11 @@ export class HddDzSettings extends LitElement {
               if (this._sendScreen(pre)) this._customScreen = false;
               else (e.target as HTMLSelectElement).value = choice;
             }}>
+            ${missing ? html`<option value="" selected disabled>Pick a screen</option>` : nothing}
             ${PANEL_SCREENS.map(x => html`<option value=${x.id} ?selected=${x.id === choice}>${x.label}</option>`)}
           </select>
         </div>
+        ${missing ? html`<p class="note warn screen-missing" id="dz-set-screen-missing">${SCREEN_MISSING}</p>` : nothing}
         ${choice === 'custom' ? html`${side('width', 'Width')}${side('height', 'Height')}` : nothing}
         <p class="note screen-now" id="dz-set-screen-now">${screenText(screen)}</p>
         <p class="note warn screen-why" id="dz-set-screen-why" role="status">${this._screenWhy}</p>

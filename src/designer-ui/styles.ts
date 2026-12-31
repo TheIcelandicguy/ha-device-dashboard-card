@@ -146,6 +146,12 @@ export const designerStyles = css`
   .pill[aria-pressed='true'] { background: var(--tealbg); border-color: rgba(45, 212, 191, 0.5); color: var(--teal); }
   .radio { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; font-size: 13px; cursor: pointer; }
   .radio input { accent-color: var(--teal); }
+  /* New design's kinds: each radio with its line under it. */
+  .kind { margin: 0 0 8px; }
+  .kind .note { margin: 2px 0 0 24px; }
+  .panel-room { margin: 6px 0 0 24px; display: grid; gap: 4px; max-width: 320px; }
+  .panel-room select { background: var(--bg); border: 1px solid var(--border2); border-radius: 4px; padding: 6px 8px; font-size: 13px; }
+  .panel-room .lbl { margin-bottom: 0; }
   .form-actions { display: flex; gap: 8px; }
   /* A panel's Custom screen: its two sides. */
   .sides { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; }

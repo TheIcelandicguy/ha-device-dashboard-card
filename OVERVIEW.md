@@ -1474,10 +1474,13 @@ draws just the one free tile; the card itself is unchanged.
 for a screen — the 4" Wall Display (464 × 404), the same under Home Assistant's
 header (464 × 348) or Custom, each side a whole number of px from 200 to 4000,
 clamped, with text that is not a number refused and said — and a start: *Room*
-(the panel's name as a title, the first temperature, humidity and power sensors
-Home Assistant has, and up to four lights as buttons, dimming when the light
-dims) or *Blank*. The Room start reads fixed entities, to be pointed at the
-room's own; the designer never writes `blanks`. The pure side is
+(the panel's name as a title, and from the room picked — one of Home
+Assistant's rooms, by name — its first temperature, humidity and power sensors
+and up to four of its lights as buttons, dimming when the light dims; what the
+room has none of is left out, and with no room picked the title stands alone)
+or *Blank*. The Room start reads fixed entities; the designer never writes
+`blanks`. A panel stored with no usable screen is drawn on 464 × 404
+(`screenOf`), and its Panel settings say so until a screen is picked. The pure side is
 `src/designer-ui/panel-model.ts` (`PANEL_SCREENS`, `screenSide`,
 `starterPanel`, `roomPicks`, `panelCardConfig` / `panelYaml` over `toYaml`,
 `screenChangeLosers` / `withScreen`, `panelPicks` / `panelPaletteItems`,
@@ -1485,7 +1488,9 @@ room's own; the designer never writes `blanks`. The pure side is
 `createPanelStore` is `createUserStore` under its own key,
 `ha_device_dashboard_panels`, with every rule the same, and its entries carry
 `kind: 'panel'`, the name and a `uses` this code never reads, carried through
-every save as it was. The list has a *My panels* section (Open, Duplicate,
+every save as it was — as is any other key an entry holds. An entry there whose
+design is not a panel is not listed and is left where it is. The two keys are
+judged apart: one that cannot be read makes only its own designs "unread". The list has a *My panels* section (Open, Duplicate,
 Delete); a panel is never published and has no row under *On this dashboard*.
 A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
 

@@ -82,6 +82,26 @@ export interface PrivateDesign {
   /** A panel's record only: where it is used, carried untouched — this code
    *  never reads or changes it. */
   uses?: unknown;
+  /** A panel's record only: any other key it was stored with, carried through
+   *  a save untouched (`panelRecordExtras`). */
+  [extra: string]: unknown;
+}
+
+/** The keys a record is made of; a panel's other keys are its extras. */
+const RECORD_KEYS = new Set(['id', 'design', 'updated', 'publishedAs', 'publishedSig', 'publishedBefore', 'kind', 'name']);
+/** Keys never copied off stored data: each would reach an object's prototype. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** A panel record's own keys beside the ones it is made of (`uses` and any key
+ *  another version wrote), to be carried through a save as they were. */
+export function panelRecordExtras(p: PrivateDesign | Record<string, unknown> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!p) return out;
+  for (const k of Object.keys(p)) {
+    if (RECORD_KEYS.has(k) || UNSAFE_KEYS.has(k)) continue;
+    Object.defineProperty(out, k, { value: (p as Record<string, unknown>)[k], enumerable: true, writable: true, configurable: true });
+  }
+  return out;
 }
 
 /** How many earlier signatures a record keeps. */
@@ -167,11 +187,16 @@ export function privateDesignFrom(raw: unknown, panel = false): PrivateDesign | 
   if (!isUsableDesignId(id) || !isPlainObject(design) || typeof updated !== 'string' || !updated) return undefined;
   const out: PrivateDesign = { id, design: design as unknown as TileDesign, updated };
   if (panel) {
+    // Under the panel key only a panel is one: a tile design there (another
+    // version's, a hand edit) is left where it is, unlisted (`withEntry`).
     if (raw.kind !== undefined && raw.kind !== 'panel') return undefined;
+    if ((design as { panel?: unknown }).panel !== true) return undefined;
     out.kind = 'panel';
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name : typeof design.name === 'string' ? design.name : undefined;
     if (name !== undefined) out.name = name;
-    if (raw.uses !== undefined) out.uses = raw.uses;
+    for (const [k, v] of Object.entries(panelRecordExtras(raw))) {
+      if (v !== undefined) Object.defineProperty(out, k, { value: v, enumerable: true, writable: true, configurable: true });
+    }
     return out;
   }
   if (isUsableDesignId(publishedAs)) {

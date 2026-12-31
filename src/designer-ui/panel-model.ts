@@ -9,8 +9,12 @@
  *   `SCREEN_MIN`–`SCREEN_MAX`; text that is not a number refused with a reason).
  * - `starterPanel(name, screen, start, picks)`: Blank is an empty canvas; Room
  *   is the name as a title, the first temperature, humidity and power readings
- *   Home Assistant has, and up to four lights as buttons (`roomPicks`) — fixed
- *   entities, never `blanks`, which the designer does not write.
+ *   of the room picked, and up to four of its lights as buttons (`roomPicks`,
+ *   over the rooms `panelRooms` lists) — fixed entities, never `blanks`, which
+ *   the designer does not write. A room with none of something leaves that
+ *   part out; no room picked, the title alone.
+ * - `screenOf(design)`: the screen to draw a panel on — its own when that is
+ *   two positive numbers, else the 464 × 404 default (`screenMissing` true).
  * - `panelCardConfig` / `panelYaml`: the card config to paste — `type`, the
  *   design, and `fill` only when the design has blanks (each blank given,
  *   empty unless `fill` names it) — and that config as YAML (`toYaml`).
@@ -26,11 +30,12 @@
  * Pure: no DOM, no Lit, no `hass` writes.
  */
 import type { BlankDef, DesignNode, DesignNodeType, PanelScreen, TileDesign } from '../types';
-import { BUTTON_DOMAINS, CANVAS_COLUMNS, ICON_NAME, SCREEN_MAX, SCREEN_MIN, TOGGLE_ENTITY_DOMAINS, panelRows } from '../designer/validate';
+import { BUTTON_DOMAINS, CANVAS_COLUMNS, ICON_NAME, SCREEN_MAX, SCREEN_MIN, TOGGLE_ENTITY_DOMAINS, panelRows, validateDesign } from '../designer/validate';
 import { fanSpeeds, hasColorTemp, isDimmable } from '../designer/press';
 import { toYaml } from '../yaml-out';
 import { ROOM_TAG_DEFAULT } from '../room-panel-logic';
 import { nodeLabel, type EntityNames } from './bench-model';
+import { designErrorLine } from './model';
 import type { DeviceSensor, PaletteItem } from './palette';
 import { fromDeviceItems, type Addable, type AddableEntity } from './from-device';
 
@@ -71,6 +76,27 @@ export function screenText(screen: PanelScreen): string {
   return `${screen.width} × ${screen.height} px, ${panelRows(screen)} rows`;
 }
 
+/** The screen a panel is drawn on when its own is missing or unusable. */
+export const DEFAULT_SCREEN: Readonly<PanelScreen> = { width: 464, height: 404 };
+
+const goodSide = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/** True when `design.screen` is not two positive numbers (none, `null`, text…). */
+export function screenMissing(design: TileDesign | undefined): boolean {
+  const s = (design as { screen?: unknown } | undefined)?.screen as { width?: unknown; height?: unknown } | null | undefined;
+  return !s || typeof s !== 'object' || Array.isArray(s) || !goodSide(s.width) || !goodSide(s.height);
+}
+
+/** The screen to draw and measure a panel on: its own, else `DEFAULT_SCREEN`. */
+export function screenOf(design: TileDesign | undefined): PanelScreen {
+  if (screenMissing(design)) return { width: DEFAULT_SCREEN.width, height: DEFAULT_SCREEN.height };
+  const s = design!.screen as PanelScreen;
+  return { width: s.width, height: s.height };
+}
+
+/** The Panel settings' line for a panel stored without a usable screen. */
+export const SCREEN_MISSING = `This panel had no screen, so it is drawn on a ${DEFAULT_SCREEN.width} × ${DEFAULT_SCREEN.height} px one. Pick its screen.`;
+
 /** True for a panel (`panel: true`). */
 export function isPanel(design: unknown): design is TileDesign {
   return !!design && typeof design === 'object' && (design as { panel?: unknown }).panel === true;
@@ -78,14 +104,14 @@ export function isPanel(design: unknown): design is TileDesign {
 
 /** A panel's rows: its screen's (`panelRows`). */
 export function rowsOf(design: TileDesign): number {
-  return panelRows(design.screen as PanelScreen);
+  return panelRows(screenOf(design));
 }
 
 /** A part's size when it is first put on a panel, by kind: a button big enough
  *  to press from across a room (three across, two down under a title), the long
  *  controls the full width. */
 export const PANEL_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
-  text: { w: 8, h: 1 }, value: { w: 3, h: 2 }, badge: { w: 4, h: 1 },
+  text: { w: 8, h: 1 }, value: { w: 4, h: 2 }, badge: { w: 4, h: 1 },
   button: { w: 4, h: 4 }, stepper: { w: 12, h: 3 }, slider: { w: 12, h: 2 }, bar: { w: 12, h: 1 }, toggle: { w: 3, h: 2 },
   row: { w: 6, h: 4 }, column: { w: 6, h: 4 }, grid: { w: 6, h: 4 },
 };
@@ -95,12 +121,38 @@ const numeric = (s: StateLike | undefined): boolean => !!s && s.state.trim() !==
 const dc = (s: StateLike | undefined): unknown => s?.attributes?.device_class;
 const usable = (s: StateLike | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
 
-/** What a Room start reads: the first temperature, humidity and power sensor
- *  with a number, and up to four lights, each by entity id. */
+/** What a Room start reads: the room's first temperature, humidity and power
+ *  sensor with a number, and up to four of its lights, each by entity id. */
 export interface RoomPicks { temperature?: string; humidity?: string; power?: string; lights?: string[] }
 
-export function roomPicks(states: StatesLike | undefined): RoomPicks {
-  const ids = Object.keys(states ?? {}).sort();
+/** The registries a Room start reads a room from (`hass.areas`, `devices`,
+ *  `entities`). */
+export interface RoomRegistry {
+  areas?: Record<string, { area_id?: string; name?: string } | undefined>;
+  devices?: Record<string, { area_id?: string | null } | undefined>;
+  entities?: Record<string, { device_id?: string | null; area_id?: string | null } | undefined>;
+}
+
+/** The rooms New design's Room start offers: Home Assistant's, by name. */
+export function panelRooms(reg: RoomRegistry | undefined): Array<{ id: string; name: string }> {
+  return Object.entries(reg?.areas ?? {})
+    .map(([id, a]) => ({ id: a?.area_id ?? id, name: typeof a?.name === 'string' && a.name.trim() ? a.name : id }))
+    .sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+}
+
+/** An entity's room: its own, else its device's. */
+function roomOf(id: string, reg: RoomRegistry): string | undefined {
+  const e = reg.entities?.[id];
+  if (!e) return undefined;
+  if (e.area_id) return e.area_id;
+  return e.device_id ? reg.devices?.[e.device_id]?.area_id ?? undefined : undefined;
+}
+
+/** What a Room start reads from room `area`: nothing without a room or a
+ *  registry, and nothing borrowed from another room. */
+export function roomPicks(states: StatesLike | undefined, reg?: RoomRegistry, area?: string): RoomPicks {
+  if (!area || !reg) return {};
+  const ids = Object.keys(states ?? {}).sort().filter(id => roomOf(id, reg) === area);
   const sensor = (cls: string): string | undefined =>
     ids.find(id => domain(id) === 'sensor' && dc(states![id]) === cls && numeric(states![id]));
   const lights = ids.filter(id => domain(id) === 'light' && usable(states![id])).slice(0, 4);
@@ -334,15 +386,15 @@ export function digitsPatch(raw: string): { digits?: number } {
  *  blank draws nothing), and the screen's height, so its rows are the screen's.
  *  The card is drawn the screen's width (`screen.width` px). */
 export function panelBenchConfig(design: TileDesign): Record<string, unknown> {
-  const h = (design.screen as PanelScreen | undefined)?.height;
-  return { type: PANEL_CARD_TYPE, design, fill: {}, ...(typeof h === 'number' ? { height: h } : {}) };
+  return { type: PANEL_CARD_TYPE, design, fill: {}, height: screenOf(design).height };
 }
 
 /** The scale a panel is drawn at to fit `width` (and, when given, `height`)
- *  px: 1 when it fits, else what fits, down to the hundredth. */
+ *  px: 1 when it fits, else what fits, down to the hundredth (never under one
+ *  hundredth, which a 4000 px screen in a 388 px column does not reach). */
 export function panelScale(screen: PanelScreen, width: number, height?: number): number {
   const fit = Math.min(1, width / screen.width, height === undefined ? 1 : height / screen.height);
-  return Number.isFinite(fit) && fit > 0 ? Math.max(0.1, Math.floor(fit * 100 + 1e-9) / 100) : 1;
+  return Number.isFinite(fit) && fit > 0 ? Math.max(0.01, Math.floor(fit * 100 + 1e-9) / 100) : 1;
 }
 
 /** "62 %". */
@@ -352,10 +404,13 @@ export function scaleText(scale: number): string {
 
 /** What a panel part's Reads lists, from every entity Home Assistant has: a
  *  Button what it can press (`BUTTON_DOMAINS`), a Stepper thermostats, a Slider
- *  lights and fans, a Switch what a toggle switches; each by its friendly name,
- *  else its id, in that order. Undefined for a part whose Reads is a device's
- *  readings (a value, a bar), as on a free tile. */
-export function panelReads(type: string | undefined, states: StatesLike | undefined): DeviceSensor[] | undefined {
+ *  the lights and fans that can do what it sets (`opts.of`, by `sliderSets`), a
+ *  Switch what a toggle switches; each by its friendly name, else its id, in
+ *  that order. `opts.current`, the entity read now, is always listed. Undefined
+ *  for a part whose Reads is a device's readings (a value, a bar), as on a free
+ *  tile. */
+export function panelReads(type: string | undefined, states: StatesLike | undefined,
+  opts: { of?: string; current?: string } = {}): DeviceSensor[] | undefined {
   const domains = type === 'button' ? BUTTON_DOMAINS : type === 'stepper' ? ['climate'] : type === 'slider' ? ['light', 'fan']
     : type === 'toggle' ? TOGGLE_ENTITY_DOMAINS : undefined;
   if (!domains) return undefined;
@@ -363,7 +418,8 @@ export function panelReads(type: string | undefined, states: StatesLike | undefi
     const n = states?.[id]?.attributes?.friendly_name;
     return typeof n === 'string' && n.trim() ? n : id;
   };
-  return Object.keys(states ?? {}).filter(id => domains.includes(domain(id)))
+  const can = (id: string): boolean => type !== 'slider' || !opts.of || sliderSets(id, states).some(o => o.value === opts.of);
+  return Object.keys(states ?? {}).filter(id => id === opts.current || (domains.includes(domain(id)) && can(id)))
     .map(id => ({ entityId: id, label: label(id), diagnostic: false, numeric: false }))
     .sort((a, b) => a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1));
 }
@@ -407,6 +463,19 @@ export function buttonReadsPatch(node: DesignNode, entity: string): Partial<Desi
   if (d !== 'fan' && node.cycle !== undefined) out.cycle = undefined;
   if (d !== 'script' && node.data !== undefined) out.data = undefined;
   return out;
+}
+
+/** Look is offered on a button that presses something, never on one that
+ *  turns a page (`go`), where the validator refuses it. */
+export function lookOffered(node: DesignNode | undefined): boolean {
+  return !!node && node.type === 'button' && node.go === undefined;
+}
+
+/** Use on a display's line above the YAML for an invalid design: the first
+ *  error in the designer's words; nothing for a valid one. */
+export function displayErrorLine(design: TileDesign): string | undefined {
+  const r = validateDesign(design);
+  return 'errors' in r ? designErrorLine(r.errors) : undefined;
 }
 
 /** The Tile settings' heading on a panel. */

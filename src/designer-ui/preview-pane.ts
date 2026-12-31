@@ -69,7 +69,7 @@ import { LitElement, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import type { HomeAssistant } from 'custom-card-helpers';
-import type { DeviceProfile, HADevice, HADeviceDashboardConfig, PanelScreen, TileDesign } from '../types';
+import type { DeviceProfile, HADevice, HADeviceDashboardConfig, TileDesign } from '../types';
 import type { States } from '../channels';
 import { validateDesign } from '../designer/validate';
 import { errorHead } from './model';
@@ -79,7 +79,7 @@ import { FREE_PREVIEW_CAPTION, FREE_PREVIEW_NARROW, benchConfig, designTie, isFr
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { PANEL_TAG, cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
-import { isPanel, panelBenchConfig, panelScale, scaleText, screenText } from './panel-model';
+import { isPanel, panelBenchConfig, panelScale, scaleText, screenOf, screenText } from './panel-model';
 import { controlStyles, previewStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -182,7 +182,7 @@ export class HddDzPreview extends LitElement {
   /** The scale a panel is drawn at: what fits the pane's width. */
   private _measurePanel(): void {
     const pane = this._panelObserved as HTMLElement | undefined;
-    const screen = this.design?.screen as PanelScreen | undefined;
+    const screen = isPanel(this.design) ? screenOf(this.design) : undefined;
     if (!pane || !screen) return;
     const cs = getComputedStyle(pane);
     const w = pane.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
@@ -394,7 +394,7 @@ export class HddDzPreview extends LitElement {
   /** A panel: the panel card at its screen's size, scaled to fit the pane. */
   private _renderPanel(): TemplateResult {
     const status = this._status();
-    const screen = this.design!.screen as PanelScreen;
+    const screen = screenOf(this.design);
     const s = this._fit;
     return html`
       <section class="preview" aria-labelledby="dz-prev-h" @keydown=${this._onKeydown} @hass-more-info=${this._stopMoreInfo}>

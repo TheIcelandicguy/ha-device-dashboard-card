@@ -60,7 +60,7 @@ import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { invalidEditRefusal } from './model';
-import { createPanelStore, createUserStore, designSignature, earlierSigs, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
+import { createPanelStore, createUserStore, designSignature, earlierSigs, panelRecordExtras, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   isUsableDesignId, publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
@@ -73,8 +73,8 @@ import {
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import {
-  DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, isPanel, panelYaml, roomPicks, screenSide,
-  screenText, starterPanel,
+  DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
+  roomPicks, screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
 import { controlStyles, designerStyles } from './styles';
@@ -131,10 +131,10 @@ export class HddDesigner extends LitElement {
   @state() private _newScreenWhy?: string;
   /** A panel's start: the room's title, readings and lights, or nothing. */
   @state() private _newPanelStart: 'room' | 'blank' = 'room';
+  /** The Room start's room (an area id), '' for none. */
+  @state() private _newPanelRoom = '';
   /** Saved panels (`createPanelStore`). */
   @state() private _panels: PrivateDesign[] = [];
-  /** Use on a display's Copy: done, or the text left selected. */
-  @state() private _copied?: 'copied' | 'manual';
   @state() private _id?: string;
   /** Bumped on every history move, so Lit re-renders. */
   @state() private _rev = 0;
@@ -142,6 +142,8 @@ export class HddDesigner extends LitElement {
   @state() private _useOnOpen = false;
   /** What Use on a display's Copy said last: '' nothing yet. */
   @state() private _displayCopy = '';
+  /** The YAML `_displayCopy` is about: once an edit changes it, the line goes. */
+  private _displayCopyOf?: string;
   @state() private _deviceQuery = '';
   @state() private _toast?: Toast;
   @state() private _prompt?: Prompt;
@@ -162,6 +164,9 @@ export class HddDesigner extends LitElement {
   private _nameDraft?: string;
   /** Whether the last list of private designs included the account's. */
   private _accountRead = true;
+  /** The same for the panels' key, judged on its own: one key unreadable does
+   *  not make the other's designs "account unread". */
+  private _panelAccountRead = true;
 
   private _history?: History<TileDesign>;
   /** The id the design is (or will be) published under. */
@@ -185,8 +190,9 @@ export class HddDesigner extends LitElement {
   private _panelStore?: DesignStore;
   /** The design open is a panel: it saves to the panel store. */
   private _panelOpen = false;
-  /** The open panel's `uses`, carried to every save untouched. */
-  private _panelUses?: unknown;
+  /** The open panel's `uses` and any other key its record was stored with,
+   *  carried to every save untouched. */
+  private _panelKept: Record<string, unknown> = {};
   /** Discovery and kinds, worked out once per change that can alter them —
    *  a registry or the config — not on every `hass` push. */
   private _fc = createFleetCache();
@@ -362,7 +368,7 @@ export class HddDesigner extends LitElement {
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig, publishedBefore: this._publishedBefore,
-        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._accountRead,
+        overPrivate: this._overPrivate, edited: !!this._history?.dirty(), taken: this._takenIds(), accountRead: this._readFor(),
       }, new Date().toISOString());
       if (!copy) return;
       if (this._panelOpen) Object.assign(copy, this._panelExtra(copy.design));
@@ -433,17 +439,23 @@ export class HddDesigner extends LitElement {
     return this._panelStore;
   }
 
-  /** A panel record's own fields beside the design: its name, and `uses` as
-   *  it was opened. */
+  /** A panel record's own fields beside the design: its name, and `uses` and
+   *  any other key it was opened with (`panelRecordExtras`), as they were. */
   private _panelExtra(design: TileDesign): Partial<PrivateDesign> {
-    return { kind: 'panel', ...(design.name ? { name: design.name } : {}), ...(this._panelUses !== undefined ? { uses: this._panelUses } : {}) };
+    return { ...this._panelKept, kind: 'panel', ...(design.name ? { name: design.name } : {}) };
+  }
+
+  /** Whether the account was read for the store a design of this kind lives in. */
+  private _readFor(panel = this._panelOpen): boolean {
+    return panel ? this._panelAccountRead : this._accountRead;
   }
 
   private async _reload(): Promise<void> {
     const [r, pr] = await Promise.all([this._getDesignStore().listAll(), this._getPanelStore().listAll()]);
     this._privates = r.designs;
     this._panels = pr.designs;
-    this._accountRead = r.accountRead && pr.accountRead;
+    this._accountRead = r.accountRead;
+    this._panelAccountRead = pr.accountRead;
     if (!this._loaded && this._mode === 'list' && !this._prompt) {
       // New design was disabled until now, so the opening focus could not land
       // on it; put it there unless the user has moved focus since.
@@ -498,13 +510,15 @@ export class HddDesigner extends LitElement {
    * and on a refusal again under `idAfterRefusal`'s id. Resolves where it went
    * and the id it went under; rejects as `save` does.
    */
-  private async _storeNew(entry: PrivateDesign): Promise<{ where: 'account' | 'browser'; id: string }> {
-    const store = this._getStore();
+  private async _storeNew(entry: PrivateDesign, panel = this._panelOpen): Promise<{ where: 'account' | 'browser'; id: string }> {
+    // The store is chosen now, from the caller's kind, never from what is
+    // open when an await returns.
+    const store = panel ? this._getPanelStore() : this._getDesignStore();
     const name = designName(entry.design, entry.id);
     // An id no design can be stored under (`constructor`, from a dashboard
     // design written in YAML): a fresh one, as for an id that is taken.
     let e = isUsableDesignId(entry.id) ? entry
-      : { ...entry, id: newDesignId(name, [...this._takenIds(), entry.id], this._accountRead) };
+      : { ...entry, id: newDesignId(name, [...this._takenIds(), entry.id], this._readFor(panel)) };
     for (let i = 0; i < 8; i++) {
       const r = await store.create(e);
       if ('where' in r) return { where: r.where, id: e.id };
@@ -530,8 +544,7 @@ export class HddDesigner extends LitElement {
     this._history = createHistory<TileDesign>(p.design);
     this._id = p.id;
     this._panelOpen = isPanel(p.design);
-    this._panelUses = this._panelOpen ? p.uses : undefined;
-    this._copied = undefined;
+    this._panelKept = this._panelOpen ? panelRecordExtras(p) : {};
     // A dashboard id that cannot be published to (`constructor`) is not one to
     // publish back to: Publish then goes under the design's own id.
     this._publishedAs = isUsableDesignId(p.publishedAs) ? p.publishedAs : undefined;
@@ -604,6 +617,7 @@ export class HddDesigner extends LitElement {
     this._newH = 480;
     this._newScreenWhy = undefined;
     this._newPanelStart = 'room';
+    this._newPanelRoom = '';
     this._mode = 'new';
     this._focusAfterRender = '#dz-new-name';
   }
@@ -616,10 +630,11 @@ export class HddDesigner extends LitElement {
     if (!name || (!free && !panel && !this._newKinds.length) || !this._loaded) return;
     const cfg = this._cfg ?? ({} as Config);
     // Unread, the account's ids are not in `_takenIds`: the id gets a suffix.
-    const id = newDesignId(name, this._takenIds(), this._accountRead);
+    const id = newDesignId(name, this._takenIds(), this._readFor(panel));
     if (panel) {
       const states = this.hass?.states as Parameters<typeof roomPicks>[0];
-      const design = starterPanel(name, this._newScreenSize(), this._newPanelStart, roomPicks(states), states);
+      const picks = roomPicks(states, this.hass as unknown as RoomRegistry, this._newPanelRoom || undefined);
+      const design = starterPanel(name, this._newScreenSize(), this._newPanelStart, picks, states);
       this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name }, true);
       return;
     }
@@ -661,13 +676,10 @@ export class HddDesigner extends LitElement {
   private async _duplicatePanel(p: PrivateDesign): Promise<void> {
     const name = `${designName(p.design, p.id)} (copy)`;
     const design = { ...(JSON.parse(JSON.stringify(p.design)) as TileDesign), name };
-    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._accountRead), design, updated: new Date().toISOString(), kind: 'panel', name };
+    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._panelAccountRead), design, updated: new Date().toISOString(), kind: 'panel', name };
     this._busy = true;
     try {
-      const was = this._panelOpen;
-      this._panelOpen = true;
-      let r: { where: 'account' | 'browser'; id: string };
-      try { r = await this._storeNew(entry); } finally { this._panelOpen = was; }
+      const r = await this._storeNew(entry, true);
       await this._reload();
       this._say(r.where === 'account' ? `Duplicated as “${name}”.` : `Duplicated as “${name}”. ${BROWSER_ONLY}`);
       this._focusAfterRender = `.panels .row[data-id="${CSS.escape(r.id)}"] .open`;
@@ -800,12 +812,15 @@ export class HddDesigner extends LitElement {
     if (!h || !id) return undefined;
     const unsettle = this._settleOwnOnly();
     const design = h.current();
+    // Which store: the kind open now, kept over every await below.
+    const panel = this._panelOpen;
+    const store = panel ? this._getPanelStore() : this._getDesignStore();
     this._busy = true;
     try {
       const kind = this._saveKind();
       const entry: PrivateDesign = {
         id, design, updated: new Date().toISOString(),
-        ...(this._panelOpen ? this._panelExtra(design) : {}),
+        ...(panel ? this._panelExtra(design) : {}),
         ...(this._publishedAs ? { publishedAs: this._publishedAs, ...(this._publishedSig ? { publishedSig: this._publishedSig } : {}),
           ...(this._publishedBefore?.length ? { publishedBefore: this._publishedBefore } : {}) } : {}),
       };
@@ -816,25 +831,25 @@ export class HddDesigner extends LitElement {
         // No design can be stored under this id (a dashboard design written in
         // YAML as `constructor`): save it under a fresh one, create-only.
         why = 'reserved';
-        tried = newDesignId(designName(design, id), [...this._takenIds(), id], this._accountRead);
-        r = await this._storeNew({ ...entry, id: tried });
+        tried = newDesignId(designName(design, id), [...this._takenIds(), id], this._readFor(panel));
+        r = await this._storeNew({ ...entry, id: tried }, panel);
       } else if (kind === 'unread') {
         // The list was made without the account: read it again before
         // writing, and never over a private copy it may hold.
         await this._reload();
         const t = unreadSaveTarget({
           id, publishedAs: this._publishedAs, design, privates: this._privates,
-          config: this._cfg ?? ({} as Config), accountRead: this._accountRead, taken: this._takenIds(),
+          config: this._cfg ?? ({} as Config), accountRead: this._readFor(panel), taken: this._takenIds(),
         });
         why = t.fresh;
         tried = t.id;
         r = t.replace
-          ? { where: (await this._getStore().save({ ...entry, id: t.id })).where, id: t.id }
-          : await this._storeNew({ ...entry, id: t.id });
+          ? { where: (await store.save({ ...entry, id: t.id })).where, id: t.id }
+          : await this._storeNew({ ...entry, id: t.id }, panel);
       } else if (kind === 'create') {
-        r = await this._storeNew(entry);
+        r = await this._storeNew(entry, panel);
       } else {
-        r = { where: (await this._getStore().save(entry)).where, id };
+        r = { where: (await store.save(entry)).where, id };
       }
       if (this._history === h) {
         // It is in the store now, under `r.id`: the next Save writes there.
@@ -973,7 +988,7 @@ export class HddDesigner extends LitElement {
     this._history = undefined;
     this._id = undefined;
     this._panelOpen = false;
-    this._panelUses = undefined;
+    this._panelKept = {};
     this._publishedAs = undefined;
     this._publishedSig = undefined;
     this._publishedBefore = undefined;
@@ -1211,14 +1226,15 @@ export class HddDesigner extends LitElement {
           </div>
           <fieldset class="for">
             <legend>A tile for</legend>
-            <label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel}
-              @change=${() => { this._newFor = 'device'; }}>Devices — a tile for each device of the kinds you pick</label>
-            <label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel} aria-describedby="dz-device-line"
+              @change=${() => { this._newFor = 'device'; }}>Devices</label>
+              <p class="note device-line" id="dz-device-line">A tile for each device of the kinds you pick.</p></div>
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
               @change=${() => { this._newFor = 'free'; }}>Free tile</label>
-            <label class="radio"><input type="radio" name="dz-for" value="panel" .checked=${panel} aria-describedby="dz-panel-line"
+              <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p></div>
+            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="panel" .checked=${panel} aria-describedby="dz-panel-line"
               @change=${() => { this._newFor = 'panel'; }}>Panel</label>
-            <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p>
-            <p class="note panel-line" id="dz-panel-line">One screen for a wall display, drawn by the panel card.</p>
+              <p class="note panel-line" id="dz-panel-line">One screen for a wall display, drawn by the panel card.</p></div>
           </fieldset>
           ${panel ? this._renderNewPanel() : free ? html`
           <fieldset class="free-layout">
@@ -1288,7 +1304,14 @@ export class HddDesigner extends LitElement {
           <fieldset class="panel-start">
             <legend>Start from</legend>
             <label class="radio"><input type="radio" name="dz-panel-start" value="room" .checked=${this._newPanelStart === 'room'}
-              @change=${() => { this._newPanelStart = 'room'; }}>Room — a title, a temperature, humidity and power reading and up to four lights, each to point at the room's own</label>
+              @change=${() => { this._newPanelStart = 'room'; }}>Room — a title, and the room's temperature, humidity and power readings and up to four of its lights</label>
+            ${this._newPanelStart === 'room' ? html`
+            <div class="panel-room"><label class="lbl" for="dz-panel-room">Room</label>
+              <select id="dz-panel-room" aria-describedby="dz-panel-room-line" @change=${(e: Event) => { this._newPanelRoom = (e.target as HTMLSelectElement).value; }}>
+                <option value="" ?selected=${!this._newPanelRoom}>No room</option>
+                ${panelRooms(this.hass as unknown as RoomRegistry).map(a => html`<option value=${a.id} ?selected=${a.id === this._newPanelRoom}>${a.name}</option>`)}
+              </select>
+              <p class="note" id="dz-panel-room-line">${this._newPanelRoom ? 'What the room has none of is left out.' : 'No room: the title alone.'}</p></div>` : nothing}
             <label class="radio"><input type="radio" name="dz-panel-start" value="blank" .checked=${this._newPanelStart === 'blank'}
               @change=${() => { this._newPanelStart = 'blank'; }}>Blank — an empty screen</label>
           </fieldset>`;
@@ -1457,15 +1480,18 @@ export class HddDesigner extends LitElement {
   private _displayPanel(design: TileDesign): TemplateResult | typeof nothing {
     if (!this._useOnOpen) return nothing;
     const yaml = panelYaml(design);
+    const bad = displayErrorLine(design);
+    const said = this._displayCopyOf === yaml ? this._displayCopy : '';
     return html`
       <div class="useon display" id="dz-display" role="group" aria-label=${USE_ON_DISPLAY}>
-        <textarea class="display-yaml" readonly spellcheck="false" aria-label="Card config" aria-describedby="dz-display-paste"
+        ${bad ? html`<p class="note warn display-bad" id="dz-display-bad">${bad}</p>` : nothing}
+        <textarea class="display-yaml" readonly spellcheck="false" aria-label="Card config" aria-describedby=${bad ? 'dz-display-bad dz-display-paste' : 'dz-display-paste'}
           rows=${Math.min(14, yaml.split('\n').length)} .value=${yaml}></textarea>
         <p class="note display-paste" id="dz-display-paste">${DISPLAY_PASTE}</p>
         ${this._dirty() ? html`<p class="note display-unsaved">${DISPLAY_UNSAVED}</p>` : nothing}
         <div class="display-acts">
           <button type="button" class="primary copy" @click=${() => { void this._copyDisplay(yaml); }}>Copy</button>
-          <span class="note copy-done" role="status">${this._displayCopy}</span>
+          <span class="note copy-done" role="status">${said}</span>
           <span class="grow"></span>
           <button type="button" class="done" @click=${() => { this._useOnOpen = false; this._focusAfterRender = '.display-btn'; }}>Done</button>
         </div>
@@ -1478,6 +1504,7 @@ export class HddDesigner extends LitElement {
    *  line says to press Ctrl+C. */
   private async _copyDisplay(text: string): Promise<void> {
     this._displayCopy = '';
+    this._displayCopyOf = text;
     let done = false;
     try {
       if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); done = true; }

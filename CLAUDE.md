@@ -614,8 +614,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   editor's Load menu over a damaged saved setup and palette. `--safety-only` runs
   it alone; `--card <file>` serves that file in place of the card bundle.
   Then panels (`fakeFleet`'s `extra` 'panel': a thermostat, a light with colour
-  temperature, a fan, a scene and a script): New design's Panel by keyboard, its
-  screens and Custom's sides, both starts, the panels' own store and *My panels*
+  temperature, a fan, a scene and a script): New design's Panel by keyboard, each
+  kind's line tied to its radio and drawn under it, its
+  screens and Custom's sides, both starts (Room in Stofa: its power reading and
+  three lights, nothing borrowed from another room), the panels' own store and *My panels*
   (Duplicate, Delete), a panel from YAML with blanks and a page kept byte for
   byte through an edit and Save; the workbench's `hdd-room-panel` (inert, its
   config, scaled and the scale said, 100 % scrolling, no picker, Show layout,
@@ -624,15 +626,29 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   ("That is past the bottom of the panel."), arrows and Shift+arrows stopping at
   the bottom, a corner dragged below it, each part's settings (a button's Name,
   a refused Icon, Dim on hold, Look, Reads to a fan and Cycle speeds; a value's
-  Decimals and Unit; a slider's Sets), the Panel settings (a smaller Screen
+  Decimals and Unit; a slider's Sets and its Reads following them), the Panel settings (a smaller Screen
   refused naming the part, then taken; Padding), Preview (scaled, Live controls:
   no call off, one on), Save and reopen, Use on a display (where Publish stands,
   by Enter, the YAML parsed back equal to the draft, the unsaved line, Copy by
-  the clipboard, by the selection with no clipboard, and refused, Escape), and a
+  the clipboard, "Copied." gone after an edit, by the selection with no
+  clipboard, and refused, Escape), and a
   phone (Use on a display within the screen, a panel with blanks giving each an
-  empty fill). `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
-  New design with Panel chosen (`-new`), a panel at 1280×800 (`''`), Use on a
-  display open (`-display`) and a panel on a phone (`-phone`).
+  empty fill). Then work that must not be lost: the editor going away and the
+  dialog closed by the browser with a panel edited (saved to the panel store,
+  `uses` kept), Close and Discard saving nothing, a create whose id another tab
+  took (saved beside it, said), the account unread (a random end, this
+  browser's panel store) and the panel key alone unread (tile designs as with
+  the account read, `__refuseGetKeys`); stored panels with no screen, `null`
+  and text (drawn on 464 × 404, no page error, the Panel settings' line, a
+  screen picked), an entry that is not a panel (unlisted, left as it was), keys
+  beside `uses` kept through a Save, a `go` button with no Look and Use on a
+  display's error line; a panel, a tile design and the panel again in one
+  session (history, selection, card, Parts, the bar and the store each Save
+  writes), Duplicate from the list; and a 4000 × 4000 screen on a phone inside
+  the column. `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
+  New design with Panel chosen (`-new`) and with Free tile chosen (`-new-free`),
+  a panel at 1280×800 (`''`), Use on a display open (`-display`) and a panel on
+  a phone (`-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1204,16 +1220,33 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `starterPanel(name, screen, 'room' | 'blank', picks, states)` (Room: a title
   6 × 2, the `roomPicks` temperature, humidity and power values 2 × 2 each, up
   to four lights as buttons filling the rows, `dim` when the light dims; fixed
-  entities, never `blanks`), `panelCardConfig` / `panelYaml` (`type:
+  entities, never `blanks`), `roomPicks(states, registry, area)` (the room
+  New design's Room picker names, `#dz-panel-room` over `panelRooms` — Home
+  Assistant's rooms by name —: an entity's own room, else its device's; a
+  room with none of something leaves that part out, never borrowed; no room,
+  no picks, so the title alone), `screenOf` / `screenMissing` (a panel stored
+  with no screen, `null` or not two positive numbers is drawn on
+  `DEFAULT_SCREEN`, 464 × 404: the workbench, Preview, `panelBenchConfig`,
+  `rowsOf` and `canvasRowLimit` read through `screenOf`, and the Panel settings
+  say `SCREEN_MISSING` with no screen picked, so any choice sets one),
+  `lookOffered` (no Look on a button with `go`), `displayErrorLine`,
+  `panelCardConfig` / `panelYaml` (`type:
   custom:hdd-room-panel`, the design, and `fill` only with blanks: each blank
   given, `[]` for a list, `''` else, unless the fill names it), `screenChangeLosers`
   / `withScreen` / `screenChangeText` (the parts of the main page and every page
   below another screen's last row), `panelPicks` / `panelPaletteItems` /
   `panelPaletteNote`, `panelEntityPart`, `sliderSets`, `digitsPatch`,
-  `pagesLine`, `PANEL_SIZE`. Panels are stored by `createPanelStore`
+  `pagesLine`, `PANEL_SIZE` (a Value 4 × 2). Panels are stored by `createPanelStore`
   (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
-  'panel'`, the name, and `uses` carried untouched; listed under *My panels*
-  (Open, Duplicate, Delete), never published. `withOwnOnly` hands a panel back.
+  'panel'` whose design has `panel: true` (any other entry there is left where it
+  is and not listed), the name, and `uses` and every other key the entry was
+  stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
+  `prototype`) carried untouched through a save; listed under *My panels*
+  (Open, Duplicate, Delete), never published. The two keys are read and judged
+  apart: a panel key that cannot be read makes only panels "account unread"
+  (`_panelAccountRead`). Every save picks its store from the kind open when it
+  starts (`_storeNew(entry, panel)`), so Duplicate and a save across an await
+  never depend on what is open later. `withOwnOnly` hands a panel back.
   Editing one: `isFree` is true for a panel, so the free tile's workbench
   applies (no picker, roles, tied notes or `own_only`; Add from a device, with
   the registry's names), and the edit bar has **Use on a display**
@@ -1223,12 +1256,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   a read-only textarea, `DISPLAY_PASTE`, `DISPLAY_UNSAVED` while there are
   unsaved changes, and Copy — the clipboard, else the text selected and
   `execCommand('copy')` (plain http), else left selected (`DISPLAY_COPIED` /
-  `DISPLAY_COPY_MANUAL`). The workbench and Preview mount `hdd-room-panel` by tag through
+  `DISPLAY_COPY_MANUAL`, shown only while the YAML is the one copied). An
+  invalid design gets `displayErrorLine` above the box (`.display-bad`), the
+  YAML still shown. The workbench and Preview mount `hdd-room-panel` by tag through
   `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
   card is the card bundle's, never imported) with `panelBenchConfig` (`{ type,
   design, fill: {}, height }`), inert, at the screen's pixels inside a
-  `.panel-frame` sized to `panelScale` (the room's width, and on a phone 40 % of
-  the height, floored to a hundredth): a CSS `transform: scale()` from the top
+  `.panel-frame` sized to `panelScale` (the room's width, and on a phone at most
+  40 % of the window's height less 96 px, at least 120 px; floored to a
+  hundredth, never under 0.01, so a 4000 px screen stays in a phone's column): a CSS `transform: scale()` from the top
   left, so `designRects()` (device id `panel`) gives the scaled rectangles and
   hit-testing is unchanged. The scale is said ("· shown at 92 %", `scaleText`),
   and the **100 %** switch (`#dz-panel-full`) draws it at its own pixels in a
@@ -1245,8 +1281,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   button; a control is the bare part, with no caption; headed Controls). Settings
   on a panel: Button — Reads (`panelReads`, `BUTTON_DOMAINS`; `buttonReadsPatch`
   drops what the new entity does not take), Name, Icon (`iconNamePatch`, refused
-  with `ICON_WHY`), Dim on hold (lights), Look, Cycle speeds (fans); Slider —
-  Reads (lights and fans, `sliderReadsPatch`) and Sets; Stepper — Reads
+  with `ICON_WHY`), Dim on hold (lights), Look (not on a `go` button), Cycle speeds (fans); Slider —
+  Reads (`panelReads(…, { of, current })`: what Sets can drive — lights that dim,
+  lights with a warm–cool scale, fans with speeds… —, the current entity kept;
+  `sliderReadsPatch`) and Sets; Stepper — Reads
   (thermostats); Value — Reads, Decimals (`digitsPatch`, 0–2) and Unit. With
   nothing selected the settings are headed `PANEL_HEADING` (Panel): Screen
   (`hdd-dz-screen`, `withScreen`; refused with the parts that would fall off and

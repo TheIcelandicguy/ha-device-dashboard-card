@@ -1933,8 +1933,9 @@ heating, shows a line saying so instead.
 The tile designer (the editor's Design tab, ◇ Design tiles) makes panels too.
 Choose **New design**, then **Panel** under *A tile for*, a screen (the 4" Wall
 Display, 464 × 404 px; the same under Home Assistant's header, 464 × 348; or
-Custom) and a start: *Room* (a title, a temperature, humidity and power reading
-and up to four lights as buttons, to point at the room's own) or *Blank*.
+Custom) and a start: *Room* (pick one of your rooms: a title, the room's
+temperature, humidity and power readings and up to four of its lights as
+buttons; what the room has none of is left out) or *Blank*.
 
 The workbench draws the panel as the display will, at the screen's own pixels,
 scaled down when the window is narrower (the scale is shown beside the size;
@@ -1942,9 +1943,11 @@ tick **100 %** to see it full size and scroll). Parts go on the panel's cells,
 which end at the bottom of the screen: a part that would go past it is refused.
 Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and a Warm–cool
 slider and a Stepper, and *Add from a device*, where a light becomes a button
-that dims on hold, a thermostat a stepper and a scene or script a button. Select
+(one that dims also dims on hold), a thermostat a stepper and a scene or script
+a button. Select
 a part for its settings — a button's name, icon, dim on hold, heating look and
-fan speeds, a value's decimals and unit, what a slider sets — or nothing for the
+fan speeds, a value's decimals and unit, what a slider sets and which light or
+fan it reads (only those that can do it are listed) — or nothing for the
 panel's own: its screen (a smaller one is refused while a part would fall off
 it), background and padding. Preview shows the panel with Live controls, which
 are off until ticked.

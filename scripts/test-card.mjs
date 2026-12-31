@@ -10251,9 +10251,28 @@ try {
       'climate.stofa_ofn': st('heat', { temperature: 21 }),
       'switch.stofa_vifta': st('off'),
     };
-    const picks = pm.roomPicks(states);
-    eq('Room start picks the first readings and lights by id', picks,
+    // The registry: Stofa's entities by their device's room or their own, one
+    // reading and one light in Eldhús, and a light whose own room overrides its device's.
+    const reg = {
+      areas: { stofa: { area_id: 'stofa', name: 'Stofa' }, eldhus: { area_id: 'eldhus', name: 'Eldhús' }, bad: { area_id: 'bad', name: 'Baðherbergi' } },
+      devices: { d1: { id: 'd1', area_id: 'stofa' }, d2: { id: 'd2', area_id: 'eldhus' } },
+      entities: {
+        'light.stofa_loft': { entity_id: 'light.stofa_loft', device_id: 'd1', area_id: null }, 'light.stofa_lampi': { entity_id: 'light.stofa_lampi', device_id: null, area_id: 'stofa' },
+        'sensor.stofa_hiti': { entity_id: 'sensor.stofa_hiti', device_id: 'd1' }, 'sensor.stofa_raki': { entity_id: 'sensor.stofa_raki', device_id: 'd1' },
+        'sensor.stofa_afl': { entity_id: 'sensor.stofa_afl', device_id: 'd2', area_id: 'stofa' },
+        'sensor.eldhus_hiti': { entity_id: 'sensor.eldhus_hiti', device_id: 'd2' }, 'light.eldhus_rond': { entity_id: 'light.eldhus_rond', device_id: 'd2' },
+        'light.gangur': { entity_id: 'light.gangur', device_id: 'd1', area_id: 'eldhus' },
+      },
+    };
+    const roomStates = { ...states, 'sensor.eldhus_hiti': st('19', { device_class: 'temperature' }), 'light.eldhus_rond': st('on', { supported_color_modes: ['brightness'] }),
+      'light.gangur': st('on', { supported_color_modes: ['onoff'] }) };
+    const picks = pm.roomPicks(roomStates, reg, 'stofa');
+    eq('Room start picks one room\'s readings and lights: by the entity\'s own room, else its device\'s', picks,
       { temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki', power: 'sensor.stofa_afl', lights: ['light.stofa_lampi', 'light.stofa_loft'] });
+    eq('…a room with no humidity or power leaves them out, never borrowed from another room', pm.roomPicks(roomStates, reg, 'eldhus'),
+      { temperature: 'sensor.eldhus_hiti', lights: ['light.eldhus_rond', 'light.gangur'] });
+    eq('…no room picked, or one with nothing: no picks', [pm.roomPicks(roomStates, reg, undefined), pm.roomPicks(roomStates, reg, ''), pm.roomPicks(roomStates, reg, 'bad'), pm.roomPicks(roomStates, undefined, 'stofa')], [{}, {}, {}, {}]);
+    eq('the rooms New design offers: Home Assistant\'s, by name', pm.panelRooms(reg), [{ id: 'bad', name: 'Baðherbergi' }, { id: 'eldhus', name: 'Eldhús' }, { id: 'stofa', name: 'Stofa' }]);
     const room = pm.starterPanel('Stofa', { width: 464, height: 404 }, 'room', picks, states);
     eq('Room start: a valid panel, no blanks, the title and readings in row 1, two lights as buttons', [
       errorsOf(room), room.blanks, room.panel, room.screen, room.root.children.map(c => [c.type, c.entity ?? c.text, c.at.x, c.at.y, c.at.w, c.at.h, c.dim ?? null]),
@@ -10308,6 +10327,37 @@ try {
     eq('own_only never follows a panel\'s fixed entities: a panel belongs to no device', bm.withOwnOnly(room, { ids: ['sensor.stofa_hiti'], owner: { name: 'H&T' }, owners: [], unknown: [] }) === room, true);
     eq('Decimals: 0–2, empty clears', ['1', '7', '-1', '', 'x'].map(pm.digitsPatch), [{ digits: 1 }, { digits: 2 }, { digits: 0 }, { digits: undefined }, { digits: undefined }]);
 
+    // A stored panel with no usable screen still has one to draw on.
+    {
+      const noScreen = { name: 'X', panel: true, root: { type: 'canvas', children: [] } };
+      const odd = [noScreen, { ...noScreen, screen: null }, { ...noScreen, screen: { width: 'x', height: 404 } }, { ...noScreen, screen: { width: -5, height: 404 } }, { ...noScreen, screen: [464, 404] }];
+      eq('screenOf: a usable screen as it is; none, null or not two positive numbers the 464 × 404 default, and said missing', [
+        pm.screenOf(room), pm.screenMissing(room), odd.map(pm.screenOf), odd.map(pm.screenMissing),
+      ], [{ width: 464, height: 404 }, false, odd.map(() => ({ width: 464, height: 404 })), odd.map(() => true)]);
+      eq('…what the workbench reads through it: the card\'s height, the rows and the canvas\'s bottom edge, the screen line', [
+        pm.panelBenchConfig(noScreen).height, pm.rowsOf(noScreen), cm.canvasRowLimit(noScreen), pm.screenText(pm.screenOf({ ...noScreen, screen: null }))], [404, 10, 10, '464 × 404 px, 10 rows']);
+      eq('…and the line the Panel settings show', pm.SCREEN_MISSING, 'This panel had no screen, so it is drawn on a 464 × 404 px one. Pick its screen.');
+    }
+    eq('the scale on an extreme screen stays inside the column: 4000 × 4000 in 388 × 270 px', [pm.panelScale({ width: 4000, height: 4000 }, 388, 270), pm.panelScale({ width: 4000, height: 200 }, 388) * 4000 <= 388], [0.06, true]);
+    eq('a Value starts 4 × 2', pm.PANEL_SIZE.value, { w: 4, h: 2 });
+    eq('Look: offered on a button that presses, not on one that turns a page', [pm.lookOffered({ type: 'button', entity: 'light.a' }), pm.lookOffered({ type: 'button', go: 'back' }), pm.lookOffered({ type: 'button', blank: 'item' })], [true, false, true]);
+    {
+      const sst = {
+        'light.dimmer': st('on', { supported_color_modes: ['brightness'], friendly_name: 'A dimmer' }), 'light.onoff': st('on', { supported_color_modes: ['onoff'], friendly_name: 'B onoff' }),
+        'light.warm': st('on', { supported_color_modes: ['color_temp'], friendly_name: 'C warm' }), 'fan.speeds': st('off', { percentage_step: 33.3, supported_features: 1, friendly_name: 'D fan' }),
+        'fan.plain': st('off', { supported_features: 0, friendly_name: 'E plain fan' }), 'light.rgb': st('on', { supported_color_modes: ['rgbw'], friendly_name: 'F rgb' }),
+      };
+      const ids = (of, current) => pm.panelReads('slider', sst, { of, current }).map(e => e.entityId);
+      eq('a slider\'s Reads offers only what its Sets drives; the current one always kept', [
+        ids('brightness'), ids('color_temp'), ids('speed'), ids('white'), ids('brightness', 'fan.plain'),
+      ], [['light.dimmer', 'light.warm', 'light.rgb'], ['light.warm'], ['fan.speeds'], ['light.rgb'], ['light.dimmer', 'light.warm', 'fan.plain', 'light.rgb']]);
+    }
+    {
+      const bad = { ...room, root: { type: 'canvas', children: [{ type: 'button', go: 'back', look: 'heat', at: { x: 1, y: 1, w: 4, h: 4 } }] } };
+      eq('Use on a display\'s line: the first error in the designer\'s words for an invalid design, nothing for a valid one',
+        [pm.displayErrorLine(room), pm.displayErrorLine(bad)], [undefined, um.designErrorLine(errorsOf(bad))]);
+    }
+
     // The panel store: its own key, the same rules, and `uses` carried untouched.
     const mem = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
     const acct = () => { const m = new Map(); return { m, callWS: async (msg) => {
@@ -10332,6 +10382,25 @@ try {
         (await panels.list()).map(p => [p.id, p.kind, p.name, p.uses]), [['stofa', 'panel', 'Stofa', uses], ['nafnlaus', 'panel', 'Tómt', { a: [1, { b: 2 }] }]]);
       eq('remove takes it out', [await panels.remove('stofa'), (await panels.list()).map(p => p.id)], [{ gone: true }, ['nafnlaus']]);
       eq('…the entry it did not know kept as it was', h.m.get(ust.PANELS_STORAGE_KEY).designs.find(d => d.id === 'annad'), { id: 'annad', kind: 'tile', design: blank, updated: 'x' });
+    }
+    {
+      const h = acct(), s = mem();
+      const panels = ust.createPanelStore(h, s);
+      const tile = { name: 'Flís', root: { type: 'column', children: [] } };
+      h.m.set(ust.PANELS_STORAGE_KEY, { version: 1, designs: [
+        { id: 'flis', kind: 'panel', design: tile, updated: '2026-12-30T00:00:00Z' },
+        { id: 'veggur', kind: 'panel', name: 'Veggur', design: blank, updated: '2026-12-30T00:00:00Z', uses: [1], fill: { title: 'Stofa' }, updatedBy: 'annar', __proto__x: 1 }] });
+      const listed = await panels.list();
+      eq('an entry under the panel key whose design is not a panel is not listed', listed.map(p => p.id), ['veggur']);
+      eq('…unknown keys beside uses are read as the record\'s own', ust.panelRecordExtras(listed[0]), { uses: [1], fill: { title: 'Stofa' }, updatedBy: 'annar', __proto__x: 1 });
+      await panels.save({ id: 'veggur', design: { ...blank, name: 'Veggur 2' }, updated: '2026-12-31T00:00:00Z', kind: 'panel', name: 'Veggur 2', ...ust.panelRecordExtras(listed[0]) });
+      const raw = h.m.get(ust.PANELS_STORAGE_KEY).designs;
+      eq('…carried through a save untouched; the non-panel entry left where it is', [raw.find(d => d.id === 'veggur'), raw.find(d => d.id === 'flis')], [
+        { id: 'veggur', design: { ...blank, name: 'Veggur 2' }, updated: '2026-12-31T00:00:00Z', kind: 'panel', name: 'Veggur 2', uses: [1], fill: { title: 'Stofa' }, updatedBy: 'annar', __proto__x: 1 },
+        { id: 'flis', kind: 'panel', design: tile, updated: '2026-12-30T00:00:00Z' }]);
+      const evil = JSON.parse('{"id":"e","design":{"panel":true,"screen":{"width":464,"height":404},"root":{"type":"canvas","children":[]}},"updated":"2026-12-31T00:00:00Z","__proto__":{"polluted":1},"constructor":1}');
+      const ev = ust.privateDesignFrom(evil, true);
+      eq('…never a __proto__ or constructor key', [ev.id, ({}).polluted, Object.prototype.hasOwnProperty.call(ust.panelRecordExtras(ev), '__proto__'), 'constructor' in ust.panelRecordExtras(ev) && ust.panelRecordExtras(ev).constructor === 1], ['e', undefined, false, false]);
     }
 
     // The canvas on a panel: the screen's rows are the bottom edge, and a cell
@@ -10367,7 +10436,7 @@ try {
       eq('a part\'s size when first put on a panel is the panel\'s; on a tile the canvas\'s', [
         cm.sizeOf({ type: 'button', entity: 'light.a' }, wall), cm.sizeOf({ type: 'value', entity: 'sensor.a' }, wall), cm.sizeOf({ type: 'value', entity: 'sensor.a' }, tile),
         cm.sizeOf({ type: 'value', entity: 'sensor.a', at: { x: 1, y: 1, w: 5, h: 1 } }, wall),
-      ], [{ w: 4, h: 4 }, { w: 3, h: 2 }, { w: 4, h: 1 }, { w: 5, h: 1 }]);
+      ], [{ w: 4, h: 4 }, { w: 4, h: 2 }, { w: 4, h: 1 }, { w: 5, h: 1 }]);
       const pagedWall = { ...wall, blanks: { ljos: { kind: 'light' } }, pages: { vifta: { root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 1, w: 4, h: 4 } }] } } } };
       const placed = cm.placePart(pagedWall, { type: 'button', entity: 'light.a' }, { x: 1, y: 1, w: 4, h: 4 });
       const nudged = cm.nudge(placed.design, 'root.children.0', 'right');

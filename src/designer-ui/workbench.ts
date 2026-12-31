@@ -160,7 +160,7 @@ import {
 import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
 import {
   PANEL_CONTROLS_HEADING, PANEL_PRESS_DOMAINS, isPanel, pagesLine, panelBenchConfig, panelFromItems, panelPaletteItems, panelPaletteNote, panelPicks,
-  panelReads, panelScale, rowsOf, scaleText, screenText, withScreen,
+  panelReads, panelScale, rowsOf, scaleText, screenMissing, screenOf, screenText, withScreen,
 } from './panel-model';
 import type { PanelScreen } from '../types';
 import { controlStyles, workbenchStyles } from './styles';
@@ -471,7 +471,7 @@ export class HddDzWorkbench extends LitElement {
   /** Parts for a panel, for the states they were picked from. */
   private _panelParts?: { states: unknown; items: PaletteItem[]; note?: string };
   /** A panel part's Reads, for the states and type it was made from. */
-  private _panelReadsMemo?: { states: unknown; type: string; list: DeviceSensor[] };
+  private _panelReadsMemo?: { states: unknown; type: string; of?: string; current?: string; list: DeviceSensor[] };
   /** Add from a device's parts, for the lists and boxes they were made from. */
   private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] };
   /** Settings' Reads on a free tile, for the list it was made from. */
@@ -761,7 +761,7 @@ export class HddDzWorkbench extends LitElement {
    *  Set only when it changes. */
   private _measurePanel(): void {
     const mid = this._panelObserved as HTMLElement | undefined;
-    const screen = this.design?.screen as PanelScreen | undefined;
+    const screen = this._panel ? screenOf(this.design) : undefined;
     if (!mid || !screen) return;
     const cs = getComputedStyle(mid);
     const w = mid.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
@@ -1844,7 +1844,7 @@ export class HddDzWorkbench extends LitElement {
   private _renderPicker(): TemplateResult {
     const list = this._kindDevices;
     if (this._panel) {
-      const screen = this.design!.screen as PanelScreen;
+      const screen = screenOf(this.design);
       const scaled = this._fit < 1;
       return html`
         <div class="picker">
@@ -2071,21 +2071,22 @@ export class HddDzWorkbench extends LitElement {
     const n = sel && this.design ? nodeAt(this.design, sel) : undefined;
     // A panel's Button, Stepper, Slider and Switch read from every entity of
     // their kind Home Assistant has (`panelReads`).
-    const pr = this._panel && n ? this._panelReadsFor(n.type) : undefined;
+    const pr = this._panel && n ? this._panelReadsFor(n.type, n.type === 'slider' ? n.of : undefined, n.entity) : undefined;
     const lists = !pr && n?.entity ? this._reg.addable(this.hass, this._reg.ownerOf(this.hass, n.entity)) : NO_ADDABLE;
     const list = pr ?? readsListFor(lists, n?.type) ?? [];
     if (this._freeReadsMemo?.list !== list) this._freeReadsMemo = { list, own: new Set(list.map(e => e.entityId)) };
     return this._freeReadsMemo;
   }
 
-  /** `panelReads` for a part of `type`, the same list while the states are. */
-  private _panelReadsFor(type: string): DeviceSensor[] | undefined {
+  /** `panelReads` for a part of `type` (a slider's by what it sets, `of`; the
+   *  entity it reads, `current`, kept), the same list while the states are. */
+  private _panelReadsFor(type: string, of?: string, current?: string): DeviceSensor[] | undefined {
     const states = this.hass?.states;
     const m = this._panelReadsMemo;
-    if (m && m.states === states && m.type === type) return m.list;
-    const list = panelReads(type, states as never);
+    if (m && m.states === states && m.type === type && m.of === of && m.current === current) return m.list;
+    const list = panelReads(type, states as never, { of, current });
     if (!list) return undefined;
-    this._panelReadsMemo = { states, type, list };
+    this._panelReadsMemo = { states, type, of, current, list };
     return list;
   }
 
@@ -2219,7 +2220,7 @@ export class HddDzWorkbench extends LitElement {
    *  rectangles and hit-testing needs nothing else), or at 100 % in a box that
    *  scrolls. The overlay sits on the scaled box. */
   private _renderPanelWrap(outlines: Array<{ path: string; rect: Rect }>, handles: Rect | undefined): TemplateResult {
-    const screen = this.design!.screen as PanelScreen;
+    const screen = screenOf(this.design);
     const s = this._scale;
     return html`
       <div class="tile-wrap canvas panel ${this._full ? 'full' : ''} ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''}">
@@ -2366,7 +2367,7 @@ export class HddDzWorkbench extends LitElement {
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
           .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
-          .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? this.design?.screen : undefined}
+          .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
           .rows=${this._rows ?? 0} .states=${this._panel ? this.hass?.states : undefined}
           @hdd-dz-screen=${this._onScreen}
           @hdd-dz-patch=${this._onPatch} @hdd-dz-tile=${this._onTile} @hdd-dz-own=${this._onOwn} @hdd-dz-remove=${this._onSettingsRemove} @hdd-dz-place=${this._onPlace}

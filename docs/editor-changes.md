@@ -15,18 +15,20 @@ difference.
 
 `check:designer`'s test page (fake `hass`, invented Icelandic names), New design
 at 1280 × 800. Before: Free tile chosen, the name *Stofa yfirlit*. After: from
-`npm run check:designer -- --panel-only --panel-shot <name{v}.png>` (`-new`),
-Panel chosen by the keyboard, the name *Stofa veggur*.
+`npm run check:designer -- --panel-only --panel-shot <name{v}.png>`
+(`-new-free`), the same choice: Free tile chosen, the name *Stofa yfirlit*.
 
 | Before | After |
 |---|---|
-| ![Before: A tile for offers Devices or Free tile; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-before.png) | ![After: A tile for offers Devices, Free tile or Panel; Panel chosen, its Screen and Start from](images/editor/v1.8.0-new-design-panel-after.png) |
+| ![Before: A tile for offers Devices or Free tile; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-before.png) | ![After: A tile for offers Devices, Free tile or Panel, each with its line under it; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-after.png) |
 
-**What to look at:** *A tile for* has a third choice, **Panel**, on the same
-line, with its own line under Free tile's. With Panel chosen the starts are
-replaced by **Screen** (the 4" Wall Display, the same under Home Assistant's
-header, or Custom, with the size and rows it gives under them) and **Start
-from** (Room or Blank). The Devices and Free tile choices are where they were.
+**What to look at:** *A tile for* has a third choice, **Panel**. Each choice
+now stands on its own line with its description under it (Devices' was part of
+its label), so each line belongs to its radio. With Free tile chosen, Start
+from is as it was. With Panel chosen (`-new`, not shown) the starts are replaced
+by **Screen** (the 4" Wall Display, the same under Home Assistant's header, or
+Custom, with the size and rows it gives under them) and **Start from** (Room,
+with the room to read, or Blank).
 
 ---
 

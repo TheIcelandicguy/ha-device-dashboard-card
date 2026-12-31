@@ -9,9 +9,10 @@ Marketplace installs from them.
 
 New design has a third kind, **Panel**: one screen for the room panel card on a
 wall display. Pick the 4" Wall Display (464 × 404), the same under Home
-Assistant's header (464 × 348) or a Custom size, then start from *Room* (a
-title, a temperature, humidity and power reading, and up to four lights as
-buttons) or *Blank*. Panels are kept in a list of their own, *My panels*, with
+Assistant's header (464 × 348) or a Custom size, then start from *Room* (pick
+one of your rooms: a title, its temperature, humidity and power readings, and
+up to four of its lights as buttons; what the room has none of is left out) or
+*Blank*. Panels are kept in a list of their own, *My panels*, with
 Open, Duplicate and Delete, under their own key in your Home Assistant user data
 (or this browser), apart from your tile designs.
 
@@ -20,9 +21,10 @@ scaled down to fit (the scale is shown, and a 100 % switch draws it full size
 and scrolls). Parts are placed on the panel's cells, which end at the bottom of
 the screen. Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and
 a Warm–cool slider and a Stepper, and *Add from a device* turns a light into a
-button that dims, a thermostat into a stepper and a scene or script into a
-button. Each part has its settings (a button's name, icon, dim on hold, heating
-look and fan speeds; a value's decimals and unit), and the panel's own Screen,
+button (one that dims also dims on hold), a thermostat into a stepper and a
+scene or script into a button. Each part has its settings (a button's name,
+icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
+slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
 Background and Padding, where a smaller screen is refused while a part would
 fall off it. Preview shows the panel with Live controls. Pages and blanks are
 edited in YAML for now and kept through every edit.
@@ -30,7 +32,14 @@ edited in YAML for now and kept through every edit.
 A panel is put on a display with **Use on a display**, where Publish stands for
 a tile design: the panel card's config as YAML, as the design is now (unsaved
 changes included, and said), with a Copy button that works on plain-http Home
-Assistant too. Paste it as the only card of a view of type Panel.
+Assistant too. Paste it as the only card of a view of type Panel. A design with
+an error says so there, in the designer's words, above the YAML.
+
+A panel saved without a screen opens on the 4" Wall Display's size and asks for
+its screen, rather than failing to draw. Keys a later version writes beside a
+panel are kept when this one saves it, an entry there that is not a panel is
+left alone, and a panel key that cannot be read no longer makes your tile
+designs act as if your account could not be read.
 
 ### Pages on a room panel, and the controls they are for
 

@@ -418,11 +418,14 @@ hides the device tiles with one view (`FREE_BENCH_VIEW`, pattern `(?!)`,
 Panels in the designer: New design's third kind, **Panel**, then a screen
 (`PANEL_SCREENS` in `src/designer-ui/panel-model.ts`: 464 × 404, 464 × 348, or
 Custom 200–4000 px a side via `screenSide`) and a start (`starterPanel`: Room —
-a title, the first temperature / humidity / power sensors and up to four lights
-as buttons, fixed entities, never `blanks` — or Blank). Stored apart from tile
+a title, then the picked room's first temperature / humidity / power sensors and
+up to four of its lights as buttons (`roomPicks`; none of a kind leaves it out,
+no room the title alone), fixed entities, never `blanks` — or Blank). A panel
+stored with no usable screen draws on 464 × 404 (`screenOf`). Stored apart from tile
 designs by `createPanelStore` (`store.ts`, key `ha_device_dashboard_panels`,
-entries `{ id, name, design, kind: 'panel', updated, uses? }`, `uses` carried
-untouched); listed under *My panels* (Open, Duplicate, Delete), never published.
+entries `{ id, name, design, kind: 'panel', updated, uses? }`, `uses` and any
+other key carried untouched, an entry that is not a panel left unlisted; the two
+keys' reads judged apart); listed under *My panels* (Open, Duplicate, Delete), never published.
 Editing one uses the free tile's workbench (`isFree` is true for a panel) with
 `hdd-room-panel` mounted by tag (`card-host.ts`, `PANEL_TAG`, `panelBenchConfig`),
 inert, at the screen's pixels and scaled by a CSS transform (`panelScale`, the

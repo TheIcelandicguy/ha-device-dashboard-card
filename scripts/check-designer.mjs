@@ -600,7 +600,7 @@ const MOUNT = (config, fan = false, layout = 'off', pc = false, extra = '') => `
   ${layout === 'keep' ? '' : `try { localStorage.setItem('${SENSOR_NAME_KEY}', '0'); localStorage.removeItem('${SENSOR_DEVICE_NAME_KEY}'); } catch {}`}
   const snap = await (await fetch('/fleet.json?fan=${fan ? 1 : 0}&pc=${pc === 2 ? 2 : pc ? 1 : 0}&x=${extra}')).json();
   window.__calls = []; window.__configs = []; window.__userData = {}; window.__docEsc = 0; window.__goto = []; window.__moreInfo = 0;
-  window.__refuseSet = false; window.__refuseGet = false;
+  window.__refuseSet = false; window.__refuseGet = false; window.__refuseGetKeys = [];
   // __hold: writes wait in __held until released, so a test can act while a save runs.
   window.__hold = false; window.__held = [];
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__docEsc++; });
@@ -611,7 +611,7 @@ const MOUNT = (config, fan = false, layout = 'off', pc = false, extra = '') => `
     callApi: (method, path) => { window.__calls.push({ kind: 'api', method, path }); return Promise.resolve([]); },
     callWS: (msg) => { const m = JSON.parse(JSON.stringify(msg));
       if (msg.type === 'frontend/get_user_data') {
-        if (window.__refuseGet) return Promise.reject(new Error('unreadable'));
+        if (window.__refuseGet || window.__refuseGetKeys.includes(msg.key)) return Promise.reject(new Error('unreadable'));
         return Promise.resolve({ value: window.__userData[msg.key] ?? null });
       }
       if (msg.type === 'frontend/set_user_data') {
@@ -2553,7 +2553,24 @@ async function panels() {
   check('New design: a third kind, Panel, picked by Tab and two arrows; no kinds asked, its screens and starts, Create enabled',
     np.checked && np.focus === 'panel' && np.label === 'Panel' && np.line === 'One screen for a wall display, drawn by the panel card.' && np.kinds === 0
     && np.screens.join() === 'wall:true,wall_header:false,custom:false' && np.starts.join() === 'room:true,blank:false' && np.why === '464 × 404 px, 10 rows.' && !np.create, JSON.stringify(np));
+  const kinds = await p.evaluate(`(() => { const r = ${R}; return [...r.querySelectorAll('input[name="dz-for"]')].map(i => {
+    const l = i.closest('label').getBoundingClientRect(); const n = r.getElementById ? r.getElementById(i.getAttribute('aria-describedby')) : r.querySelector('#' + i.getAttribute('aria-describedby'));
+    const b = n?.getBoundingClientRect();
+    return [i.value, n?.textContent.trim() ?? null, b ? Math.round(b.top - l.bottom) : null, b ? Math.round(b.left - l.left) : null]; }); })()`);
+  check('…each kind\'s line is tied to its radio (aria-describedby) and drawn just under it',
+    JSON.stringify(kinds.map(k => [k[0], k[1]])) === JSON.stringify([['device', 'A tile for each device of the kinds you pick.'],
+      ['free', 'A tile of its own, tied to no device. It shows in Special tiles.'], ['panel', 'One screen for a wall display, drawn by the panel card.']])
+    && kinds.every(k => k[2] >= 0 && k[2] <= 8 && k[3] >= 0 && k[3] <= 30), JSON.stringify(kinds));
   if (PANEL_SHOT) { await p.mouse.move(2, 790, false); await sleep(200); await p.shot(PANEL_SHOT.replace('{v}', '-new')); }
+  if (PANEL_SHOT) {
+    // The same choice as the earlier picture: Free tile, named as it was.
+    await setInput(p, R, '#dz-new-name', 'Stofa yfirlit');
+    await click(p, R, 'input[name="dz-for"][value="free"]'); await p.evaluate(settle);
+    await p.mouse.move(2, 790, false); await sleep(200); await p.shot(PANEL_SHOT.replace('{v}', '-new-free'));
+    await setInput(p, R, '#dz-new-name', 'Stofa veggur');
+    await click(p, R, 'input[name="dz-for"][value="panel"]'); await p.evaluate(settle);
+    await p.evaluate(`${R}.querySelector('input[name="dz-for"][value="panel"]').focus()`);
+  }
   // Custom: two sides, clamped and said, words refused with the reason, by keyboard.
   await p.key('Tab', 'Tab', 9); await p.key('ArrowDown', 'ArrowDown', 40); await p.key('ArrowDown', 'ArrowDown', 40); await p.evaluate(settle);
   const sides = await p.evaluate(`(() => { const r = ${R}; return { w: r.querySelector('#dz-panel-w')?.value, h: r.querySelector('#dz-panel-h')?.value, checked: r.querySelector('input[name="dz-panel-screen"][value="custom"]').checked }; })()`);
@@ -2587,18 +2604,21 @@ async function panels() {
   check('the list: My panels with the panel, chip Panel, its screen, Open / Duplicate / Delete; My designs as before and no dashboard row for it',
     list.heading === 'My panels' && JSON.stringify(list.rows) === JSON.stringify([['stofa_veggur', 'Stofa veggur', 'Panel', '464 × 404 px, 10 rows', 'Open/Duplicate/Delete']])
     && list.mine.sort().join() === 'veggspjald,yfirlit' && !list.dash.includes('stofa_veggur'), JSON.stringify(list));
-  // Room start on the screen with Home Assistant's header.
+  // Room start on the screen with Home Assistant's header, in Stofa.
   await click(p, R, '.new-design');
   await setInput(p, R, '#dz-new-name', 'Stofa');
   await click(p, R, 'input[name="dz-for"][value="panel"]');
   await click(p, R, 'input[name="dz-panel-screen"][value="wall_header"]');
+  const rooms = await p.evaluate(`[...${R}.querySelectorAll('#dz-panel-room option')].map(o => o.value + ':' + o.textContent.trim() + (o.selected ? '*' : ''))`);
+  check('…the Room start asks which room: No room first and picked, then Home Assistant\'s rooms by name',
+    JSON.stringify(rooms) === JSON.stringify([':No room*', 'bad:Baðherbergi', 'bilskur:Bílskúr', 'eldhus:Eldhús', 'geymsla:Geymsla', 'herbergi:Herbergi', 'stofa:Stofa', 'uti:Úti']), JSON.stringify(rooms));
+  await setInput(p, R, '#dz-panel-room', 'stofa', 'change');
   await click(p, R, '.create'); await sleep(300); await p.evaluate(settle);
   const room = await design(p);
-  check('Room start: a valid panel on 464 × 348, no blanks, a title, the first readings and up to four lights as buttons',
+  check('Room start in Stofa: a valid panel on 464 × 348, no blanks, the title, Stofa\'s power reading and its three lights; no temperature or humidity, which Stofa has none of',
     room.panel === true && room.screen.height === 348 && room.blanks === undefined && !(await errorsChip(p))
-    && JSON.stringify(room.root.children.map(c => c.type + ':' + (c.entity ?? c.text))) === JSON.stringify(['text:Stofa', 'value:sensor.badherbergi_ht_temperature',
-      'value:sensor.badherbergi_ht_humidity', 'value:sensor.eldhus_relay_switch_0_power', 'button:light.gangur_pera', 'button:light.herbergi_dimmer_light_0',
-      'button:light.stofa_lampi', 'button:light.stofa_loftljos_light_0'])
+    && JSON.stringify(room.root.children.map(c => c.type + ':' + (c.entity ?? c.text))) === JSON.stringify(['text:Stofa', 'value:sensor.stofa_relay_switch_0_power',
+      'button:light.gangur_pera', 'button:light.stofa_lampi', 'button:light.stofa_loftljos_light_0'])
     && room.root.children.filter(c => c.type === 'button').every(c => c.dim === true), JSON.stringify(room));
   await click(p, R, 'header .save');
   await click(p, R, '.back'); await p.evaluate(settle);
@@ -2641,6 +2661,7 @@ async function panels() {
   await q.close();
 
   await panelBench();
+  await panelSafety();
 }
 
 /** The workbench and Preview on a panel: the panel card at the screen's pixels,
@@ -2703,7 +2724,7 @@ async function panelBench() {
   g = await grid(w);
   await w.drag(await centre(w, `${WR}.querySelector('[data-part="value"]')`), cellXY(g, 7, 2), { steps: 10 }); await w.evaluate(settle);
   d = await design(w);
-  check('Value dragged onto the cells: 3 × 2 on row 2', kid(d, 1)?.type === 'value' && kid(d, 1).at.y === 2 && kid(d, 1).at.w === 3 && kid(d, 1).at.h === 2, JSON.stringify(kid(d, 1)));
+  check('Value dragged onto the cells: 4 × 2 on row 2', kid(d, 1)?.type === 'value' && kid(d, 1).at.y === 2 && kid(d, 1).at.w === 4 && kid(d, 1).at.h === 2, JSON.stringify(kid(d, 1)));
   const keepA = JSON.stringify(d);
   let smid = null;
   await w.drag(await centre(w, `${WR}.querySelector('[data-part="stepper"]')`), cellXY(g, 6, 10), { steps: 10, beforeRelease: async () => {
@@ -2721,11 +2742,13 @@ async function panelBench() {
   const slider = () => design(w).then(x => kid(x, 3));
   const sets = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-of option')].map(o => o.value)`);
   const sreads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
-  check('Warm–cool slider tapped in: 12 × 2 on rows 5 and 6; Reads lights and fans, Sets offering brightness and colour temperature',
+  check('Warm–cool slider tapped in: 12 × 2 on rows 5 and 6; Reads only the light with a warm–cool scale, Sets offering brightness and colour temperature',
     (await slider())?.of === 'color_temp' && JSON.stringify((await slider()).at) === '{"x":1,"y":5,"w":12,"h":2}' && sets.includes('brightness') && sets.includes('color_temp')
-    && sreads.length > 0 && sreads.every(r => /^(light|fan)\./.test(r)), JSON.stringify({ n: await slider(), sets, sreads }));
+    && JSON.stringify(sreads) === JSON.stringify(['light.stofa_lampi']), JSON.stringify({ n: await slider(), sets, sreads }));
   await setInput(w, SET, '#dz-set-of', 'brightness', 'change');
-  check('…Sets Brightness', (await slider()).of === 'brightness', JSON.stringify(await slider()));
+  const breads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
+  check('…Sets Brightness: Reads the lights that dim, no fan', (await slider()).of === 'brightness'
+    && ['light.gangur_pera', 'light.herbergi_dimmer_light_0', 'light.stofa_lampi', 'light.stofa_loftljos_light_0'].every(x => breads.includes(x)) && breads.every(r => r.startsWith('light.')), JSON.stringify({ n: await slider(), breads }));
   await w.evaluate(`${WR}.querySelector('.outline [data-path="root.children.3"]').focus()`);
   await w.key('Delete', 'Delete', 46); await w.evaluate(settle);
   check('…removed by Delete', (await design(w)).root.children.length === 3);
@@ -2877,6 +2900,10 @@ async function panelBench() {
   check('Copy: the clipboard gets the YAML, and "Copied." is said', JSON.stringify(await w.evaluate('window.__clip')) === JSON.stringify([dp.yaml])
     && (await text(w, R, '#dz-display .copy-done')) === 'Copied.', JSON.stringify([await w.evaluate('window.__clip.length'), await text(w, R, '#dz-display .copy-done')]));
   if (PANEL_SHOT) { await w.mouse.move(2, 790, false); await sleep(200); await w.shot(PANEL_SHOT.replace('{v}', '-display')); }
+  await setInput(w, SET, '#dz-set-tile-padding', '7', 'change'); await w.evaluate(settle);
+  const after = await w.evaluate(`(() => { const r = ${R}; return { open: !!r.querySelector('#dz-display'), done: r.querySelector('#dz-display .copy-done')?.textContent.trim() ?? null,
+    yaml: r.querySelector('#dz-display textarea')?.value ?? '' }; })()`);
+  check('…an edit with it open: the YAML follows and "Copied." goes', after.open && after.done === '' && after.yaml !== dp.yaml && /padding: 7/.test(after.yaml), JSON.stringify(after));
   await w.evaluate(`(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }); window.__exec = [];
     document.execCommand = (c) => { const t = ${R}.querySelector('#dz-display textarea'); window.__exec.push([c, t.selectionStart, t.selectionEnd, t.value.length]); return true; }; return 1; })()`);
   await click(w, R, '#dz-display .copy');
@@ -2921,6 +2948,239 @@ async function panelBench() {
   check('on a phone Use on a display opens under the bar within the screen, Copy 40 px; the YAML of a panel with blanks carries an empty fill for each',
     !!pd.yaml && JSON.stringify(createRequire(import.meta.url)('js-yaml').load(pd.yaml)) === JSON.stringify(want) && pd.r[0] >= 0 && pd.r[1] <= pd.iw + 1 && pd.copy >= 40, JSON.stringify({ ...pd, yaml: pd.yaml?.substring(0, 200) }));
   check('no service call was made on the phone', (await actuations(ph)).length === 0);
+  await ph.close();
+}
+
+/** Panels and the work that must not be lost: a forced close, a closed dialog,
+ *  Discard, a create raced by another tab, an unread account (both keys, and
+ *  one alone), a panel stored without a screen, entries under the panel key
+ *  that are not panels or carry keys this version does not know, and a panel
+ *  and a tile design in one session. */
+async function panelSafety() {
+  section('panels: work that must not be lost');
+  const panelsOf = (pg) => pg.evaluate(`JSON.stringify(window.__userData[${JSON.stringify(PANEL_KEY)}] ?? null)`).then(JSON.parse);
+  const designsOf = (pg) => pg.evaluate(`JSON.stringify(window.__userData.ha_device_dashboard_designs ?? null)`);
+  const toast = (pg) => text(pg, R, '.toast-text');
+  const newPanel = async (pg, name, start = 'blank') => {
+    await click(pg, R, '.new-design');
+    await setInput(pg, R, '#dz-new-name', name);
+    await click(pg, R, 'input[name="dz-for"][value="panel"]');
+    await click(pg, R, `input[name="dz-panel-start"][value="${start}"]`);
+    await click(pg, R, '.create'); await sleep(300); await pg.evaluate(settle);
+  };
+  const padTo = async (pg, v) => { await click(pg, WR, '.crumbs button'); await setInput(pg, SET, '#dz-set-tile-padding', String(v), 'change'); await pg.evaluate(settle); };
+  const reopenEditor = (pg) => pg.evaluate(`(async () => { const ed = window.__ed; document.body.appendChild(ed); await ed.updateComplete;
+    ed._tab = 'design'; ed.requestUpdate(); await ed.updateComplete; await new Promise(r => setTimeout(r, 300)); return 1; })()`);
+
+  // ── the editor going away with an unsaved panel edit ──
+  const f = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(f);
+  await f.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; window.__userData.ha_device_dashboard_designs = ${JSON.stringify(FREE_STORE)}; return 1; })()`);
+  const fd0 = await designsOf(f);
+  await openDesigner(f);
+  await click(f, R, '.panels .row[data-id="eldhus_veggur"] .open');
+  await padTo(f, 9);
+  await f.evaluate('(() => { window.__ed.remove(); return 1; })()'); await sleep(500);
+  let pk = await panelsOf(f);
+  check('the editor going away with a panel edited: saved to the panel store, its uses kept, the designs\' store untouched',
+    !(await f.evaluate(`!!${D}`)) && pk.designs.length === 1 && pk.designs[0].id === 'eldhus_veggur' && pk.designs[0].design.tile?.padding === 9
+    && JSON.stringify(pk.designs[0].uses) === JSON.stringify(PANEL_STORE.designs[0].uses) && pk.designs[0].kind === 'panel' && (await designsOf(f)) === fd0, JSON.stringify(pk));
+  // A new panel never saved, edited, then the editor goes away: stored create-only in the panel store.
+  await reopenEditor(f); await openDesigner(f);
+  await newPanel(f, 'Forstofa veggur');
+  await padTo(f, 5);
+  await f.evaluate('(() => { window.__ed.remove(); return 1; })()'); await sleep(500);
+  pk = await panelsOf(f);
+  check('…a new panel never saved, edited: stored in the panel store under its own id', pk.designs.some(d => d.id === 'forstofa_veggur' && d.kind === 'panel' && d.design.tile?.padding === 5)
+    && (await designsOf(f)) === fd0, JSON.stringify(pk.designs.map(d => d.id)));
+  // The dialog closed by the browser.
+  await reopenEditor(f); await openDesigner(f);
+  await click(f, R, '.panels .row[data-id="eldhus_veggur"] .open');
+  await padTo(f, 11);
+  await f.evaluate(`(() => { ${R}.querySelector('dialog').close(); return 1; })()`); await sleep(500);
+  pk = await panelsOf(f);
+  check('the dialog closed by the browser with a panel edited: saved to the panel store', pk.designs.find(d => d.id === 'eldhus_veggur')?.design.tile?.padding === 11
+    && (await designsOf(f)) === fd0, JSON.stringify(pk.designs.map(d => [d.id, d.design.tile])));
+  // Discard saves nothing.
+  await reopenEditor(f); await openDesigner(f);
+  const before = JSON.stringify(await panelsOf(f));
+  await click(f, R, '.panels .row[data-id="eldhus_veggur"] .open');
+  await padTo(f, 3);
+  await click(f, R, 'header .close'); await f.evaluate(settle);
+  await click(f, R, '.prompt .discard'); await sleep(400);
+  check('Close, then Discard: nothing stored', JSON.stringify(await panelsOf(f)) === before, JSON.stringify(await panelsOf(f)));
+  await f.evaluate('(() => { window.__ed.remove(); return 1; })()'); await sleep(400);
+  check('…and the editor going away after it stores nothing either', JSON.stringify(await panelsOf(f)) === before && (await designsOf(f)) === fd0);
+  check('no page error and no service call', f.errors.length === 0 && (await actuations(f)).length === 0, JSON.stringify(f.errors));
+  await f.close();
+
+  // ── a create raced by another tab, and the account unread ──
+  const c = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(c);
+  await openDesigner(c);
+  await newPanel(c, 'Gangur veggur');
+  const theirs = { id: 'gangur_veggur', kind: 'panel', name: 'Annar gangur', design: { ...PANEL_YAML, name: 'Annar gangur' }, updated: T };
+  await c.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify({ version: 1, designs: [theirs] })}; return 1; })()`);
+  await click(c, R, 'header .save'); await c.evaluate(settle);
+  pk = await panelsOf(c);
+  const mine = pk.designs.find(d => d.id !== 'gangur_veggur');
+  check('a new panel whose id another tab took meanwhile: saved beside it under a fresh id, theirs byte for byte, and said',
+    JSON.stringify(pk.designs.find(d => d.id === 'gangur_veggur')) === JSON.stringify(theirs) && !!mine && mine.design.name === 'Gangur veggur' && mine.kind === 'panel'
+    && (await text(c, R, 'header .id')) === mine.id && (await toast(c)) === 'Saved to your account as a new design. Another design was already saved in its place, and is kept as it was.',
+    JSON.stringify({ ids: pk.designs.map(d => d.id), toast: await toast(c) }));
+  await c.close();
+
+  const u = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(u);
+  await u.evaluate('(() => { window.__refuseGet = true; return 1; })()');
+  await openDesigner(u);
+  await newPanel(u, 'Bílskúr veggur');
+  const uid = await text(u, R, 'header .id');
+  await click(u, R, 'header .save'); await u.evaluate(settle);
+  const local = await u.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(PANEL_KEY)}) ?? 'null')`);
+  check('the account unread: a new panel gets an id with a random end, and Save keeps it in this browser\'s panel store, nothing in the account',
+    /^bilskur_veggur_[a-z0-9]{4}$/.test(uid ?? '') && local?.designs?.length === 1 && local.designs[0].id === uid && local.designs[0].kind === 'panel'
+    && (await panelsOf(u)) === null && /in this browser only/.test(await toast(u) ?? ''), JSON.stringify({ uid, local, toast: await toast(u) }));
+  await u.close();
+
+  // ── the panel key alone unreadable: tile designs are not "unread" ──
+  const k = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(k);
+  await k.evaluate(`(() => { window.__refuseGetKeys = [${JSON.stringify(PANEL_KEY)}]; return 1; })()`);
+  await openDesigner(k);
+  await click(k, R, '.new-design');
+  await setInput(k, R, '#dz-new-name', 'Skrifstofa yfirlit');
+  await click(k, R, 'input[name="dz-for"][value="free"]');
+  await click(k, R, '.create'); await sleep(300); await k.evaluate(settle);
+  const tid = await text(k, R, 'header .id');
+  await click(k, R, 'header .save'); await k.evaluate(settle);
+  const tsaved = await k.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).map(d => d.id)`);
+  await click(k, R, '.back'); await k.evaluate(settle);
+  await newPanel(k, 'Skrifstofa veggur');
+  const pid = await text(k, R, 'header .id');
+  check('the panel key alone unreadable: a tile design is named and saved as with the account read; only a panel gets the random end',
+    tid === 'skrifstofa_yfirlit' && JSON.stringify(tsaved) === JSON.stringify(['skrifstofa_yfirlit']) && /^skrifstofa_veggur_[a-z0-9]{4}$/.test(pid ?? ''), JSON.stringify({ tid, tsaved, pid }));
+  await k.close();
+
+  // ── stored entries: no screen, not a panel, keys this version does not know ──
+  section('panels: what the panel store holds, as it was');
+  const noScreen = { name: 'Skjálaus', panel: true, root: { type: 'canvas', children: [{ type: 'text', text: 'Halló', at: { x: 1, y: 1, w: 6, h: 1 } }] } };
+  const goBtn = { name: 'Síður', panel: true, screen: { width: 464, height: 404 },
+    pages: { vifta: { title: 'Vifta', root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 1, w: 4, h: 4 } }] } } },
+    root: { type: 'canvas', children: [{ type: 'button', go: 'vifta', look: 'heat', at: { x: 1, y: 1, w: 4, h: 4 } }] } };
+  const tileThere = { id: 'flis', kind: 'panel', design: { name: 'Flís', root: { type: 'column', children: [] } }, updated: T };
+  const extra = { id: 'sidur', kind: 'panel', name: 'Síður', design: goBtn, updated: T, uses: [{ dashboard: 'gangur', view: 1 }], fill: { title: 'Gangur' }, updatedBy: 'annar' };
+  const stored = { version: 1, designs: [{ id: 'skjalaus', kind: 'panel', design: noScreen, updated: T }, ...[null, { width: 'x', height: 404 }].map((screen, i) => (
+    { id: `skjalaus_${i + 2}`, kind: 'panel', design: { ...noScreen, name: `Skjálaus ${i + 2}`, screen }, updated: T })), tileThere, extra] };
+  const e = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(e);
+  await e.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(stored)}; return 1; })()`);
+  await openDesigner(e);
+  const rows = await e.evaluate(`[...${R}.querySelectorAll('.panels .row')].map(r => r.dataset.id).sort()`);
+  check('an entry under the panel key whose design is not a panel is not listed in My panels, nor in My designs',
+    JSON.stringify(rows) === JSON.stringify(['sidur', 'skjalaus', 'skjalaus_2', 'skjalaus_3']) && !(await e.evaluate(`!!${R}.querySelector('.row[data-id="flis"]')`)), JSON.stringify(rows));
+  for (const id of ['skjalaus', 'skjalaus_2', 'skjalaus_3']) {
+    await click(e, R, `.panels .row[data-id="${id}"] .open`); await sleep(200); await e.evaluate(settle);
+    const ns = await e.evaluate(`(() => { const w = ${WR}; const f = w.querySelector('.panel-frame')?.getBoundingClientRect(); const s = w.querySelector('.panel-scale')?.textContent.trim();
+      return { frame: f ? [f.width, f.height] : null, bench: w.querySelector('.panel-bench')?.textContent.replace(/\\s+/g, ' ').trim(), scale: s,
+        prev: ${PR}.querySelector('.prev-panel-cap')?.textContent.trim(), card: !!w.querySelector('hdd-room-panel') }; })()`);
+    const sc = Number(/(\d+) %/.exec(ns.scale ?? '')?.[1]) / 100;
+    check(`a stored panel with ${id === 'skjalaus' ? 'no screen' : id === 'skjalaus_2' ? 'screen: null' : 'a screen that is not two numbers'}: the workbench and Preview draw it on 464 × 404, no page error`,
+      e.errors.length === 0 && ns.card && !!ns.frame && Math.abs(ns.frame[0] - 464 * sc) <= 2 && Math.abs(ns.frame[1] - 404 * sc) <= 2
+      && /^464 × 404 px, 10 rows/.test(ns.bench ?? '') && /464 × 404 px, 10 rows/.test(ns.prev ?? ''), JSON.stringify({ ns, errors: e.errors }));
+    if (id !== 'skjalaus_3') { await click(e, R, '.back'); await e.evaluate(settle); if (await e.evaluate(`!!${R}.querySelector('.prompt')`)) await click(e, R, '.prompt .discard'); }
+  }
+  await click(e, WR, '.crumbs button');
+  const miss = await e.evaluate(`(() => { const s = ${SET}; const sel = s.querySelector('#dz-set-screen');
+    return { value: sel?.value, line: s.querySelector('#dz-set-screen-missing')?.textContent.trim(), desc: sel?.getAttribute('aria-describedby'), now: s.querySelector('#dz-set-screen-now')?.textContent.trim() }; })()`);
+  check('…the Panel settings say the screen was missing, no screen picked in Screen', miss.value === ''
+    && miss.line === 'This panel had no screen, so it is drawn on a 464 × 404 px one. Pick its screen.' && /dz-set-screen-missing/.test(miss.desc ?? '') && miss.now === '464 × 404 px, 10 rows', JSON.stringify(miss));
+  await setInput(e, SET, '#dz-set-screen', 'wall', 'change'); await e.evaluate(settle);
+  const fixed = await design(e);
+  check('…picking the 4" Wall Display sets it: the design has its screen, the line goes, the design valid',
+    JSON.stringify(fixed.screen) === '{"width":464,"height":404}' && !(await e.evaluate(`!!${SET}.querySelector('#dz-set-screen-missing')`))
+    && !(await e.evaluate(`[...${R}.querySelectorAll('.chip.warn')].some(c => / error/.test(c.textContent))`)), JSON.stringify(fixed));
+  await click(e, R, 'header .save'); await e.evaluate(settle);
+  await click(e, R, '.back'); await e.evaluate(settle);
+  // A go button: no Look; the design invalid (look on a go button), Use on a display says so.
+  await click(e, R, '.panels .row[data-id="sidur"] .open'); await sleep(200); await e.evaluate(settle);
+  await click(e, WR, '.outline [data-path="root.children.0"]');
+  check('a button that turns a page: no Look offered', !(await e.evaluate(`!!${SET}.querySelector('#dz-set-look')`)) && (await e.evaluate(`!!${SET}.querySelector('#dz-set-name, form')`)));
+  await click(e, R, '.display-btn'); await e.evaluate(settle);
+  const bad = await e.evaluate(`(() => { const p = ${R}.querySelector('#dz-display'); return { line: p?.querySelector('.display-bad')?.textContent.trim() ?? null,
+    yaml: p?.querySelector('textarea')?.value ?? '', desc: p?.querySelector('textarea')?.getAttribute('aria-describedby') }; })()`);
+  check('Use on a display for an invalid panel: the first error in the designer\'s words above the box, the YAML still shown',
+    /^The design has an error, so the card draws its error tile/.test(bad.line ?? '') && /go: vifta/.test(bad.yaml) && /dz-display-bad/.test(bad.desc ?? ''), JSON.stringify(bad));
+  await click(e, R, '#dz-display .done');
+  // Keys this version does not know, beside uses, carried through a Save.
+  await click(e, WR, '.crumbs button');
+  await setInput(e, SET, '#dz-set-tile-padding', '6', 'change'); await e.evaluate(settle);
+  await click(e, R, 'header .save'); await e.evaluate(settle);
+  pk = await panelsOf(e);
+  const sv = pk.designs.find(d => d.id === 'sidur');
+  check('a panel entry with keys this version does not know: uses, fill and updatedBy carried through a Save as they were',
+    JSON.stringify(sv.uses) === JSON.stringify(extra.uses) && JSON.stringify(sv.fill) === JSON.stringify(extra.fill) && sv.updatedBy === 'annar' && sv.design.tile?.padding === 6, JSON.stringify(sv));
+  check('…and the entry that is not a panel left where it was, byte for byte; nothing written to the designs key',
+    JSON.stringify(pk.designs.find(d => d.id === 'flis')) === JSON.stringify(tileThere) && (await designsOf(e)) === 'null', JSON.stringify(pk.designs.map(d => d.id)));
+  await e.close();
+
+  // ── a panel, then a tile design, then the panel, in one session ──
+  section('panels: a panel and a tile design in one session');
+  const x = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(x);
+  await x.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; window.__userData.ha_device_dashboard_designs = ${JSON.stringify(FREE_STORE)}; return 1; })()`);
+  await openDesigner(x);
+  const look = () => x.evaluate(`(() => { const r = ${R}; const w = ${WR}; const h = ${D}._history;
+    return { bar: [...r.querySelectorAll('header button')].map(b => b.className.split(' ').filter(c => /display-btn|publish|useon-btn|special-btn|save/.test(c)).join(' ')).filter(Boolean),
+      undo: h?.canUndo(), sel: w?._sel ?? w?._selected ?? null, picker: !!w?.querySelector('#dz-device'), panelCard: !!w?.querySelector('hdd-room-panel'),
+      tileCard: !!w?.querySelector('ha-device-dashboard'), parts: [...(w?.querySelectorAll('.palette .part') ?? [])].map(b => b.dataset.part) }; })()`);
+  await click(x, R, '.panels .row[data-id="eldhus_veggur"] .open');
+  await click(x, WR, '.outline [data-path="root.children.2"]');
+  await padTo(x, 9);
+  await click(x, R, 'header .save'); await x.evaluate(settle);
+  const pa = await look();
+  await click(x, R, '.back'); await x.evaluate(settle);
+  await click(x, R, '.mine .row[data-id="veggspjald"] .open'); await sleep(300); await x.evaluate(settle);
+  const tl = await look();
+  check('a tile design after a panel: no history, no selection, the tile card and its parts, Show on dashboard and Publish, not Use on a display',
+    tl.undo === false && !tl.sel && tl.tileCard && !tl.panelCard && !tl.parts.includes('stepper') && tl.bar.some(b => /special-btn/.test(b)) && tl.bar.some(b => /publish/.test(b))
+    && !tl.bar.some(b => /display-btn/.test(b)), JSON.stringify({ pa, tl }));
+  const pkBefore = JSON.stringify(await panelsOf(x));
+  await setInput(x, R, '.name-input', 'Veggspjald 2', 'change');
+  await click(x, R, 'header .save'); await x.evaluate(settle);
+  const dsv = JSON.parse(await designsOf(x)).designs.find(d => d.id === 'veggspjald');
+  check('…its Save writes the designs key alone, the panel store byte for byte', dsv?.design.name === 'Veggspjald 2' && !('kind' in dsv) && JSON.stringify(await panelsOf(x)) === pkBefore,
+    JSON.stringify(dsv));
+  await click(x, R, '.back'); await x.evaluate(settle);
+  await click(x, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(300); await x.evaluate(settle);
+  const pb = await look();
+  check('…and the panel again: no history, no selection, the panel card and its parts, Use on a display and no Publish',
+    pb.undo === false && !pb.sel && pb.panelCard && !pb.tileCard && pb.parts.includes('stepper') && pb.bar.some(b => /display-btn/.test(b))
+    && !pb.bar.some(b => /publish|special-btn|useon-btn/.test(b)), JSON.stringify(pb));
+  const dBefore = await designsOf(x);
+  await padTo(x, 4);
+  await click(x, R, 'header .save'); await x.evaluate(settle);
+  check('…its Save writes the panel store alone, uses kept', (await panelsOf(x)).designs.find(d => d.id === 'eldhus_veggur').design.tile?.padding === 4
+    && JSON.stringify((await panelsOf(x)).designs.find(d => d.id === 'eldhus_veggur').uses) === JSON.stringify(PANEL_STORE.designs[0].uses) && (await designsOf(x)) === dBefore);
+  // Duplicate while a tile design is in the list: the copy goes to the panel store.
+  await click(x, R, '.back'); await x.evaluate(settle);
+  await click(x, R, '.panels .row[data-id="eldhus_veggur"] .duplicate'); await x.evaluate(settle);
+  check('Duplicate stores the copy in the panel store, not the designs key', (await panelsOf(x)).designs.some(d => d.id === 'eldhus_veggur_copy' && !('uses' in d))
+    && (await designsOf(x)) === dBefore, JSON.stringify((await panelsOf(x)).designs.map(d => d.id)));
+  check('no page error and no service call', x.errors.length === 0 && (await actuations(x)).length === 0, JSON.stringify(x.errors));
+  await x.close();
+
+  // ── a 4000 px wide screen on a phone stays inside the column ──
+  const ph = await newPage('dist', CONFIG, [412, 915], false, 'module', 'off', false, 'panel');
+  await forgetStored(ph);
+  await ph.phone();
+  const huge = { name: 'Risaskjár', panel: true, screen: { width: 4000, height: 4000 }, root: { type: 'canvas', children: [] } };
+  await ph.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify({ version: 1, designs: [{ id: 'risa', kind: 'panel', design: huge, updated: T }] })}; return 1; })()`);
+  await openDesigner(ph);
+  await click(ph, R, '.panels .row[data-id="risa"] .open'); await sleep(300); await ph.evaluate(settle);
+  const hg = await ph.evaluate(`(() => { const w = ${WR}; const f = w.querySelector('.panel-frame').getBoundingClientRect(); const t = w.querySelector('.tile-wrap.panel').getBoundingClientRect();
+    return { f: [f.left, f.right, f.width, f.height], t: [t.left, t.right], iw: innerWidth, scale: w.querySelector('.panel-scale')?.textContent.trim() }; })()`);
+  check('a 4000 × 4000 px Custom screen on a phone: drawn inside the column and the screen', hg.f[0] >= hg.t[0] - 1 && hg.f[1] <= hg.t[1] + 1 && hg.f[1] <= hg.iw && /^\d+ %$/.test(hg.scale ?? ''), JSON.stringify(hg));
   await ph.close();
 }
 

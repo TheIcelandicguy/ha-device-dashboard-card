@@ -30,7 +30,7 @@ import {
 } from './bench-model';
 import { withinPath, type Rect } from './drop';
 import { captionType, readingPart, sensorRowsRefusal } from './palette';
-import { PANEL_SIZE } from './panel-model';
+import { PANEL_SIZE, screenOf } from './panel-model';
 
 export type At = DesignAt;
 
@@ -83,7 +83,7 @@ const panel = (design: TileDesign | undefined): boolean => !!design && (design a
 
 /** The last row a part may reach: a panel's screen's (`panelRows`), else 48. */
 export function canvasRowLimit(design: TileDesign | undefined): number {
-  return panel(design) ? panelRows(design!.screen as Parameters<typeof panelRows>[0]) : CANVAS_MAX_ROWS;
+  return panel(design) ? panelRows(screenOf(design)) : CANVAS_MAX_ROWS;
 }
 
 /** A cell's width and height on a canvas drawn at `rect`: square (a twelfth of
