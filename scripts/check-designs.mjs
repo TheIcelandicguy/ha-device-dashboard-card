@@ -3012,6 +3012,42 @@ async function runOn(b, port) {
         inertOn.page === 'litur' && inertOn.calls.length === 0 && inertMain.page === '' && inertMain.calls.length === 0, JSON.stringify({ inertOn, inertMain }));
       await p.close();
 
+      // The designer's `page`: what an inert panel shows, held there.
+      const pq = await panelPage(CFG, { fleet: '/fake-pages.json' });
+      await pq.evaluate(LONG);
+      await pq.evaluate(`(() => { window.__turns = []; window.__card.addEventListener('hdd-panel-page', (e) => window.__turns.push(e.detail.page)); return 1; })()`);
+      const pageOf = (pg) => J(pg, `window.__card.page`);
+      await clear(pq);
+      await pq.evaluate(`(window.__card.inert = true, window.__card.page = 'litur', window.__card.updateComplete.then(() => 1))`);
+      const held = { page: await pageOf(pq), parts: await shown(pq), long: await J(pq, `window.__liveLong()`) };
+      await pq.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
+      const heldCfg = await pageOf(pq);
+      await pq.evaluate(`(async () => { const c = window.__card, h = c.parentElement; h.removeChild(c); h.appendChild(c); await c.updateComplete; return 1; })()`);
+      const heldBack = { page: await pageOf(pq), long: await J(pq, `window.__liveLong()`) };
+      await pq.evaluate(`(window.__card.page = 'nope', window.__card.updateComplete.then(() => 1))`);
+      const nope = await pageOf(pq);
+      await pq.evaluate(`(window.__card.page = 'vifta', window.__card.updateComplete.then(() => 1))`);
+      const heldCalls = await svc(pq);
+      check('Panel page property: on an inert panel page = litur shows that page (its parts by pages.litur.root.children.N) with no idle timer; a new config and taken off the page and put back keep it; an unknown page is the main one; nothing called',
+        held.page === 'litur' && held.parts.length === 6 && held.parts.every(x => x.startsWith(L)) && held.long.length === 0 && heldCfg === 'litur'
+        && heldBack.page === 'litur' && heldBack.long.length === 0 && nope === '' && (await pageOf(pq)) === 'vifta' && heldCalls.length === 0,
+        JSON.stringify({ held, heldCfg, heldBack, nope, heldCalls }));
+      await pq.evaluate(`(window.__card.inert = false, window.__card.updateComplete.then(() => 1))`);
+      await sleep(100);
+      const live = { page: await pageOf(pq), long: await J(pq, `window.__liveLong()`) };
+      await pq.evaluate(`window.__fireLong()`);
+      const after = await pageOf(pq);
+      await pq.evaluate(`(window.__card.page = 'litur', window.__card.updateComplete.then(() => 1))`);
+      const liveSet = { page: await pageOf(pq), long: await J(pq, `window.__liveLong()`) };
+      await pq.evaluate(`(window.__card.setConfig(JSON.parse(${JSON.stringify(JSON.stringify(CFG))})), window.__card.updateComplete.then(() => 1))`);
+      const liveCfg = await pageOf(pq);
+      check('…no longer inert, it is a display again: the idle timer runs (60 s) and turns it to the main page; page set while not inert turns it once, and a new config returns to the main page',
+        live.page === 'vifta' && JSON.stringify(live.long) === '[60000]' && after === '' && liveSet.page === 'litur' && JSON.stringify(liveSet.long) === '[60000]' && liveCfg === '',
+        JSON.stringify({ live, after, liveSet, liveCfg }));
+      check('…each turn says so (hdd-panel-page with the page), whatever turned it', JSON.stringify(await J(pq, `window.__turns`)) === JSON.stringify(['litur', '', 'vifta', '', 'litur', '']),
+        JSON.stringify(await J(pq, `window.__turns`)));
+      await pq.close();
+
       // The More box on a 108 × 110 tile.
       const SMALL = { type: 'custom:hdd-room-panel', design: { name: 'Lítið', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
         { type: 'button', entity: 'light.eldhus_rond', more: 'litur', at: at(1, 1, 3, 3) },
