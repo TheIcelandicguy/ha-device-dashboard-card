@@ -2664,6 +2664,39 @@ async function panels() {
   await panelSafety();
 }
 
+/** What a phone's panel workbench measures: the panel frame, the sticky
+ *  block, the scale line, the tabs, and every element (through every shadow
+ *  root of the page) whose right edge is past the screen's own width (not
+ *  innerWidth, which grows with what is too wide), named at the innermost
+ *  such element by tag, class and right edge. The edit bar's second line (`.more`) scrolls sideways
+ *  by design, so what it hides is not counted; a workbench that scrolls
+ *  sideways is. */
+const PHONE_PANEL_FIT = (width) => `(() => { const w = ${WR}; const W = ${width}; const f = w.querySelector('.panel-frame')?.getBoundingClientRect(); const s = w.querySelector('.stage');
+  const wide = [], hidden = [];
+  const inMore = (e) => { for (let a = e.parentElement; a; a = a.parentElement) if (a.classList.contains('more')) return true; return false; };
+  const walk = (root) => { for (const e of root.querySelectorAll('*')) {
+    const r = e.getBoundingClientRect();
+    const name = [e.tagName.toLowerCase(), String(e.className?.baseVal ?? e.className ?? '').trim(), Math.round(r.right)];
+    // Named at the innermost element past the edge: none of its children (light or shadow) is.
+    const past = (x) => x.getBoundingClientRect().right > W + 1;
+    if (r.width > 0 && past(e) && ![...e.children, ...(e.shadowRoot?.children ?? [])].some(past)) (inMore(e) ? hidden : wide).push(name);
+    if (e.shadowRoot) walk(e.shadowRoot); } };
+  walk(document);
+  return { f: f ? [f.x, f.y, f.width, f.height] : null, sticky: s ? getComputedStyle(s).position : null, scale: w.querySelector('.panel-scale')?.textContent.trim(),
+    wide: wide.filter((_, i) => i < 8), more: hidden.filter((_, i) => i < 4), iw: innerWidth, sw: document.documentElement.scrollWidth, tabs: !!w.querySelector('[role="tablist"]') }; })()`;
+/** The card's editor, behind the designer on the test page, hidden: it is not
+ *  the designer, and with the saved looks earlier sections leave in this
+ *  browser its toolbar is wider than a phone, which widens the page (and so the
+ *  designer's dialog) by a few pixels. Hidden, not removed: the designer
+ *  closes when the editor leaves the page. */
+const HIDE_EDITOR = `(window.__ed.style.display = 'none', 1)`;
+/** Wider text than this machine draws: a font with wide letters and extra
+ *  spacing, put into the page and every shadow root of the designer. */
+const WIDE_FONT = `(() => { const css = '* { font-family: "DejaVu Sans", Verdana, sans-serif !important; letter-spacing: .04em !important; }';
+  const add = (root) => { const st = document.createElement('style'); st.textContent = css; (root === document ? document.head : root).appendChild(st);
+    for (const e of (root === document ? document : root).querySelectorAll('*')) if (e.shadowRoot) add(e.shadowRoot); };
+  add(document); return 1; })()`;
+
 /** The workbench and Preview on a panel: the panel card at the screen's pixels,
  *  scaled to fit, its parts, the bottom edge, the settings and Live controls. */
 async function panelBench() {
@@ -2941,12 +2974,32 @@ async function panelBench() {
   await ph.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; return 1; })()`);
   await openDesigner(ph);
   await click(ph, R, '.panels .row[data-id="eldhus_veggur"] .open');
-  const pp = await ph.evaluate(`(() => { const w = ${WR}; const f = w.querySelector('.panel-frame')?.getBoundingClientRect(); const s = w.querySelector('.stage');
-    const wide = [...${R}.querySelectorAll('*')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1; }).length;
-    return { f: f ? [f.x, f.y, f.width, f.height] : null, sticky: getComputedStyle(s).position, scale: w.querySelector('.panel-scale')?.textContent.trim(), wide, iw: innerWidth,
-      tabs: !!w.querySelector('[role="tablist"]') }; })()`);
+  await ph.evaluate(HIDE_EDITOR);
+  await sleep(200);
+  const pp = await ph.evaluate(PHONE_PANEL_FIT(412));
+  await ph.evaluate(`(window.__ed.style.display = '', 1)`);
   check('on a phone: the panel scaled into the sticky tile block, within the screen, the tabs under it',
-    !!pp.f && pp.f[0] >= 0 && pp.f[0] + pp.f[2] <= pp.iw + 1 && pp.sticky === 'sticky' && /^\d+ %$/.test(pp.scale ?? '') && pp.tabs && pp.wide === 0, JSON.stringify(pp));
+    !!pp.f && pp.f[0] >= 0 && pp.f[0] + pp.f[2] <= pp.iw + 1 && pp.sticky === 'sticky' && /^\d+ %$/.test(pp.scale ?? '') && pp.tabs && pp.wide.length === 0 && pp.iw <= 412 && pp.sw <= pp.iw, JSON.stringify(pp));
+  // At 412, 360 and 320 px, with this machine's fonts and with wider text than
+  // they give (CI's Linux Chrome draws wider): every line and row of the panel
+  // workbench within the screen, the page no wider than it.
+  for (const width of [412, 360, 320]) {
+    for (const wideFont of [false, true]) {
+      const pw = await newPage('dist', CONFIG, [width, 915], false, 'module', 'off', false, 'panel');
+      await forgetStored(pw);
+      await pw.phone();
+      await pw.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; return 1; })()`);
+      await openDesigner(pw);
+      await click(pw, R, '.panels .row[data-id="eldhus_veggur"] .open');
+      await pw.evaluate(HIDE_EDITOR);
+      if (wideFont) await pw.evaluate(WIDE_FONT);
+      await sleep(300);
+      const wf = await pw.evaluate(PHONE_PANEL_FIT(width));
+      check(`…at ${width} px${wideFont ? ', with a wider font forced' : ''}: the page no wider than the screen, the panel inside it, nothing in the designer past its right edge`,
+        !!wf.f && wf.f[0] >= 0 && wf.f[0] + wf.f[2] <= wf.iw + 1 && wf.wide.length === 0 && wf.iw <= width && wf.sw <= wf.iw, JSON.stringify(wf));
+      await pw.close();
+    }
+  }
   if (PANEL_SHOT) { await ph.shot(PANEL_SHOT.replace('{v}', '-phone')); }
   const dAt = await centre(ph, `${R}.querySelector('.display-btn')`);
   if (dAt) await ph.touch.tap(dAt);

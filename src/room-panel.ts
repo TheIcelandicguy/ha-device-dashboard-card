@@ -29,7 +29,7 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, satOf, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
   speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
 import { TILE_NUMBERS } from './designer/validate';
@@ -253,9 +253,10 @@ export class HddRoomPanel extends LitElement {
       if (held && this.inert) return;
       this._setPending(pendingHold(this._pending, entityId, held, Date.now()));
     },
+    // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
-      this._ask(entityId, { on: true, brightness: pct });
+      this._ask(entityId, pct >= 1 ? { on: true, brightness: pct } : { on: false });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: pct });
     },
     kelvin: (entityId, kelvin, send) => {
@@ -286,14 +287,14 @@ export class HddRoomPanel extends LitElement {
       const c = effectCall(entityId, effect);
       this._call(c.domain, c.service, c.data);
     },
-    // The hue keeps the light's saturation (100 from none), the saturation its hue,
+    // The hue keeps the light's saturation in a colour mode (`hueSat`), the saturation its hue,
     // each read with what is pending laid over, so the two sliders never fight;
     // both halves of what is sent are pending, so one slider's answer does not
     // set the other back while the light has not answered.
     hue: (entityId, hue, send) => {
       if (this.inert || !this.hass) return;
       const st = overlayPending(this.hass.states as never, this._pending)[entityId] as never;
-      const data = hueData(hue, satOf(st));
+      const data = hueData(hue, st);
       this._ask(entityId, { on: true, hue, saturation: data.hs_color[1] });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },

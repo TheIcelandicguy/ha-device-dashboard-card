@@ -1820,7 +1820,9 @@ fill:
   speed feature nor a `percentage_step`) is Off and On. On a blank, the blank
   is of kind `switch`. Sliders:
   `of: hue` (a rainbow strip, `hs_color` at that hue and the light's own
-  saturation, or full saturation when the light's is 0 or unknown),
+  saturation while the light is in a colour mode — `color_mode` hs, xy, rgb,
+  rgbw or rgbww — and that saturation is above 0; in color_temp, white,
+  brightness, onoff or no mode, full saturation),
   `of: saturation` (a strip from white to the light's colour, `hs_color` with
   the light's hue kept, 0 when it has none; like `of: hue`, disabled on a light
   with no colour mode that takes a hue, so the two sliders work together),
@@ -1829,12 +1831,15 @@ fill:
   the warm and cool channels keep their ratio, the larger set to the slider;
   disabled on a light with no white channel) and `of: speed` (a fan's
   `percentage`, in its own steps; 0 turns it off). A slider with `of` takes
-  `name: <text>` (at most 60 characters): the slider is named by it, and a
-  small caption inside its box, at the top inline-start corner, shows the name
-  and the value as it moves — `Birta 40 %`, `Mettun 100 %`, `Litur 355°`,
-  `Hlýtt 3000 K`, a three-speed fan's word. A press on the caption moves the
-  slider. A brightness slider starts at 1 %, so pulling it to the bottom leaves
-  the light on at its dimmest; give it `min: 0` to turn the light off there.
+  `name: <text>` (at most 60 characters; only spaces is no name): the slider
+  is named by it, and a small caption inside its box, at the top inline-start
+  corner (the inline-end one while the thumb is in the first third), shows the
+  name and the value the thumb shows as it moves — `Birta 40 %`, `Mettun 100 %`,
+  `Litur 355°`, `Hlýtt 3000 K`, a three-speed fan's word. A press on the
+  caption moves the slider. A vertical slider, or one with `thickness`, draws
+  no caption; the name still names it. A brightness slider starts at 1 %, so
+  pulling it to the bottom leaves the light on at its dimmest; give it `min: 0`
+  to turn the light off there (a `max` of 1 or less with no `min` keeps 0).
   Holding and dragging a dimming button down stops at 1 % too, and a tap still
   turns it off. Free tiles take these too,
   on fixed entities; `pages`, `go` and `more` are for panels only.

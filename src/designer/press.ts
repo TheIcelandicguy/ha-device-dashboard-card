@@ -241,13 +241,21 @@ export function satOf(st: StateLike | undefined): number {
   return s === undefined ? 0 : Math.max(0, Math.min(100, Math.round(s)));
 }
 
-/** What a hue slider sends: that hue, whole degrees 0–359, at the light's own
- *  saturation `sat` when it is above 0, else full saturation — so a hue slider
- *  and a saturation slider on one light do not undo each other, and a light
- *  with no colour yet gets one. */
-export function hueData(h: number, sat?: number): { hs_color: [number, number] } {
-  const s = sat !== undefined && Number.isFinite(sat) && sat > 0 ? Math.min(100, Math.round(sat)) : 100;
-  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), s] };
+/** The saturation a new hue goes with: the light's own while it is in a colour
+ *  mode (`color_mode` hs, xy, rgb, rgbw or rgbww) and above 0, else 100. In
+ *  color_temp, white, brightness, onoff or no mode `hs_color` is only the white
+ *  the light shows, and keeping it would turn a colour into a pale one. */
+export function hueSat(st: StateLike | undefined): number {
+  const mode: unknown = st?.attributes?.color_mode;
+  const s = satOf(st);
+  return COLOUR_MODES.includes(String(mode)) && s > 0 ? s : 100;
+}
+
+/** What a hue slider sends: that hue, whole degrees 0–359, at `hueSat` of the
+ *  light — so a hue slider and a saturation slider on one light do not undo
+ *  each other, and a light with no colour yet gets a full one. */
+export function hueData(h: number, st?: StateLike): { hs_color: [number, number] } {
+  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), hueSat(st)] };
 }
 
 /** What a saturation slider sends: the light's hue (0 when it has none) at
@@ -413,10 +421,9 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
     if (p.kelvin !== undefined) { state = 'on'; attributes.color_temp_kelvin = p.kelvin; attributes.color_mode = 'color_temp'; }
     if (p.temperature !== undefined) attributes.temperature = p.temperature;
     if (p.hue !== undefined || p.saturation !== undefined) {
-      // A hue keeps the saturation the light has (100 from none), a saturation the hue.
-      const kept = satOf(st);
+      // A hue keeps the saturation the light has (`hueSat`), a saturation the hue.
       state = 'on';
-      attributes.hs_color = [p.hue ?? hueOf(st), p.saturation ?? (kept > 0 ? kept : 100)];
+      attributes.hs_color = [p.hue ?? hueOf(st), p.saturation ?? hueSat(st)];
       attributes.color_mode = 'hs';
     }
     if (p.white !== undefined) {
@@ -435,7 +442,7 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
  *  brightness within 1 %) as asked, its kelvin nearer than half a stop,
  *  `KELVIN_STEP / 2` (a bridge stores mireds, so what comes back is near, not
  *  equal, and the stop beside it is not an answer), its setpoint, its hue
- *  within 1° round the wheel (the light on), its saturation within 1 (on), its white within 1 (on), a fan's
+ *  within 1° round the wheel (the light on; not asked at a saturation below 1), its saturation within 1 (on), its white within 1 (on), a fan's
  *  percentage within 1 (0: off, or at 0). A held look alone is never answered
  *  by a state. */
 export function pendingSettled(entityId: string, p: Pending, st: StateLike | undefined): boolean {
@@ -452,7 +459,9 @@ export function pendingSettled(entityId: string, p: Pending, st: StateLike | und
     if (st.state !== 'on' || k === undefined || Math.abs(k - p.kelvin) >= KELVIN_STEP / 2) return false;
   }
   if (p.temperature !== undefined && finite(a.temperature) !== p.temperature) return false;
-  if (p.hue !== undefined) {
+  // At saturation 0 a light has no hue to report (it often says 0): the hue
+  // asked with it is kept in the pending entry, not waited for.
+  if (p.hue !== undefined && !(p.saturation !== undefined && p.saturation < 1)) {
     const hs: unknown = a.hs_color;
     const h = Array.isArray(hs) ? finite(hs[0]) : undefined;
     const d = h === undefined ? Infinity : Math.abs((((h - p.hue) % 360) + 540) % 360 - 180);

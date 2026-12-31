@@ -95,7 +95,8 @@ import { css } from 'lit';
  *   tracks: the colour wheel laid flat, white to the light's hue (`--dz-hue`), dark to white, and
  *   dark to teal. Off, they are faded.
  * - .dz-named, .dz-cap: a named slider's caption over its top inline-start corner, white with a
- *   dark shadow so it reads on any track; pointer-events:none, so a press on it moves the slider. A
+ *   dark shadow so it reads on any track; pointer-events:none, so a press on it moves the slider.
+ *   .dz-cap-end puts it in the inline-end corner while the thumb is in the first third. A
  *   named brightness slider runs its wrapper's full height (on a canvas its box's), so the
  *   caption lies over the slider itself.
  * - .dz-go and .dz-script have no on look; a press shows as a lighter ground while held.
@@ -250,5 +251,6 @@ export const designerStyles = css`
 .dz-named>.dz-slider:not(.dz-vert):not(.dz-th){align-self:stretch;height:auto}
 .dz-cv-slider:not(.dz-cv-vert)>.dz-ctl.dz-named{height:100%}
 .dz-cap{position:absolute;top:.25em;inset-inline-start:.6em;max-width:calc(100% - 1.2em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none;font-size:clamp(10px,30cqh,14px);font-weight:500;line-height:1.2;color:#fff;text-shadow:0 0 2px #000,0 1px 3px rgba(0,0,0,.85)}
+.dz-cap.dz-cap-end{inset-inline-start:auto;inset-inline-end:.6em}
 .dz-btn.dz-go:active,.dz-btn.dz-script:active{background:rgba(232,236,239,.14)}
 `;

@@ -206,14 +206,17 @@ const control = (n: DrawNode, inner: TemplateResult) => html`<span class="dz-ctl
   style=${n.style.grow === undefined ? nothing : `flex-grow:${clamp(n.style.grow, 0, 4, 0)}`}
   @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}</span>`;
 /** A named slider's wrapper: the control's own, with its caption drawn over the
- *  control's top inline-start corner. The caption is hidden from a screen reader
- *  (the slider is named by the name and says its value) and takes no pointer
- *  events, so a press on it reaches the slider. A slider without a name goes
- *  through `control`, its markup as it was. */
-const captioned = (n: DrawNode, inner: TemplateResult, cap: string) => html`<span class="dz-ctl dz-named"
+ *  control's top inline-start corner — the inline-end one (`dz-cap-end`) while
+ *  the thumb is in the first third (`at` below 1/3), so the two never meet. The
+ *  caption is hidden from a screen reader (the slider is named by the name and
+ *  says its value) and takes no pointer events, so a press on it reaches the
+ *  slider. Its text is only ever Lit's: it follows a drag because the drag is
+ *  pending (`DesignActions`), and a pending value redraws. A slider without a
+ *  name goes through `control`, its markup as it was. */
+const captioned = (n: DrawNode, inner: TemplateResult, cap: string, at: number) => html`<span class="dz-ctl dz-named"
   style=${n.style.grow === undefined ? nothing : `flex-grow:${clamp(n.style.grow, 0, 4, 0)}`}
-  @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}<span class="dz-cap" aria-hidden="true">${cap}</span></span>`;
-const sliderBox = (n: DrawNode, inner: TemplateResult) => n.caption === undefined ? control(n, inner) : captioned(n, inner, n.caption);
+  @pointerdown=${stop} @pointerup=${stop} @click=${stop} @keydown=${stop}>${inner}<span class=${at < 1 / 3 ? 'dz-cap dz-cap-end' : 'dz-cap'} aria-hidden="true">${cap}</span></span>`;
+const sliderBox = (n: DrawNode, inner: TemplateResult, at: number) => n.caption === undefined ? control(n, inner) : captioned(n, inner, n.caption, at);
 
 function valueText(n: DrawNode): string {
   const r = n.reading;
@@ -273,26 +276,32 @@ function drawSlider(n: DrawNode, a: DesignActions): TemplateResult {
   const off = !n.reading?.available || !n.entityId || !known;
   const pct = (v: number) => `${Math.round(((v - lo) / (hi - lo)) * 1000) / 10}%`;
   const style = boxStyle(n.style, n, thick ? { '--dz-f': pct(val) } : {});
+  // The fill follows a drag here: `--dz-f` is a property the style binding sets
+  // again on every render, so writing it between renders never puts Lit out of step.
   const fill = thick ? (e: Event) => {
     const el = e.target as HTMLInputElement;
     el.style.setProperty('--dz-f', pct(clamp(Number(el.value), lo, hi, lo)));
-  } : nothing;
-  // A named brightness slider sends only when let go, so its caption follows the drag here.
-  const named = n.caption !== undefined && n.of === 'brightness' ? (e: Event) => {
-    if (fill !== nothing) fill(e);
-    const el = e.target as HTMLInputElement;
-    const cap = el.parentElement?.querySelector('.dz-cap');
-    if (cap) cap.textContent = `${n.label ?? ''} ${Math.round(clamp(Number(el.value), lo, hi, lo))} %`;
-  } : fill;
+  } : undefined;
+  // A panel's or free tile's brightness (`of: brightness`) is pending while it is
+  // dragged and sent when let go, as the strips are, so its caption follows the
+  // drag by redrawing. A device tile's slider sends on `change` alone, as before.
+  const own = n.of === 'brightness';
+  const input = own ? (e: Event) => {
+    fill?.(e);
+    const v = Number((e.target as HTMLInputElement).value);
+    if (Number.isFinite(v)) a.dim(id, v, false);
+  } : fill ?? nothing;
   const change = (e: Event) => {
     const v = Number((e.target as HTMLInputElement).value);
-    if (Number.isFinite(v) && role) a.setValue(role as ChannelRole, id, v);
+    if (!Number.isFinite(v)) return;
+    if (own) a.dim(id, v, true);
+    else if (role) a.setValue(role as ChannelRole, id, v);
   };
   return sliderBox(n, off
     ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
         step=${step} .value=${String(val)} aria-label=${label} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min=${lo} max=${hi}
-        step=${step} .value=${String(val)} aria-label=${label} @input=${named} @change=${change}>`);
+        step=${step} .value=${String(val)} aria-label=${label} @input=${input} @change=${change}>`, (val - lo) / (hi - lo));
 }
 
 /** The warm–cool strip: a range input over the light's own kelvin range, its
@@ -316,7 +325,8 @@ function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} disabled>`
     : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'}
-        @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`);
+        @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`,
+    k === undefined ? 1 : Number(val) / Math.max(1, stops.length - 1));
 }
 
 /** The colour, saturation, white and speed strips: a range input with the warm–cool
@@ -343,7 +353,8 @@ function drawStrip(n: DrawNode, a: DesignActions): TemplateResult {
         .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min="0" max=${max} step="1"
         .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'}
-        @input=${(e: Event) => stripInput(e, id, kind, stops, a, false)} @change=${(e: Event) => stripInput(e, id, kind, stops, a, true)}>`);
+        @input=${(e: Event) => stripInput(e, id, kind, stops, a, false)} @change=${(e: Event) => stripInput(e, id, kind, stops, a, true)}>`,
+    Number(val) / Math.max(1, max));
 }
 
 /** A button: icon, name and word, pressed by a click, a tap, Enter or Space.

@@ -243,7 +243,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   toggling once and a hold-and-drag over the box dimming, the effect, hue
   (`hs_color` [31, 100]) and white (`rgbw_color`, colour kept) strips; named
   sliders (each caption's text for every `of`, inside its box and over the
-  slider, aria-hidden, no pointer events; a press on the caption dragging the
+  slider, at the start corner or, with the thumb in the first third, the end,
+  aria-hidden, no pointer events; a named brightness slider dragged and then two
+  state pushes, its caption and the hue slider redrawn and nothing thrown, on the
+  panel and on a free tile; a press on the caption dragging the
   saturation, its hue kept; saturation by key keeping the hue; the hue keeping
   a saturation of 40 and sending 100 from 0; a brightness slider dragged past
   its bottom sending 1, with `min: 0` 0; a dimming button dragged past its
@@ -640,7 +643,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the clipboard, "Copied." gone after an edit, by the selection with no
   clipboard, and refused, Escape), and a
   phone (Use on a display within the screen, a panel with blanks giving each an
-  empty fill). Then work that must not be lost: the editor going away and the
+  empty fill; at 412, 360 and 320 px, with this machine's fonts and with a wider
+  font forced into every shadow root (`WIDE_FONT`), the page no wider than the
+  screen and nothing on it past the screen's own width but what the edit bar's
+  sideways line hides, each offender named at its innermost element by tag,
+  class and right edge — `PHONE_PANEL_FIT` —, with the card's editor behind the
+  dialog hidden, `HIDE_EDITOR`: its toolbar, with the saved looks earlier
+  sections leave, is wider than a phone and widened the page). Then work that must not be lost: the editor going away and the
   dialog closed by the browser with a panel edited (saved to the panel store,
   `uses` kept), Close and Discard saving nothing, a create whose id another tab
   took (saved beside it, said), the account unread (a random end, this
@@ -1006,8 +1015,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
     `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
     effect)`, `cycle(entityId)`, `hue` / `saturation` / `white` / `speed(entityId, value, send)`
-    (the hosts send `hueData(hue, satOf(st))` and `satData(st, pct)` over the
-    states with the pending overlay, and make both halves of `hs_color` pending);
+    (the hosts send `hueData(hue, st)` and `satData(st, pct)` over the
+    states with the pending overlay, and make both halves of `hs_color` pending;
+    `dim` with a pct below 1 asks `{ on: false }` pending);
     with `send` false only show it. A button with `more` is followed by a
     `<button class="dz-more">` (a separate template, so a button without it
     draws as before; the tile gets `dz-has-more`), named "<more>: <name>", a
@@ -1021,15 +1031,23 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     dz-hue|saturation|white|speed`, 0–359, 0–100, the index of
     `fanStops(step)`), disabled when off; a saturation strip's track runs from
     white to `--dz-hue`, the draw node's `hue`. A slider whose node has a
-    `caption` (`expand.ts`: its `name` and value — "Birta 40 %", "Litur 355°",
-    "3000 K", a three-speed fan's `cycleWord` —, its `label` the name) is
+    `caption` (`expand.ts`: its `name`, trimmed, and the value the thumb shows —
+    "Birta 40 %" clamped to the slider's range, "Litur 355°", "3000 K", a
+    three-speed fan's `cycleWord` —, its `label` the name; none on a vertical
+    slider or one with `thickness`, whose `label` is still the name) is
     wrapped by `captioned`, `dz-ctl dz-named` with a `dz-cap` span after the
-    input (aria-hidden, `pointer-events: none`, so a press on it reaches the
-    slider; a named brightness slider stretched to its box so the caption lies
-    over it, and its caption kept up with a drag by the input handler, since it
-    sends only on `change`); a slider without one goes through `control`, its
-    markup as before. A brightness slider with `of` gets `min` 1 unless the
-    design sets one (`min: 0` honoured); a role slider is unchanged.
+    input (`dz-cap dz-cap-end`, in the inline-end corner, while the thumb is in
+    the first third; aria-hidden, `pointer-events: none`, so a press on it
+    reaches the slider; a named brightness slider stretched to its box so the
+    caption lies over it); a slider without one goes through `control`, its
+    markup as before. The caption's text is only ever Lit's: an `of:
+    brightness` slider is `dim(id, v, false)` on `input` and `dim(id, v, true)`
+    on `change`, so a drag is pending and redraws, as the strips do. Nothing in
+    `render.ts` writes into a node Lit owns; the one direct write, a thick
+    slider's `--dz-f` on `input`, is a style property the binding sets again on
+    every render. A brightness slider with `of` gets `min` 1 unless the
+    design sets one (`min: 0` honoured) or a `max` of 1 or less leaves no range
+    above it; a role slider is unchanged.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
@@ -1053,9 +1071,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
     which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
-    colour (`hasHue`, `hueOf`, `satOf`, `hueData(h, sat?)`: `hs_color` [h, sat]
-    with a saturation above 0 kept, else 100; `satData(st, pct)`: [the light's
-    hue or 0, pct]), the white channel
+    colour (`hasHue`, `hueOf`, `satOf`, `hueSat(st)`: the light's saturation
+    while its `color_mode` is hs, xy, rgb, rgbw or rgbww and it is above 0, else
+    100; `hueData(h, st?)`: `hs_color` [h, `hueSat(st)`], the pending overlay
+    the same; `satData(st, pct)`: [the light's hue or 0, pct]; a pending hue
+    asked with a saturation below 1 is not waited for), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
     — both W when both are 0 —, read back as the larger), the fan (`fanStep`,

@@ -3057,14 +3057,18 @@ async function runOn(b, port) {
         if (!c) return { label: s.getAttribute('aria-label'), text: null };
         const cr = c.getBoundingClientRect(), sr = s.getBoundingClientRect(); const x = cr.left + Math.min(cr.width, 20) / 2, y = cr.top + cr.height / 2;
         return { text: c.textContent, label: s.getAttribute('aria-label'), hidden: c.getAttribute('aria-hidden'), pe: getComputedStyle(c).pointerEvents,
-          inside: cr.left >= sr.left - .5 && cr.top >= sr.top - .5 && cr.right <= sr.right + .5 && cr.bottom <= sr.bottom + .5 && cr.left - sr.left < 16 && cr.top - sr.top < 10,
+          inside: cr.left >= sr.left - .5 && cr.top >= sr.top - .5 && cr.right <= sr.right + .5 && cr.bottom <= sr.bottom + .5 && cr.top - sr.top < 10,
+          side: cr.left - sr.left < 16 ? 'start' : sr.right - cr.right < 16 ? 'end' : 'middle',
           under: window.__card.shadowRoot.elementFromPoint(x, y) === s, h: cr.height, fs: parseFloat(getComputedStyle(c).fontSize) }; })`);
       const c0 = await caps();
+      // The thumb in the first third puts the caption at the end: white 20 of 100, hue 30 of 359, 3000 K of 2200–6500.
+      const SIDES = ['start', 'end', 'start', 'end', 'end', 'start'];
       await shot2(pn, 'panel-named-sliders.png');
-      check('Panel card, a slider\'s name: each named slider draws its caption inside its box, at the top inline-start corner — "Birta 78 %", "Hvítt 20 %", "Mettun 100 %", "Litur 30°", "Hlýtt 3000 K", "Vifta Low" (a three-speed fan\'s word) —, hidden from a screen reader, taking no pointer events, over the slider itself, at least 10 px; the slider named by the name; an unnamed slider has none',
+      check('Panel card, a slider\'s name: each named slider draws its caption inside its box, at the top inline-start corner, or the inline-end one while the thumb is in the first third — "Birta 78 %", "Hvítt 20 %" (end), "Mettun 100 %", "Litur 30°" (end), "Hlýtt 3000 K" (end), "Vifta Low" (a three-speed fan\'s word) —, hidden from a screen reader, taking no pointer events, over the slider itself, at least 10 px; the slider named by the name; an unnamed slider has none',
         JSON.stringify(c0.filter((_, i) => i < 6).map(c => c.text)) === JSON.stringify(['Birta 78 %', 'Hvítt 20 %', 'Mettun 100 %', 'Litur 30°', 'Hlýtt 3000 K', 'Vifta Low'])
         && JSON.stringify(c0.filter((_, i) => i < 6).map(c => c.label)) === JSON.stringify(['Birta', 'Hvítt', 'Mettun', 'Litur', 'Hlýtt', 'Vifta'])
         && c0.filter((_, i) => i < 6).every(c => c.hidden === 'true' && c.pe === 'none' && c.inside && c.under && c.fs >= 10)
+        && JSON.stringify(c0.filter((_, i) => i < 6).map(c => c.side)) === JSON.stringify(SIDES)
         && c0[6].text === null && c0[6].label === 'Stofa ljós 3', JSON.stringify(c0));
       const sat = await J(pn, `(() => { const s = window.__part('root.children.2'); return { cls: s.className, min: s.min, max: s.max, value: s.value, hue: s.style.getPropertyValue('--dz-hue'), bg: getComputedStyle(s).backgroundImage }; })()`);
       check('…a saturation slider: a strip 0–100 at the light\'s saturation (100), its track white to the light\'s hue (30°)',
@@ -3144,6 +3148,31 @@ async function runOn(b, port) {
       check('…a dimming button held and dragged past its start sends light.turn_on brightness_pct down to 1, never 0 and never a turn_off',
         dimLow.length >= 1 && dimLow.every(c => c[0] === 'light' && c[1] === 'turn_on' && c[2].entity_id === 'light.eldhus_loft' && c[2].brightness_pct >= 1) && dimLow.at(-1)[2].brightness_pct === 1,
         JSON.stringify(dimLow));
+      // A named brightness slider dragged, then any state push: the caption is
+      // Lit's and still redraws, and so does every other part (the hue slider);
+      // nothing throws in a render.
+      await sleep(4300);
+      await pn.evaluate(`(() => { window.__errs = []; addEventListener('error', (e) => window.__errs.push(String(e.message)));
+        addEventListener('unhandledrejection', (e) => window.__errs.push(String(e.reason?.message ?? e.reason))); return 1; })()`);
+      await clear(pn);
+      const br = await J(pn, `(() => { const b = window.__part('root.children.0').getBoundingClientRect(); return { l: b.left, t: b.top, w: b.width, h: b.height }; })()`);
+      const by = br.t + br.h / 2;
+      await mouseP(pn, 'mousePressed', { x: br.l + br.w * 0.9, y: by }, 1);
+      for (let i = 1; i <= 10; i++) { await sleep(30); await mouseP(pn, 'mouseMoved', { x: br.l + br.w * (0.9 - 0.4 * i / 10), y: by }, 1); }
+      const midB = (await caps())[0].text;
+      await mouseP(pn, 'mouseReleased', { x: br.l + br.w * 0.5, y: by }, 0);
+      await sleep(300);
+      const sentB = (await svc(pn)).at(-1)?.[2]?.brightness_pct;
+      const push1 = await J(pn, `window.__push({ 'light.stofa_ljos_1': { state: 'on', attributes: { brightness: ${Math.round(((sentB ?? 50) * 255) / 100)} } }, 'light.eldhus_rond': { attributes: { hs_color: [100, 50] } } }).then(() => 'ok', (e) => String(e?.message ?? e))`);
+      const after1 = await J(pn, `({ caps: [0, 3].map(i => window.__part('root.children.' + i)?.parentElement.querySelector(':scope > .dz-cap')?.textContent ?? null), hue: window.__part('root.children.3')?.value })`);
+      const push2 = await J(pn, `window.__push({ 'light.stofa_ljos_1': { state: 'on', attributes: { brightness: 230 } }, 'light.eldhus_rond': { attributes: { hs_color: [150, 50] } } }).then(() => 'ok', (e) => String(e?.message ?? e))`);
+      await sleep(200);
+      const after2 = await J(pn, `({ caps: [0, 3].map(i => window.__part('root.children.' + i)?.parentElement.querySelector(':scope > .dz-cap')?.textContent ?? null), hue: window.__part('root.children.3')?.value, b: window.__part('root.children.0')?.value, errs: window.__errs })`);
+      check('…a named brightness slider dragged, then a state push changing its caption: the caption follows the drag ("Birta N %"), and after each push it and the hue slider redraw ("Birta 90 %", "Litur 150°", the hue at 150), nothing thrown',
+        /^Birta \d+ %$/.test(midB ?? '') && midB !== 'Birta 78 %' && typeof sentB === 'number' && push1 === 'ok' && push2 === 'ok'
+        && after1.caps[0] === `Birta ${sentB} %` && after1.caps[1] === 'Litur 100°' && after1.hue === '100'
+        && JSON.stringify(after2.caps) === JSON.stringify(['Birta 90 %', 'Litur 150°']) && after2.hue === '150' && after2.b === '90' && after2.errs.length === 0,
+        JSON.stringify({ midB, sentB, push1, after1, push2, after2 }));
       await pn.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
       await pn.evaluate(`(window.__part('root.children.2').focus(), 1)`);
       await keyP(pn, 'ArrowLeft');
@@ -3198,6 +3227,7 @@ async function runOn(b, port) {
       { type: 'slider', of: 'saturation', entity: 'light.stofa_litur', name: 'Mettun', at: at(1, 1, 12, 2) },
       { type: 'slider', of: 'hue', entity: 'light.stofa_litur', name: 'Litur', at: at(1, 3, 12, 2) },
       { type: 'slider', of: 'brightness', entity: 'light.stofa_litur', at: at(1, 5, 12, 2) },
+      { type: 'slider', of: 'brightness', entity: 'light.stofa_litur', name: 'Birta', at: at(1, 7, 12, 2) },
     ] } };
     const pf = await mount({ type: 'custom:ha-device-dashboard', designs: { litur: T }, special_tiles: [{ design: 'litur' }] }, '/fake-act2.json');
     await pf.evaluate(`(() => { const r = window.__card.shadowRoot;
@@ -3233,6 +3263,33 @@ async function runOn(b, port) {
     const low = await calls();
     check('…its brightness slider dragged past its bottom sends light.turn_on brightness_pct 1',
       JSON.stringify(low) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.stofa_litur', brightness_pct: 1 }]]), JSON.stringify(low));
+    // The named brightness slider dragged, then pushes: its caption and the hue
+    // slider redraw, nothing thrown.
+    await sleep(4300);
+    await pf.evaluate(`(() => { window.__errs = []; addEventListener('error', (e) => window.__errs.push(String(e.message)));
+      addEventListener('unhandledrejection', (e) => window.__errs.push(String(e.reason?.message ?? e.reason))); return 1; })()`);
+    await pf.evaluate(`(window.__calls.length = 0, 1)`);
+    const fr = await J(pf, `(() => { window.__part('root.children.3')?.scrollIntoView({ block: 'center' }); const b = window.__part('root.children.3')?.getBoundingClientRect() ?? { left: 0, top: 0, width: 0, height: 0 }; return { l: b.left, t: b.top, w: b.width, h: b.height }; })()`);
+    const fy = fr.t + fr.h / 2;
+    await pf.S('Input.dispatchMouseEvent', { type: 'mousePressed', x: fr.l + fr.w * 0.9, y: fy, button: 'left', buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= 10; i++) { await sleep(30); await pf.S('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fr.l + fr.w * (0.9 - 0.6 * i / 10), y: fy, button: 'left', buttons: 1 }); }
+    const fMid = await J(pf, `window.__cap('root.children.3')`);
+    await pf.S('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fr.l + fr.w * 0.3, y: fy, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(300);
+    const fSent = (await calls()).at(-1)?.[2]?.brightness_pct;
+    const fPush = async (b, hs) => J(pf, `(async () => { const states = { ...window.__hass.states }; const st = states['light.stofa_litur'];
+      states['light.stofa_litur'] = { ...st, state: 'on', attributes: { ...st.attributes, brightness: ${b}, hs_color: ${JSON.stringify(hs)} } };
+      window.__hass = { ...window.__hass, states }; window.__card.hass = window.__hass;
+      await new Promise(r => setTimeout(r, 120)); return window.__card.updateComplete.then(() => 'ok', (e) => String(e?.message ?? e)); })()`);
+    const fp1 = await fPush(Math.round(((fSent ?? 50) * 255) / 100), [100, 40]);
+    const fa1 = await J(pf, `[window.__cap('root.children.3'), window.__cap('root.children.1'), window.__part('root.children.1')?.value]`);
+    const fp2 = await fPush(230, [150, 40]);
+    await sleep(200);
+    const fa2 = await J(pf, `({ v: [window.__cap('root.children.3'), window.__cap('root.children.1'), window.__part('root.children.1')?.value, window.__part('root.children.3')?.value], errs: window.__errs })`);
+    check('…its named brightness slider dragged, then a state push changing its caption: the caption follows the drag, and after each push it and the hue slider redraw ("Birta 90 %", "Litur 150°"), nothing thrown',
+      /^Birta \d+ %$/.test(fMid ?? '') && typeof fSent === 'number' && fp1 === 'ok' && fp2 === 'ok'
+      && JSON.stringify(fa1) === JSON.stringify([`Birta ${fSent} %`, 'Litur 100°', '100'])
+      && JSON.stringify(fa2.v) === JSON.stringify(['Birta 90 %', 'Litur 150°', '150', '90']) && fa2.errs.length === 0, JSON.stringify({ fMid, fSent, fp1, fa1, fp2, fa2 }));
     await pf.evaluate(`(window.__card.inert = true, window.__calls.length = 0, 1)`);
     await key('root.children.0', 'ArrowLeft');
     check('…an inert card\'s saturation slider calls nothing', (await calls()).length === 0, JSON.stringify(await calls()));

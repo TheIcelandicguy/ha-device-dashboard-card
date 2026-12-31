@@ -416,7 +416,10 @@ export const workbenchStyles = css`
      at most 40% of the screen tall, and scrolls inside itself beyond that, so a
      settings field still has room under it with the on-screen keyboard up. The
      bench is a block, not a grid: a sticky child of a grid cell has nowhere to go. */
-  :host([narrow]) .bench { display: block; }
+  /* min-width 0: a panel's frame has a width of its own, which as the bench's
+     min-content would hold the bench (and the scale measured from it) wider
+     than a 320 px screen. */
+  :host([narrow]) .bench { display: block; min-width: 0; }
   :host([narrow]) .stage {
     position: sticky; top: 0; z-index: 4; max-height: 40dvh; overflow: auto;
     background: var(--bg); padding: 8px 12px; gap: 6px; border-bottom: 1px solid var(--border2);

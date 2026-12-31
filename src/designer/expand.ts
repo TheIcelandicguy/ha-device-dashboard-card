@@ -538,7 +538,20 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
     const value = gone ? 0 : brightnessPct(st);
     d.role = 'brightness';
     d.reading = gone ? { text: '—', available: false } : { text: `${value}%`, value, unit: '%', on: st!.state === 'on', available: true };
-    if (!gone) said = `${value} %`;
+    // Brightness never sends 0 unless the design asks (`min: 0` turns the light
+    // off at the bottom); the floor of 1 only where it leaves a range, so a
+    // `max` of 1 or less with no `min` keeps the slider's own 0.
+    if (node.min !== undefined) d.min = node.min;
+    else if (node.max === undefined || node.max > 1) d.min = 1;
+    if (node.max !== undefined) d.max = node.max;
+    // The caption says what the thumb shows: clamped as the slider clamps it
+    // (a light that is off sits at the bottom, a level above `max` at the top).
+    if (!gone) {
+      const lo = d.min ?? 0;
+      let hi = d.max ?? 100;
+      if (!(hi > lo)) hi = lo + 1;
+      said = `${Math.round(Math.min(hi, Math.max(lo, value)))} %`;
+    }
   } else {
     if (!hasColorTemp(st)) return null;
     const [lo, hi] = kelvinRange(st);
@@ -550,12 +563,13 @@ function ofSliderNode(node: DesignNode, ctx: Ctx, path: string): DrawNode | null
   }
   if (node.thickness !== undefined) d.thickness = node.thickness;
   if (node.orientation !== undefined) d.orientation = node.orientation;
-  // Brightness never sends 0 unless the design asks (`min: 0` turns the light off at the bottom).
-  if (node.of === 'brightness') { d.min = node.min ?? 1; if (node.max !== undefined) d.max = node.max; }
-  // A name names the slider and starts its caption; the value follows when there is one.
-  if (typeof node.name === 'string' && node.name) {
-    d.label = node.name;
-    d.caption = said === undefined ? node.name : `${node.name} ${said}`;
+  // A name names the slider and starts its caption; the value follows when there is
+  // one. A name of only spaces is none. A vertical or thick slider has no room
+  // for a caption: the name still names it.
+  const name = typeof node.name === 'string' ? node.name.trim() : '';
+  if (name) {
+    d.label = name;
+    if (node.orientation !== 'vertical' && node.thickness === undefined) d.caption = said === undefined ? name : `${name} ${said}`;
   }
   return d;
 }
