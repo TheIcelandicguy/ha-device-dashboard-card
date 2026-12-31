@@ -613,6 +613,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   designer load that failed once (`?v=flaky`) loading on the next press, and the
   editor's Load menu over a damaged saved setup and palette. `--safety-only` runs
   it alone; `--card <file>` serves that file in place of the card bundle.
+  Then panels (`fakeFleet`'s `extra` 'panel': a thermostat, a light with colour
+  temperature, a fan, a scene and a script): New design's Panel by keyboard, its
+  screens and Custom's sides, both starts, the panels' own store and *My panels*
+  (Duplicate, Delete), a panel from YAML with blanks and a page kept byte for
+  byte through an edit and Save; the workbench's `hdd-room-panel` (inert, its
+  config, scaled and the scale said, 100 % scrolling, no picker, Show layout,
+  Publish, Use on or Show on dashboard), Parts, the cells over the screen's 10
+  rows and the dots on them, a tap and a drag, a stepper refused on the last row
+  ("That is past the bottom of the panel."), arrows and Shift+arrows stopping at
+  the bottom, a corner dragged below it, each part's settings (a button's Name,
+  a refused Icon, Dim on hold, Look, Reads to a fan and Cycle speeds; a value's
+  Decimals and Unit; a slider's Sets), the Panel settings (a smaller Screen
+  refused naming the part, then taken; Padding), Preview (scaled, Live controls:
+  no call off, one on), Save and reopen, and a phone. `--panel-only` runs it
+  alone; `--panel-shot <name{v}.png>` saves New design with Panel chosen
+  (`-new`), a panel at 1280×800 (`''`) and on a phone (`-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1194,6 +1210,41 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
   'panel'`, the name, and `uses` carried untouched; listed under *My panels*
   (Open, Duplicate, Delete), never published. `withOwnOnly` hands a panel back.
+  Editing one: `isFree` is true for a panel, so the free tile's workbench
+  applies (no picker, roles, tied notes or `own_only`; Add from a device, with
+  the registry's names), and the edit bar has no Publish, Use on or Show on
+  dashboard. The workbench and Preview mount `hdd-room-panel` by tag through
+  `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
+  card is the card bundle's, never imported) with `panelBenchConfig` (`{ type,
+  design, fill: {}, height }`), inert, at the screen's pixels inside a
+  `.panel-frame` sized to `panelScale` (the room's width, and on a phone 40 % of
+  the height, floored to a hundredth): a CSS `transform: scale()` from the top
+  left, so `designRects()` (device id `panel`) gives the scaled rectangles and
+  hit-testing is unchanged. The scale is said ("· shown at 92 %", `scaleText`),
+  and the **100 %** switch (`#dz-panel-full`) draws it at its own pixels in a
+  wrap that scrolls. The canvas edits are `canvas-model.ts`'s with the screen's
+  rows as the bottom edge (`canvasRowLimit`; `cellAt` / `boxOf` / `cornerCell`
+  take the rows, so cells are `w / 12` × `h / rows`, and the dots follow them;
+  `fits` says `PAST_BOTTOM` "That is past the bottom of the panel."), parts
+  placed at `PANEL_SIZE`. Parts are `panelPaletteItems(panelPicks(states))`
+  (Row, Column, Grid, Text, Label, Value, Bar, Button, Switch, Brightness and
+  Warm–cool sliders, Stepper, each reading the first such entity; none of Space,
+  Per channel or House info) and Add from a device over
+  `createRegistryCache(PANEL_PRESS_DOMAINS)` (`panelFromItems`: a reading a
+  value, a light a dimming button, a thermostat a stepper, a scene or script a
+  button; a control is the bare part, with no caption; headed Controls). Settings
+  on a panel: Button — Reads (`panelReads`, `BUTTON_DOMAINS`; `buttonReadsPatch`
+  drops what the new entity does not take), Name, Icon (`iconNamePatch`, refused
+  with `ICON_WHY`), Dim on hold (lights), Look, Cycle speeds (fans); Slider —
+  Reads (lights and fans, `sliderReadsPatch`) and Sets; Stepper — Reads
+  (thermostats); Value — Reads, Decimals (`digitsPatch`, 0–2) and Unit. With
+  nothing selected the settings are headed `PANEL_HEADING` (Panel): Screen
+  (`hdd-dz-screen`, `withScreen`; refused with the parts that would fall off and
+  why, one undo step otherwise), Background and Padding; the outline's and
+  breadcrumb's root is Panel (`rootName`). The workbench draws the main page and
+  says `pagesLine`; blanks and pages are carried through every edit. Preview
+  draws the panel at 100 %, scaled to the pane, with Live controls (off: no
+  call) and no pins.
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no

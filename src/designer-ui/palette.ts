@@ -430,7 +430,7 @@ export function sensorItems(sensors: readonly DeviceSensor[], withName = false, 
  *  place that decides it, for "Add with name", "Add several…" and the canvas
  *  pairs (`placeSensorParts`). */
 export function captionType(design: TileDesign | undefined): 'text' | 'badge' {
-  return design?.free === true ? 'text' : 'badge';
+  return design?.free === true || design?.panel === true ? 'text' : 'badge';
 }
 
 /** A reading's or a switch's part: a value, or a toggle of that entity. */

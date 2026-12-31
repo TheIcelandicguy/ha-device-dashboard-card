@@ -15,6 +15,18 @@ buttons) or *Blank*. Panels are kept in a list of their own, *My panels*, with
 Open, Duplicate and Delete, under their own key in your Home Assistant user data
 (or this browser), apart from your tile designs.
 
+The workbench draws the panel as the display will, at the screen's own pixels,
+scaled down to fit (the scale is shown, and a 100 % switch draws it full size
+and scrolls). Parts are placed on the panel's cells, which end at the bottom of
+the screen. Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and
+a Warm–cool slider and a Stepper, and *Add from a device* turns a light into a
+button that dims, a thermostat into a stepper and a scene or script into a
+button. Each part has its settings (a button's name, icon, dim on hold, heating
+look and fan speeds; a value's decimals and unit), and the panel's own Screen,
+Background and Padding, where a smaller screen is refused while a part would
+fall off it. Preview shows the panel with Live controls. Pages and blanks are
+edited in YAML for now and kept through every edit.
+
 ### Pages on a room panel, and the controls they are for
 
 A room panel's design can have `pages`: more screens of the same panel. A

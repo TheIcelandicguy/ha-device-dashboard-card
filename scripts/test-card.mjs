@@ -10333,6 +10333,104 @@ try {
       eq('remove takes it out', [await panels.remove('stofa'), (await panels.list()).map(p => p.id)], [{ gone: true }, ['nafnlaus']]);
       eq('…the entry it did not know kept as it was', h.m.get(ust.PANELS_STORAGE_KEY).designs.find(d => d.id === 'annad'), { id: 'annad', kind: 'tile', design: blank, updated: 'x' });
     }
+
+    // The canvas on a panel: the screen's rows are the bottom edge, and a cell
+    // is as high as the screen's height shared among them.
+    {
+      const wall = pm.starterPanel('Veggur', { width: 464, height: 404 }, 'blank');
+      const tile = { root: { type: 'canvas', children: [] } };
+      eq('a panel\'s rows are its screen\'s; a tile\'s canvas has 48', [cm.canvasRowLimit(wall), cm.canvasRowLimit(tile), cm.canvasRowLimit(blank)], [10, 48, 7]);
+      eq('the outline and the breadcrumb call a panel\'s root Panel, a tile\'s Tile', [cm.canvasOutline(wall)[0].label, cm.canvasOutline(tile)[0].label,
+        bm.breadcrumb(wall, undefined)[0].label, bm.breadcrumb(tile, undefined)[0].label], ['Panel', 'Tile', 'Panel', 'Tile']);
+      const rect = { x: 10, y: 20, width: 464, height: 400 };
+      eq('the cell under a point: 40 px rows on a 400 px high panel, clamped to its 10 rows', [
+        cm.cellAt(rect, { x: 10 + 100, y: 20 + 395 }, 10), cm.cellAt(rect, { x: 10, y: 20 + 900 }, 10), cm.cellAt(rect, { x: 10, y: 20 + 45 }),
+      ], [{ x: 3, y: 10 }, { x: 1, y: 10 }, { x: 1, y: 2 }]);
+      eq('a place\'s box on it, a cell 464 / 12 wide and 40 high', cm.boxOf({ x: 2, y: 3, w: 3, h: 2 }, rect, 10),
+        { x: 10 + 464 / 12, y: 20 + 80, width: 3 * 464 / 12, height: 80 });
+      eq('…and the corner a drag stands for', cm.cornerCell(rect, { x: 10 + 464 / 2, y: 20 + 161 }, 'se', 10), { x: 6, y: 4 });
+      eq('past the last row is refused on a panel, in its words; a tile has room there', [
+        cm.fits(wall, { x: 1, y: 9, w: 4, h: 3 }), cm.fits(wall, { x: 1, y: 8, w: 4, h: 3 }), cm.fits(tile, { x: 1, y: 9, w: 4, h: 3 }),
+      ], [{ ok: false, reason: cm.PAST_BOTTOM }, { ok: true }, { ok: true }]);
+      const full = { ...wall, root: { type: 'canvas', children: [{ type: 'text', text: 'A', at: { x: 1, y: 1, w: 12, h: 8 } }] } };
+      eq('the first free place stops at the last row', [cm.firstFree(full, 12, 3), cm.firstFree(full, 12, 2), cm.firstFree(full, 4, 4)],
+        [undefined, { x: 1, y: 9, w: 12, h: 2 }, undefined]);
+      eq('a part placed, moved or nudged past the bottom is refused', [
+        cm.placePart(full, { type: 'text', text: 'B' }, { x: 1, y: 10, w: 2, h: 2 }).reason,
+        cm.movePartTo(full, 'root.children.0', { x: 1, y: 4, w: 12, h: 8 }).reason,
+        cm.nudge({ ...wall, root: { type: 'canvas', children: [{ type: 'text', text: 'A', at: { x: 1, y: 9, w: 2, h: 2 } }] } }, 'root.children.0', 'down').reason,
+      ], [cm.PAST_BOTTOM, cm.PAST_BOTTOM, cm.PAST_BOTTOM]);
+      eq('a corner dragged below the screen stops at its last row', cm.resizeFrom({ x: 1, y: 2, w: 2, h: 2 }, 'se', { x: 5, y: 30 }, 10), { x: 1, y: 2, w: 5, h: 9 });
+      eq('Row and Height are kept inside the panel\'s rows', [
+        cm.atNumberPatch({ x: 1, y: 1, w: 2, h: 3 }, 'y', '20', 10), cm.atSizePatch({ x: 1, y: 4, w: 2, h: 3 }, 'h', '20', 10), cm.atNumberPatch({ x: 1, y: 1, w: 2, h: 3 }, 'y', '20'),
+      ], [{ x: 1, y: 8, w: 2, h: 3 }, { x: 1, y: 4, w: 2, h: 7 }, { x: 1, y: 20, w: 2, h: 3 }]);
+      eq('a part\'s size when first put on a panel is the panel\'s; on a tile the canvas\'s', [
+        cm.sizeOf({ type: 'button', entity: 'light.a' }, wall), cm.sizeOf({ type: 'value', entity: 'sensor.a' }, wall), cm.sizeOf({ type: 'value', entity: 'sensor.a' }, tile),
+        cm.sizeOf({ type: 'value', entity: 'sensor.a', at: { x: 1, y: 1, w: 5, h: 1 } }, wall),
+      ], [{ w: 4, h: 4 }, { w: 3, h: 2 }, { w: 4, h: 1 }, { w: 5, h: 1 }]);
+      const pagedWall = { ...wall, blanks: { ljos: { kind: 'light' } }, pages: { vifta: { root: { type: 'canvas', children: [{ type: 'button', go: 'back', at: { x: 1, y: 1, w: 4, h: 4 } }] } } } };
+      const placed = cm.placePart(pagedWall, { type: 'button', entity: 'light.a' }, { x: 1, y: 1, w: 4, h: 4 });
+      const nudged = cm.nudge(placed.design, 'root.children.0', 'right');
+      const sized = cm.resizeBy(nudged.design, 'root.children.0', 1, 1);
+      const gone = cm.canvasDelete(sized.design, 'root.children.0');
+      eq('pages and blanks survive every canvas edit byte for byte', [placed, nudged, sized, gone].map(r => [r.ok,
+        JSON.stringify(r.design.pages) === JSON.stringify(pagedWall.pages), JSON.stringify(r.design.blanks) === JSON.stringify(pagedWall.blanks), r.design.panel, r.design.screen]),
+        Array(4).fill([true, true, true, true, { width: 464, height: 404 }]));
+      eq('a sensor with its name on a panel: a Text caption and the value', cm.placeSensorParts(wall, [{ entityId: 'sensor.a', label: 'Hiti' }]).design.root.children.map(c => [c.type, c.at]),
+        [['text', { x: 1, y: 1, w: 8, h: 1 }], ['value', { x: 9, y: 1, w: 4, h: 1 }]]);
+      eq('the bench draws a panel at its screen: the design, no fill, the screen\'s height', pm.panelBenchConfig(pagedWall),
+        { type: pm.PANEL_CARD_TYPE, design: pagedWall, fill: {}, height: 404 });
+      eq('the scale a panel is drawn at: whole when it fits, else what fits, as a percentage', [
+        pm.panelScale({ width: 464, height: 404 }, 600), pm.panelScale({ width: 800, height: 480 }, 496), pm.panelScale({ width: 800, height: 480 }, 600, 240),
+        pm.scaleText(1), pm.scaleText(0.62), pm.scaleText(0.6249),
+      ], [1, 0.62, 0.5, '100 %', '62 %', '62 %']);
+    }
+
+    // Parts, Add from a device and Settings on a panel.
+    {
+      const s2 = {
+        ...states,
+        'scene.kvold': st('2026-12-31T10:00:00Z', { friendly_name: 'Kvöld' }),
+        'fan.vifta': st('on', { friendly_name: 'Vifta', percentage: 33, percentage_step: 33.33 }),
+        'button.hringja': st('unknown', { friendly_name: 'Dyrabjalla' }),
+      };
+      eq('a panel\'s Reads: a Button what it can press, a Stepper thermostats, a Slider lights and fans, a Switch what it switches (no doorbell button: a Button cannot press one)', [
+        pm.panelReads('button', s2).map(e => e.entityId), pm.panelReads('stepper', s2).map(e => e.entityId),
+        pm.panelReads('slider', s2).map(e => e.entityId), pm.panelReads('toggle', s2).map(e => e.entityId), pm.panelReads('value', s2),
+      ], [
+        ['climate.stofa_ofn', 'scene.kvold', 'light.stofa_lampi', 'light.stofa_loft', 'switch.stofa_vifta', 'fan.vifta'],
+        ['climate.stofa_ofn'], ['light.stofa_lampi', 'light.stofa_loft', 'fan.vifta'], ['light.stofa_lampi', 'light.stofa_loft', 'switch.stofa_vifta', 'fan.vifta'], undefined,
+      ]);
+      eq('…named by their friendly name, else their id', pm.panelReads('stepper', s2)[0], { entityId: 'climate.stofa_ofn', label: 'climate.stofa_ofn', diagnostic: false, numeric: false });
+      const hass = {
+        devices: { d1: { name: 'Stofa' } },
+        entities: { 'light.stofa_loft': { entity_id: 'light.stofa_loft', device_id: 'd1' }, 'scene.kvold': { entity_id: 'scene.kvold', device_id: 'd1' },
+          'climate.stofa_ofn': { entity_id: 'climate.stofa_ofn', device_id: 'd1' }, 'sensor.stofa_hiti': { entity_id: 'sensor.stofa_hiti', device_id: 'd1' } },
+        states: s2,
+      };
+      const src = fd.addable(hass, 'd1', pm.PANEL_PRESS_DOMAINS);
+      eq('Add from a device on a panel also offers scenes and thermostats', [src.readings.map(e => e.entityId), src.switches.map(e => e.entityId).sort()],
+        [['sensor.stofa_hiti'], ['climate.stofa_ofn', 'light.stofa_loft', 'scene.kvold']]);
+      eq('…while a tile\'s offers what a toggle switches', fd.addable(hass, 'd1').switches.map(e => e.entityId), ['light.stofa_loft']);
+      const items = pm.panelFromItems(src, true, blank, e => e.label, s2);
+      eq('…each control as its panel part, alone; a reading with its name', items.map(i => [i.id, i.node.type, i.node.entity ?? null, i.node.dim ?? null, !!i.named]), [
+        ['entity:sensor.stofa_hiti', 'row', null, null, true],
+        ...src.switches.map(e => [`entity:${e.entityId}`, e.entityId.startsWith('climate') ? 'stepper' : 'button', e.entityId, e.entityId === 'light.stofa_loft' ? true : null, false]),
+      ]);
+      eq('a button\'s Icon: an icon name, empty clears, anything else refused in the validator\'s words', [
+        pm.iconNamePatch('mdi:lamp'), pm.iconNamePatch(' '), pm.iconNamePatch('lampi'), pm.iconNamePatch('MDI:Lamp'),
+      ], [{ ok: true, patch: { icon: 'mdi:lamp' } }, { ok: true, patch: { icon: undefined } }, { ok: false, reason: pm.ICON_WHY }, { ok: false, reason: pm.ICON_WHY }]);
+      eq('a slider pointed at another entity keeps what it sets when it can, else the first it can', [
+        pm.sliderReadsPatch('light.stofa_lampi', s2, 'brightness'), pm.sliderReadsPatch('fan.vifta', s2, 'brightness'), pm.sliderReadsPatch('light.stofa_loft', s2, 'color_temp'),
+      ], [{ entity: 'light.stofa_lampi', of: 'brightness' }, { entity: 'fan.vifta', of: 'speed' }, { entity: 'light.stofa_loft', of: 'color_temp' }]);
+      eq('a button\'s Reads: a new entity drops what it no longer takes (dim off a scene, cycle off a light)', [
+        pm.buttonReadsPatch({ type: 'button', entity: 'light.stofa_loft', dim: true }, 'scene.kvold'),
+        pm.buttonReadsPatch({ type: 'button', entity: 'fan.vifta', cycle: true }, 'light.stofa_loft'),
+        pm.buttonReadsPatch({ type: 'button', entity: 'light.stofa_lampi' }, 'light.stofa_loft'),
+      ], [{ entity: 'scene.kvold', dim: undefined }, { entity: 'light.stofa_loft', cycle: undefined }, { entity: 'light.stofa_loft' }]);
+      eq('every panel part made here is valid on a panel', [...items.map(i => i.node), { type: 'button', entity: 'light.stofa_loft', icon: 'mdi:lamp', name: 'Loft', look: 'heat' }]
+        .map(n => errorsOf({ ...blank, root: { type: 'canvas', children: [{ ...n, at: { x: 1, y: 1, w: 4, h: 3 } }] } })), Array(items.length + 1).fill([]));
+    }
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

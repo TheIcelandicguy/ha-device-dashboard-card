@@ -1326,13 +1326,13 @@ export class HddDesigner extends LitElement {
         ${this._historyButtons()}
         ${this._statusChips(errors)}
         <span class="grow"></span>
-        <div class="useon-wrap">
+        ${isPanel(design) ? nothing : html`<div class="useon-wrap">
           ${this._placeButtonFor(design, status)}
           ${this._placePanelFor(design, status, pubId)}
         </div>
         <span class="sep" aria-hidden="true"></span>
         ${this._stateChip(status)}
-        ${this._publishActions(status, pubId)}
+        ${this._publishActions(status, pubId)}`}
         ${this._saveButton()}
         ${this._closeButton()}
       </header>`;
@@ -1354,16 +1354,16 @@ export class HddDesigner extends LitElement {
           ${this._saveButton()}
         </div>
         <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
-          ${this._publishActions(status, pubId)}
-          ${this._stateChip(status)}
+          ${isPanel(design) ? nothing : html`${this._publishActions(status, pubId)}
+          ${this._stateChip(status)}`}
           ${this._historyButtons()}
           ${this._statusChips(errors)}
-          <div class="useon-wrap">${this._placeButtonFor(design, status)}</div>
+          ${isPanel(design) ? nothing : html`<div class="useon-wrap">${this._placeButtonFor(design, status)}</div>`}
           <span class="id" title="Design id">${id}</span>
           ${this._closeButton()}
         </div>
       </header>
-      <div class="useon-wrap useon-under">${this._placePanelFor(design, status, pubId)}</div>`;
+      ${isPanel(design) ? nothing : html`<div class="useon-wrap useon-under">${this._placePanelFor(design, status, pubId)}</div>`}`;
   }
 
   // The edit bar's pieces, shared by the desktop and the phone bar.

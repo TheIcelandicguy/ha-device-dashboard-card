@@ -423,6 +423,14 @@ as buttons, fixed entities, never `blanks` — or Blank). Stored apart from tile
 designs by `createPanelStore` (`store.ts`, key `ha_device_dashboard_panels`,
 entries `{ id, name, design, kind: 'panel', updated, uses? }`, `uses` carried
 untouched); listed under *My panels* (Open, Duplicate, Delete), never published.
+Editing one uses the free tile's workbench (`isFree` is true for a panel) with
+`hdd-room-panel` mounted by tag (`card-host.ts`, `PANEL_TAG`, `panelBenchConfig`),
+inert, at the screen's pixels and scaled by a CSS transform (`panelScale`, the
+100 % switch scrolls), so `designRects()` hit-testing is unchanged. Canvas edits
+take the screen's rows as the bottom edge (`canvasRowLimit`, `PAST_BOTTOM`);
+Parts `panelPaletteItems`; settings for Button / Slider / Stepper / Value and,
+with nothing selected, Panel (Screen via `withScreen`, Background, Padding). No
+Publish, Use on or Show on dashboard; pages and blanks kept, edited in YAML.
 
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The

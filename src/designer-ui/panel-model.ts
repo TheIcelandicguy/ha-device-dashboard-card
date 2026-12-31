@@ -26,12 +26,13 @@
  * Pure: no DOM, no Lit, no `hass` writes.
  */
 import type { BlankDef, DesignNode, DesignNodeType, PanelScreen, TileDesign } from '../types';
-import { BUTTON_DOMAINS, CANVAS_COLUMNS, SCREEN_MAX, SCREEN_MIN, TOGGLE_ENTITY_DOMAINS, panelRows } from '../designer/validate';
+import { BUTTON_DOMAINS, CANVAS_COLUMNS, ICON_NAME, SCREEN_MAX, SCREEN_MIN, TOGGLE_ENTITY_DOMAINS, panelRows } from '../designer/validate';
 import { fanSpeeds, hasColorTemp, isDimmable } from '../designer/press';
 import { toYaml } from '../yaml-out';
 import { ROOM_TAG_DEFAULT } from '../room-panel-logic';
 import { nodeLabel, type EntityNames } from './bench-model';
-import type { PaletteItem } from './palette';
+import type { DeviceSensor, PaletteItem } from './palette';
+import { fromDeviceItems, type Addable, type AddableEntity } from './from-device';
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Record<string, StateLike | undefined>;
@@ -328,6 +329,90 @@ export function digitsPatch(raw: string): { digits?: number } {
   if (t === '' || !Number.isFinite(v)) return { digits: undefined };
   return { digits: Math.max(0, Math.min(2, Math.round(v))) };
 }
+
+/** What the workbench and Preview hand the panel card: the design, no fill (a
+ *  blank draws nothing), and the screen's height, so its rows are the screen's.
+ *  The card is drawn the screen's width (`screen.width` px). */
+export function panelBenchConfig(design: TileDesign): Record<string, unknown> {
+  const h = (design.screen as PanelScreen | undefined)?.height;
+  return { type: PANEL_CARD_TYPE, design, fill: {}, ...(typeof h === 'number' ? { height: h } : {}) };
+}
+
+/** The scale a panel is drawn at to fit `width` (and, when given, `height`)
+ *  px: 1 when it fits, else what fits, down to the hundredth. */
+export function panelScale(screen: PanelScreen, width: number, height?: number): number {
+  const fit = Math.min(1, width / screen.width, height === undefined ? 1 : height / screen.height);
+  return Number.isFinite(fit) && fit > 0 ? Math.max(0.1, Math.floor(fit * 100 + 1e-9) / 100) : 1;
+}
+
+/** "62 %". */
+export function scaleText(scale: number): string {
+  return `${Math.round(scale * 100)} %`;
+}
+
+/** What a panel part's Reads lists, from every entity Home Assistant has: a
+ *  Button what it can press (`BUTTON_DOMAINS`), a Stepper thermostats, a Slider
+ *  lights and fans, a Switch what a toggle switches; each by its friendly name,
+ *  else its id, in that order. Undefined for a part whose Reads is a device's
+ *  readings (a value, a bar), as on a free tile. */
+export function panelReads(type: string | undefined, states: StatesLike | undefined): DeviceSensor[] | undefined {
+  const domains = type === 'button' ? BUTTON_DOMAINS : type === 'stepper' ? ['climate'] : type === 'slider' ? ['light', 'fan']
+    : type === 'toggle' ? TOGGLE_ENTITY_DOMAINS : undefined;
+  if (!domains) return undefined;
+  const label = (id: string): string => {
+    const n = states?.[id]?.attributes?.friendly_name;
+    return typeof n === 'string' && n.trim() ? n : id;
+  };
+  return Object.keys(states ?? {}).filter(id => domains.includes(domain(id)))
+    .map(id => ({ entityId: id, label: label(id), diagnostic: false, numeric: false }))
+    .sort((a, b) => a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1));
+}
+
+/** Add from a device's parts on a panel: a reading as on a free tile (with its
+ *  name when Add with name is ticked), and each control (`PANEL_PRESS_DOMAINS`)
+ *  as its panel part (`panelEntityPart`) alone: a Button or a Stepper says its
+ *  own name. */
+export function panelFromItems(src: Addable, withName: boolean, design: TileDesign | undefined,
+  caption: (e: AddableEntity) => string, states?: StatesLike): PaletteItem[] {
+  return [
+    ...fromDeviceItems(src.readings, withName, design, caption),
+    ...src.switches.map((e): PaletteItem => ({ id: `entity:${e.entityId}`, label: e.label, group: 'sensor', node: panelEntityPart(e.entityId, states) })),
+  ];
+}
+
+/** Why a button's Icon was refused: the validator's words. */
+export const ICON_WHY = 'An icon must be an icon name such as mdi:lamp.';
+
+/** A button's Icon as typed: an icon name, empty clears, anything else refused. */
+export function iconNamePatch(raw: string): { ok: true; patch: { icon?: string } } | { ok: false; reason: string } {
+  const t = String(raw ?? '').trim();
+  if (!t) return { ok: true, patch: { icon: undefined } };
+  return ICON_NAME.test(t) && t.length <= 64 ? { ok: true, patch: { icon: t } } : { ok: false, reason: ICON_WHY };
+}
+
+/** A slider pointed at `entity`: what it sets kept when the entity allows it,
+ *  else the first the entity allows (`sliderSets`). */
+export function sliderReadsPatch(entity: string, states: StatesLike | undefined, of: string | undefined): { entity: string; of?: string } {
+  const sets = sliderSets(entity, states).map(o => o.value);
+  return { entity, of: of && sets.includes(of) ? of : sets[0] ?? of };
+}
+
+/** A button pointed at `entity`: what only a light (dim, effect), a fan (cycle)
+ *  or a script (data) takes is dropped when the new entity is not one. */
+export function buttonReadsPatch(node: DesignNode, entity: string): Partial<DesignNode> {
+  const d = domain(entity);
+  const out: Partial<DesignNode> = { entity };
+  if (d !== 'light' && node.dim !== undefined) out.dim = undefined;
+  if (d !== 'light' && node.effect !== undefined) out.effect = undefined;
+  if (d !== 'fan' && node.cycle !== undefined) out.cycle = undefined;
+  if (d !== 'script' && node.data !== undefined) out.data = undefined;
+  return out;
+}
+
+/** The Tile settings' heading on a panel. */
+export const PANEL_HEADING = 'Panel';
+/** Add from a device's second list on a panel: what its controls press. */
+export const PANEL_CONTROLS_HEADING = 'Controls';
 
 /** The full width of a panel's canvas: every part is placed in its 12 columns. */
 export const PANEL_COLUMNS = CANVAS_COLUMNS;

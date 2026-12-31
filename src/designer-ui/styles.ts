@@ -302,8 +302,17 @@ export const workbenchStyles = css`
   .cells {
     position: absolute; pointer-events: none; border-radius: 2px;
     background-image: radial-gradient(circle, rgba(255, 255, 255, 0.22) 1px, transparent 1.6px);
-    background-size: var(--cell) var(--cell); background-position: calc(var(--cell) / 2) calc(var(--cell) / 2);
+    background-size: var(--cell-w) var(--cell-h); background-position: calc(var(--cell-w) / 2) calc(var(--cell-h) / 2);
   }
+  /* A panel: the panel card at its screen's pixels, scaled into .panel-frame
+     (transform-origin top left, so the card's rectangles are the scaled ones),
+     no room under it — its rows end at the screen's foot. With 100 % on, the
+     frame is the screen's size and the wrap scrolls. */
+  .tile-wrap.panel { width: auto; padding-bottom: 0; }
+  .tile-wrap.panel.full { align-self: stretch; overflow: auto; }
+  .panel-frame { position: relative; overflow: hidden; flex: none; outline: 1px solid var(--border2); }
+  .tile-wrap.panel .tile-host { transform-origin: 0 0; min-height: 0; }
+  .panel-bench { margin: 0; }
   .marker.cells { background: rgba(251, 191, 36, 0.18); outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 3px; box-shadow: none; }
   .marker.cells.refused { background: rgba(248, 113, 113, 0.18); outline-color: var(--red); }
   /* The selected canvas part's corner handles: a 12 px square drawn on the
@@ -537,6 +546,9 @@ export const previewStyles = css`
   .prev-narrow-cap { margin: 6px 0 0; max-width: 380px; }
   .prev-narrow-host { flex: none; max-width: 100%; border-radius: 4px; }
   .prev-small { margin: 0; max-width: 380px; }
+  /* A panel at its screen's pixels, scaled into the frame from its top left. */
+  .prev-panel-frame { position: relative; overflow: hidden; flex: none; outline: 1px solid var(--border2); }
+  .prev-panel-frame .prev-host { transform-origin: 0 0; max-width: none; }
 `;
 
 /** `hdd-dz-settings`: one labelled control per row. */

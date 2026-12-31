@@ -1489,6 +1489,23 @@ every save as it was. The list has a *My panels* section (Open, Duplicate,
 Delete); a panel is never published and has no row under *On this dashboard*.
 A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
 
+Editing a panel uses the free tile's workbench (`isFree` is true for one), with
+the panel card in place of the tile card: `card-host.ts` mounts
+`hdd-room-panel` by tag (the card bundle defines it; the designer never imports
+it) with `panelBenchConfig`, inert, at the screen's own pixels, scaled into a
+frame by a CSS transform when the room is narrower (`panelScale`, said as
+"shown at 92 %"; the 100 % switch scrolls instead). A transform scales the
+rectangles `designRects()` returns too, so the overlay's hit-testing is the
+tile's. The canvas edits are `canvas-model.ts`'s with the screen's rows as the
+bottom edge (`canvasRowLimit`, `PAST_BOTTOM`) and cells as wide and high as the
+screen makes them. Parts, Add from a device (lights, switches, fans, scenes,
+scripts, thermostats and readings, `createRegistryCache(PANEL_PRESS_DOMAINS)`)
+and the settings for Button, Slider, Stepper and Value come from
+`panel-model.ts`; with nothing selected the settings are the panel's Screen
+(refused while a part would fall off), Background and Padding. The edit bar has
+no Publish, Use on or Show on dashboard on a panel. Pages and blanks are edited
+in YAML and kept through every edit; the workbench draws the main page.
+
 ### Needs attention
 
 `src/attention.ts` is pure (states come in as a plain map). `attentionItems`

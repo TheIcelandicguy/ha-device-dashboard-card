@@ -92,6 +92,23 @@
  * undo step. When the picker loses focus, `hdd-dz-draft-end` tells the workbench
  * to drop whatever draft is left (a picker closed without a `change`).
  *
+ * On a panel (`panel`, the design's `screen` and `rows`, and `states`):
+ * - button: **Reads** (what it presses: `sensors`, which the workbench fills
+ *   from `panelReads`; a new entity drops what it no longer takes,
+ *   `buttonReadsPatch`), **Name**, **Icon** (an icon name, `iconNamePatch`; a
+ *   refused one writes nothing and says why), **Dim on hold** (a light only),
+ *   **Look** (Normal / Heating) and, for a fan, **Cycle speeds**
+ * - slider with `of`: **Reads** (lights and fans; `sliderReadsPatch`) and
+ *   **Sets** (`sliderSets`: what the entity allows)
+ * - stepper: **Reads** (thermostats)
+ * - value: Reads, **Decimals** (0–2, `digitsPatch`) and Unit
+ * - nothing selected: the **Panel** settings — Background, Padding and
+ *   **Screen** (`PANEL_SCREENS`, Custom with its two sides, `screenSide`). A
+ *   new screen is one cancelable `hdd-dz-screen { screen }`, which the
+ *   workbench turns into one `withScreen`; refused, it puts the reason in
+ *   `detail.reason` and the settings show it.
+ * - Column, Row, Width and Height are kept inside the screen's rows.
+ *
  * Properties: `node` (the selected node), `path`, `roles` (what the devices of
  * the design's kinds have), `inEach` (the node is inside a per-channel block),
  * `theme` (each token's colour as the card draws it), `tile` (the design's tile
@@ -116,6 +133,10 @@ import {
   sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
+import {
+  ICON_WHY, PANEL_HEADING, PANEL_SCREENS, buttonReadsPatch, digitsPatch, iconNamePatch, screenChoiceOf, screenSide, screenText, sliderReadsPatch, sliderSets,
+} from './panel-model';
+import type { PanelScreen } from '../types';
 import {
   INFO_AS_CHOICES, INFO_NAMES_DEFAULT, infoAlertPatch, infoAsPatch, infoHasNumber, infoNamesPatch, infoRoomChoices, infoRoomPatch,
   infoShowsChoices, infoShowsPatch, infoTakesArea, infoTakesList, infoTakesUnit, isInfo,
@@ -189,6 +210,21 @@ export class HddDzSettings extends LitElement {
   @property({ type: Boolean }) free = false;
   /** The rooms the card's devices are in (`infoRoomNames`): an info part's Room. */
   @property({ attribute: false }) rooms: string[] = [];
+  /** The design is a panel: its own parts' settings, and the Panel settings. */
+  @property({ type: Boolean }) panel = false;
+  /** A panel's screen, and its rows (0 on a tile: 48). */
+  @property({ attribute: false }) screen?: PanelScreen;
+  @property({ type: Number }) rows = 0;
+  /** Home Assistant's states, on a panel: what a slider's Sets and a button's
+   *  Dim on hold and Cycle speeds offer for its entity. */
+  @property({ attribute: false }) states?: Record<string, { state: string; attributes: Record<string, unknown> } | undefined>;
+
+  /** The Screen select is on Custom (also whenever the screen is no preset). */
+  @state() private _customScreen = false;
+  /** The line under Screen: a refusal, or what a typed side was set to. */
+  @state() private _screenWhy = '';
+  /** Why the Icon typed was refused. */
+  @state() private _iconWhy = '';
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -196,7 +232,7 @@ export class HddDzSettings extends LitElement {
   @state() private _colourError: Partial<Record<ColourKey, string>> = {};
 
   protected willUpdate(changed: PropertyValues): void {
-    if (changed.has('path')) this._custom = new Set();
+    if (changed.has('path')) { this._custom = new Set(); this._iconWhy = ''; this._screenWhy = ''; }
     if (changed.has('path') || changed.has('node') || changed.has('tile')) this._colourError = {};
   }
 
@@ -271,12 +307,12 @@ export class HddDzSettings extends LitElement {
    *  (`readsChoices`: a bar's only those with a number; the part's own entity
    *  kept, by name when it is the device's own, else by id). A choice is one
    *  `{ entity }` patch, so one undo step. */
-  private _readsSelect(n: DesignNode): TemplateResult {
+  private _readsSelect(n: DesignNode, patch: (entity: string) => Partial<DesignNode> = entity => ({ entity })): TemplateResult {
     const note = readsNote(n, this.inEach);
     return html`
       ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names })
         .map(o => ({ ...o, title: o.value })),
-        v => { if (v && v !== n.entity) this._patch({ entity: v }); }, false)}
+        v => { if (v && v !== n.entity) this._patch(patch(v)); }, false)}
       ${note ? html`<p class="note reads-each">${note}</p>` : nothing}`;
   }
 
@@ -368,6 +404,12 @@ export class HddDzSettings extends LitElement {
     if (n.info !== undefined) return this._infoBody(n);
     return html`
       ${this._roleSelect(n, valueRoles(roles, n.role))}
+      ${this.panel ? html`
+        <div class="field">
+          <label for="dz-set-digits">Decimals <span class="hint">0–2</span></label>
+          <input id="dz-set-digits" type="number" min="0" max="2" step="1" placeholder="As read" .value=${live(n.digits === undefined ? '' : String(n.digits))}
+            @change=${(e: Event) => this._patch(shownBack(e, digitsPatch((e.target as HTMLInputElement).value), 'digits'))}>
+        </div>` : nothing}
       <div class="field">
         <label for="dz-set-unit">Unit</label>
         <input id="dz-set-unit" type="text" autocomplete="off" placeholder="The device's own" .value=${live(n.unit ?? '')}
@@ -383,6 +425,14 @@ export class HddDzSettings extends LitElement {
   }
 
   private _sliderBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
+    // A free tile's or a panel's slider: an entity and what it sets (`of`).
+    if (n.entity !== undefined && n.role === undefined && (this.panel || n.of !== undefined)) {
+      const sets = sliderSets(n.entity, this.states as never, typeof n.of === 'string' ? n.of : undefined);
+      return html`
+        ${this._readsSelect(n, entity => sliderReadsPatch(entity, this.states as never, typeof n.of === 'string' ? n.of : undefined))}
+        ${this._select('dz-set-of', 'Sets', typeof n.of === 'string' ? n.of : undefined, sets,
+          v => { if (v && v !== n.of) this._patch({ of: v }); }, false)}`;
+    }
     return html`
       ${this._roleSelect(n, sliderRoles(roles, n.role), 'Drives')}
       ${this._bound(n, 'min', 'Min', sliderBoundDefault(n.role, 'min'), sliderBoundPatch)}
@@ -398,6 +448,116 @@ export class HddDzSettings extends LitElement {
       ${this._roleSelect(n, toggleRoles(roles, n.role))}
       ${this._select('dz-set-shape', 'Shape', n.shape ?? 'switch', shapeChoices(n),
         v => { const p = shapePatch(v ?? ''); if (p.shape !== n.shape) this._patch(p); }, false)}`;
+  }
+
+  /** A panel's Button: Reads, Name, Icon, Dim on hold (a light), Look and, on
+   *  a fan, Cycle speeds. Each change is one patch. */
+  private _buttonBody(n: DesignNode): TemplateResult {
+    const d = typeof n.entity === 'string' ? n.entity.split('.')[0] : '';
+    return html`
+      ${n.entity !== undefined ? this._readsSelect(n, entity => buttonReadsPatch(n, entity))
+        : n.go !== undefined ? html`<p class="note">Turns to ${n.go === 'back' ? 'the main page' : `the page ${n.go}`}. Edit it in YAML.</p>`
+        : html`<p class="note">Reads a blank, <span class="id">${n.blank ?? ''}</span>, that the display fills in. Edit it in YAML.</p>`}
+      <div class="field">
+        <label for="dz-set-name">Name</label>
+        <input id="dz-set-name" type="text" autocomplete="off" placeholder="The entity's own" .value=${live(n.name ?? '')}
+          @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if ((v || undefined) !== n.name) this._patch({ name: v || undefined }); }}>
+      </div>
+      <div class="field">
+        <label for="dz-set-btn-icon">Icon</label>
+        <input id="dz-set-btn-icon" type="text" autocomplete="off" spellcheck="false" placeholder="The entity's own, or mdi:lamp"
+          aria-invalid=${this._iconWhy ? 'true' : 'false'} aria-describedby=${this._iconWhy ? 'dz-set-icon-why' : nothing}
+          .value=${live(typeof n.icon === 'string' ? n.icon : '')}
+          @change=${(e: Event) => {
+            const input = e.target as HTMLInputElement;
+            const r = iconNamePatch(input.value);
+            if (!r.ok) { this._iconWhy = ''; void this.updateComplete.then(() => { this._iconWhy = r.reason; }); return; }
+            this._iconWhy = '';
+            if (r.patch.icon !== n.icon) this._patch(r.patch);
+          }}>
+      </div>
+      <p class="note warn icon-why" id="dz-set-icon-why" role="status" ?hidden=${!this._iconWhy}>${this._iconWhy || ICON_WHY}</p>
+      ${d === 'light' ? html`
+        <div class="field check">
+          <label for="dz-set-dim">Dim on hold</label>
+          <input id="dz-set-dim" type="checkbox" .checked=${live(n.dim === true)}
+            @change=${(e: Event) => this._patch({ dim: (e.target as HTMLInputElement).checked || undefined })}>
+        </div>` : nothing}
+      ${this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
+        v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false)}
+      ${d === 'fan' ? html`
+        <div class="field check">
+          <label for="dz-set-cycle">Cycle speeds</label>
+          <input id="dz-set-cycle" type="checkbox" .checked=${live(n.cycle === true)}
+            @change=${(e: Event) => this._patch({ cycle: (e.target as HTMLInputElement).checked || undefined })}>
+        </div>` : nothing}`;
+  }
+
+  /** A panel's Stepper: Reads, over the thermostats. */
+  private _stepperBody(n: DesignNode): TemplateResult {
+    return n.entity !== undefined ? this._readsSelect(n)
+      : html`<p class="note">Reads a blank, <span class="id">${n.blank ?? ''}</span>, that the display fills in. Edit it in YAML.</p>`;
+  }
+
+  /** A new screen from the Panel settings: sent, and when refused the reason
+   *  shown under Screen (said again if it is the same). */
+  private _sendScreen(screen: PanelScreen, note = ''): boolean {
+    const detail: { screen: PanelScreen; reason?: string } = { screen };
+    const ev = new CustomEvent('hdd-dz-screen', { detail, bubbles: true, composed: true, cancelable: true });
+    this.dispatchEvent(ev);
+    this._screenWhy = '';
+    const why = ev.defaultPrevented ? detail.reason ?? '' : note;
+    if (why) void this.updateComplete.then(() => { this._screenWhy = why; });
+    return !ev.defaultPrevented;
+  }
+
+  /** The Panel settings: Background, Padding and Screen. */
+  private _panelSettings(): TemplateResult {
+    const t = this.tile ?? {};
+    const screen = this.screen ?? { width: 464, height: 404 };
+    const choice = this._customScreen ? 'custom' : screenChoiceOf(screen);
+    const side = (key: 'width' | 'height', label: string): TemplateResult => html`
+      <div class="field">
+        <label for="dz-set-screen-${key}">${label} <span class="hint">px</span></label>
+        <input id="dz-set-screen-${key}" type="number" min="200" max="4000" step="1" .value=${live(String(screen[key]))}
+          @change=${(e: Event) => {
+            const input = e.target as HTMLInputElement;
+            const r = screenSide(input.value);
+            if (!r.ok) { this._screenWhy = ''; void this.updateComplete.then(() => { this._screenWhy = r.reason; }); input.value = String(screen[key]); return; }
+            if (r.value === screen[key]) { input.value = String(r.value); this._screenWhy = r.note ?? ''; return; }
+            const ok = this._sendScreen({ ...screen, [key]: r.value }, r.note);
+            input.value = String(ok ? r.value : screen[key]);
+          }}>
+      </div>`;
+    const f = TILE_FIELDS.find(x => x.key === 'padding')!;
+    return html`
+      <form class="settings tile-settings panel-settings" aria-label="Settings for the panel" @submit=${(e: Event) => e.preventDefault()}>
+        <h4>${PANEL_HEADING}</h4>
+        <div class="field">
+          <label for="dz-set-screen">Screen</label>
+          <select id="dz-set-screen" data-value=${choice} aria-describedby="dz-set-screen-now dz-set-screen-why"
+            @change=${(e: Event) => {
+              const v = (e.target as HTMLSelectElement).value;
+              if (v === 'custom') { this._customScreen = true; return; }
+              const pre = PANEL_SCREENS.find(x => x.id === v)?.screen;
+              if (!pre) return;
+              if (this._sendScreen(pre)) this._customScreen = false;
+              else (e.target as HTMLSelectElement).value = choice;
+            }}>
+            ${PANEL_SCREENS.map(x => html`<option value=${x.id} ?selected=${x.id === choice}>${x.label}</option>`)}
+          </select>
+        </div>
+        ${choice === 'custom' ? html`${side('width', 'Width')}${side('height', 'Height')}` : nothing}
+        <p class="note screen-now" id="dz-set-screen-now">${screenText(screen)}</p>
+        <p class="note warn screen-why" id="dz-set-screen-why" role="status">${this._screenWhy}</p>
+        ${this._colour('tile-background', 'Background', t.background, (value, draft) => this._tilePatch({ background: value }, draft))}
+        <div class="field">
+          <label for="dz-set-tile-padding">${f.label} <span class="hint">${f.hint}</span></label>
+          <input id="dz-set-tile-padding" type="number" min=${f.min} max=${f.max} step="1" placeholder=${f.placeholder}
+            .value=${live(t.padding === undefined ? '' : String(t.padding))}
+            @change=${(e: Event) => this._tilePatch(shownBack(e, tileNumberPatch('padding', (e.target as HTMLInputElement).value), 'padding'))}>
+        </div>
+      </form>`;
   }
 
   /** The Tile settings, shown when no part is selected: for a design that
@@ -452,9 +612,11 @@ export class HddDzSettings extends LitElement {
   private _place(n: DesignNode): TemplateResult | typeof nothing {
     const at = n.at;
     if (!at) return nothing;
+    // A panel's rows end at its screen's last.
+    const rows = this.rows > 0 ? this.rows : CANVAS_MAX_ROWS;
     const fields = [
-      { key: 'x' as const, label: 'Column', hi: CANVAS_COLUMNS - at.w + 1 }, { key: 'y' as const, label: 'Row', hi: CANVAS_MAX_ROWS - at.h + 1 },
-      { key: 'w' as const, label: 'Width', hi: CANVAS_COLUMNS - at.x + 1 }, { key: 'h' as const, label: 'Height', hi: CANVAS_MAX_ROWS - at.y + 1 },
+      { key: 'x' as const, label: 'Column', hi: CANVAS_COLUMNS - at.w + 1 }, { key: 'y' as const, label: 'Row', hi: rows - at.h + 1 },
+      { key: 'w' as const, label: 'Width', hi: CANVAS_COLUMNS - at.x + 1 }, { key: 'h' as const, label: 'Height', hi: rows - at.y + 1 },
     ];
     return html`${fields.map(f => html`
       <div class="field">
@@ -462,7 +624,7 @@ export class HddDzSettings extends LitElement {
         <input id="dz-set-at-${f.key}" type="number" min="1" max=${Math.max(1, f.hi)} step="1" .value=${live(String(at[f.key]))}
           @change=${(e: Event) => {
             const input = e.target as HTMLInputElement;
-            const next: DesignAt = f.key === 'w' || f.key === 'h' ? atSizePatch(at, f.key, input.value) : atNumberPatch(at, f.key, input.value);
+            const next: DesignAt = f.key === 'w' || f.key === 'h' ? atSizePatch(at, f.key, input.value, rows) : atNumberPatch(at, f.key, input.value, rows);
             const ev = new CustomEvent('hdd-dz-place', { detail: { path: this.path, at: next }, bubbles: true, composed: true, cancelable: true });
             this.dispatchEvent(ev);
             input.value = String(ev.defaultPrevented ? at[f.key] : next[f.key]);
@@ -634,7 +796,7 @@ export class HddDzSettings extends LitElement {
 
   protected render(): TemplateResult {
     const n = this.node;
-    if (!n) return this._tileSettings();
+    if (!n) return this.panel ? this._panelSettings() : this._tileSettings();
     const roles = this.roles ?? NO_ROLES;
     const isRoot = this.path === 'root';
     let body: TemplateResult | typeof nothing = nothing;
@@ -645,13 +807,16 @@ export class HddDzSettings extends LitElement {
     else if (n.type === 'bar') body = this._barBody(n, roles);
     else if (n.type === 'icon') body = this._iconBody(n, roles);
     else if (n.type === 'badge') body = this._badgeBody(n, roles);
+    else if (n.type === 'button') body = this._buttonBody(n);
+    else if (n.type === 'stepper') body = this._stepperBody(n);
     else if (isContainer(n)) body = this._containerBody(n);
+    else if (n.type === 'canvas' && this.panel) body = html`<p class="note canvas-note">Parts sit on 12 columns and the screen's ${this.rows} rows. Drag a part to move it and a corner of the selected part to size it; a part's Column, Row, Width and Height set them exactly.</p>`;
     else if (n.type === 'canvas') body = html`<p class="note canvas-note">Parts sit on 12 columns of square cells. Drag a part to move it and a corner of the selected part to size it; a part's Column, Row, Width and Height set them exactly.</p>`;
     // Grow means nothing to a canvas or to a part on one: cells give the size.
     const grows = n.type !== 'canvas' && !n.at;
     return html`
       <form class="settings" aria-label="Settings for ${isRoot ? 'the tile' : nodeLabel(n, this.names)}" @submit=${(e: Event) => e.preventDefault()}>
-        <h4>${isRoot ? `Tile · ${nodeLabel(n)}` : nodeLabel(n, this.names)}</h4>
+        <h4>${isRoot ? `${this.panel ? PANEL_HEADING : 'Tile'} · ${nodeLabel(n)}` : nodeLabel(n, this.names)}</h4>
         ${body}
         ${this._place(n)}
         ${this._channel(n, roles)}

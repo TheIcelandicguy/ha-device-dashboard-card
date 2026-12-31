@@ -571,7 +571,13 @@ export function crumbsOf(design: TileDesign | undefined, path: string, names?: E
   if (!design || !nodeAt(design, path)) return [];
   const chain: string[] = [];
   for (let p: string | undefined = path; p !== undefined; p = parentOf(p)) chain.unshift(p);
-  return chain.map((p, i) => ({ path: p, label: i === 0 ? 'Tile' : nodeLabel(nodeAt(design, p), names) }));
+  return chain.map((p, i) => ({ path: p, label: i === 0 ? rootName(design) : nodeLabel(nodeAt(design, p), names) }));
+}
+
+/** What the outline and the breadcrumb call the design's root: Panel on a
+ *  panel, else Tile. */
+export function rootName(design: TileDesign | undefined): string {
+  return design?.panel === true ? 'Panel' : 'Tile';
 }
 
 /** The breadcrumb the workbench shows: the selection's crumbs, or — with
@@ -581,7 +587,7 @@ export function crumbsOf(design: TileDesign | undefined, path: string, names?: E
 export function breadcrumb(design: TileDesign | undefined, selected: string | undefined, names?: EntityNames): Array<{ path: string; label: string }> {
   if (!design) return [];
   const crumbs = selected ? crumbsOf(design, selected, names) : [];
-  return crumbs.length ? crumbs : [{ path: '', label: 'Tile' }];
+  return crumbs.length ? crumbs : [{ path: '', label: rootName(design) }];
 }
 
 // ── settings ────────────────────────────────────────────────────────────────
