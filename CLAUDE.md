@@ -953,8 +953,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     0–100, and
     `own_only: true` on a device design needs a part with an `entity`. Lists are
     capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
-    of profiles). A key set to `undefined` counts as absent, so it cannot split
-    the verdict between an object and its JSON in `compiledFor`'s cache.
+    of profiles). A key set to `undefined` counts as absent (a script button's
+    `data` values too), so it cannot split the verdict between an object and
+    its JSON in `compiledFor`'s cache.
     On a free design (and a panel) a `button` (`entity`, `dim`, `look: heat`, an
     `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
     `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
@@ -1546,13 +1547,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `PANEL_SIZE` (a Value 4 × 2). Panels are stored by `createPanelStore`
   (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
   'panel'` whose design has `panel: true` (any other entry there is left where it
-  is and not listed), the name, and `uses` and every other key the entry was
+  is and not listed, and never written over or removed by an id match: a save
+  under its id answers as a refused `create` does and the designer saves under
+  a fresh id (`_saveOver`), Delete removes only the record it listed), the name, and `uses` and every other key the entry was
   stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
   `prototype`) carried untouched through a save — `uses` too, unless the
   uses were edited: then `usesOut` (the uses, each with the keys it was stored
   with, and after them any stored entry that is not one, or a `uses` that is
   not a list, kept as it was; the designer shows no use for it until one is
-  made). A designer bundle older than this one drops `uses` on Duplicate; listed under *My panels*
+  made). Duplicate is `panelRecordCopy`: every key but the id and name,
+  deep-copied (a designer bundle older than this one drops them); listed under *My panels*
   (Open, Duplicate, Delete), never published. The two keys are read and judged
   apart: a panel key that cannot be read makes only panels "account unread"
   (`_panelAccountRead`). Every save picks its store from the kind open when it
@@ -2306,7 +2310,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   adds or reorders views; a view whose only key was its `design` becomes `{}`
   when that design goes — and its `disconnectedCallback` closes an open overlay,
   only a connected one: `onClose` drops the editor's reference, and an `open()`
-  that throws is said under the button like a load failure.
+  that throws is said under the button like a load failure. An editor that
+  left the page while the designer loaded opens none (`isConnected`, asked
+  after the load, as the panel card's editor does).
   That `close()` never asks, and does nothing once the designer has closed
   itself (`_closeNow` marks its own close — Discard included — so the editor
   going away later cannot bring discarded edits back). A dialog `close` event
@@ -2314,7 +2320,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `cancel` it can refuse: a phone's back pressed twice with no user action
   between; Escape never gets there, the designer cancels it at keydown) runs the
   same save before closing. `_save` is one at a time: a second caller gets the
-  running save, the leave prompt's buttons are disabled while it runs, and the
+  running save, the leave prompt's buttons are disabled while it runs and
+  Escape (or a `cancel`) does nothing then; `_leaveThen` goes on only while the
+  prompt it answered is the open one and nothing is unsaved; and the
   forced-close save waits for it and decides again from the state after it, so
   what it wrote is not written twice. Unsaved changes to the open design are saved, best
   effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
@@ -2753,7 +2761,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `_addWhere` makes the edit), the block selected, said as
   `sensorsAddedText(n, containerName(…))` ("2 sensors added to Row"). Refused
   in the dialog, nothing added: past the node cap (`sensorRowsRoom(design, n)`,
-  a block 1 + 3n nodes against `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`:
+  a block 1 + 3n nodes against `MAX_DESIGN_NODES`, counted as the validator
+  counts: a panel's pages too, and in a page's view the main root; `sensorRowsRefusal(fits)`:
   "Only 12 more sensors fit in this design." / "Only 1 more sensor fits…" / "No
   more sensors fit…"), or the validator's reason (in `UI_REASONS`' words). A
   canvas design saved with a block on the canvas itself (from before parts) is

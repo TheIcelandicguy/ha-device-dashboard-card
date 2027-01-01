@@ -3007,6 +3007,41 @@ async function workSafety() {
     await p.close();
   }
 
+  section('the leave prompt while its Save runs, and an editor gone before the designer loaded');
+  {
+    const sf = await newPage('dist');
+    const named = (n) => sf.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).filter(d => d.design.name === ${JSON.stringify(n)}).map(d => d.id)`);
+    const release = () => sf.evaluate('(() => { window.__hold = false; const n = window.__held.length; window.__held.splice(0).forEach(f => f()); return n; })()');
+    await openDesigner(sf);
+    await click(sf, R, '.new-design');
+    await setInput(sf, R, '#dz-new-name', 'Beðið');
+    await click(sf, R, '.pill[data-kind="relay"]');
+    await click(sf, R, '.create');
+    await sleep(300); await sf.evaluate(settle);
+    await click(sf, R, '.close');
+    await sf.evaluate('(() => { window.__hold = true; return 1; })()');
+    await sf.evaluate(`(() => { ${R}.querySelector('.prompt .save').click(); return 1; })()`);
+    await sleep(200); await sf.evaluate(settle);
+    await sf.key('Escape', 'Escape', 27); await sleep(150); await sf.evaluate(settle);
+    const esc = await sf.evaluate(`({ prompt: !!${R}.querySelector('.prompt'), open: !!${D}, inert: !!${R}.querySelector('.frame > .frame[inert]') })`);
+    check('Escape while the prompt\'s Save runs: the prompt stays, the designer behind it still inert', esc.prompt && esc.open && esc.inert, JSON.stringify(esc));
+    await release();
+    await sleep(400); await sf.evaluate(settle);
+    check('…once the save ends, the design is stored once and the designer closes as asked',
+      (await named('Beðið')).length === 1 && !(await sf.evaluate(`!!${D}`)), JSON.stringify(await named('Beðið')));
+    check('no uncaught exception on the page', sf.errors.length === 0, JSON.stringify(sf.errors));
+    await sf.close();
+    // Design tiles pressed, then the editor taken off the page before the designer arrived.
+    const gone = await newPage('held');
+    await gone.evaluate(`(() => { window.__ed.shadowRoot.querySelector('.dsn-tiles button').click(); return 1; })()`);
+    await sleep(300);
+    await gone.evaluate('(window.__ed.remove(), 1)');
+    releaseHeld();
+    await sleep(1500);
+    check('a designer load that ends after the editor left the page opens no designer', (await gone.evaluate(`document.querySelectorAll('hdd-designer').length`)) === 0);
+    await gone.close();
+  }
+
   section('saved setups and palettes in this browser: a bad entry is skipped, never the menu');
   {
     const p = await newPage('dist', CONFIG);

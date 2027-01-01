@@ -4211,6 +4211,9 @@ export class HADeviceDashboardEditor extends LitElement {
    *  changes nothing else. */
   private async _openDesigner(): Promise<void> {
     const r = await loadDesigner(cardUrl());
+    // An editor that left the page while the designer loaded opens nothing:
+    // a designer it opened would send its configs to no one.
+    if (!this.isConnected) return;
     if (r !== 'ok') {
       this._designerMsg = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
       this.requestUpdate();

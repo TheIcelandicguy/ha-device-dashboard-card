@@ -30,6 +30,21 @@ Marketplace installs from them.
 - An invalid panel's error tile names no path into the design.
 - Removing a page in the designer says how many items in the uses opened it.
 
+### The designer keeps what it is given
+
+- A panel record the designer does not recognise (another version's, a hand
+  edit) is never written over or deleted by sharing an id with one it lists: a
+  save goes under a fresh id. Duplicate copies every key a panel was stored
+  with.
+- Escape while the leave prompt's Save runs does nothing; the designer closes
+  only once that save has stored everything.
+- The main editor opens no designer when it left the page while the designer
+  was still loading.
+- "Add several…" on a panel with pages counts the pages' parts towards the
+  200-part cap, so it says how many still fit instead of the validator's words.
+- A script button's `data` value set to `undefined` counts as absent, as
+  everywhere else in a design.
+
 ### Buttons, sliders and a thermostat on free tiles
 
 On a free tile, Add from a device lists a device's **Buttons** (lights,

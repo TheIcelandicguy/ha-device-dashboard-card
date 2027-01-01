@@ -60,7 +60,7 @@ import { ALL_PROFILES } from '../helpers';
 import { validateDesign } from '../designer/validate';
 import { createHistory, type History } from './history';
 import { invalidEditRefusal } from './model';
-import { createPanelStore, createUserStore, designSignature, earlierSigs, panelRecordExtras, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
+import { createPanelStore, createUserStore, designSignature, earlierSigs, panelRecordCopy, panelRecordExtras, type DesignStore, type PrivateDesign, type RemoveResult } from './store';
 import {
   isUsableDesignId, publishDesign, publishedStatus, setSpecial, setUseOn, specialPlaced, specialViewsNote, unpublishDesign, whyNotPublishable, type UseOn,
 } from './config-ops';
@@ -497,7 +497,7 @@ export class HddDesigner extends LitElement {
       if (!copy) return;
       if (this._panelOpen) Object.assign(copy, this._panelExtra(copy.design));
       const write = copy.id === this._id && this._saveKind() === 'write' && isUsableDesignId(copy.id)
-        ? this._getStore().save(copy) : this._storeNew(copy);
+        ? this._saveOver(copy) : this._storeNew(copy);
       write.catch(() => undefined);
     } catch { /* closing matters more than this save */ }
   }
@@ -649,6 +649,17 @@ export class HddDesigner extends LitElement {
    * and on a refusal again under `idAfterRefusal`'s id. Resolves where it went
    * and the id it went under; rejects as `save` does.
    */
+  /** `save` over the design stored under `entry.id`; where the store keeps a
+   *  record under that id it does not list, under a fresh id (`_storeNew`).
+   *  Resolves where it went and the id it went under. */
+  private async _saveOver(entry: PrivateDesign, panel = this._panelOpen): Promise<{ where: 'account' | 'browser'; id: string }> {
+    const store = panel ? this._getPanelStore() : this._getDesignStore();
+    const r = await store.save(entry);
+    if ('where' in r) return { where: r.where, id: entry.id };
+    const name = designName(entry.design, entry.id);
+    return this._storeNew({ ...entry, id: idAfterRefusal(name, r, this._takenIds(), entry.id) }, panel);
+  }
+
   private async _storeNew(entry: PrivateDesign, panel = this._panelOpen): Promise<{ where: 'account' | 'browser'; id: string }> {
     // The store is chosen now, from the caller's kind, never from what is
     // open when an await returns.
@@ -829,9 +840,7 @@ export class HddDesigner extends LitElement {
    *  create-only, with its uses as they were stored. */
   private async _duplicatePanel(p: PrivateDesign): Promise<void> {
     const name = `${designName(p.design, p.id)} (copy)`;
-    const design = { ...(JSON.parse(JSON.stringify(p.design)) as TileDesign), name };
-    const entry: PrivateDesign = { id: newDesignId(name, this._takenIds(), this._panelAccountRead), design, updated: new Date().toISOString(), kind: 'panel', name,
-      ...(p.uses !== undefined ? { uses: JSON.parse(JSON.stringify(p.uses)) as unknown } : {}) };
+    const entry = panelRecordCopy(p, newDesignId(name, this._takenIds(), this._panelAccountRead), name, new Date().toISOString());
     this._busy = true;
     try {
       const r = await this._storeNew(entry, true);
@@ -1030,7 +1039,6 @@ export class HddDesigner extends LitElement {
     const design = h.current();
     // Which store: the kind open now, kept over every await below.
     const panel = this._panelOpen;
-    const store = panel ? this._getPanelStore() : this._getDesignStore();
     this._busy = true;
     try {
       const kind = this._saveKind();
@@ -1060,12 +1068,12 @@ export class HddDesigner extends LitElement {
         why = t.fresh;
         tried = t.id;
         r = t.replace
-          ? { where: (await store.save({ ...entry, id: t.id })).where, id: t.id }
+          ? await this._saveOver({ ...entry, id: t.id }, panel)
           : await this._storeNew({ ...entry, id: t.id }, panel);
       } else if (kind === 'create') {
         r = await this._storeNew(entry, panel);
       } else {
-        r = { where: (await store.save(entry)).where, id };
+        r = await this._saveOver(entry, panel);
       }
       if (this._history === h) {
         // It is in the store now, under `r.id`: the next Save writes there.
@@ -1232,9 +1240,14 @@ export class HddDesigner extends LitElement {
   }
 
   private async _leaveThen(then: 'close' | 'list', save: boolean): Promise<void> {
+    const p = this._prompt;
     // A failed Save keeps the design open and puts focus back where the prompt
     // came from; the toast says why.
-    if (save && !(this._display ? this._apply() : await this._save())) { this._closePrompt(); return; }
+    if (save && !(this._display ? this._apply() : await this._save())) { if (this._prompt === p) this._closePrompt(); return; }
+    // Left only when the prompt it answered is still the open one and nothing
+    // is left unsaved; otherwise the designer stays open.
+    if (this._prompt !== p) return;
+    if (save && this._dirty()) { this._closePrompt(); return; }
     this._prompt = undefined;
     if (then === 'close') this._closeNow();
     else this._leaveEdit();
@@ -1298,6 +1311,8 @@ export class HddDesigner extends LitElement {
       // and the browser's own would close this one without asking.
       e.stopPropagation();
       e.preventDefault();
+      // A prompt whose answer is being carried out (its Save running) stays.
+      if (this._prompt && this._busy) return;
       if (this._prompt) this._closePrompt();
       else if (this._useOnOpen) { this._useOnOpen = false; this._focusAfterRender = this._placeButton(); }
       else this._requestClose();
@@ -1314,6 +1329,7 @@ export class HddDesigner extends LitElement {
   /** A close request that did not come from the keyboard (a phone's back). */
   private _onCancel(e: Event): void {
     e.preventDefault();
+    if (this._prompt && this._busy) return;
     if (this._prompt) this._closePrompt();
     else this._requestClose();
   }

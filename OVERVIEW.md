@@ -1583,7 +1583,9 @@ A panel stored with no usable screen is drawn on 464 × 404
 `ha_device_dashboard_panels`, with every rule the same, and its entries carry
 `kind: 'panel'`, the name and a `uses` this code never reads, carried through
 every save as it was — as is any other key an entry holds. An entry there whose
-design is not a panel is not listed and is left where it is. The two keys are
+design is not a panel is not listed and is left where it is: a save under its
+id takes a fresh id, and Delete removes only the record it listed. Duplicate
+copies every stored key but the id and name. The two keys are
 judged apart: one that cannot be read makes only its own designs "unread".
 Once uses are edited they are written as `uses` (`usesOut`: each `{ name, fill }`
 with any other key it was stored with, then a stored entry that is not one, or a
