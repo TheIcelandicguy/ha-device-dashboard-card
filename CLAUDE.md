@@ -268,7 +268,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   line; then on the main card a free tile's script button with `data`
   (`script.turn_on` with the data as `variables`) and two cycling fans on no
   device (three speeds: 33, then 66, Low / Mid; none: `fan.turn_on`, On), and
-  an inert card calling nothing. `--panel-shot <name{v}.png>` saves #89's config at
+  an inert card calling nothing; then acting (also alone with `--acting-only`;
+  the fake `hass` refuses every call while `window.__refuseService` is set): by
+  CDP touch a tap on a More box and on Back turning the page and pressing
+  nothing the new page has under the finger, a deliberate tap after it pressing
+  once; a stepper's + held 900 ms by touch and tapped quickly, each one step;
+  the speed and warm–cool strips sending the same value again after the entity
+  moved; on the main card a cycle step to off, a toggle, a brightness slider and
+  a speed strip let go at 0 and a button turning off each asking first on a
+  device only the registry names with `confirm_off` (Cancel putting it back,
+  nothing pending; a speed drag through 0 sending no 0), the white after a
+  colour not answered yet keeping that colour, a refused call showing the state
+  again at once, a value asked while off the page expiring once back, and a
+  touch tap that opens the prompt leaving it open; on the panel card the same
+  white, a toggle filled with a scene drawing nothing and calling nothing, a
+  refused tap, a value asked off the page, a held button's look lasting while
+  the finger rests 5 s, an old config's thermostat and unit-less humidity
+  (19.5°, 45%), the box measured again when its parent's padding changes, and
+  an invalid panel's error naming no path. `--panel-shot <name{v}.png>` saves #89's config at
   464 × 404 (`{v}` `-464x404`) and 464 × 348 (`-464x348`); `--pages-shot
   <dir>` the pages panel's main page and fan page as `pages-main.png` and
   `pages-more.png` there.
@@ -1179,7 +1196,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
-    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000;
+    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000, `GHOST_CLICK_MS` 600;
+    `ghostClick(detail, now, lastAct)` (a pointer click within `GHOST_CLICK_MS`
+    of a release that acted is that press's own, landing on what is drawn there
+    now; `detail` 0 never is);
     the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
     hold fixes the drag's axis —, `pressMove` — the hold decided from where
     the press was before the move, so a late timer still dims —, `pressEnd`:

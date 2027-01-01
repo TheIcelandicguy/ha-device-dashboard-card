@@ -428,10 +428,21 @@ function drawStepper(n: DrawNode, a: DesignActions): TemplateResult {
   const down = t !== undefined ? nextSetpoint(t, -1, r) : 0;
   const [lower, raise] = n.stepLabels ?? ['Lower', 'Raise'];
   const key = (e: KeyboardEvent) => stepperKey(e, id, up, down, a);
+  // Each of − and + presses as a button does: on the pointer's release (a slow
+  // press on a phone sends no click), the click after it not again, a click
+  // with no pointer (Enter, Space) itself.
+  const lowerAct = () => a.setTemperature(id, down);
+  const raiseAct = () => a.setTemperature(id, up);
+  const lowerInfo: ButtonInfo = { entityId: id, dim: false, on: false, pct: 0, act: lowerAct };
+  const raiseInfo: ButtonInfo = { entityId: id, dim: false, on: false, pct: 0, act: raiseAct };
   return html`<div class=${classes(n, 'dz-heat' + (n.reading?.on ? ' dz-on' : ''))} style=${boxStyle(n.style, n)} data-p=${n.path}
     role="group" aria-label=${n.label ?? n.name ?? id}><ha-icon class="dz-btn-icon" aria-hidden="true" .icon=${n.iconName}></ha-icon><span class="dz-btn-name">${n.name}</span><span class="dz-step-now">${n.word ?? ''}</span><button class="dz-step-btn" aria-label=${lower} ?disabled=${off}
-    @click=${off ? nothing : () => a.setTemperature(id, down)} @keydown=${off ? nothing : key}>−</button><span class="dz-step-val" aria-live="polite">${n.reading?.text ?? '–'}</span><button class="dz-step-btn" aria-label=${raise} ?disabled=${off}
-    @click=${off ? nothing : () => a.setTemperature(id, up)} @keydown=${off ? nothing : key}>+</button></div>`;
+    @pointerdown=${off ? nothing : (e: PointerEvent) => buttonDown(e, lowerInfo, a)} @pointermove=${buttonMove} @pointerup=${buttonUp}
+    @pointercancel=${buttonCancel} @lostpointercapture=${buttonCancel}
+    @click=${off ? nothing : (e: MouseEvent) => buttonClick(e, id, a, lowerAct)} @keydown=${off ? nothing : key}>−</button><span class="dz-step-val" aria-live="polite">${n.reading?.text ?? '–'}</span><button class="dz-step-btn" aria-label=${raise} ?disabled=${off}
+    @pointerdown=${off ? nothing : (e: PointerEvent) => buttonDown(e, raiseInfo, a)} @pointermove=${buttonMove} @pointerup=${buttonUp}
+    @pointercancel=${buttonCancel} @lostpointercapture=${buttonCancel}
+    @click=${off ? nothing : (e: MouseEvent) => buttonClick(e, id, a, raiseAct)} @keydown=${off ? nothing : key}>+</button></div>`;
 }
 
 /** The icon a role shows: its off icon when the reading is off, else its on icon. */

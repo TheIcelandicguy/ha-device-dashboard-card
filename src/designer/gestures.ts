@@ -10,7 +10,12 @@
  * that does not dim would otherwise do nothing. The click that follows a
  * pointer press is then suppressed, so nothing acts twice; a click with no
  * pointer behind it (`detail` 0: Enter, Space, a script) is the press itself.
- * A press that was held to dim or wandered past the slop is no tap. A dimming button (`dim: true` on a dimmable light)
+ * A press that was held to dim or wandered past the slop is no tap.
+ * A press that acts on its release may change what is under the finger (a
+ * page turned, a prompt opened); the click the browser sends after it then
+ * lands on that, so a pointer click on any design button within
+ * `GHOST_CLICK_MS` of such a release is dropped (`ghostClick`). The host's own
+ * prompt asks the same (`clickIsGhost`). A dimming button (`dim: true` on a dimmable light)
  * held `HOLD_MS` then dragged up or down sets brightness through
  * `actions.dim`; the held look comes and goes through `actions.hold`. When the
  * hold fires, a button that fills a canvas box or a list cell and is at least
@@ -30,7 +35,7 @@
  */
 import type { DesignActions } from './render';
 import {
-  HOLD_MS, SEND_MS, dimAxis, dimKey, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
+  HOLD_MS, PENDING_MS, SEND_MS, dimAxis, dimKey, ghostClick, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
   type DimAxis, type Press, type Throttle,
 } from './press';
 
@@ -48,7 +53,13 @@ function shapeOf(el: HTMLElement): { axis: DimAxis; rtl: boolean } {
  *  effect button). */
 export interface ButtonInfo { entityId: string; dim: boolean; on: boolean; pct: number; act?: () => void }
 
-interface Live { pointerId: number; press: Press; info: ButtonInfo; a: DesignActions; timer?: ReturnType<typeof setTimeout>; trail?: ReturnType<typeof setTimeout> }
+interface Live {
+  pointerId: number; press: Press; info: ButtonInfo; a: DesignActions;
+  timer?: ReturnType<typeof setTimeout>; trail?: ReturnType<typeof setTimeout>;
+  /** While held: the held look asked for again every `PENDING_MS / 2`, so it
+   *  lasts as long as the finger rests. */
+  keep?: ReturnType<typeof setInterval>;
+}
 
 const live = new WeakMap<Element, Live>();
 /** A button whose next click is not a tap (the press was held or wandered). */
@@ -60,9 +71,19 @@ const rates = new WeakMap<Element, Rate>();
 
 const now = () => Date.now();
 
+/** When a pointer press last acted on its release, on any design button. */
+let lastAct = -Infinity;
+
+/** Whether this click is the ghost of a pointer press that just acted on its
+ *  release (`ghostClick`): a host's prompt opened by that press drops it. */
+export function clickIsGhost(e: MouseEvent): boolean {
+  return ghostClick(e.detail, now(), lastAct);
+}
+
 function finish(el: Element, l: Live): void {
   if (l.timer !== undefined) clearTimeout(l.timer);
   if (l.trail !== undefined) clearTimeout(l.trail);
+  if (l.keep !== undefined) clearInterval(l.keep);
   live.delete(el);
   if (l.press.held) l.a.hold(l.info.entityId, false);
 }
@@ -114,13 +135,18 @@ export function buttonDown(e: PointerEvent, info: ButtonInfo, a: DesignActions):
       const s = shapeOf(el);
       const h = pressHold(l.press, now() + 1, s.axis, s.rtl);
       l.press = h.press;
-      if (h.heldNow) held(l);
+      if (h.heldNow) held(el, l);
     }, HOLD_MS);
   }
 }
 
-function held(l: Live): void {
+function held(el: Element, l: Live): void {
   l.a.hold(l.info.entityId, true);
+  // A finger resting keeps the held look: asked again while the press lasts.
+  l.keep = setInterval(() => {
+    if (!stillPressed(el, l)) { if (live.get(el) === l) finish(el, l); else if (l.keep !== undefined) clearInterval(l.keep); return; }
+    l.a.hold(l.info.entityId, true);
+  }, PENDING_MS / 2);
   try { navigator.vibrate?.(15); } catch { /* not every browser has it */ }
 }
 
@@ -132,7 +158,7 @@ export function buttonMove(e: PointerEvent): void {
   const s = l.press.held || !l.press.dim ? undefined : shapeOf(el);
   const r = pressMove(l.press, { x: e.clientX, y: e.clientY, now: now(), height: el.clientHeight, width: el.clientWidth, ...s });
   l.press = r.press;
-  if (r.heldNow) held(l);
+  if (r.heldNow) held(el, l);
   // Held, the drag is the button's: a swipe handler on the page does not see it.
   if (l.press.held) e.stopPropagation();
   if (r.show === undefined) return;
@@ -157,7 +183,10 @@ export function buttonUp(e: PointerEvent): void {
   suppressed.add(el);
   if (r.send !== undefined) l.a.dim(l.info.entityId, r.send, true);
   finish(el, l);
-  if (r.tap) { if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId); }
+  if (r.tap) {
+    lastAct = now();
+    if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId);
+  }
 }
 
 /** A cancelled press (the page scrolled, the capture was lost): no click
@@ -200,6 +229,8 @@ export function buttonClick(e: MouseEvent, entityId: string, a: DesignActions, a
     suppressed.delete(el);
     if (e.detail !== 0) return;
   }
+  // Another button's release just acted, and this click is its finger's.
+  if (clickIsGhost(e)) return;
   if (act) act(); else a.tap(entityId);
 }
 

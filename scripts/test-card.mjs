@@ -9950,7 +9950,7 @@ try {
       const m3 = pr.pendingAsk(m2, 'light.x', { on: true, brightness: 70 }, 1300);
       eq('pendingAsk: the values asked replace the last, a held look stays; the same map when nothing changes; pendingHold sets and clears the look', [
         m0 !== m1, m1['light.x'].kelvin, m1b === m1, m2['light.x'].held, m3['light.x'].kelvin, m3['light.x'].brightness, m3['light.x'].held,
-        pr.pendingHold(m2, 'light.x', true, 1250) === m2, pr.pendingHold(m1, 'light.x', false, 1250) === m1,
+        pr.pendingHold(m2, 'light.x', true, 1200) === m2, pr.pendingHold(m1, 'light.x', false, 1250) === m1,
         pr.pendingHold(m3, 'light.x', false, 1400)['light.x'].held, pr.pendingHold(pr.pendingHold({}, 'light.z', true, 0), 'light.z', false, 1)['light.z'],
         JSON.stringify(m0),
       ], [true, 4500, true, true, undefined, 70, true, true, true, undefined, undefined, '{}']);

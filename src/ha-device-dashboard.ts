@@ -62,6 +62,7 @@ import {
   buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
   type PendingMap, type PendingValues,
 } from './designer/press';
+import { clickIsGhost } from './designer/gestures';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
 import type { ViewGate } from './view-filter';
 import { namedEntitiesOn, classKeys } from './sensor-keys';

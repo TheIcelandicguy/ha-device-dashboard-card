@@ -35,6 +35,16 @@ export const DIM_SIDEWAYS_RATIO = 2;
 /** A slider held (pointer down, no `change` yet) keeps its pending value this
  *  long at most: a safety net for a release the page never saw. */
 export const GRIP_MS = 60000;
+/** A pointer click this soon after a press acted on its release is that
+ *  press's own click landing on what is drawn there now (a page turned, a
+ *  prompt opened), and is dropped; a keyboard or scripted click never is. */
+export const GHOST_CLICK_MS = 600;
+
+/** Whether a click is the ghost of a press that acted at `lastAct`: a pointer
+ *  click (`detail` not 0) within `GHOST_CLICK_MS` of it. */
+export function ghostClick(detail: number, now: number, lastAct: number): boolean {
+  return detail !== 0 && now - lastAct >= 0 && now - lastAct < GHOST_CLICK_MS;
+}
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Readonly<Record<string, StateLike | undefined>>;
@@ -545,11 +555,13 @@ export function pendingAsk(map: PendingMap, entityId: string, values: PendingVal
   return withEntry(map, entityId, entryOf(values, now, cur?.held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
 }
 
-/** A dimming button's held look on (`held` true, at `now`) or off. */
+/** A dimming button's held look on (`held` true, at `now`) or off. Held again
+ *  while held, it counts from `now`: a finger resting on the button keeps it
+ *  (the press re-arms it), however long. */
 export function pendingHold(map: PendingMap, entityId: string, held: boolean, now: number): PendingMap {
   const cur = map[entityId];
   if (held === (cur?.held === true) && !held) return map;
-  if (held && cur?.held) return map;
+  if (held && cur?.held && cur.heldAt === now) return map;
   return withEntry(map, entityId, entryOf(cur, cur?.at, held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
 }
 
