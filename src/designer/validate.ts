@@ -809,6 +809,14 @@ export function validateDesign(raw: unknown):
       if (isFiniteNum(n.min) && n.max === undefined && n.min >= 100) err(`${path}.min`, `min (${n.min}) must be below max, which is 100 when max is not given`);
       if (isFiniteNum(n.max) && n.min === undefined && n.max <= 0) err(`${path}.max`, `max (${n.max}) must be above min, which is 0 when min is not given`);
     }
+    // A brightness is a percent: a slider's bounds past 0–100 would send one
+    // Home Assistant refuses.
+    if (type === 'slider' && (n.of === 'brightness' || n.role === 'brightness')) {
+      for (const k of ['min', 'max'] as const) {
+        const v = n[k];
+        if (isFiniteNum(v) && (v < 0 || v > 100)) err(`${path}.${k}`, `${k} (${v}) must be from 0 to 100 on a brightness slider`);
+      }
+    }
     checkStyle(n.style, `${path}.style`);
   };
 

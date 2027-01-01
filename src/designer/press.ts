@@ -348,6 +348,18 @@ export function whiteData(st: StateLike | undefined, pct: number): { rgbw_color:
   return { rgbww_color: top === 0 ? [...rgb, W, W] : [...rgb, Math.round((cw * W) / top), Math.round((ww * W) / top)] };
 }
 
+/** A hue (degrees) and saturation (percent) at full value as `[r, g, b]`,
+ *  0–255 each. */
+export function hsToRgb(h: number, s: number): [number, number, number] {
+  const hh = (((Number.isFinite(h) ? h : 0) % 360) + 360) % 360;
+  const ss = Math.max(0, Math.min(100, Number.isFinite(s) ? s : 0)) / 100;
+  const f = (n: number): number => {
+    const k = (n + hh / 60) % 6;
+    return Math.round(255 * (1 - ss * Math.max(0, Math.min(k, 4 - k, 1))));
+  };
+  return [f(5), f(3), f(1)];
+}
+
 /** A fan's speed step, percent: its `percentage_step`, 1 when it names none. */
 export function fanStep(st: StateLike | undefined): number {
   const s = finite(st?.attributes?.percentage_step);
@@ -463,9 +475,15 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
       state = 'on';
       attributes.hs_color = [p.hue ?? colourHue(st), p.saturation ?? hueSat(st)];
       attributes.color_mode = 'hs';
+      // The colour as RGB too, so a white channel set before Home Assistant
+      // answers keeps the colour just asked for (`whiteData` reads these).
+      const rgb = hsToRgb(attributes.hs_color[0], attributes.hs_color[1]);
+      attributes.rgb_color = rgb;
+      if (Array.isArray(attributes.rgbw_color)) attributes.rgbw_color = [...rgb, channel(attributes.rgbw_color[3])];
+      if (Array.isArray(attributes.rgbww_color)) attributes.rgbww_color = [...rgb, channel(attributes.rgbww_color[3]), channel(attributes.rgbww_color[4])];
     }
     if (p.white !== undefined) {
-      const d = whiteData(st, p.white) as Record<string, number[]> | undefined;
+      const d = whiteData({ ...st, state, attributes }, p.white) as Record<string, number[]> | undefined;
       if (d) { state = 'on'; Object.assign(attributes, d); attributes.color_mode = whiteMode(st); }
     }
     if (p.percentage !== undefined) { state = p.percentage > 0 ? 'on' : 'off'; attributes.percentage = p.percentage; }

@@ -38,10 +38,11 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingDrop, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
   speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
-import { TILE_NUMBERS } from './designer/validate';
+import { TILE_NUMBERS, TOGGLE_ENTITY_DOMAINS } from './designer/validate';
+import { readableError } from './designer/error-words';
 import { designerStyles } from './styles/designer';
 import {
   fillNames, goPage, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, PAGE_IDLE_MS, ROOM_TAG_DEFAULT,
@@ -272,13 +273,8 @@ export class HddRoomPanel extends LitElement {
    *  real state shows. Never while inert. */
   private _call(domain: string, service: string, data: Record<string, unknown>): void {
     if (this.inert || !this.hass) return;
-    const drop = () => {
-      const id = String(data.entity_id);
-      if (!this._pending[id]) return;
-      const next = { ...this._pending };
-      delete next[id];
-      this._setPending(next);
-    };
+    // The values asked go; a finger still on a button keeps its held look.
+    const drop = () => { this._setPending(pendingDrop(this._pending, String(data.entity_id))); };
     try {
       Promise.resolve(this.hass.callService(domain, service, data)).catch(drop);
     } catch { drop(); }
@@ -359,9 +355,11 @@ export class HddRoomPanel extends LitElement {
     },
     white: (entityId, white, send) => {
       if (this.inert || !this.hass) return;
-      const data = whiteData(this.hass.states[entityId] as never, white);
+      // The colour just asked for is kept (the states with pending laid over).
+      const data = whiteData(overlayPending(this.hass.states as unknown as States, this._pending)[entityId], white);
       if (!data) return;
-      this._ask(entityId, { on: true, white });
+      const cur = this._pending[entityId];
+      this._ask(entityId, { on: true, white, ...(cur?.hue !== undefined ? { hue: cur.hue } : {}), ...(cur?.saturation !== undefined ? { saturation: cur.saturation } : {}) });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
     speed: (entityId, percentage, send) => {
@@ -378,6 +376,8 @@ export class HddRoomPanel extends LitElement {
         this._call('valve', st.state === 'open' || st.state === 'opening' ? 'close_valve' : 'open_valve', { entity_id: entityId });
         return;
       }
+      // Only what a toggle can switch (the validator's list), as on the main card.
+      if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) return;
       this._call('homeassistant', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: entityId });
     },
     setValue: (role, entityId, value) => {
@@ -433,7 +433,7 @@ export class HddRoomPanel extends LitElement {
     if (!d) return html``;
     if (d.kind === 'error') {
       return d.errors?.length
-        ? this._error(d.title, d.errors[0].message, this._t(d.message))
+        ? this._error(d.title, readableError(d.errors[0].message), this._t(d.message))
         : this._error(d.title, this._t(d.message));
     }
     if (!this.hass) return html`<div class="panel" style="height:${this._box()};${d.style}"></div>`;

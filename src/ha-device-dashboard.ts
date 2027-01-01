@@ -456,6 +456,10 @@ export class HADeviceDashboard extends LitElement {
       // Its last render was the time it left the page with.
       if (this._clockTimeout != null) this.requestUpdate();
     }
+    // A value asked while off the page gets its expiry now (no timer ran then).
+    if (Object.keys(this._designPending).length) {
+      this._setPending(pendingSettle(this._designPending, (this.hass?.states ?? {}) as unknown as States, Date.now()));
+    }
   }
 
   protected updated(): void {
@@ -1686,6 +1690,9 @@ export class HADeviceDashboard extends LitElement {
     if (this.inert) return Promise.resolve();
     const warn = (err: unknown): void => {
       console.warn(`[ha-device-dashboard] ${domain}.${service} failed`, err);
+      // A free tile's control shows what Home Assistant has again at once.
+      const id = data?.entity_id;
+      if (typeof id === 'string') this._setPending(pendingDrop(this._designPending, id));
     };
     try {
       // Sent synchronously, as before — a dim ramp's ticks must not reorder.
@@ -3846,11 +3853,14 @@ export class HADeviceDashboard extends LitElement {
       this._ask(entityId, { on: true, hue: data.hs_color[0], saturation });
       if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
+    // The white keeps the colour just asked for (the states with pending laid
+    // over), and so does what it leaves pending.
     white: (entityId, white, send) => {
       if (this.inert) return;
-      const data = whiteData(this.hass.states[entityId] as any, white);
+      const data = whiteData(overlayPending(this.hass.states as unknown as States, this._designPending)[entityId], white);
       if (!data) return;
-      this._ask(entityId, { on: true, white });
+      const cur = this._designPending[entityId];
+      this._ask(entityId, { on: true, white, ...(cur?.hue !== undefined ? { hue: cur.hue } : {}), ...(cur?.saturation !== undefined ? { saturation: cur.saturation } : {}) });
       if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
     // A speed strip at 0 is the fan off: with confirm_off asked only when it is

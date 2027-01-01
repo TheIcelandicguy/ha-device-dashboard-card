@@ -9966,6 +9966,31 @@ try {
         [pr.pendingNextExpiry({}), pr.pendingNextExpiry(m1), pr.pendingNextExpiry(pr.pendingAsk(m1, 'climate.y', { temperature: 22 }, 500)), pr.pendingNextExpiry(held)],
         [undefined, 1000 + pr.PENDING_MS, 500 + pr.PENDING_MS, 1000 + pr.PENDING_MS]);
     }
+    // ── A finger resting on a held button; a refused call; a colour not answered yet ──
+    {
+      const h0 = pr.pendingHold({}, 'light.x', true, 1000);
+      const h1 = pr.pendingHold(h0, 'light.x', true, 3000);
+      eq('pendingHold: held again while held counts from then (a resting finger keeps the look past PENDING_MS); the same map at the same time',
+        [h1 !== h0, h1['light.x'].heldAt, pr.pendingHold(h1, 'light.x', true, 3000) === h1, pr.pendingSettle(h1, {}, 1000 + pr.PENDING_MS)['light.x']?.held,
+          pr.pendingSettle(h1, {}, 3000 + pr.PENDING_MS)['light.x']], [true, 3000, true, true, undefined]);
+      const asked = pr.pendingAsk(h1, 'light.x', { on: true, brightness: 40 }, 3100);
+      const gripped = pr.pendingGrip(pr.pendingAsk({}, 'light.y', { on: false }, 10), 'light.y', true, 20);
+      eq('pendingDrop: a refused call\'s values go at once; a held look and a grip stay; the same map when nothing was asked',
+        [pr.pendingDrop(asked, 'light.x')['light.x'], pr.pendingDrop(gripped, 'light.y')['light.y'], pr.pendingDrop(h0, 'light.x') === h0, pr.pendingDrop({}, 'light.z') !== undefined,
+          JSON.stringify(pr.pendingDrop(pr.pendingAsk({}, 'light.z', { on: true }, 5), 'light.z'))],
+        [{ held: true, heldAt: 3100 }, { grip: true, gripAt: 20 }, true, true, '{}']);
+      const RGBW = { 'light.r': { state: 'on', attributes: { supported_color_modes: ['rgbw'], color_mode: 'rgbw', rgbw_color: [255, 0, 0, 50], rgb_color: [255, 0, 0], hs_color: [0, 100] } },
+        'light.ww': { state: 'on', attributes: { supported_color_modes: ['rgbww'], color_mode: 'rgbww', rgbww_color: [255, 0, 0, 10, 20], hs_color: [0, 100] } } };
+      const ov = pr.overlayPending(RGBW, { 'light.r': { on: true, hue: 120, saturation: 100, at: 1 }, 'light.ww': { on: true, hue: 240, saturation: 100, at: 1 } });
+      const ovw = pr.overlayPending(RGBW, { 'light.r': { on: true, hue: 120, saturation: 100, white: 40, at: 1 } });
+      eq('overlayPending: a colour asked is laid over as RGB too (rgb_color, and an RGBW / RGBWW light\'s colour with its white kept), so a white set next keeps it',
+        [ov['light.r'].attributes.rgb_color, ov['light.r'].attributes.rgbw_color, ov['light.ww'].attributes.rgbww_color, pr.whiteData(ov['light.r'], 40),
+          ovw['light.r'].attributes.rgbw_color, RGBW['light.r'].attributes.rgbw_color, pr.hsToRgb(0, 100), pr.hsToRgb(60, 50), pr.hsToRgb(300, 0)],
+        [[0, 255, 0], [0, 255, 0, 50], [0, 0, 255, 10, 20], { rgbw_color: [0, 255, 0, 102] }, [0, 255, 0, 102], [255, 0, 0, 50], [255, 0, 0], [255, 255, 128], [255, 255, 255]]);
+      eq('ghostClick: a pointer click within GHOST_CLICK_MS of a release that acted is its ghost; a keyboard or scripted click (detail 0) never; nothing acted yet, never',
+        [pr.GHOST_CLICK_MS, pr.ghostClick(1, 1500, 1000), pr.ghostClick(1, 1599, 1000), pr.ghostClick(1, 1600, 1000), pr.ghostClick(0, 1100, 1000), pr.ghostClick(1, 5, -Infinity)],
+        [600, true, true, false, false, false]);
+    }
     // ── The warm–cool slider's stops: multiples of 50 inside the light's range, its ends reachable ──
     eq('kelvinStops: the range\'s ends and every multiple of 50 between; kelvinStopIndex the nearest', [
       pr.kelvinStops([2202, 6535]).slice(0, 3), pr.kelvinStops([2202, 6535]).slice(-3), pr.kelvinStops([2202, 6535]).length,

@@ -948,7 +948,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     messages): a key on a type that does not read it is refused as "row has no
     entity" and left out of the rest of that node's checks. An `entity` must look
     like an entity id (`ENTITY_ID`), a lone bar / slider `min` must be below 100
-    and a lone `max` above 0 (a climate slider's are its thermostat's), and
+    and a lone `max` above 0 (a climate slider's are its thermostat's), a
+    brightness slider's (`of: brightness` or `role: brightness`) `min` and `max`
+    0–100, and
     `own_only: true` on a device design needs a part with an `entity`. Lists are
     capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
     of profiles). A key set to `undefined` counts as absent, so it cannot split
@@ -1065,10 +1067,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     the text). On a panel (`compiled.panel`): `opts.fill` (`PanelFill`, a blank
     name to a `FillValue`: an entity id, `{ entity, name?, icon? }`, or for a
     list a list of them — one item alone is a list of one; a text blank's fill
-    is its words; anything else, or an id that is not one, is unfilled) fills
+    is its words, a finite number as its text, and a text list's items are such
+    words, each drawn by the each's text or Label on `item`; anything else, or
+    an id that is not one, is unfilled) fills
     the blanks. A fill of the wrong kind draws nothing: a button only on a
     `BUTTON_DOMAINS` entity, a stepper only on a climate, a slider `of:
-    brightness` or `color_temp` only on a light; a list fill draws its first
+    brightness` or `color_temp` only on a light, a toggle only on a
+    `TOGGLE_ENTITY_DOMAINS` entity; a list fill draws its first
     `MAX_FILL_ITEMS` (40). A part on an unfilled blank is not drawn (its cells stay empty),
     except a text or a Label (`badge`) with its own `text`, which shows it; a
     filled text blank's words win over `text`; a filled reading that is unavailable draws nothing
@@ -1230,7 +1235,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     asked with a saturation below 1 is not waited for), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
-    — both W when both are 0 —, read back as the larger), the fan (`fanStep`,
+    — both W when both are 0 —, read back as the larger; `hsToRgb(h, s)` at full
+    value), the fan (`fanStep`,
     `fanStops(step)` — round(100 / step) stops, each floor(i × 100 / n), the last
     100: 33.33 → 0, 33, 66, 100, as Home Assistant spaces three speeds (67
     would read as the top one) —, `fanSpeeds` (the SET_SPEED feature, bit 1 of
@@ -1245,7 +1251,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
     `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`, `grip`; `PendingMap`;
     the overlay lays a hue with the light's saturation, 100 from none, and a
-    saturation with its hue; settled within 1 each),
+    saturation with its hue, and the colour as `rgb_color` too — an RGBW or
+    RGBWW light's colour with its white kept —, a white over that, so a white
+    set before the colour is answered keeps it; settled within 1 each),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
@@ -1343,7 +1351,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the first in UI words or by its part, never "undo"; `UI_REASONS` rewords a validator
   message that names the format — the block-in-block one, and "nested deeper
   than 12 levels" as "That is too many levels of rows and columns inside each
-  other." (`uiReason`; `designErrorLine` is the line under
+  other." (`uiReason`; both live in `src/designer/error-words.ts`, re-exported
+  here, with `readableError(message)` — the designer's words, else the message
+  with every path said as "another part" — which the panel card's error tile
+  reads; `designErrorLine` is the line under
   a tile whose design is invalid, never a path); and `updateTile`, the one design-level edit:
   the `tile` block merged, `undefined` keys removed, the block dropped when
   empty), `history.ts` (undo / redo / dirty),
@@ -1481,7 +1492,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   empty fill). Pages: `addPage` (named by `blankName` from the title, never
   `back`; one Back button 12 wide on the last two rows; refused past
   `MAX_PANEL_PAGES`), `renamePageTitle`, `removePage` (refused while
-  `pageOpeners` finds a `go` or `more` naming it), `pageNames`, `pageTitle`,
+  `pageOpeners` finds a `go` or `more` naming it; a use's fill item with that
+  `more` does not refuse it — `fillOpeners(uses, page)` counts them, and
+  `pageRemovedText` says how many lose their More box), `pageNames`, `pageTitle`,
   `pageRoot` / `withPageRoot`, `pageView(design, page)` (a page as a design of
   its own: its root the root, the main root in the page's place, so the node
   cap counts each part once; seen again it is the design it came from; `''` or
@@ -1639,7 +1652,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing selected the settings start with the page's own: Title
   (`hdd-dz-page-title`, `renamePageTitle`) and Remove page
   (`hdd-dz-page-remove`, cancelable: refused with `removePage`'s reason in
-  `.page-why`, else the main page shown). Blanks, the fill and the uses are
+  `.page-why`, else the main page shown and `pageRemovedText` said). Blanks, the fill and the uses are
   the design's, shared by every page. Preview draws the whole panel at 100 %,
   scaled to the pane, with Live controls (off: no call) and no pins, and for a
   panel with pages its own strip (Main and the pages): it follows the
@@ -1802,10 +1815,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `expandFree(compiled, states, { fill, pending, labels, entityName })` and
   `renderDesign(…, actions, 'panel')`, or an error tile in words, never a path
   (no design: `room.no_design`; not a panel: `room.not_panel`; an invalid
-  panel: its name, `room.invalid` and its first error; a throw). A `language`
+  panel: its name, `room.invalid` and its first error as `readableError` says
+  it; a throw). A `language`
   that is not a string is Home Assistant's. Its `DesignActions` are the main card's free-tile ones
   without `confirm_off` (#89 had none): every call through `_call`, nothing
-  while `inert`, a refused call dropping its pending value; pending kept with
+  while `inert`, a refused call dropping its pending values (`pendingDrop`), a
+  toggle only on a `TOGGLE_ENTITY_DOMAINS` entity, the white over the pending
+  colour; pending kept with
   `pendingAsk` / `pendingHold` / `pendingSettle` and one timer at
   `pendingNextExpiry`, settled on each new `hass`, cleared on disconnect and by
   a `MutationObserver` when it turns `inert`. `shouldUpdate` redraws for any
@@ -3049,12 +3065,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   the page the card renders at once. Without
   either nothing changes: no reader, no timer. A free tile's buttons, stepper
   and warm–cool slider act through `_designActions`' `tap` (`buttonCall` over
-  the states with pending laid on; a press that would turn off an entity of a
-  device with `confirm_off` — the discovered device, else the registry's —
-  opens the card's own prompt first, which runs the press), `dim` (`light.turn_on`
+  the states with pending laid on), `dim` (`light.turn_on`
   `brightness_pct`), `kelvin` (`color_temp_kelvin`) and `setTemperature`
   (`climate.set_temperature`), each through `_call` and calling nothing on an
-  inert card. What each asked for is `_designPending` (in
+  inert card. Whatever would turn off an entity of a device with
+  `confirm_off` — `_offGuard`: the discovered device, else the registry's —
+  opens the card's own prompt first (`_askOff`): a button's tap, a toggle, a
+  cycle step to off, a brightness slider and a speed strip let go at 0 (a
+  speed's 0 mid-drag is not sent, the host answering `false`). Its button runs
+  the call; Cancel drops what was pending, so the control is drawn as it is;
+  nothing that turns something on asks. The prompt's backdrop and buttons
+  ignore the click of the press that opened it (`clickIsGhost`). A refused
+  call drops the entity's pending values at once (`pendingDrop`, in `_call`),
+  the white is built over the pending colour, and a value asked while the
+  card was off the page gets its expiry when it is attached again. What each asked for is `_designPending` (in
   `LOCAL_RENDER_KEYS`, so it draws at once), kept with press.ts's
   `pendingAsk` / `pendingHold` / `pendingSettle` (on each new `hass`, in
   `willUpdate`) and one timer at `pendingNextExpiry`. Clearing is never

@@ -2979,10 +2979,10 @@ async function runOn(b, port) {
       await keyP(p, 'ArrowRight');
       await sleep(200);
       const white = await svc(p);
-      check('…Kertaljós sends light.turn_on effect; the hue strip by arrow key light.turn_on hs_color [31, 100]; the white strip light.turn_on rgbw_color with the colour kept (21 %: 54)',
+      check('…Kertaljós sends light.turn_on effect; the hue strip by arrow key light.turn_on hs_color [31, 100]; the white strip light.turn_on rgbw_color with the colour just set kept (31°: 255, 132, 0; 21 %: 54)',
         JSON.stringify(eff) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', effect: 'Kertaljós' }]])
         && JSON.stringify(hue) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', hs_color: [31, 100] }]])
-        && JSON.stringify(white) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', rgbw_color: [255, 128, 0, 54] }]]), JSON.stringify({ eff, hue, white }));
+        && JSON.stringify(white) === JSON.stringify([['light', 'turn_on', { entity_id: 'light.eldhus_rond', rgbw_color: [255, 132, 0, 54] }]]), JSON.stringify({ eff, hue, white }));
       // Back.
       await clear(p);
       await click(p, await J(p, `window.__center(window.__part('${L}5'))`));

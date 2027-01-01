@@ -682,6 +682,28 @@ export function pageOpeners(design: TileDesign, page: string): BlankReader[] {
   return out;
 }
 
+/** How many fill items of the uses open page `page` (an item's `more`): they
+ *  lose their More box when the page goes, which Remove page says. */
+export function fillOpeners(uses: readonly Use[], page: string): number {
+  let n = 0;
+  for (const u of uses) {
+    for (const v of Object.values(u.fill ?? {})) {
+      for (const item of (Array.isArray(v) ? v : [v]) as unknown[]) {
+        if (typeof item === 'object' && item !== null && (item as { more?: unknown }).more === page) n++;
+      }
+    }
+  }
+  return n;
+}
+
+/** What Remove page says: the page gone, and how many of the uses' items
+ *  opened it (their More boxes go with it). */
+export function pageRemovedText(title: string, openers: number): string {
+  if (!openers) return `${title} page removed`;
+  return openers === 1 ? `${title} page removed; 1 item in the uses opened it and loses its More box`
+    : `${title} page removed; ${openers} items in the uses opened it and lose their More box`;
+}
+
 /** Page `page` removed: refused while a button opens it; `pages` removed when
  *  it was the last. */
 export function removePage(design: TileDesign, page: string): EditResult {
