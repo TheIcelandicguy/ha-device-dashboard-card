@@ -215,7 +215,7 @@ try {
     'src/helpers.ts', 'src/cascade.ts', 'src/attention.ts', 'src/shelly-cloud-import.ts',
     'src/design-scope.ts', 'src/localize.ts', 'src/update-policy.ts', 'src/font-options.ts',
     'src/sensor-pick.ts', 'src/sensor-keys.ts', 'src/room-filter.ts', 'src/view-filter.ts',
-    'src/detection-report.ts', 'src/glance.ts', 'src/house-info.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts', 'src/room-panel-logic.ts',
+    'src/detection-report.ts', 'src/glance.ts', 'src/house-info.ts', 'src/yaml-out.ts', 'src/import-guards.ts', 'src/channels.ts', 'src/states-ready.ts', 'src/room-panel-logic.ts', 'src/room-panel-editor-logic.ts',
     'src/designer/roles.ts', 'src/designer/validate.ts', 'src/designer/compile.ts', 'src/designer/expand.ts',
     'src/designer/render.ts', 'src/designer/tile-look.ts', 'src/designer-loader.ts',
     'src/designer-ui/model.ts', 'src/designer-ui/history.ts', 'src/designer-ui/palette.ts', 'src/designer-ui/preview-pick.ts',
@@ -10931,6 +10931,174 @@ try {
     ], [
       { ok: true, patch: { go: undefined, entity: 'light.b' } }, { ok: false, reason: 'Home Assistant has nothing a button can press, so it keeps turning the page.' }, { ok: true, patch: {} },
     ]);
+  }
+  console.log('\nthe panel card\'s editor: its bodies, the fill as rows, edits that keep the config\'s keys');
+  {
+    const pe = req(join(process.cwd(), OUT, 'room-panel-editor-logic.js'));
+    const rp = req(join(process.cwd(), OUT, 'room-panel-logic.js'));
+    const pb = req(join(process.cwd(), OUT, 'designer-ui', 'panel-blanks.js'));
+    const valid = (d) => { const r = dv.validateDesign(d); return r.ok ? true : r.errors.slice(0, 3); };
+    const DESIGN = { name: 'Stofa', panel: true, screen: { width: 464, height: 404 },
+      blanks: { title: { kind: 'text', label: 'Room name' }, temperature: { kind: 'sensor' }, lights: { kind: 'light', list: true, label: 'Lights' }, heating: { kind: 'heating', label: 'Heating' } },
+      root: { type: 'canvas', children: [
+        { type: 'text', blank: 'title', at: { x: 1, y: 1, w: 8, h: 1 } },
+        { type: 'value', blank: 'temperature', at: { x: 9, y: 1, w: 4, h: 1 } },
+        { type: 'each', of: 'lights', children: [{ type: 'button', blank: 'item', dim: true }], at: { x: 1, y: 2, w: 12, h: 6 } },
+        { type: 'button', blank: 'heating', look: 'heat', at: { x: 1, y: 8, w: 12, h: 3 } }] } };
+    const CFG = { type: 'custom:hdd-room-panel', language: 'is', design: DESIGN,
+      fill: { title: 'Stofa', lights: ['light.stofa_loft', { entity: 'light.stofa_lampi', name: 'Lampi', icon: 'mdi:lamp', more: 'vifta' }], gamalt: 'light.x' },
+      height: 404, aukalykill: { a: 1 } };
+    const keys = (c) => Object.keys(c);
+
+    // editorState: the four bodies.
+    eq('editorState: a valid panel design is `design`, with its name and screen', pe.editorState(CFG),
+      { kind: 'design', design: DESIGN, name: 'Stofa', screen: '464 × 404' });
+    const bad = { ...DESIGN, root: { type: 'canvas', children: [{ type: 'text', blank: 'nafn', at: { x: 1, y: 1, w: 4, h: 1 } }] } };
+    const inv = pe.editorState({ type: 'x', design: bad });
+    eq('…a panel that does not validate is `invalid`, its name and the first error in words', [inv.kind, inv.name, typeof inv.error, inv.error.length > 0, /nafn/.test(inv.error)], ['invalid', 'Stofa', 'string', true, true]);
+    eq('…a design that is not a panel is `invalid`, with the card\'s own line',
+      pe.editorState({ design: { name: 'Flís', free: true, root: { type: 'canvas', children: [] } } }),
+      { kind: 'invalid', name: 'Flís', error: 'This design is not a panel. A panel design has panel: true and a screen.' });
+    eq('…#89\'s keys and no design are `legacy`; a design of null is no design; neither is `empty`; odd configs never throw', [
+      pe.editorState({ type: 'x', title: 'Stofa', lights: ['light.a'] }).kind, pe.editorState({ design: null, heating: ['switch.a'] }).kind,
+      pe.editorState({ type: 'x' }).kind, pe.editorState({ design: null }).kind, pe.editorState(null).kind, pe.editorState([1, 2]).kind, pe.editorState('text').kind,
+      pe.editorState({ design: 7 }).kind, pe.editorState({ design: [] }).kind,
+    ], ['legacy', 'legacy', 'empty', 'empty', 'empty', 'empty', 'empty', 'invalid', 'invalid']);
+
+    // blankRows: declared order, values as shown, strays apart.
+    eq('blankRows: one row per declared blank in their order — label (the name when none), kind, list, the value; strays apart',
+      pe.blankRows(DESIGN, CFG.fill), { rows: [
+        { name: 'title', label: 'Room name', kind: 'text', list: false, value: 'Stofa', items: [] },
+        { name: 'temperature', label: 'temperature', kind: 'sensor', list: false, value: '', items: [] },
+        { name: 'lights', label: 'Lights', kind: 'light', list: true, value: '', items: [{ entity: 'light.stofa_loft' }, { entity: 'light.stofa_lampi', name: 'Lampi', icon: 'mdi:lamp' }] },
+        { name: 'heating', label: 'Heating', kind: 'heating', list: false, value: '', items: [] },
+      ], strays: ['gamalt'] });
+    const odd = pe.blankRows(DESIGN, { title: 12, temperature: { entity: 'sensor.stofa_hiti', name: 'Hiti' }, lights: 'light.stofa_loft', heating: 5 });
+    eq('…values of odd types: a number as words, an item object as its id, one item alone as a list of one, a number as nothing',
+      odd.rows.map(r => r.list ? r.items : r.value), ['12', 'sensor.stofa_hiti', [{ entity: 'light.stofa_loft' }], '']);
+    eq('…a fill that is a list, or no fill, fills nothing and has no strays; a design without blanks has no rows', [
+      pe.blankRows(DESIGN, ['light.a']).rows.map(r => r.value + r.items.length), pe.blankRows(DESIGN, ['light.a']).strays,
+      pe.blankRows(DESIGN, undefined).strays, pe.blankRows({ ...DESIGN, blanks: undefined }, { a: 1 }), pe.blankRows(null, null),
+    ], [['0', '0', '0', '0'], [], [], { rows: [], strays: ['a'] }, { rows: [], strays: [] }]);
+    eq('…list items that are not entities are kept in their places as odd ones (so Remove is what takes them out); a blank of an unknown kind is not a row',
+      [pe.blankRows(DESIGN, { lights: [1, 'nope', { entity: 'light.a' }, null] }).rows[2].items,
+        pe.blankRows({ ...DESIGN, blanks: { a: { kind: 'lampi' }, b: 'x', c: { kind: 'light' } } }, {}).rows.map(r => r.name)],
+      [[{ entity: '', odd: true }, { entity: '', odd: true }, { entity: 'light.a' }, { entity: '', odd: true }], ['c']]);
+    const ODD_LIST = { fill: { lights: [1, 'light.a', 'nope'] } };
+    eq('…an edit keeps the odd items where they were: a move, an add, a name; Remove takes one out', [
+      pe.moveItem(ODD_LIST, 'lights', 1, 0).fill.lights, pe.addItem(ODD_LIST, 'lights', 'light.b').fill.lights, pe.setItemName(ODD_LIST, 'lights', 1, 'A').fill.lights,
+      pe.setItemName(ODD_LIST, 'lights', 0, 'A') === ODD_LIST, pe.removeItem(ODD_LIST, 'lights', 2).fill.lights],
+      [['light.a', 1, 'nope'], [1, 'light.a', 'nope', 'light.b'], [1, { entity: 'light.a', name: 'A' }, 'nope'], true, [1, 'light.a']]);
+    const WORDS = { name: 'Orð', panel: true, screen: { width: 464, height: 404 }, blanks: { ord: { kind: 'text', list: true } },
+      root: { type: 'canvas', children: [{ type: 'each', of: 'ord', children: [{ type: 'text', blank: 'item' }], at: { x: 1, y: 1, w: 12, h: 4 } }] } };
+    const WCFG = { design: WORDS, fill: { ord: ['Góðan dag', 3, { a: 1 }] } };
+    eq('…a text list\'s items are its words (a number as its text); anything else is odd', pe.blankRows(WORDS, WCFG.fill).rows[0].items,
+      [{ entity: '', text: 'Góðan dag' }, { entity: '', text: '3' }, { entity: '', odd: true }]);
+    eq('…words added to a text list, new words for one, empty words removing it; an entity id is refused unless the list is of entities', [
+      pe.addItem(WCFG, 'ord', '  Bless ', 'text').fill.ord, pe.addItem(WCFG, 'ord', '  ', 'text') === WCFG, pe.addItem(WCFG, 'ord', 'Bless') === WCFG,
+      pe.setItemText(WCFG, 'ord', 1, 'Þrír').fill.ord, pe.setItemText(WCFG, 'ord', 0, ' ').fill.ord, pe.setItemText(WCFG, 'ord', 7, 'x') === WCFG],
+      [['Góðan dag', 3, { a: 1 }, 'Bless'], true, true, ['Góðan dag', 'Þrír', { a: 1 }], [3, { a: 1 }], true]);
+
+    // setBlank and the list edits: a new config, the rest untouched.
+    const s1 = pe.setBlank(CFG, 'temperature', 'sensor.stofa_hiti');
+    eq('setBlank: a new config, the key added to the fill; every other key and its order untouched', [keys(s1), s1.fill, CFG.fill.temperature, s1.aukalykill === CFG.aukalykill],
+      [keys(CFG), { ...CFG.fill, temperature: 'sensor.stofa_hiti' }, undefined, true]);
+    eq('…replacing a value keeps its place in the fill', keys(pe.setBlank(CFG, 'title', 'Eldhús').fill), keys(CFG.fill));
+    const s2 = pe.setBlank(CFG, 'title', '');
+    eq('…an emptied blank\'s key is removed; an emptied fill stays {}', [keys(s2.fill), pe.setBlank({ type: 'x', fill: { title: 'a' } }, 'title', '   ').fill], [['lights', 'gamalt'], {}]);
+    eq('…on a config with no fill, the fill is added last; a fill that is a list is replaced', [keys(pe.setBlank({ type: 'x', design: DESIGN }, 'title', 'Bað')), pe.setBlank({ fill: ['a'] }, 'title', 'Bað').fill],
+      [['type', 'design', 'fill'], { title: 'Bað' }]);
+    eq('…a list set: items as ids, a one-item list written as a list; [] removes it', [
+      pe.setBlank(CFG, 'lights', [{ entity: 'light.a' }, { entity: 'light.b', name: 'B' }]).fill.lights, pe.setBlank(CFG, 'lights', [{ entity: 'light.a' }]).fill.lights,
+      'lights' in pe.setBlank(CFG, 'lights', []).fill], [['light.a', { entity: 'light.b', name: 'B' }], ['light.a'], false]);
+    const a1 = pe.addItem({ type: 'x', fill: {} }, 'lights', 'light.a');
+    eq('addItem: the first item is written as a list of one; the next appended', [a1.fill, pe.addItem(a1, 'lights', 'light.b').fill], [{ lights: ['light.a'] }, { lights: ['light.a', 'light.b'] }]);
+    eq('…an item added to a blank whose value was one item alone makes it a list', pe.addItem({ fill: { lights: 'light.a' } }, 'lights', 'light.b').fill, { lights: ['light.a', 'light.b'] });
+    eq('removeItem: the item goes; the last one takes the key with it', [pe.removeItem(CFG, 'lights', 0).fill.lights, 'lights' in pe.removeItem(pe.removeItem(CFG, 'lights', 0), 'lights', 0).fill],
+      [[{ entity: 'light.stofa_lampi', name: 'Lampi', icon: 'mdi:lamp', more: 'vifta' }], false]);
+    eq('moveItem: an item moves, its name, icon and other keys kept; out of range or in place is the same config', [
+      pe.moveItem(CFG, 'lights', 1, 0).fill.lights, pe.moveItem(CFG, 'lights', 0, 5) === CFG, pe.moveItem(CFG, 'lights', 1, 1) === CFG, pe.moveItem(CFG, 'lights', -1, 0) === CFG],
+      [[{ entity: 'light.stofa_lampi', name: 'Lampi', icon: 'mdi:lamp', more: 'vifta' }, 'light.stofa_loft'], true, true, true]);
+    eq('setItemName / setItemIcon: an id becomes an item with a name; clearing both makes it an id again; other keys kept', [
+      pe.setItemName(CFG, 'lights', 0, 'Loft').fill.lights[0], pe.setItemIcon(CFG, 'lights', 0, 'mdi:ceiling-light').fill.lights[0],
+      pe.setItemIcon(pe.setItemName(pe.setItemName(CFG, 'lights', 0, 'Loft'), 'lights', 0, ''), 'lights', 0, '').fill.lights[0],
+      pe.setItemName(CFG, 'lights', 1, '').fill.lights[1], pe.setItemName(CFG, 'lights', 9, 'X') === CFG],
+      [{ entity: 'light.stofa_loft', name: 'Loft' }, { entity: 'light.stofa_loft', icon: 'mdi:ceiling-light' }, 'light.stofa_loft',
+        { entity: 'light.stofa_lampi', icon: 'mdi:lamp', more: 'vifta' }, true]);
+    eq('…every list edit keeps the config\'s other keys and their order', [keys(pe.addItem(CFG, 'lights', 'light.c')), keys(pe.removeItem(CFG, 'lights', 0)),
+      keys(pe.moveItem(CFG, 'lights', 1, 0)), keys(pe.setItemName(CFG, 'lights', 0, 'x')), keys(pe.setItemIcon(CFG, 'lights', 0, 'mdi:x'))].every(k => JSON.stringify(k) === JSON.stringify(keys(CFG))), true);
+    eq('removeStrays: only the keys of no declared blank go; with none, the same config', [pe.removeStrays(CFG).fill, keys(pe.removeStrays(CFG))],
+      [{ title: 'Stofa', lights: CFG.fill.lights }, keys(CFG)]);
+    const clean = pe.removeStrays(CFG);
+    eq('…on a fill with no strays it is the same config', pe.removeStrays(clean) === clean, true);
+    eq('edits on odd configs never throw: null, a list, a fill of numbers', [
+      pe.setBlank(null, 'title', 'a').fill, pe.addItem([1], 'lights', 'light.a').fill, pe.removeItem({ fill: { lights: 7 } }, 'lights', 0).fill, pe.setItemName({ fill: 3 }, 'lights', 0, 'a').fill ?? null],
+      [{ title: 'a' }, { lights: ['light.a'] }, {}, 3]);
+
+    // The domains, shared with the designer's Fill.
+    eq('kindDomains: the same table the designer\'s Fill offers by (one table, not two)', [pe.kindDomains('light'), pe.kindDomains('heating'), pe.kindDomains('text'), pe.kindDomains('nope'),
+      pe.kindDomains('scene') === pb.KIND_DOMAINS.scene], [['light'], ['switch', 'climate', 'input_boolean', 'light'], [], [], true]);
+
+    // convertLegacy.
+    const OLD = { type: 'custom:hdd-room-panel', title: 'Stofa', temperature: 'sensor.stofa_hiti', humidity: 'sensor.stofa_raki', height: 350, aukalykill: 1, language: 'is',
+      lights: [{ entity: 'light.stofa_loft', name: 'Loft', power: 'sensor.stofa_loft_afl', color_temp: true, scenes: ['scene.stofa_kvold'] }, 'light.stofa_lampi'],
+      heating: ['switch.stofa_golfhiti', 'climate.stofa_ofn'] };
+    const conv = pe.convertLegacy(OLD);
+    const gen = rp.legacyToDesign(OLD);
+    eq('convertLegacy: type, design and fill from legacyToDesign, then the other keys in their order; the old keys gone',
+      [keys(conv), conv.design, conv.fill, conv.height, conv.language, conv.aukalykill], [['type', 'design', 'fill', 'height', 'aukalykill', 'language'], gen.design, gen.fill, 350, 'is', 1]);
+    eq('…it compiles valid, is a design the editor shows, and watches the same entities the old config did', [valid(conv.design), pe.editorState(conv).kind,
+      rp.watchedIds(conv.design, conv.fill).sort(), rp.panelSource(conv).legacy],
+      [true, 'design', (() => { const s = rp.panelSource(OLD); return rp.watchedIds(s.design, s.fill).sort(); })(), false]);
+    eq('…pages are carried into the design, not kept as a key', (() => { const c = pe.convertLegacy({ ...OLD, pages: { vifta: { root: { type: 'canvas', children: [] } } } });
+      return ['pages' in c, !!c.design.pages?.vifta]; })(), [false, true]);
+    eq('…never throws on an odd config', [keys(pe.convertLegacy(null)), keys(pe.convertLegacy({ lights: 5 }))], [['type', 'design', 'fill'], ['type', 'design', 'fill']]);
+
+    // withDesign, setHeight, setLanguage.
+    const NEW = { ...DESIGN, name: 'Eldhús' };
+    const wd = pe.withDesign(CFG, NEW, { title: 'Eldhús' });
+    eq('withDesign: the design and fill replaced in their places, the rest as it was', [keys(wd), wd.design, wd.fill, wd.aukalykill === CFG.aukalykill], [keys(CFG), NEW, { title: 'Eldhús' }, true]);
+    eq('…on an empty config they are added after type', keys(pe.withDesign({ type: 'x' }, NEW, {})), ['type', 'design', 'fill']);
+    eq('setHeight: a whole number of px is written as a number; empty removes the key; anything else is the same config, and parseHeight says why', [
+      pe.setHeight(CFG, '348').height, keys(pe.setHeight(CFG, '348')), 'height' in pe.setHeight(CFG, ' '), pe.setHeight(CFG, 'hátt') === CFG, pe.setHeight(CFG, '0') === CFG, pe.setHeight(CFG, '12.5') === CFG,
+      pe.parseHeight('300'), pe.parseHeight(''), pe.parseHeight('-3').ok],
+      [348, keys(CFG), false, true, true, true, { ok: true, value: 300 }, { ok: true }, false]);
+    eq('setLanguage: a code is written, empty removes the key, the rest untouched', [pe.setLanguage(CFG, 'en').language, 'language' in pe.setLanguage(CFG, ''), keys(pe.setLanguage({ type: 'x' }, 'is'))],
+      ['en', false, ['type', 'language']]);
+    // The designer's panel mode (Design panel in this editor).
+    const pmm = req(join(process.cwd(), OUT, 'designer-ui', 'panel-model.js'));
+    eq('displayUse: the card\'s fill as the one use "This display", a copy; a fill that is not a map is empty', [
+      pmm.displayUse(CFG.fill), pmm.displayUse(CFG.fill).fill === CFG.fill, pmm.displayUse(['a']), pmm.displayUse(undefined)],
+      [{ name: 'This display', fill: CFG.fill }, false, { name: 'This display', fill: {} }, { name: 'This display', fill: {} }]);
+    const ap = pmm.appliedPanel(DESIGN, { ...CFG.fill, temperature: 'sensor.stofa_hiti' });
+    eq('appliedPanel: the design and the fill as the use holds it (a stray kept: only the editor\'s Remove takes one out; a blank removed in the designer has left the use already) — or why not, for an invalid design', [
+      ap.ok, ap.design === DESIGN, ap.fill, ap.fill === CFG.fill, pmm.appliedPanel(bad, {}).ok, pmm.appliedPanel(bad, {}).reason, pmm.appliedPanel(DESIGN, undefined).fill],
+      [true, true, { ...CFG.fill, temperature: 'sensor.stofa_hiti' }, false, false, pmm.APPLY_INVALID, {}]);
+    eq('panelCopy: a new panel record for My panels, named by the design, its use the display\'s fill under that name', pmm.panelCopy('stofa_2', DESIGN, CFG.fill, 'T'),
+      { id: 'stofa_2', design: DESIGN, updated: 'T', kind: 'panel', name: 'Stofa', uses: [{ name: 'Stofa', fill: CFG.fill }] });
+    eq('…an unsaved copy is named "<name> (unsaved copy)", in the design too', (() => { const c = pmm.panelCopy('s', DESIGN, {}, 'T', true); return [c.name, c.design.name, c.uses[0].name, DESIGN.name]; })(),
+      ['Stofa (unsaved copy)', 'Stofa (unsaved copy)', 'Stofa', 'Stofa']);
+    eq('isEntityId: what the validator and the panel read as an id', ['light.stofa_loft', 'Light.x', 'light', 'light.', 'light.a b', ''].map(pe.isEntityId), [true, false, false, false, false, false]);
+    // A blank takes the domains of its kind: anything else is refused with a reason.
+    eq('wrongDomain: an id of another domain than the kind takes is refused, naming the domains; the right domain, words and an unknown kind pass', [
+      pe.wrongDomain('light', 'sensor.stofa_hiti'), pe.wrongDomain('heating', 'light.stofa_loft'), pe.wrongDomain('sensor', 'switch.x'),
+      pe.wrongDomain('text', 'sensor.x'), pe.wrongDomain('nope', 'sensor.x'), pe.wrongDomain('light', '')],
+      ['Only light entities go here, such as light.stofa_loft.', '', 'Only sensor entities go here, such as sensor.stofa_loft.', '', '', '']);
+    eq('…heating names all four', pe.wrongDomain('heating', 'scene.x'), 'Only switch, climate, input_boolean or light entities go here, such as switch.stofa_loft.');
+    eq('addItem: an id of the wrong domain for the list\'s kind is the same config', [pe.addItem(CFG, 'lights', 'sensor.stofa_hiti', 'light') === CFG,
+      pe.addItem(CFG, 'lights', 'light.stofa_ny', 'light').fill.lights.at(-1)], [true, 'light.stofa_ny']);
+    // A single blank's item keeps its name and icon while its entity stays; a new entity starts clean.
+    const ITEMCFG = { fill: { heating_1: { entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', icon: 'mdi:heating-coil' } } };
+    eq('setBlank: the same entity again keeps the item (same config); another entity is a bare id', [pe.setBlank(ITEMCFG, 'heating_1', 'switch.stofa_golfhiti') === ITEMCFG,
+      pe.setBlank(ITEMCFG, 'heating_1', ' switch.stofa_golfhiti ').fill.heating_1, pe.setBlank(ITEMCFG, 'heating_1', 'switch.stofa_ofn').fill.heating_1],
+      [true, ITEMCFG.fill.heating_1, 'switch.stofa_ofn']);
+    // Height as the card reads it.
+    eq('parseHeight: "350px" is 350 as the card reads it; heightShown shows a stored "350px" as 350', [pe.parseHeight('350px'), pe.parseHeight(' 350 PX '), pe.parseHeight('350p').ok,
+      pe.setHeight(CFG, '300px').height, pe.heightShown(350), pe.heightShown('350px'), pe.heightShown(' 280 '), pe.heightShown('hátt'), pe.heightShown(undefined)],
+      [{ ok: true, value: 350 }, { ok: true, value: 350 }, false, 300, '350', '350', '280', 'hátt', '']);
+    // A list past what the display draws.
+    eq('listNote: nothing up to 40 items; past it, how many the display draws', [pe.listNote(40), pe.listNote(41), pe.listNote(0)],
+      ['', 'The display draws the first 40 of these 41.', '']);
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

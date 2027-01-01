@@ -11,6 +11,64 @@ difference.
 
 ---
 
+## Unreleased — the panel card's own editor, and the designer on one display
+
+There was no editor before: Home Assistant showed the panel card's config as a
+YAML box. So these are *after* pictures only, from `check:designer`'s test page
+(fake `hass`, invented Icelandic names, the page white as Home Assistant's
+dialog): `npm run check:designer -- --panel-editor-only --panel-editor-shot
+<name{v}.png>`, the editor alone at 1280 × 800 and on a 412 px phone.
+
+![The design body: Stofa · 464 × 404, Design panel, Fill with Room name, Temperature, the Lights list (Name, Icon, Up, Down, Remove, Add) and Heating, "Not used by this design" with gamalt and Remove, then Language and Height](images/editor/v1.8.0-panel-editor-design.png)
+
+**What to look at:** the panel's name and screen, **Design panel**, then
+**Fill** — a field per blank in the design's order, labelled by the blank's
+label; a list's items each with Name, Icon, Up, Down and Remove, and Add under
+them —, the fill key no blank uses under **Not used by this design** with one
+Remove, then **Language** and **Height** (the line under it says empty fills
+the window). Without Home Assistant's entity picker on the page a field is a
+text field listing the entities that fit; in Home Assistant it is the picker.
+
+| The earlier room settings | No design | An invalid design |
+|---|---|---|
+| ![The legacy body: a paragraph saying the display keeps working, and Convert to a design](images/editor/v1.8.0-panel-editor-legacy.png) | ![No design: "This panel has no design yet.", Design panel and the line under it](images/editor/v1.8.0-panel-editor-empty.png) | ![An invalid design: its name, its first error in red, Design panel](images/editor/v1.8.0-panel-editor-invalid.png) |
+
+![The design body on a 412 px phone: every field and button 40 px high, Name and Icon each on a line of their own](images/editor/v1.8.0-panel-editor-phone.png)
+
+**Not used by this design says what keeps it.** The designer's Apply used to
+drop these keys while the editor said only its Remove did; now Apply keeps
+them, and a line under the keys says so. Same run, same 1280 × 800 page.
+
+| Before | After |
+|---|---|
+| ![Before: Not used by this design with gamalt and Remove, nothing more](images/editor/v1.8.0-panel-editor-strays-before.png) | ![After: the same, with "The display reads none of these. They stay, through Apply in the designer too, until Remove takes them out." between the keys and Remove](images/editor/v1.8.0-panel-editor-design.png) |
+
+**What to look at:** the one grey line under *gamalt*; nothing else moves but
+what is below it. The phone picture above has the line too.
+
+**Design panel's designer.** Before and after from the same runs: before, a
+panel opened from *My panels* (`--panel-only --panel-shot`, `''` and
+`-phone`); after, the designer opened by Design panel (`-designer`,
+`-designer-phone`).
+
+| Before | After |
+|---|---|
+| ![Before: the panel edit bar with ← Designs, the name, the id, Undo, Redo, Use on a display, Save and Close; Shown as a select](images/editor/v1.8.0-panel-editor-bar-before.png) | ![After: the bar with the name, Undo, Redo, Save a copy to My panels, Apply and Close; Shown as This display, as text](images/editor/v1.8.0-panel-editor-bar-after.png) |
+| ![Before: the panel on a phone, ← Designs, the name and Save on the first line](images/editor/v1.8.0-panel-editor-bar-phone-before.png) | ![After: the name and Apply on the first line, Save a copy to My panels, Undo, Redo and Close on the second](images/editor/v1.8.0-panel-editor-bar-phone-after.png) |
+
+**What to look at:** no **← Designs**, no id and no **Use on a display**:
+**Apply** stands where Save does, and **Save a copy to My panels** before it.
+**Shown as** names the one use, *This display*, with no select, Rename or
+Delete. The rest of the workbench is as it was. Closing with changes not
+applied asks (`-prompt`), and a panel card with no design opens New design
+with only Panel (`-new`):
+
+| Close with changes not applied | No design: New panel |
+|---|---|
+| ![Apply your changes? with Apply, Discard and Cancel](images/editor/v1.8.0-panel-editor-prompt.png) | ![New panel for this display: Name, only Panel under A tile for, the screen and the start, no ← Designs](images/editor/v1.8.0-panel-editor-new.png) |
+
+---
+
 ## Unreleased — a panel's pages in the designer
 
 `check:designer`'s test page (fake `hass`, invented Icelandic names). Before and

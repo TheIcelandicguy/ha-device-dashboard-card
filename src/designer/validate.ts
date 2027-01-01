@@ -103,6 +103,13 @@ const BLANK_KIND_SET: Record<BlankKind, true> = {
 };
 /** What a panel's blank can be filled with. */
 export const BLANK_KINDS = Object.keys(BLANK_KIND_SET) as BlankKind[];
+/** The entity domains a blank of each kind is filled from — the one table the
+ *  designer's Fill and the panel card's editor both offer entities by. It
+ *  steers a picker and is never an error: the validator does not read it. */
+export const BLANK_KIND_DOMAINS: Readonly<Record<BlankKind, readonly string[]>> = {
+  light: ['light'], switch: ['switch', 'input_boolean', 'fan'], heating: ['switch', 'climate', 'input_boolean', 'light'],
+  climate: ['climate'], sensor: ['sensor'], scene: ['scene', 'script'], text: [],
+};
 const BLANK_KEY_SET: Record<keyof BlankDef, true> = { kind: true, label: true, list: true };
 const SCREEN_KEY_SET: Record<keyof PanelScreen, true> = { width: true, height: true };
 /** What a slider on a free tile or a panel may set (`of`). */
@@ -204,7 +211,7 @@ const TYPE_KEYS: Record<DesignNodeType, ReadonlyArray<keyof DesignNode>> = {
  *  go with it ("applies only to …"), and `at` (a canvas's children only). */
 const OWN_TYPE_MESSAGE = new Set<string>(['type', 'at', 'style', 'children', 'icon', 'shape', 'thickness', 'info', 'area', 'show', 'alert']);
 /** An entity id: a domain, a dot, an object id. */
-const ENTITY_ID = /^[a-z0-9_]+\.[^.\s]+$/;
+export const ENTITY_ID = /^[a-z0-9_]+\.[^.\s]+$/;
 
 /**
  * House info items, the vocabulary of a free design's `info` (src/house-info.ts

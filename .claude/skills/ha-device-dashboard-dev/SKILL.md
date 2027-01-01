@@ -461,6 +461,40 @@ on)`). Preview follows with its own strip through the panel card's public
 `page` (held while inert, and over an edit while the design has it; a display
 never sets it; `hdd-panel-page` on each turn).
 
+The panel card has its own editor: `getConfigElement()` returns
+`hdd-room-panel-editor` (`src/room-panel-editor.ts`, in the card bundle behind
+its own define guard; pure half `room-panel-editor-logic.ts`, tested by
+`test:card`). Four bodies (`editorState`): a panel design — name · screen, Fill
+as a row per blank (`blankRows`; `ha-entity-picker` with `includeDomains` when
+the page defines it, never loaded here, else a text field with a datalist of
+the kind's entities, `BLANK_KIND_DOMAINS` — one table with the designer's
+Fill), a list's items with Name / Icon / Up / Down / Remove and Add (a text
+list's words; an item the display cannot use kept in place as `odd`), strays
+under "Not used by this design", Language, Height —; an invalid design; #89's
+config with Convert to a design (asked in the editor, `convertLegacy` through
+`legacyToDesign`, so it draws the same markup); no design. One
+`config-changed` per edit, none for a no-op; a typed or picked id that is
+not one, or of a domain the blank does not take (`wrongDomain`), is refused
+with the reason and the field set back; both pickers' `value-changed` stopped
+at the editor; a single blank's item keeps its name and icon while its entity
+stays; Height takes "350px" (shown as 350, written as a number); past 40 items
+`listNote` under a list. `hass` is an accessor: forwarded to an open designer
+and the pickers on every push, a redraw only for new entity ids,
+`hass.entities` or the language. **Design panel** loads the designer
+(`loadDesigner(cardUrl())`, the same failure line, retried on the next press;
+no `hass` yet: `NO_HASS_WHY`; "already open" and "still on the page" asked
+after the load; no card URL — the stand-alone `build:room` file —: no button,
+`DESIGNER_ELSEWHERE`) and calls `HddDesigner.open({ hass, panel: { design, fill }, onPanel })`: the
+edit view alone, one use "This display" (`displayUse`; the workbench's
+`fixedUse` hides New use / Rename / Delete), Apply where Save stands
+(`appliedPanel`: refused while invalid, else the design and the use's fill,
+strays kept, back through `withDesign`; an `onPanel` answering `false` or none:
+`APPLY_UNREACHED`, still unapplied), Save a copy to My panels (`panelCopy`,
+create-only), no Publish or Use on a display; unapplied work asks Apply /
+Discard / Cancel on Close and is stored as "<name> (unsaved copy)" when the
+editor goes away. No design opens New design with only Panel. Checked by
+`check:designer -- --panel-editor-only`.
+
 The look: a custom colour is checked twice — by the validator (`HEX_COLOR`) and
 again by `colorValue` where it becomes a style, which `tileLook` uses too. The
 `tile` block is merged into a *copy* of the tile's style on the path that draws the

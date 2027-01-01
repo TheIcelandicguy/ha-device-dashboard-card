@@ -2374,6 +2374,38 @@ async function runOn(b, port) {
       await p.close();
     }
 
+    // The card's own editor, and #89's config converted by it.
+    {
+      const p = await panelPage(PANEL_TYP);
+      const conv = await J(p, `(async () => { const ed = customElements.get('hdd-room-panel').getConfigElement();
+        const tag = ed.tagName.toLowerCase(); const got = [];
+        ed.addEventListener('config-changed', (e) => got.push(e.detail.config));
+        ed.hass = window.__hass; ed.setConfig(${JSON.stringify(PANEL_TYP)});
+        ed.style.display = 'none'; document.body.appendChild(ed); await ed.updateComplete;
+        ed.shadowRoot.querySelector('.convert').click(); await ed.updateComplete;
+        ed.shadowRoot.querySelector('.confirm-convert').click(); await ed.updateComplete;
+        ed.remove();
+        return { tag, n: got.length, config: got[0] ?? null,
+          html: window.__card.shadowRoot.querySelector('.panel')?.innerHTML.replace(/<!--[^>]*-->/g, '') ?? '' }; })()`);
+      await p.close();
+      check('Panel card: getConfigElement() is its own editor, hdd-room-panel-editor', conv.tag === 'hdd-room-panel-editor', conv.tag);
+      const c = conv.config;
+      check('…the editor converts #89\'s config in one config-changed: type, design, fill, no old keys',
+        conv.n === 1 && !!c && JSON.stringify(Object.keys(c)) === '["type","design","fill"]' && c.design?.panel === true, JSON.stringify(c).slice(0, 300));
+      for (const h of [404, 348]) {
+        const q = await panelPage(c ?? {}, { h });
+        const g = await geometry(q);
+        const html = await J(q, `window.__card.shadowRoot.querySelector('.panel')?.innerHTML.replace(/<!--[^>]*-->/g, '') ?? ''`);
+        const o = await panelPage(PANEL_TYP, { h });
+        const go = await geometry(o);
+        const htmlOld = await J(o, `window.__card.shadowRoot.querySelector('.panel')?.innerHTML.replace(/<!--[^>]*-->/g, '') ?? ''`);
+        check(`…the converted config at 464 × ${h} draws as #89's config does: the same markup, parts in the same places, the same text, fitting`,
+          !q.threw && html === htmlOld && html.length > 100 && JSON.stringify(g.parts) === JSON.stringify(go.parts) && g.text === go.text && fits(g),
+          JSON.stringify({ threw: q.threw, same: html === htmlOld, parts: [g.parts, go.parts], text: [g.text, go.text] }).slice(0, 600));
+        await q.close(); await o.close();
+      }
+    }
+
     // The same gestures make the same calls as #89.
     {
       const p = await panelPage(PANEL_TYP);

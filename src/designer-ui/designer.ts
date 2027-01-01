@@ -73,8 +73,8 @@ import {
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import {
-  DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, USE_ON_DISPLAY, displayErrorLine, isPanel, panelRooms, panelYaml,
-  screenSide, screenText, starterPanel, type RoomRegistry,
+  APPLIED, APPLY, APPLY_UNREACHED, DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, SAVE_COPY, USE_ON_DISPLAY, appliedPanel,
+  displayErrorLine, displayUse, isPanel, panelCopy, panelRooms, panelYaml, screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
 import { pageNames, pageView, roomStart, usesFrom, usesOut, type Use } from './panel-blanks';
 import { DEFAULT_TAB, isTypingTarget, liveAllowed, moreFade, narrowAfter, sheetAfter, sizeAfter, tabAfter, type DzTab, type SizeSeen, type TabEvent } from './phone-tabs';
@@ -231,6 +231,12 @@ export class HddDesigner extends LitElement {
   /** The designer itself started the close (`_closeNow`): nothing to save. */
   private _selfClose = false;
   private _inertGuard?: MutationObserver;
+  /** Set by `open({ panel })`: the designer edits one display's own panel. No
+   *  lists, no ← Designs, no Publish; the one use is "This display", holding
+   *  the display's fill; Apply writes the design and fill back (`onPanel`). */
+  private _display?: { design?: unknown; fill?: unknown; name?: string };
+  /** A display's panel made here (New design) and not applied yet. */
+  private _neverApplied = false;
 
   /**
    * Create the overlay, put it on document.body and wire its events. The
@@ -248,10 +254,22 @@ export class HddDesigner extends LitElement {
     onConfig?: (config: Record<string, unknown>) => void;
     onClose?: () => void;
     returnFocus?: HTMLElement | null;
+    /** A display's own panel: the design (none to start one) and its fill. */
+    panel?: { design?: unknown; fill?: unknown; name?: string };
+    /** Apply, in panel mode: the design and the fill. `false` back means it
+     *  could not be taken (the editor has gone): nothing counts as applied. */
+    onPanel?: (r: { design: TileDesign; fill: Record<string, unknown> }) => boolean | void;
   }): HddDesigner {
     const el = document.createElement('hdd-designer') as HddDesigner;
     el.hass = o.hass;
     el.config = o.config;
+    if (o.panel && typeof o.panel === 'object') {
+      el._startDisplay(o.panel);
+      el.addEventListener('hdd-designer-panel', (e) => {
+        const d = (e as CustomEvent<{ design?: TileDesign; fill?: Record<string, unknown>; taken?: boolean } | undefined>).detail;
+        if (d?.design && d.fill && o.onPanel) d.taken = o.onPanel({ design: d.design, fill: d.fill }) !== false;
+      });
+    }
     el.addEventListener('hdd-designer-config', (e) => {
       const c = (e as CustomEvent<{ config?: unknown } | undefined>).detail?.config;
       if (c && typeof c === 'object' && !Array.isArray(c)) o.onConfig?.(c as Record<string, unknown>);
@@ -362,6 +380,76 @@ export class HddDesigner extends LitElement {
     return this.renderRoot.querySelector('dialog');
   }
 
+  /** Panel mode: open the display's panel on the edit view, its one use "This
+   *  display"; with no panel design, New design with only Panel offered. */
+  private _startDisplay(panel: { design?: unknown; fill?: unknown; name?: string }): void {
+    this._display = { design: panel.design, fill: panel.fill, name: typeof panel.name === 'string' ? panel.name : undefined };
+    const design = panel.design as TileDesign | undefined;
+    if (design && typeof design === 'object' && !Array.isArray(design) && isPanel(design)) {
+      const name = designName(design, 'panel');
+      this._openDesign({ id: newDesignId(name, [], true), design, updated: new Date().toISOString(), kind: 'panel', name, uses: [displayUse(panel.fill)] });
+      return;
+    }
+    // New design, as `_startNew` opens it (Create waits for the list: a new id
+    // must avoid the ids it holds), with Panel chosen and nothing else offered.
+    this._loaded = true;
+    this._startNew();
+    this._loaded = false;
+    this._newFor = 'panel';
+    this._newName = typeof design?.name === 'string' ? design.name : this._display.name ?? '';
+  }
+
+  /** The display's fill as it is now: "This display"'s, in the history step shown. */
+  private _displayFill(design = this._design): Record<string, unknown> {
+    return (this._usesFor(design)[0]?.fill ?? {}) as Record<string, unknown>;
+  }
+
+  /** Apply: the design and the fill to the display's card config
+   *  (`onPanel`), the designer staying open. Refused, and said, while the
+   *  design has errors. What was applied counts as saved — only when an
+   *  editor took it: with none (it went away, or `onPanel` said `false`) it
+   *  says so and the work stays unapplied, for the leave prompt and the
+   *  forced-close copy. */
+  private _apply(): boolean {
+    this._commitNameDraft();
+    const h = this._history;
+    if (!h || !this._display) return false;
+    const design = h.current();
+    const r = appliedPanel(design, this._displayFill(design));
+    if (!r.ok) { this._say(r.reason, true); return false; }
+    const detail: { design: TileDesign; fill: Record<string, unknown>; taken?: boolean } = { design: r.design, fill: r.fill };
+    this.dispatchEvent(new CustomEvent('hdd-designer-panel', { detail, bubbles: true, composed: true }));
+    if (!detail.taken) { this._say(APPLY_UNREACHED, true); return false; }
+    h.markSaved();
+    this._neverApplied = false;
+    this._display = { ...this._display, design: r.design, fill: r.fill };
+    this._say(APPLIED);
+    this._rev++;
+    return true;
+  }
+
+  /** Save a copy to My panels: a new panel under a fresh id, create-only, its
+   *  one use the display's fill. The card's config is not touched, and the
+   *  work still counts as unapplied. */
+  private async _saveCopy(): Promise<void> {
+    this._commitNameDraft();
+    const design = this._design;
+    if (!design) return;
+    this._busy = true;
+    try {
+      await this._reload();
+      const name = designName(design, 'panel');
+      const entry = panelCopy(newDesignId(name, this._takenIds(), this._panelAccountRead), design, this._displayFill(design), new Date().toISOString());
+      const r = await this._storeNew(entry, true);
+      void this._reload();
+      this._say(r.where === 'account' ? `Saved a copy to My panels as “${entry.name}”.` : `Saved a copy to My panels as “${entry.name}”. ${BROWSER_ONLY}`);
+    } catch (e) {
+      this._say(`No copy was saved: ${errText(e)}`, true);
+    } finally {
+      this._busy = false;
+    }
+  }
+
   /** Close now, without asking — what the editor calls when it goes away. Unsaved
    *  changes to the open design are first saved, best effort, as a private
    *  design only (`forcedCloseCopy`: its private copy, or — when the dashboard's
@@ -389,6 +477,18 @@ export class HddDesigner extends LitElement {
   }
 
   private _forcedSaveNow(): void {
+    if (this._display) {
+      // A display's panel: unapplied work becomes a panel of My panels,
+      // "<name> (unsaved copy)", create-only. Nothing goes to the display.
+      try {
+        const design = this._history?.current();
+        if (!design || !this._dirty()) return;
+        const name = `${designName(design, 'panel')} (unsaved copy)`;
+        const entry = panelCopy(newDesignId(name, this._takenIds(), this._panelAccountRead), design, this._displayFill(design), new Date().toISOString(), true);
+        this._storeNew(entry, true).catch(() => undefined);
+      } catch { /* closing matters more than this save */ }
+      return;
+    }
     try {
       const copy = forcedCloseCopy({
         dirty: this._dirty(), id: this._id, design: this._history?.current(), publishedAs: this._publishedAs, publishedSig: this._publishedSig, publishedBefore: this._publishedBefore,
@@ -531,6 +631,7 @@ export class HddDesigner extends LitElement {
    *  not yet committed. */
   private _dirty(): boolean {
     const h = this._history;
+    if (this._display) return this._mode === 'edit' && !!h && (this._neverApplied || h.dirty() || !!withNameDraft(h.current(), this._nameDraft));
     return this._mode === 'edit' && !!h && (this._neverSaved || h.dirty() || !!withNameDraft(h.current(), this._nameDraft));
   }
 
@@ -680,6 +781,14 @@ export class HddDesigner extends LitElement {
       const start = this._newPanelStart === 'room'
         ? roomStart(this.hass as unknown as Parameters<typeof roomStart>[0], this._newPanelRoom || undefined, name, screen) : undefined;
       const design = start?.design ?? starterPanel(name, screen, 'blank');
+      if (this._display) {
+        // A display's panel: its one use is "This display" — the room's fill
+        // for a Room start with a room, else the display's own.
+        const fill = start && this._newPanelRoom ? start.use.fill : this._display.fill;
+        this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name, uses: [displayUse(fill)] }, true);
+        this._neverApplied = true;
+        return;
+      }
       this._openDesign({ id, design, updated: new Date().toISOString(), kind: 'panel', name, ...(start ? { uses: [start.use] } : {}) }, true);
       return;
     }
@@ -1125,7 +1234,7 @@ export class HddDesigner extends LitElement {
   private async _leaveThen(then: 'close' | 'list', save: boolean): Promise<void> {
     // A failed Save keeps the design open and puts focus back where the prompt
     // came from; the toast says why.
-    if (save && !(await this._save())) { this._closePrompt(); return; }
+    if (save && !(this._display ? this._apply() : await this._save())) { this._closePrompt(); return; }
     this._prompt = undefined;
     if (then === 'close') this._closeNow();
     else this._leaveEdit();
@@ -1319,8 +1428,8 @@ export class HddDesigner extends LitElement {
     };
     return html`
       <header>
-        <button class="quiet back" type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>← Designs</button>
-        <h2 id="dz-title">New design</h2>
+        ${this._display ? nothing : html`<button class="quiet back" type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>← Designs</button>`}
+        <h2 id="dz-title">${this._display ? 'New panel for this display' : 'New design'}</h2>
         <span class="grow"></span>
         ${this._closeButton()}
       </header>
@@ -1333,12 +1442,12 @@ export class HddDesigner extends LitElement {
           </div>
           <fieldset class="for">
             <legend>A tile for</legend>
-            <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel} aria-describedby="dz-device-line"
+            ${this._display ? nothing : html`<div class="kind"><label class="radio"><input type="radio" name="dz-for" value="device" .checked=${!free && !panel} aria-describedby="dz-device-line"
               @change=${() => { this._newFor = 'device'; }}>Devices</label>
               <p class="note device-line" id="dz-device-line">A tile for each device of the kinds you pick.</p></div>
             <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="free" .checked=${free} aria-describedby="dz-free-line"
               @change=${() => { this._newFor = 'free'; }}>Free tile</label>
-              <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p></div>
+              <p class="note free-line" id="dz-free-line">A tile of its own, tied to no device. It shows in Special tiles.</p></div>`}
             <div class="kind"><label class="radio"><input type="radio" name="dz-for" value="panel" .checked=${panel} aria-describedby="dz-panel-line"
               @change=${() => { this._newFor = 'panel'; }}>Panel</label>
               <p class="note panel-line" id="dz-panel-line">One screen for a wall display, drawn by the panel card.</p></div>
@@ -1376,7 +1485,7 @@ export class HddDesigner extends LitElement {
           </fieldset>`}
           <div class="form-actions">
             <button type="submit" class="primary create" ?disabled=${!canCreate}>Create</button>
-            <button type="button" @click=${() => { this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>Cancel</button>
+            <button type="button" class="new-cancel" @click=${() => { if (this._display) { this._closeNow(); return; } this._mode = 'list'; this._focusAfterRender = '.new-design'; }}>Cancel</button>
           </div>
         </form>
       </main>`;
@@ -1451,6 +1560,19 @@ export class HddDesigner extends LitElement {
   /** The top bar at 700 px and wider: one line. */
   private _renderBarWide(design: TileDesign, id: string, pubId: string, status: PublishStatus,
     errors: number): TemplateResult {
+    if (this._display) {
+      return html`
+      <header class="display-bar">
+        ${this._nameInput(design)}
+        <span class="sep" aria-hidden="true"></span>
+        ${this._historyButtons()}
+        ${this._statusChips(errors)}
+        <span class="grow"></span>
+        ${this._saveCopyButton()}
+        ${this._applyButton()}
+        ${this._closeButton()}
+      </header>`;
+    }
     return html`
       <header>
         ${this._backButton()}
@@ -1480,6 +1602,21 @@ export class HddDesigner extends LitElement {
    *  button's rule cannot differ. */
   private _renderBarNarrow(design: TileDesign, id: string, pubId: string, status: PublishStatus,
     errors: number): TemplateResult {
+    if (this._display) {
+      return html`
+      <header class="two-line display-bar">
+        <div class="bar1">
+          ${this._nameInput(design)}
+          ${this._applyButton()}
+        </div>
+        <div class="more ${this._moreFade}" @scroll=${() => { if (this._narrow) this._checkMore(); }}>
+          ${this._saveCopyButton()}
+          ${this._historyButtons()}
+          ${this._statusChips(errors)}
+          ${this._closeButton()}
+        </div>
+      </header>`;
+    }
     return html`
       <header class="two-line">
         <div class="bar1">
@@ -1541,7 +1678,7 @@ export class HddDesigner extends LitElement {
   private _statusChips(errors: number): TemplateResult {
     return html`
       ${errors ? html`<span class="chip warn">${errors} error${errors === 1 ? '' : 's'}</span>` : nothing}
-      ${this._dirty() ? html`<span class="chip warn">unsaved</span>` : nothing}`;
+      ${this._dirty() ? html`<span class="chip warn">${this._display ? 'not applied' : 'unsaved'}</span>` : nothing}`;
   }
 
   /** The state chip: Private, or published and when it is kept. */
@@ -1647,6 +1784,15 @@ export class HddDesigner extends LitElement {
             @click=${() => this._askUnpublish(pubId, true)}>Unpublish</button>`;
   }
 
+  /** Panel mode: Apply, where Save stands. */
+  private _applyButton(): TemplateResult {
+    return html`<button type="button" class="primary save apply" ?disabled=${this._busy} @click=${() => this._apply()}>${APPLY}</button>`;
+  }
+
+  private _saveCopyButton(): TemplateResult {
+    return html`<button type="button" class="save-copy" ?disabled=${this._busy} @click=${() => { void this._saveCopy(); }}>${SAVE_COPY}</button>`;
+  }
+
   private _saveButton(): TemplateResult {
     return html`<button type="button" class="primary save" ?disabled=${this._busy} @click=${() => this._save()}>Save</button>`;
   }
@@ -1679,7 +1825,7 @@ export class HddDesigner extends LitElement {
         @hdd-dz-uses=${this._onUses} @hdd-dz-use=${this._onUse} @hdd-dz-page=${this._onPage}>
         ${ready ? html`
           <hdd-dz-workbench .design=${this._viewFor(design, page)} .page=${page} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
-            .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed} .uses=${uses} .useIndex=${at}></hdd-dz-workbench>
+            .narrow=${narrow} .tab=${this._tab} .collapsed=${collapsed} .uses=${uses} .useIndex=${at} .fixedUse=${!!this._display}></hdd-dz-workbench>
           ${preview ? html`<hdd-dz-preview .design=${design} .page=${page} .hass=${this.hass} .config=${this._cfg} .profiles=${profiles}
             .designId=${this._id} .fill=${at >= 0 ? uses[at].fill : undefined} .shown=${shown} ?hidden=${!shown} role=${narrow ? 'tabpanel' : nothing}
             id=${narrow ? 'dz-panel-preview' : nothing} aria-label=${narrow ? 'Preview' : nothing}></hdd-dz-preview>` : nothing}`
@@ -1814,7 +1960,14 @@ export class HddDesigner extends LitElement {
     const p = this._prompt;
     if (!p) return nothing;
     let title: string, body: TemplateResult, acts: TemplateResult;
-    if (p.kind === 'leave') {
+    if (p.kind === 'leave' && this._display) {
+      title = 'Apply your changes?';
+      body = html`<p id="dz-prompt-desc">“${designName(this._design, this._id ?? '')}” has changes that are not applied to this display.</p>`;
+      acts = html`
+        <button type="button" class="primary save apply" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, true)}>${APPLY}</button>
+        <button type="button" class="danger discard" ?disabled=${this._busy} @click=${() => this._leaveThen(p.then, false)}>Discard</button>
+        <button type="button" class="cancel" ?disabled=${this._busy} @click=${() => this._closePrompt()}>Cancel</button>`;
+    } else if (p.kind === 'leave') {
       title = 'Save your changes?';
       body = html`<p id="dz-prompt-desc">“${designName(this._design, this._id ?? '')}” has changes that are not saved.</p>`;
       acts = html`

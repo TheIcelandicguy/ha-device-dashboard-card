@@ -1987,6 +1987,33 @@ box** puts a small box in a button's corner that opens a page while the button
 itself still switches its light. Preview has the same strip, and with Live
 controls on its buttons turn the pages as the display will.
 
+#### Editing a panel on its display
+
+A display's panel card has its own editor. Open the display's dashboard, edit
+the panel card, and the dialog shows the panel's name and screen, then **Fill**:
+a field for each blank (Home Assistant's entity picker, or a text field listing
+the entities that fit), a list's items with their names, icons and order, and
+anything the fill holds that the design no longer uses, with one Remove. Under
+it are the panel's **Language** and **Height** (empty fills the window). A typed
+name that is not an entity id, or an entity that does not fit the blank (a
+reading among the lights), is refused with the reason, and nothing is written.
+Keys under "not used by this design" stay until you press its Remove. A list
+longer than the 40 items a display draws says so under it.
+
+**Design panel** opens the designer on this display's panel alone: no lists,
+one use called *This display* holding the card's fill, **Apply** where Save
+stands (it writes the design and its fill back into this card and leaves the
+designer open; a blank you removed in the designer takes its fill with it),
+**Save a copy to My panels**, Undo and Redo. If the editor has gone by then,
+Apply says the display could not be reached and the changes stay unapplied.
+The stand-alone panel file (`npm run build:room`) has no designer beside it:
+its editor says Design panel comes with the card's own bundle. Closing with
+changes not applied asks Apply, Discard or Cancel. A panel card with no design
+opens the designer on a new panel for this display. A display still on the
+earlier room settings (lights and heating in YAML) keeps working as it is; its
+editor offers **Convert to a design**, which asks first and then writes the
+same panel as a design and fill.
+
 A *blank* is a gap in the design that a *use* fills: one panel design can serve
 Stofa, Eldhús and Herbergi, each a use. **Shown as**, above the panel, picks the
 use the workbench and Preview draw; **New use…** makes one, empty or filled from
