@@ -460,12 +460,18 @@ export function displayUse(fill: unknown): Use {
   return { name: THIS_DISPLAY, fill: f as Use['fill'] };
 }
 
-/** What Apply writes: the design and the fill of its own blanks (`cleanFill`),
- *  or why not — a design that does not validate is never applied. */
+/** Apply, when no editor took what it sent: nothing was applied. */
+export const APPLY_UNREACHED = "The display's editor could not be reached, so nothing was applied.";
+
+/** What Apply writes: the design and the fill as "This display" holds it (a
+ *  copy) — keys of no blank included, which only the panel card's editor's
+ *  Remove takes out; a blank removed in the designer has already taken its key
+ *  from the use (`removeBlankInUses`) —, or why not: a design that does not
+ *  validate is never applied. */
 export function appliedPanel(design: TileDesign, fill: Readonly<Record<string, unknown>> | undefined):
   { ok: true; design: TileDesign; fill: Record<string, unknown> } | { ok: false; reason: string } {
   if ('errors' in validateDesign(design)) return { ok: false, reason: APPLY_INVALID };
-  return { ok: true, design, fill: cleanFill(design, fill) };
+  return { ok: true, design, fill: { ...(fill ?? {}) } };
 }
 
 /** A new record for My panels from the display's panel: named by the design

@@ -73,7 +73,7 @@ import {
   type FleetDevice, type SaveKind, type UseOnChoice,
 } from './shell-model';
 import {
-  APPLIED, APPLY, DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, SAVE_COPY, USE_ON_DISPLAY, appliedPanel,
+  APPLIED, APPLY, APPLY_UNREACHED, DISPLAY_COPIED, DISPLAY_COPY_MANUAL, DISPLAY_PASTE, DISPLAY_UNSAVED, PANEL_CHIP, PANEL_SCREENS, SAVE_COPY, USE_ON_DISPLAY, appliedPanel,
   displayErrorLine, displayUse, isPanel, panelCopy, panelRooms, panelYaml, screenSide, screenText, starterPanel, type RoomRegistry,
 } from './panel-model';
 import { pageNames, pageView, roomStart, usesFrom, usesOut, type Use } from './panel-blanks';
@@ -256,8 +256,9 @@ export class HddDesigner extends LitElement {
     returnFocus?: HTMLElement | null;
     /** A display's own panel: the design (none to start one) and its fill. */
     panel?: { design?: unknown; fill?: unknown; name?: string };
-    /** Apply, in panel mode: the design and the fill of its blanks. */
-    onPanel?: (r: { design: TileDesign; fill: Record<string, unknown> }) => void;
+    /** Apply, in panel mode: the design and the fill. `false` back means it
+     *  could not be taken (the editor has gone): nothing counts as applied. */
+    onPanel?: (r: { design: TileDesign; fill: Record<string, unknown> }) => boolean | void;
   }): HddDesigner {
     const el = document.createElement('hdd-designer') as HddDesigner;
     el.hass = o.hass;
@@ -265,8 +266,8 @@ export class HddDesigner extends LitElement {
     if (o.panel && typeof o.panel === 'object') {
       el._startDisplay(o.panel);
       el.addEventListener('hdd-designer-panel', (e) => {
-        const d = (e as CustomEvent<{ design?: TileDesign; fill?: Record<string, unknown> } | undefined>).detail;
-        if (d?.design && d.fill) o.onPanel?.({ design: d.design, fill: d.fill });
+        const d = (e as CustomEvent<{ design?: TileDesign; fill?: Record<string, unknown>; taken?: boolean } | undefined>).detail;
+        if (d?.design && d.fill && o.onPanel) d.taken = o.onPanel({ design: d.design, fill: d.fill }) !== false;
       });
     }
     el.addEventListener('hdd-designer-config', (e) => {
@@ -403,9 +404,12 @@ export class HddDesigner extends LitElement {
     return (this._usesFor(design)[0]?.fill ?? {}) as Record<string, unknown>;
   }
 
-  /** Apply: the design and the fill of its blanks to the display's card config
+  /** Apply: the design and the fill to the display's card config
    *  (`onPanel`), the designer staying open. Refused, and said, while the
-   *  design has errors. What was applied counts as saved. */
+   *  design has errors. What was applied counts as saved — only when an
+   *  editor took it: with none (it went away, or `onPanel` said `false`) it
+   *  says so and the work stays unapplied, for the leave prompt and the
+   *  forced-close copy. */
   private _apply(): boolean {
     this._commitNameDraft();
     const h = this._history;
@@ -413,7 +417,9 @@ export class HddDesigner extends LitElement {
     const design = h.current();
     const r = appliedPanel(design, this._displayFill(design));
     if (!r.ok) { this._say(r.reason, true); return false; }
-    this.dispatchEvent(new CustomEvent('hdd-designer-panel', { detail: { design: r.design, fill: r.fill }, bubbles: true, composed: true }));
+    const detail: { design: TileDesign; fill: Record<string, unknown>; taken?: boolean } = { design: r.design, fill: r.fill };
+    this.dispatchEvent(new CustomEvent('hdd-designer-panel', { detail, bubbles: true, composed: true }));
+    if (!detail.taken) { this._say(APPLY_UNREACHED, true); return false; }
     h.markSaved();
     this._neverApplied = false;
     this._display = { ...this._display, design: r.design, fill: r.fill };

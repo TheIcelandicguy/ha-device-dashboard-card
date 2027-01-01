@@ -35,6 +35,17 @@ text field listing the entities that fit; in Home Assistant it is the picker.
 
 ![The design body on a 412 px phone: every field and button 40 px high, Name and Icon each on a line of their own](images/editor/v1.8.0-panel-editor-phone.png)
 
+**Not used by this design says what keeps it.** The designer's Apply used to
+drop these keys while the editor said only its Remove did; now Apply keeps
+them, and a line under the keys says so. Same run, same 1280 × 800 page.
+
+| Before | After |
+|---|---|
+| ![Before: Not used by this design with gamalt and Remove, nothing more](images/editor/v1.8.0-panel-editor-strays-before.png) | ![After: the same, with "The display reads none of these. They stay, through Apply in the designer too, until Remove takes them out." between the keys and Remove](images/editor/v1.8.0-panel-editor-design.png) |
+
+**What to look at:** the one grey line under *gamalt*; nothing else moves but
+what is below it. The phone picture above has the line too.
+
 **Design panel's designer.** Before and after from the same runs: before, a
 panel opened from *My panels* (`--panel-only --panel-shot`, `''` and
 `-phone`); after, the designer opened by Design panel (`-designer`,

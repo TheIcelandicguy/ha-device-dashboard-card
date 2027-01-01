@@ -11071,14 +11071,34 @@ try {
       pmm.displayUse(CFG.fill), pmm.displayUse(CFG.fill).fill === CFG.fill, pmm.displayUse(['a']), pmm.displayUse(undefined)],
       [{ name: 'This display', fill: CFG.fill }, false, { name: 'This display', fill: {} }, { name: 'This display', fill: {} }]);
     const ap = pmm.appliedPanel(DESIGN, { ...CFG.fill, temperature: 'sensor.stofa_hiti' });
-    eq('appliedPanel: the design and the fill of its blanks only (the stray gone) — or why not, for an invalid design', [
-      ap.ok, ap.design === DESIGN, ap.fill, pmm.appliedPanel(bad, {}).ok, pmm.appliedPanel(bad, {}).reason],
-      [true, true, { title: 'Stofa', temperature: 'sensor.stofa_hiti', lights: CFG.fill.lights }, false, pmm.APPLY_INVALID]);
+    eq('appliedPanel: the design and the fill as the use holds it (a stray kept: only the editor\'s Remove takes one out; a blank removed in the designer has left the use already) — or why not, for an invalid design', [
+      ap.ok, ap.design === DESIGN, ap.fill, ap.fill === CFG.fill, pmm.appliedPanel(bad, {}).ok, pmm.appliedPanel(bad, {}).reason, pmm.appliedPanel(DESIGN, undefined).fill],
+      [true, true, { ...CFG.fill, temperature: 'sensor.stofa_hiti' }, false, false, pmm.APPLY_INVALID, {}]);
     eq('panelCopy: a new panel record for My panels, named by the design, its use the display\'s fill under that name', pmm.panelCopy('stofa_2', DESIGN, CFG.fill, 'T'),
       { id: 'stofa_2', design: DESIGN, updated: 'T', kind: 'panel', name: 'Stofa', uses: [{ name: 'Stofa', fill: CFG.fill }] });
     eq('…an unsaved copy is named "<name> (unsaved copy)", in the design too', (() => { const c = pmm.panelCopy('s', DESIGN, {}, 'T', true); return [c.name, c.design.name, c.uses[0].name, DESIGN.name]; })(),
       ['Stofa (unsaved copy)', 'Stofa (unsaved copy)', 'Stofa', 'Stofa']);
     eq('isEntityId: what the validator and the panel read as an id', ['light.stofa_loft', 'Light.x', 'light', 'light.', 'light.a b', ''].map(pe.isEntityId), [true, false, false, false, false, false]);
+    // A blank takes the domains of its kind: anything else is refused with a reason.
+    eq('wrongDomain: an id of another domain than the kind takes is refused, naming the domains; the right domain, words and an unknown kind pass', [
+      pe.wrongDomain('light', 'sensor.stofa_hiti'), pe.wrongDomain('heating', 'light.stofa_loft'), pe.wrongDomain('sensor', 'switch.x'),
+      pe.wrongDomain('text', 'sensor.x'), pe.wrongDomain('nope', 'sensor.x'), pe.wrongDomain('light', '')],
+      ['Only light entities go here, such as light.stofa_loft.', '', 'Only sensor entities go here, such as sensor.stofa_loft.', '', '', '']);
+    eq('…heating names all four', pe.wrongDomain('heating', 'scene.x'), 'Only switch, climate, input_boolean or light entities go here, such as switch.stofa_loft.');
+    eq('addItem: an id of the wrong domain for the list\'s kind is the same config', [pe.addItem(CFG, 'lights', 'sensor.stofa_hiti', 'light') === CFG,
+      pe.addItem(CFG, 'lights', 'light.stofa_ny', 'light').fill.lights.at(-1)], [true, 'light.stofa_ny']);
+    // A single blank's item keeps its name and icon while its entity stays; a new entity starts clean.
+    const ITEMCFG = { fill: { heating_1: { entity: 'switch.stofa_golfhiti', name: 'Gólfhiti', icon: 'mdi:heating-coil' } } };
+    eq('setBlank: the same entity again keeps the item (same config); another entity is a bare id', [pe.setBlank(ITEMCFG, 'heating_1', 'switch.stofa_golfhiti') === ITEMCFG,
+      pe.setBlank(ITEMCFG, 'heating_1', ' switch.stofa_golfhiti ').fill.heating_1, pe.setBlank(ITEMCFG, 'heating_1', 'switch.stofa_ofn').fill.heating_1],
+      [true, ITEMCFG.fill.heating_1, 'switch.stofa_ofn']);
+    // Height as the card reads it.
+    eq('parseHeight: "350px" is 350 as the card reads it; heightShown shows a stored "350px" as 350', [pe.parseHeight('350px'), pe.parseHeight(' 350 PX '), pe.parseHeight('350p').ok,
+      pe.setHeight(CFG, '300px').height, pe.heightShown(350), pe.heightShown('350px'), pe.heightShown(' 280 '), pe.heightShown('hátt'), pe.heightShown(undefined)],
+      [{ ok: true, value: 350 }, { ok: true, value: 350 }, false, 300, '350', '350', '280', 'hátt', '']);
+    // A list past what the display draws.
+    eq('listNote: nothing up to 40 items; past it, how many the display draws', [pe.listNote(40), pe.listNote(41), pe.listNote(0)],
+      ['', 'The display draws the first 40 of these 41.', '']);
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

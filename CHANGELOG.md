@@ -12,12 +12,18 @@ place of YAML. It shows the panel's name and screen and a field for each blank
 — Home Assistant's entity picker, or a text field listing the entities that
 fit —, a list's items with names, icons and order, fill keys the design no
 longer uses (with one Remove), the language and the height. Every edit is one
-change to the card's config; a typed name that is not an entity id is refused
-with the reason. **Design panel** opens the designer on this display's panel
+change to the card's config; a typed or picked name that is not an entity id,
+or an entity of a kind the blank does not take (a reading among the lights), is
+refused with the reason and the field set back. A height of "350px" shows as
+350; a list past the 40 items a display draws says so. **Design panel** opens the designer on this display's panel
 alone: one use, *This display*, **Apply** in place of Save (the design and its
-fill written back into the card), **Save a copy to My panels**, and no
-Publish. Changes not applied are asked about on Close, and kept in My panels
-as an unsaved copy if the editor goes away. A panel card with no design opens
+fill written back into the card, fill keys the design does not use kept until
+the editor's Remove), **Save a copy to My panels**, and no Publish. Changes not
+applied are asked about on Close, and kept in My panels as an unsaved copy if
+the editor goes away. Pressing Design panel twice while the designer loads
+opens one; the designer follows Home Assistant's updates while it is open. The
+stand-alone panel file shows a line in place of Design panel: the designer
+comes with the card's own bundle. A panel card with no design opens
 the designer on a new panel. Displays on the earlier room settings keep
 working; their editor offers **Convert to a design**, which draws the same
 panel.

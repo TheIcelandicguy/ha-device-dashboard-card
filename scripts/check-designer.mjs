@@ -547,6 +547,9 @@ async function launch() {
 const DIR = '/local/community/ha-device-dashboard/';
 const requests = [];
 let flakyRequests = 0;
+/** Designer responses held back (`?v=held`), and the call that sends them. */
+const heldDesigner = [];
+const releaseHeld = () => { for (const send of heldDesigner.splice(0)) send(); };
 const srv = createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   const js = (body) => { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(body); };
@@ -558,8 +561,13 @@ const srv = createServer((req, res) => {
     if (mode === 'missing') { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('404: Not Found'); }
     // `flaky`: the first request fails, as a network that dropped once would.
     if (mode === 'flaky' && flakyRequests++ === 0) { res.writeHead(503, { 'content-type': 'text/plain' }); return res.end('503'); }
+    // `held`: answered only when `releaseHeld()` runs, as a slow network would.
+    if (mode === 'held') { heldDesigner.push(() => js(DESIGNER)); return; }
     return js(mode === 'stale' ? STALE : DESIGNER);
   }
+  // The card bundle under another file name: a page on which the card cannot
+  // find its own URL, as the stand-alone panel file cannot.
+  if (u.pathname === '/elsewhere/panel-alone.js') return js(CARD);
   if (u.pathname === '/fleet.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(fakeFleet(u.searchParams.get('fan') === '1', u.searchParams.get('pc') === '2' ? 2 : u.searchParams.get('pc') === '1', u.searchParams.get('x') ?? ''))); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   // How the page loads the card: `module` a module script (the default),
@@ -574,6 +582,7 @@ const srv = createServer((req, res) => {
   const keys = (name) => `<script>window.${name} = Object.keys(window);</script>`;
   const tag = load === 'classic' ? `${keys('__keys0')}<script src="${card}"></script>${keys('__keys1')}`
     : load === 'classic-clash' ? `<script>const e = 1; const Sr = 2;</script><script src="${card}"></script>`
+    : load === 'elsewhere' ? `<script type="module" src="/elsewhere/panel-alone.js"></script>`
     : load === 'import' ? `<script type="module">import(${JSON.stringify(card)});</script>`
     : load === 'import-nostack' ? `<script type="module">
         Error.prepareStackTrace = () => 'Error (no stack)';
@@ -3937,7 +3946,7 @@ const PER = `${PE}.shadowRoot`;
 /** The panel's editor mounted alone, as Home Assistant's dialog does it: the
  *  card's getConfigElement(), a fake hass (a spy on every call), `config-changed`
  *  recorded. `picker`: a stand-in ha-entity-picker defined first. */
-const PE_MOUNT = (config, { width = 560, picker = false } = {}) => `(async () => {
+const PE_MOUNT = (config, { width = 560, picker = false, noHass = false } = {}) => `(async () => {
   const snap = await (await fetch('/fleet.json?x=panel')).json();
   window.__calls = []; window.__pcfg = []; window.__userData = {};
   const hass = { ...snap,
@@ -3954,9 +3963,12 @@ const PE_MOUNT = (config, { width = 560, picker = false } = {}) => `(async () =>
   document.body.style.width = 'auto'; document.body.style.background = '#fff';
   const box = document.createElement('div'); box.style.width = '${width - 32}px'; document.body.appendChild(box);
   const ed = customElements.get('hdd-room-panel').getConfigElement();
-  ed.hass = hass;
+  ${noHass ? '' : 'ed.hass = hass;'}
   ed.setConfig(${JSON.stringify(config)});
   ed.addEventListener('config-changed', (e) => window.__pcfg.push(JSON.parse(JSON.stringify(e.detail.config))));
+  // How often the editor draws, and any picker event that gets out of it.
+  window.__renders = 0; const draw = ed.render; ed.render = function () { window.__renders++; return draw.call(this); };
+  window.__escaped = 0; box.addEventListener('value-changed', () => { window.__escaped++; });
   box.appendChild(ed);
   window.__pe = ed;
   await ed.updateComplete; await new Promise(r => setTimeout(r, 100)); await ed.updateComplete;
@@ -3976,7 +3988,7 @@ const peClip = (p) => p.evaluate(`(() => { const b = ${PE}.getBoundingClientRect
   return { x: 0, y: 0, width: Math.min(innerWidth, Math.ceil(b.right + 16)), height: Math.min(innerHeight, Math.ceil(Math.max(b.bottom + 16, 120))), scale: 1 }; })()`);
 async function pePage(config, opts = {}) {
   const p = await browser.page(opts.width ?? 1280, 800);
-  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=dist&load=module` });
+  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=${opts.mode ?? 'dist'}&load=${opts.load ?? 'module'}` });
   await sleep(700);
   const tag = await p.evaluate(PE_MOUNT(config, opts));
   return { p, tag };
@@ -4185,6 +4197,91 @@ async function panelEditor() {
     if (shotOf) await q.shot(shotOf('-phone'), await peClip(q));
     await q.close();
   }
+
+  // ── an id of the wrong domain, in the text fields and in a picker ──
+  {
+    const { p: q } = await pePage(PE_CFG);
+    await peChange(q, '#hdd-b-temperature', 'sensor.stofa_hiti');
+    await peChange(q, '#hdd-b-temperature', 'light.stofa_lampi');
+    check('a light typed into Temperature: refused with the domains it takes, nothing more sent, the field back to the stored id',
+      (await q.evaluate('window.__pcfg.length')) === 1 && (await peText(q, '#hdd-why-temperature')) === 'Only sensor entities go here, such as sensor.stofa_loft.'
+      && (await q.evaluate(`${PER}.querySelector('#hdd-b-temperature').value`)) === 'sensor.stofa_hiti', await peText(q, '#hdd-why-temperature'));
+    await peChange(q, '#hdd-add-lights', 'sensor.stofa_hiti');
+    await peClick(q, '[data-blank="lights"] .add');
+    check('…a reading added to Lights: refused, said, nothing sent', (await q.evaluate('window.__pcfg.length')) === 1
+      && (await peText(q, '#hdd-why-lights')) === 'Only light entities go here, such as light.stofa_loft.');
+    await q.close();
+  }
+  {
+    const { p: q } = await pePage({ ...PE_CFG, fill: { ...PE_CFG.fill, heating: 'climate.stofa_ofn' } }, { picker: true });
+    const pick = (sel, value) => q.evaluate(`(() => { const x = ${PER}.querySelector(${JSON.stringify(sel)}); x.value = ${JSON.stringify(value)};
+      x.dispatchEvent(new CustomEvent('value-changed', { detail: { value: ${JSON.stringify(value)} }, bubbles: true, composed: true })); return 1; })()`).then(() => q.evaluate(peSettle));
+    await pick('#hdd-b-heating', 'stofa');
+    const a = await q.evaluate(`({ n: window.__pcfg.length, v: ${PER}.querySelector('#hdd-b-heating').value })`);
+    await pick('#hdd-b-heating', 'sensor.stofa_hiti');
+    const b = await q.evaluate(`({ n: window.__pcfg.length, v: ${PER}.querySelector('#hdd-b-heating').value })`);
+    check('a picker given text that is not an id, then a reading for Heating: each refused and said, nothing sent, the picker back to the stored climate.stofa_ofn',
+      a.n === 0 && a.v === 'climate.stofa_ofn' && b.n === 0 && b.v === 'climate.stofa_ofn'
+      && (await peText(q, '#hdd-why-heating')) === 'Only switch, climate, input_boolean or light entities go here, such as switch.stofa_loft.', JSON.stringify({ a, b }));
+    await pick('#hdd-add-lights', 'switch.stofa_golfhiti');
+    check('…a switch for the Lights list\'s picker: refused, nothing sent, the picker emptied', (await q.evaluate('window.__pcfg.length')) === 0
+      && (await q.evaluate(`${PER}.querySelector('#hdd-add-lights').value`)) === '' && /Only light entities/.test(await peText(q, '#hdd-why-lights')));
+    await pick('#hdd-b-heating', 'switch.stofa_golfhiti');
+    check('…a switch taken; no picker\'s value-changed gets out of the editor', (await q.evaluate('window.__pcfg.length')) === 1 && (await q.evaluate('window.__escaped')) === 0,
+      String(await q.evaluate('window.__escaped')));
+    await q.close();
+  }
+
+  // ── a height written as "350px" ──
+  {
+    const { p: q } = await pePage({ ...PE_CFG, height: '350px' });
+    const shown = await q.evaluate(`${PER}.querySelector('#hdd-height').value`);
+    await peChange(q, '#hdd-height', '300px');
+    const c1 = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('a stored height of "350px" shows as 350; "300px" typed is taken and written as the number 300', shown === '350' && (await q.evaluate('window.__pcfg.length')) === 1 && c1?.height === 300,
+      JSON.stringify({ shown, h: c1?.height }));
+    await q.close();
+  }
+
+  // ── a list past what the display draws ──
+  {
+    const many = Array.from({ length: 41 }, (_, i) => `light.stofa_pera_${i + 1}`);
+    const { p: q } = await pePage({ ...PE_CFG, fill: { ...PE_CFG.fill, lights: many } });
+    check('a list of 41 lights: a line under it says the display draws the first 40', (await peText(q, '[data-blank="lights"] .list-cap')) === 'The display draws the first 40 of these 41.');
+    await q.close();
+    const { p: r } = await pePage(PE_CFG);
+    check('…none on a list of one', !(await r.evaluate(`!!${PER}.querySelector('.list-cap')`)));
+    await r.close();
+  }
+
+  // ── Home Assistant's pushes ──
+  {
+    const { p: q } = await pePage(PE_CFG);
+    const n0 = await q.evaluate('window.__renders');
+    await q.evaluate(`(() => { const h = window.__hass; const id = Object.keys(h.states).find(k => k.startsWith('light.'));
+      for (let i = 0; i < 5; i++) window.__pe.hass = { ...h, states: { ...h.states, [id]: { ...h.states[id], state: i % 2 ? 'on' : 'off', last_updated: String(i) } } }; return 1; })()`);
+    await q.evaluate(peSettle);
+    const n1 = await q.evaluate('window.__renders');
+    await q.evaluate(`(() => { const h = window.__pe.hass; window.__pe.hass = { ...h, states: { ...h.states, 'light.stofa_ny': { entity_id: 'light.stofa_ny', state: 'off', attributes: { friendly_name: 'Stofa ný' } } } }; return 1; })()`);
+    await q.evaluate(peSettle);
+    const n2 = await q.evaluate('window.__renders');
+    const listed = await q.evaluate(`[...${PER}.querySelectorAll('#hdd-dl-light option')].some(o => o.value === 'light.stofa_ny')`);
+    await q.evaluate(`(() => { window.__pe.hass = { ...window.__pe.hass, language: 'is' }; return 1; })()`);
+    await q.evaluate(peSettle);
+    const n3 = await q.evaluate('window.__renders');
+    check('five state pushes with the same entities draw the editor no more; a new entity draws it once and lists it; a new language draws it',
+      n1 === n0 && n2 === n1 + 1 && listed && n3 === n2 + 1, JSON.stringify({ n0, n1, n2, n3, listed }));
+    await q.close();
+  }
+
+  // ── the stand-alone panel file: no designer beside it ──
+  {
+    const { p: q } = await pePage(PE_CFG, { load: 'elsewhere' });
+    const s = await q.evaluate(`({ btn: !!${PER}.querySelector('.design-panel'), line: ${PER}.querySelector('.designer-elsewhere')?.textContent.trim() ?? '', fill: !!${PER}.querySelector('.fill') })`);
+    check('where the card cannot find its own URL (the stand-alone panel file): no Design panel, one line saying the designer comes with the card\'s own bundle; Fill still there',
+      !s.btn && /comes with the card's own bundle/.test(s.line) && s.fill, JSON.stringify(s));
+    await q.close();
+  }
   await panelEditorDesigner();
 }
 
@@ -4235,8 +4332,8 @@ async function panelEditorDesigner() {
   check('an edit (a blank and its part taken out): "not applied"', (await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`)));
   await click(p, R, 'header .apply');
   let c = await peLast(p);
-  check('Apply: exactly one config-changed, with the new design and the fill of its blanks only (the removed blank\'s and the stray gone); the rest kept',
-    (await peEvents(p)) === 1 && JSON.stringify(c.design) === JSON.stringify(PE_LESS) && JSON.stringify(c.fill) === JSON.stringify({ title: 'Stofa', lights: PE_CFG.fill.lights })
+  check('Apply: exactly one config-changed, with the new design and the fill as it was (the stray kept: only the editor\'s Remove takes it out); the rest kept',
+    (await peEvents(p)) === 1 && JSON.stringify(c.design) === JSON.stringify(PE_LESS) && JSON.stringify(c.fill) === JSON.stringify(PE_CFG.fill)
     && JSON.stringify(Object.keys(c)) === JSON.stringify(Object.keys(PE_CFG)) && c.language === 'is' && c.height === 404, JSON.stringify(c));
   check('…the designer stays open, says "Applied.", nothing unapplied; the editor shows the new design',
     (await p.evaluate(`!!${D}`)) && (await text(p, R, '.toast-text')) === 'Applied.' && !(await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`))
@@ -4331,10 +4428,112 @@ async function panelEditorDesigner() {
       && ed.uses === JSON.stringify([{ name: 'This display', fill: { title: 'Bað' } }]) && ed.chip.includes('not applied'), JSON.stringify(ed));
     await click(q, R, 'header .apply');
     const qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
-    check('…Apply: one config-changed with the new panel design and an empty fill (Blank has no blanks); the editor then shows it',
-      (await q.evaluate('window.__pcfg.length')) === 1 && qc.design?.panel === true && qc.design.name === 'Baðherbergi' && JSON.stringify(qc.fill) === '{}'
+    check('…Apply: one config-changed with the new panel design and the card\'s fill kept (Blank has no blanks, so "title" is a stray the editor lists); the editor then shows it',
+      (await q.evaluate('window.__pcfg.length')) === 1 && qc.design?.panel === true && qc.design.name === 'Baðherbergi' && JSON.stringify(qc.fill) === '{"title":"Bað"}'
+      && (await q.evaluate(`${PER}.querySelector('.stray-keys')?.textContent`)) === 'title'
       && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-design'), JSON.stringify(qc).slice(0, 300));
     await q.close();
+  }
+
+  // Home Assistant's updates reach an open designer; none yet, nothing opens.
+  {
+    const { p: q } = await pePage(PE_CFG);
+    await forgetStored(q);
+    await peOpenDesigner(q);
+    await q.evaluate(`(() => { window.__pe.hass = { ...window.__hass, states: { ...window.__hass.states } }; return 1; })()`);
+    await q.evaluate(settle);
+    check('a new hass given to the editor reaches the open designer', (await q.evaluate(`${D}.hass === window.__pe.hass && ${D}.hass !== window.__hass`)));
+    // Removed with no work: nothing stored.
+    await q.evaluate(`(${PE}.remove(), 1)`); await sleep(400);
+    check('the editor removed while the designer holds no work: the designer closes, nothing stored, nothing sent',
+      !(await q.evaluate(`!!${D}`)) && (await panelsStored(q)).length === 0 && (await peEvents(q)) === 0);
+    // A designer nobody takes Apply from: never "Applied.", the work kept as unapplied.
+    for (const [how, fn] of [['an editor that cannot take it', 'onPanel: () => false, '], ['no editor at all', '']]) {
+      await q.evaluate(`(() => { customElements.get('hdd-designer').open({ hass: window.__hass, ${fn}panel: { design: ${JSON.stringify(PE_DESIGN)}, fill: ${JSON.stringify(PE_CFG.fill)} } }); return 1; })()`);
+      await sleep(300); await q.evaluate(settle);
+      await peRename(q, 'Stofa sjö');
+      await click(q, R, 'header .apply');
+      const t = await text(q, R, '.toast-text');
+      const chip = await q.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`);
+      check(`Apply with ${how}: says the display could not be reached, not "Applied."; the work stays unapplied`,
+        t === "The display's editor could not be reached, so nothing was applied." && chip, JSON.stringify({ t, chip }));
+      const n = (await panelsStored(q)).length;
+      await q.evaluate(`(${D}.close(), 1)`); await sleep(400);
+      const st = await panelsStored(q);
+      check(`…closed from outside, that work is kept as "Stofa sjö (unsaved copy)" in My panels`, st.length === n + 1 && st.at(-1).name === 'Stofa sjö (unsaved copy)', JSON.stringify(st.map(d => d.name)));
+    }
+    check('…no config-changed from any of it', (await peEvents(q)) === 0);
+    await q.close();
+    const { p: r } = await pePage(PE_CFG, { noHass: true });
+    const s = await peOpenDesigner(r);
+    check('Design panel pressed before Home Assistant has given the editor its hass: no designer, the line says so',
+      !s.overlay && s.msg === 'Home Assistant has not connected to this editor yet. Try again in a moment.', JSON.stringify(s));
+    await r.close();
+  }
+
+  // Apply keeps the fill's strays; a blank removed in the designer takes its key.
+  {
+    const cfg = { ...PE_CFG, fill: { ...PE_CFG.fill, temperature: 'sensor.stofa_hiti' } };
+    const unread = { ...PE_DESIGN, root: { type: 'canvas', children: PE_DESIGN.root.children.filter(c => c.blank !== 'temperature') } };
+    const { p: q } = await pePage(cfg);
+    await forgetStored(q);
+    await peOpenDesigner(q);
+    await peEdit(q, unread);
+    await click(q, BL, '.blank-row[data-blank="temperature"] .blank-remove');
+    await click(q, R, 'header .apply');
+    const c = await peLast(q);
+    check('Apply after the Temperature blank was removed in the designer: its key gone from the fill, the stray "gamalt" kept (only the editor\'s Remove takes it)',
+      (await peEvents(q)) === 1 && !('temperature' in c.fill) && c.fill.gamalt === 'light.gangur_pera' && !('temperature' in (c.design.blanks ?? {})), JSON.stringify(c?.fill));
+    check('…the editor still lists it under "Not used by this design"', (await peText(q, '.stray-keys')) === 'gamalt');
+    // Removed after Apply, with nothing more done: nothing stored.
+    await q.evaluate(`(${PE}.remove(), 1)`); await sleep(400);
+    check('the editor removed after Apply, nothing more done: the designer closes, nothing stored, nothing more sent',
+      !(await q.evaluate(`!!${D}`)) && (await panelsStored(q)).length === 0 && (await peEvents(q)) === 1);
+    await q.close();
+  }
+
+  // Save a copy when My panels already holds a panel under the id it would take.
+  {
+    const { p: q } = await pePage(PE_CFG);
+    await forgetStored(q);
+    await peOpenDesigner(q);
+    await click(q, R, 'header .save-copy'); await sleep(200); await q.evaluate(settle);
+    const first = await panelsStored(q);
+    const stored = await q.evaluate(`JSON.stringify(window.__userData[${JSON.stringify(PANEL_KEY)}])`);
+    await q.close();
+    const { p: r } = await pePage(PE_CFG);
+    await forgetStored(r);
+    // The same id held by another panel of another name.
+    const other = JSON.parse(stored); other.designs[0].name = 'Eldhús'; other.designs[0].design = { ...other.designs[0].design, name: 'Eldhús' };
+    await r.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(other)}; return 1; })()`);
+    await peOpenDesigner(r);
+    await click(r, R, 'header .save-copy'); await sleep(200); await r.evaluate(settle);
+    const st = await panelsStored(r);
+    check('Save a copy when the id it would take is held: a second panel under another id, the one there byte for byte',
+      first.length === 1 && st.length === 2 && st[1].id !== st[0].id && JSON.stringify(st[0]) === JSON.stringify(other.designs[0]) && st[1].name === 'Stofa', JSON.stringify(st.map(d => [d.id, d.name])));
+    await r.close();
+  }
+
+  // A press during a slow first load, twice; and a load that ends after the editor left.
+  {
+    const { p: q } = await pePage(PE_CFG, { mode: 'held' });
+    await forgetStored(q);
+    await q.evaluate(`(() => { const b = ${PER}.querySelector('.design-panel'); b.click(); b.click(); return 1; })()`);
+    await sleep(400);
+    releaseHeld();
+    for (let i = 0; i < 30 && !(await q.evaluate(`!!${D}`)); i++) await sleep(120);
+    await sleep(400);
+    check('Design panel pressed twice while the designer is still loading: one designer opens', (await q.evaluate(`document.querySelectorAll('hdd-designer').length`)) === 1,
+      String(await q.evaluate(`document.querySelectorAll('hdd-designer').length`)));
+    await q.close();
+    const { p: r } = await pePage(PE_CFG, { mode: 'held' });
+    await r.evaluate(`(() => { ${PER}.querySelector('.design-panel').click(); return 1; })()`);
+    await sleep(300);
+    await r.evaluate(`(${PE}.remove(), 1)`);
+    releaseHeld();
+    await sleep(1500);
+    check('…a load that ends after the editor was removed opens no designer and sends nothing', (await r.evaluate(`document.querySelectorAll('hdd-designer').length`)) === 0 && (await peEvents(r)) === 0);
+    await r.close();
   }
 
   // The designer not loaded.

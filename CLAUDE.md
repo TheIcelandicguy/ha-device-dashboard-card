@@ -713,20 +713,36 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `value-changed` taken, the list's emptied) and one defined after the editor
   drew; a text list's words; the earlier room settings' Convert after Cancel
   (nothing) and after Convert (one event, the old keys gone); no design, an
-  invalid one and a config that is not an object; 40 px fields at 412 px; zero
+  invalid one and a config that is not an object; 40 px fields at 412 px; an
+  id of another domain refused with the domains the blank takes (typed, added,
+  and in the picker, which is set back; no picker's `value-changed` leaving the
+  editor); a stored `"350px"` shown as 350 and `300px` written as 300; the
+  40-item line under a list of 41; five state pushes with the same entities
+  drawing nothing, a new entity and a new language one draw each; and, on a
+  page where the card cannot find its URL (the bundle served under another
+  name), no Design panel but its one line; zero
   service calls. Then Design panel by Enter: the designer on the edit view
   (no list, ← Designs, Publish or Use on a display; Apply, Save a copy, Undo,
   Redo, Close; Shown as "This display" holding the card's fill, no New use,
   Rename or Delete), a blank taken out and Apply (one `config-changed`, the
-  new design, the fill of its blanks only, the rest kept; open, "Applied.",
+  new design, the fill as it was, the stray kept, the rest kept; open, "Applied.",
   the store untouched), Save a copy (one panel more, its use the fill, no
   event), Close's prompt (Cancel keeping the work, Discard sending nothing and
   focus back on Design panel, a reopen on the applied design, Apply in the
   prompt), a fill edit undone, redone and applied, the editor removed with
   unapplied work (the unsaved copy stored, no event), zero service calls; a
   phone's two-line bar; no design: New panel with only Panel, Create with the
-  card's fill, Apply; a designer that cannot be loaded (the line, the editor
-  still editing) and one that failed once opening on the next press.
+  card's fill, Apply (the card's fill kept); a new `hass` reaching the open
+  designer; the editor removed with no work and after Apply storing nothing;
+  a designer opened with an `onPanel` answering `false` and with none (Apply
+  saying `APPLY_UNREACHED`, still unapplied, a close from outside storing the
+  unsaved copy); Design panel before any `hass` (`NO_HASS_WHY`); a blank removed
+  in the Blanks panel and Apply (its key gone, the stray kept); Save a copy
+  over an id already held (a second panel, the first byte for byte); two
+  presses during a held load (`?v=held`, `releaseHeld()`) opening one designer,
+  and a load ending after the editor was removed opening none; a designer that
+  cannot be loaded (the line, the editor still editing) and one that failed
+  once opening on the next press.
   `--panel-editor-shot <name{v}.png>` saves the four bodies at 1280×800
   (`-design`, `-legacy`, `-empty`, `-invalid`), the design body at 412 px
   (`-phone`), the designer on a display's panel (`-designer`), its leave
@@ -1487,9 +1503,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   where Save stands (`.save.apply`, `APPLY`) and Close; on a phone the name and
   Apply on the first line, Save a copy first on the second. Apply is
   `appliedPanel(design, fill)`: refused while the design has errors
-  (`APPLY_INVALID`), else `hdd-designer-panel { design, fill }` with the fill of
-  its blanks only (`cleanFill`), which `open` hands to `onPanel`; the history
-  is marked saved and it says `APPLIED`, staying open. `_dirty()` there is the
+  (`APPLY_INVALID`), else `hdd-designer-panel { design, fill }` with the fill as
+  the use holds it (keys of no blank kept: only the panel card's editor's
+  Remove takes them out; a blank removed in the designer has taken its key from
+  the use already), which `open` hands to `onPanel`. Only when `onPanel` took
+  it (it returned anything but `false`; the event's `taken`) is the history
+  marked saved and `APPLIED` said, staying open; with no `onPanel`, or `false`
+  (the editor left the page), it says `APPLY_UNREACHED` and the work stays
+  unapplied, for the leave prompt and the forced-close copy. `_dirty()` there is the
   history's, a name typed, or a panel made by New design not applied yet
   (`_neverApplied`). Close or Escape with unapplied work asks "Apply your
   changes?" — Apply, Discard, Cancel —, and a close nobody was asked about (the
@@ -1776,14 +1797,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `addItem` (words on a text list), `setItemText`, `removeItem`, `moveItem`,
   `setItemName` / `setItemIcon` (entity items only), `removeStrays`, `convertLegacy` (`legacyToDesign`'s design and
   fill after `type`, every other key after them in order, #89's keys and `pages`
-  gone), `withDesign`, `setHeight` (`parseHeight`, `HEIGHT_WHY`) and
+  gone), `withDesign`, `setHeight` (`parseHeight` — a whole number, with or
+  without `px`, as `panelHeight` reads it —, `HEIGHT_WHY`; written as a number)
+  and
   `setLanguage` — each a new config with every other key, unknown ones included,
   in its place; an emptied blank's key removed, an emptied `fill` kept as `{}`, a
   list written as a list (a bare id for an item with nothing else), other keys
   on an item (`more`) kept; a no-op `moveItem` / out-of-range edit the same
-  config —, `kindDomains(kind)` (`BLANK_KIND_DOMAINS` in validate.ts, the one
-  table the designer's Fill reads as `KIND_DOMAINS`) and `isEntityId`
-  (`ENTITY_ID`).
+  config; `setBlank` on a single blank given the entity its item already has
+  keeps the item, name and icon, as the same config, and a new entity is a bare
+  id; `addItem` with a kind refuses another domain —, `kindDomains(kind)`
+  (`BLANK_KIND_DOMAINS` in validate.ts, the one table the designer's Fill reads
+  as `KIND_DOMAINS`), `wrongDomain(kind, id)` ("Only light entities go here,
+  such as light.stofa_loft."; `''` for a domain the kind takes, words, an unknown
+  kind), `heightShown` (a stored `"350px"` as 350), `listNote(n)` (past
+  `MAX_FILL_ITEMS`, "The display draws the first 40 of these 41.") and
+  `isEntityId` (`ENTITY_ID`).
 - `src/room-panel-editor.ts` — `hdd-room-panel-editor` (the card's tag and
   `-editor` under a `ROOM_TAG` build), what the panel card's
   `getConfigElement()` returns: Home Assistant's edit dialog shows it in place
@@ -1800,11 +1829,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   entities; a text blank a text field; a list its `li.item`s with Name, Icon, Up,
   Down and Remove (a text list: Words), then an Add field `#hdd-add-<name>`
   taking Enter and an Add button —, a refused id or icon said under the row
-  (`#hdd-why-<name>`, `ID_WHY`, `ICON_WHY`) with nothing written, Up on the
+  (`#hdd-why-<name>`, `ID_WHY`, `ICON_WHY`, `wrongDomain`'s line) with nothing
+  written and the field — a text field or the picker, whose `.value` is bound
+  with `live` — set back to the stored value; both pickers' `value-changed`
+  stopped at the editor; a list past 40 items with `listNote` under it
+  (`.list-cap`); Up on the
   first and Down on the last `aria-disabled` saying why, focus following a
   moved item and going to Add after a Remove; the strays under "Not used by
-  this design" with one Remove; Language — Home Assistant's, English,
-  Íslenska — and Height, empty for automatic); an invalid design (its name and
+  this design" with one Remove (the display reads none of them; they stay,
+  through the designer's Apply too, until Remove); Language — Home Assistant's, English,
+  Íslenska — and Height, empty for automatic, `heightShown`); an invalid design (its name and
   first error, `role="alert"`); the earlier room settings (a paragraph and
   Convert to a design, which asks in the editor — Convert / Cancel, focus on
   Cancel, never `window.confirm`); no design ("This panel has no design
@@ -1813,9 +1847,21 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   and empty bodies have **Design panel** (`.design-panel`): `loadDesigner(
   cardUrl())` as the main editor's Design tiles, a failure said under it
   (`.load-why`, the main editor's words) and tried again on the next press;
-  then `HddDesigner.open` with `panel` (the config's `design`, none for the
-  empty body, and its `fill`) and `onPanel` emitting `withDesign(config,
-  design, fill)` — one `config-changed`. Its `disconnectedCallback` closes an
+  pressed with no `hass` yet, `NO_HASS_WHY` there and nothing opens. After the
+  load it asks again whether a designer is open and whether the editor is still
+  on the page, so two presses during a slow first load open one designer and a
+  load ending after the editor left opens none; then `HddDesigner.open` with
+  `panel` (the config's `design`, none for the empty body, and its `fill`) and
+  `onPanel` emitting `withDesign(config, design, fill)` — one
+  `config-changed` — and returning `false` once the editor is off the page.
+  Where `cardUrl()` finds nothing (the stand-alone `npm run build:room` file,
+  which has no designer beside it) the button is not drawn: one line,
+  `DESIGNER_ELSEWHERE` (`.designer-elsewhere`), says Design panel comes with the
+  card's own bundle. `hass` is an accessor: every new one goes to an open
+  designer and to the pickers, and the editor draws again only when the entity
+  ids (`hass.states`' keys), `hass.entities` or the language changed; the sorted
+  entity lists are kept per kind until then, and each kind's `includeDomains`
+  is one array. Its `disconnectedCallback` closes an
   open designer, which stores unapplied work as an unsaved copy.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).

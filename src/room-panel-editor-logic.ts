@@ -16,6 +16,7 @@
  */
 import type { BlankKind, TileDesign } from './types';
 import { compiledFor } from './designer/compile';
+import { MAX_FILL_ITEMS } from './designer/expand';
 import { BLANK_KIND_DOMAINS, BLANK_KINDS, ENTITY_ID } from './designer/validate';
 import { translate } from './localize';
 import { legacyToDesign, panelSource, ROOM_TAG_DEFAULT } from './room-panel-logic';
@@ -185,12 +186,16 @@ function itemOut(o: Record<string, unknown>): unknown {
  * Set a blank: an id or a text blank's words, or a list of items. Empty
  * (`''`, spaces, `[]`) removes the blank's key; an emptied fill stays `{}`.
  * A list is written as a list, a bare id for an item with no name or icon.
+ * A single blank given the entity its item already has keeps the item (its
+ * name and icon): the same config; another entity starts clean, a bare id.
  */
 export function setBlank(config: unknown, name: string, value: string | readonly FillEntry[]): Config {
   if (Array.isArray(value)) {
     const items = value.filter(i => isEntityId(i?.entity)).map(i => itemOut({ entity: i.entity, ...(i.name ? { name: i.name } : {}), ...(i.icon ? { icon: i.icon } : {}) }));
     return fillWith(config, name, items.length ? items : undefined);
   }
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (v && isObj(read(fillOf(config), name)) && read(read(fillOf(config), name), 'entity') === v) return base(config);
   return fillWith(config, name, typeof value === 'string' && value.trim() ? value : undefined);
 }
 
@@ -207,7 +212,7 @@ function withList(config: unknown, name: string, items: unknown[]): Config {
  *  else is the same config. */
 export function addItem(config: unknown, name: string, entity: string, kind?: string): Config {
   const v = typeof entity === 'string' ? entity.trim() : '';
-  if (kind === 'text' ? !v : !isEntityId(v)) return base(config);
+  if (kind === 'text' ? !v : !isEntityId(v) || (kind !== undefined && wrongDomain(kind, v))) return base(config);
   return withList(config, name, [...listOf(config, name), v]);
 }
 
@@ -277,6 +282,32 @@ export function kindDomains(kind: string): readonly string[] {
   return KINDS.has(kind) ? BLANK_KIND_DOMAINS[kind as BlankKind] : [];
 }
 
+/** A list of the domains for a sentence: "light", "switch or fan", "a, b or c". */
+function domainWords(d: readonly string[]): string {
+  return d.length < 2 ? d.join('') : `${d.slice(0, -1).join(', ')} or ${d[d.length - 1]}`;
+}
+
+/**
+ * Why an entity id does not go in a blank of `kind`: its domain is not one the
+ * kind takes (`kindDomains`) — "Only light entities go here, such as
+ * light.stofa_loft." —; `''` when it does, for words (`text`), an unknown kind,
+ * and no id.
+ */
+export function wrongDomain(kind: string, id: string): string {
+  const d = kindDomains(kind);
+  const t = typeof id === 'string' ? id.trim() : '';
+  if (!d.length || !t) return '';
+  const dot = t.indexOf('.');
+  if (dot > 0 && d.includes(t.slice(0, dot))) return '';
+  return `Only ${domainWords(d)} entities go here, such as ${d[0]}.stofa_loft.`;
+}
+
+/** The line under a list the display draws only part of: past
+ *  `MAX_FILL_ITEMS`, how many it draws; `''` up to it. */
+export function listNote(n: number): string {
+  return n > MAX_FILL_ITEMS ? `The display draws the first ${MAX_FILL_ITEMS} of these ${n}.` : '';
+}
+
 /** #89's keys, which a converted config no longer has (`pages` went into the design). */
 const LEGACY_KEYS = ['title', 'temperature', 'humidity', 'lights', 'heating', 'pages'];
 
@@ -302,11 +333,25 @@ export function withDesign(config: unknown, design: unknown, fill: unknown): Con
 /** Why a typed height was refused. */
 export const HEIGHT_WHY = 'Type a whole number of pixels, or leave it empty to fill the window.';
 
-/** A typed height: empty is automatic (no value), a whole number of px above 0 its value. */
+/** A whole number of px, with or without "px", as the card's `panelHeight` reads one. */
+const HEIGHT_PX = /^\s*(\d+)\s*(?:px)?\s*$/i;
+
+/** A typed height: empty is automatic (no value), a whole number of px above 0
+ *  its value, "350px" as 350 (the card reads both). */
 export function parseHeight(raw: string): { ok: true; value?: number } | { ok: false; reason: string } {
   const t = String(raw ?? '').trim();
   if (!t) return { ok: true };
-  return /^\d+$/.test(t) && Number(t) > 0 ? { ok: true, value: Number(t) } : { ok: false, reason: HEIGHT_WHY };
+  const m = HEIGHT_PX.exec(t);
+  return m && Number(m[1]) > 0 ? { ok: true, value: Number(m[1]) } : { ok: false, reason: HEIGHT_WHY };
+}
+
+/** A stored height as the field shows it: a number as its digits, "350px" as
+ *  350, other text as it is (so it can be seen and changed), else empty. */
+export function heightShown(h: unknown): string {
+  if (typeof h === 'number') return String(h);
+  if (typeof h !== 'string') return '';
+  const m = HEIGHT_PX.exec(h);
+  return m ? m[1] : h;
 }
 
 /** The box's height: a number; empty removes the key; anything else is the same config. */

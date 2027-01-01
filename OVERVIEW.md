@@ -822,17 +822,28 @@ guard, and draws with the theme's variables. For a panel design it shows the
 name and screen, then Fill — a field per blank (Home Assistant's entity picker
 when the page has it, else a text field with a list of that kind's entities),
 a list's items with Name, Icon, Up, Down and Remove, and Add —, the fill's
-keys no blank uses with one Remove, then Language and Height. A typed id that
-is not one is refused with the reason and nothing written. An invalid design
+keys no blank uses with one Remove (the only thing that takes them out), then
+Language and Height (a stored "350px" shown as 350). A typed or picked id that
+is not one, or is of a domain the blank does not take, is refused with the
+reason, nothing written and the field set back; a list longer than the 40
+items the display draws says so under it. An invalid design
 shows its first error; the earlier room settings keep working and offer
 Convert to a design behind a question asked in the editor; no design says so.
 Every edit is one `config-changed`, and an edit that changes nothing sends
 none. Its Design panel button loads the designer as the main editor's Design
 tiles does and opens it on this display's panel alone: no lists, one use
 called "This display" holding the card's fill, Apply in place of Save (the
-design and the fill of its blanks, written back through the editor), Save a
-copy to My panels, and no Publish. Unapplied work is asked about on Close, and
-kept as an unsaved copy in My panels when the editor goes away.
+design and the fill, written back through the editor; a blank removed in the
+designer takes its key with it), Save a copy to My panels, and no Publish.
+Unapplied work is asked about on Close, and kept as an unsaved copy in My
+panels when the editor goes away; an Apply no editor took says so and stays
+unapplied. Whether a designer is open, and whether the editor is still on the
+page, is asked after the designer has loaded, so a double press opens one and
+a load that ends after the dialog closed opens none. Every new `hass` goes to
+the open designer; the editor itself draws again only when the entities, the
+registry or the language changed. Where the card cannot find its own URL (the
+stand-alone panel file), Design panel is not drawn and a line says it comes
+with the card's own bundle.
 
 ### Detail view — `src/detail/detail-sheet.ts`
 

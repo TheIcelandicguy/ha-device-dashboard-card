@@ -15,7 +15,17 @@
  * Design panel (on the design, invalid and empty bodies) loads the designer
  * as the main editor's Design tiles does and opens it on this display's panel
  * (`HddDesigner.open({ panel, onPanel })`); its Apply comes back here as one
- * config with the new design and fill (`withDesign`).
+ * config with the new design and fill (`withDesign`). Whether one is open, and
+ * whether this editor is still on the page, is asked after the load, so two
+ * presses open one designer and a load that ends after the editor left opens
+ * none; every new `hass` is handed to it. Where the card cannot find its own
+ * URL (the stand-alone panel file of `npm run build:room`, which has no
+ * designer beside it), the button is not drawn: one line says the designer
+ * comes with the card's own bundle.
+ *
+ * A `hass` push draws the editor only when something it shows changed: the
+ * entity list (`hass.states`' keys, `hass.entities`) or the language. The
+ * pickers are given each new `hass` directly.
  *
  * Every edit is a pure function of `room-panel-editor-logic.ts` and goes out
  * as one `config-changed` (`{ config }`, bubbling, composed), never for a
@@ -28,32 +38,51 @@
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { ICON_NAME } from './designer/validate';
-import { cardUrl, loadDesigner } from './designer-loader';
+import { CARD_FILE, cardUrl, loadDesigner } from './designer-loader';
 import {
-  addItem, blankRows, convertLegacy, editorState, withDesign, isEntityId, kindDomains, moveItem, parseHeight, removeItem, removeStrays,
-  setBlank, setHeight, setItemIcon, setItemName, setItemText, setLanguage, type BlankRow, type EditorState,
+  addItem, blankRows, convertLegacy, editorState, withDesign, heightShown, isEntityId, kindDomains, listNote, moveItem, parseHeight, removeItem, removeStrays,
+  setBlank, setHeight, setItemIcon, setItemName, setItemText, setLanguage, wrongDomain, type BlankRow, type EditorState,
 } from './room-panel-editor-logic';
 
 type Config = Record<string, unknown>;
 /** The designer overlay, as far as this editor uses it. */
-interface DesignerEl extends HTMLElement { close(): void }
+interface DesignerEl extends HTMLElement { close(): void; hass?: unknown }
 interface DesignerClass {
   open(o: {
     hass?: unknown; config?: unknown; returnFocus?: HTMLElement | null; onClose?: () => void;
     panel: { design?: unknown; fill?: unknown; name?: string };
-    onPanel: (r: { design: unknown; fill: Record<string, unknown> }) => void;
+    onPanel: (r: { design: unknown; fill: Record<string, unknown> }) => boolean;
   }): DesignerEl;
 }
-interface EditorHass { states?: Record<string, { attributes?: Record<string, unknown> } | undefined>; language?: string }
+interface EditorHass { states?: Record<string, { attributes?: Record<string, unknown> } | undefined>; entities?: unknown; language?: string }
 
 /** Why a typed entity id was refused. */
 export const ID_WHY = 'That is not an entity id. An entity id is a domain, a dot and a name, such as light.stofa_loft.';
 /** Why a typed icon was refused. */
 export const ICON_WHY = 'An icon is an icon name such as mdi:lamp.';
+/** Design panel pressed before Home Assistant gave the editor its `hass`. */
+export const NO_HASS_WHY = 'Home Assistant has not connected to this editor yet. Try again in a moment.';
+/** In place of Design panel where the card cannot find its own URL. */
+export const DESIGNER_ELSEWHERE = `Design panel comes with the card's own bundle (${CARD_FILE}): add it as a dashboard resource to design this display here.`;
 const FIRST_WHY = 'It is already the first.';
 const LAST_WHY = 'It is already the last.';
 
 const isObj = (x: unknown): x is Config => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** Whether two `states` maps hold the same entity ids (not the same states). */
+function sameKeys(a: object | undefined, b: object | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  let n = 0;
+  for (const k in b) { if (!Object.prototype.hasOwnProperty.call(a, k)) return false; n++; }
+  return n === Object.keys(a).length;
+}
+/** A kind's domains as the picker's `includeDomains`, one array per kind. */
+const PICKER_DOMAINS = new Map<string, string[]>();
+function pickerDomains(kind: string): string[] {
+  let d = PICKER_DOMAINS.get(kind);
+  if (!d) PICKER_DOMAINS.set(kind, d = [...kindDomains(kind)]);
+  return d;
+}
 /** The same config, as JSON: what decides whether an edit changed anything. */
 function same(a: unknown, b: unknown): boolean {
   try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
@@ -61,14 +90,18 @@ function same(a: unknown, b: unknown): boolean {
 
 export class HddRoomPanelEditor extends LitElement {
   static properties = {
-    hass: { attribute: false },
     _config: { state: true },
     _why: { state: true },
     _confirm: { state: true },
     _loadWhy: { state: true },
   };
 
-  declare hass?: EditorHass;
+  private _hass?: EditorHass;
+  /** Counts the `hass` changes the editor shows (its entity lists' key). */
+  private _hassRev = 0;
+  /** The sorted entity lists by kind, for `_hassRev`. */
+  private _lists = new Map<string, Array<{ id: string; name: string }>>();
+  private _listsRev = -1;
   declare _config: Config;
   /** A refusal said under a field, by the field's key (a blank's name, `height`). */
   declare _why: Record<string, string>;
@@ -86,6 +119,19 @@ export class HddRoomPanelEditor extends LitElement {
     this._why = {};
     this._confirm = false;
     this._loadWhy = '';
+  }
+
+  get hass(): EditorHass | undefined { return this._hass; }
+  /** Every new `hass` goes to an open designer and to the pickers; the editor
+   *  draws again only for what it shows (entity ids, the registry, the language). */
+  set hass(h: EditorHass | undefined) {
+    const old = this._hass;
+    this._hass = h;
+    if (this._designer) this._designer.hass = h;
+    if (old === h) return;
+    const shown = !old || !h || old.entities !== h.entities || old.language !== h.language || !sameKeys(old.states, h.states);
+    if (shown) { this._hassRev++; this.requestUpdate('hass', old); return; }
+    for (const el of this.renderRoot?.querySelectorAll?.('ha-entity-picker') ?? []) (el as HTMLElement & { hass?: unknown }).hass = h;
   }
 
   setConfig(config: unknown): void {
@@ -116,7 +162,11 @@ export class HddRoomPanelEditor extends LitElement {
    *  and the next press tries again. Apply writes the design and its fill. */
   private async _openDesigner(button: HTMLElement): Promise<void> {
     if (this._designer?.isConnected) return;
+    if (!this.hass) { this._loadWhy = NO_HASS_WHY; return; }
     const r = await loadDesigner(cardUrl());
+    // Asked after the load: a second press during it, or an editor that left
+    // the page meanwhile, opens nothing.
+    if (!this.isConnected || this._designer?.isConnected) return;
     if (r !== 'ok') {
       this._loadWhy = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
       return;
@@ -128,7 +178,11 @@ export class HddRoomPanelEditor extends LitElement {
       const el = cls.open({
         hass: this.hass, returnFocus: button,
         panel: { design, fill: this._config.fill },
-        onPanel: ({ design: d, fill }) => this._emit(withDesign(this._config, d, fill)),
+        onPanel: ({ design: d, fill }) => {
+          if (!this.isConnected) return false;
+          this._emit(withDesign(this._config, d, fill));
+          return true;
+        },
         onClose: () => { if (this._designer === el) this._designer = undefined; },
       });
       this._designer = el;
@@ -156,20 +210,29 @@ export class HddRoomPanelEditor extends LitElement {
     return typeof n === 'string' && n.trim() ? n : id;
   }
 
-  /** The entities Home Assistant has of a kind's domains, by name. */
+  /** The entities Home Assistant has of a kind's domains, by name; worked out
+   *  again only when the editor's `hass` key moves. */
   private _entitiesOf(kind: string): Array<{ id: string; name: string }> {
+    if (this._listsRev !== this._hassRev) { this._lists.clear(); this._listsRev = this._hassRev; }
+    const kept = this._lists.get(kind);
+    if (kept) return kept;
     const domains = kindDomains(kind);
-    return Object.keys(this.hass?.states ?? {}).filter(id => domains.includes(id.slice(0, id.indexOf('.'))))
+    const out = Object.keys(this.hass?.states ?? {}).filter(id => domains.includes(id.slice(0, id.indexOf('.'))))
       .map(id => ({ id, name: this._nameOf(id) })).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+    this._lists.set(kind, out);
+    return out;
   }
 
   // ── edits ──────────────────────────────────────────────────────────────────
 
-  /** A typed or picked id for a single blank: an id, or empty to clear; else refused. */
-  private _setEntity(row: BlankRow, raw: string, field?: HTMLInputElement): void {
+  /** A typed or picked id for a single blank: an id of the kind's domains, or
+   *  empty to clear; else refused, said, and the field (a text field or the
+   *  picker) set back to the stored value. */
+  private _setEntity(row: BlankRow, raw: string, field?: HTMLElement & { value?: string }): void {
     const id = raw.trim();
-    if (id && !isEntityId(id)) {
-      this._say(row.name, ID_WHY);
+    const why = id && !isEntityId(id) ? ID_WHY : wrongDomain(row.kind, id);
+    if (why) {
+      this._say(row.name, why);
       if (field) field.value = row.value;
       return;
     }
@@ -180,7 +243,10 @@ export class HddRoomPanelEditor extends LitElement {
   private _add(row: BlankRow, raw: string, field?: HTMLInputElement | null): void {
     const id = raw.trim();
     if (!id) return;
-    if (row.kind !== 'text' && !isEntityId(id)) { this._say(row.name, ID_WHY); return; }
+    if (row.kind !== 'text') {
+      const why = !isEntityId(id) ? ID_WHY : wrongDomain(row.kind, id);
+      if (why) { this._say(row.name, why); return; }
+    }
     this._say(row.name);
     if (field) field.value = '';
     this._emit(addItem(this._config, row.name, id, row.kind));
@@ -205,7 +271,7 @@ export class HddRoomPanelEditor extends LitElement {
 
   private _height(field: HTMLInputElement): void {
     const h = parseHeight(field.value);
-    if (!h.ok) { this._say('height', h.reason); field.value = typeof this._config.height === 'number' || typeof this._config.height === 'string' ? String(this._config.height) : ''; return; }
+    if (!h.ok) { this._say('height', h.reason); field.value = heightShown(this._config.height); return; }
     this._say('height');
     this._emit(setHeight(this._config, field.value));
   }
@@ -224,6 +290,7 @@ export class HddRoomPanelEditor extends LitElement {
 
   /** Design panel, and what a failed load said under it. */
   private _designButton(st: EditorState): TemplateResult {
+    if (!cardUrl()) return html`<p class="note designer-elsewhere">${DESIGNER_ELSEWHERE}</p>`;
     return html`
       <div class="dsn-panel">
         <button type="button" class="primary design-panel" aria-describedby=${this._loadWhy ? 'hdd-load-why' : nothing}
@@ -258,6 +325,7 @@ export class HddRoomPanelEditor extends LitElement {
           <div class="strays" role="group" aria-labelledby="hdd-strays-h">
             <h4 id="hdd-strays-h">Not used by this design</h4>
             <p class="note stray-keys">${strays.join(', ')}</p>
+            <p class="note strays-why">The display reads none of these. They stay, through Apply in the designer too, until Remove takes them out.</p>
             <button type="button" class="remove-strays" @click=${() => this._emit(removeStrays(this._config))}>Remove</button>
           </div>` : nothing}
       </section>
@@ -276,8 +344,11 @@ export class HddRoomPanelEditor extends LitElement {
       field = html`<input id=${id} type="text" autocomplete="off" .value=${live(r.value)}
         @change=${(e: Event) => this._emit(setBlank(this._config, r.name, (e.target as HTMLInputElement).value))}>`;
     } else if (picker) {
-      field = html`<ha-entity-picker id=${id} .hass=${this.hass} .value=${r.value} .includeDomains=${[...kindDomains(r.kind)]} .label=${r.label}
-        allow-custom-entity @value-changed=${(e: CustomEvent<{ value?: unknown }>) => this._setEntity(r, String(e.detail?.value ?? ''))}></ha-entity-picker>`;
+      field = html`<ha-entity-picker id=${id} .hass=${this.hass} .value=${live(r.value)} .includeDomains=${pickerDomains(r.kind)} .label=${r.label}
+        allow-custom-entity @value-changed=${(e: CustomEvent<{ value?: unknown }>) => {
+          e.stopPropagation();
+          this._setEntity(r, String(e.detail?.value ?? ''), e.currentTarget as HTMLElement & { value?: string });
+        }}></ha-entity-picker>`;
     } else {
       field = html`<input id=${id} type="text" autocomplete="off" spellcheck="false" list="hdd-dl-${r.kind}" .value=${live(r.value)}
         aria-describedby=${whyId} placeholder=${`${kindDomains(r.kind)[0] ?? 'light'}.…`}
@@ -323,8 +394,9 @@ export class HddRoomPanelEditor extends LitElement {
             </span>
           </li>`; })}</ul>` : html`<p class="note none">None yet.</p>`}
         <div class="add-line">
-          ${picker && r.kind !== 'text' ? html`<ha-entity-picker id=${addId} .hass=${this.hass} .value=${''} .includeDomains=${[...kindDomains(r.kind)]} .label=${`Add to ${r.label}`}
+          ${picker && r.kind !== 'text' ? html`<ha-entity-picker id=${addId} .hass=${this.hass} .value=${''} .includeDomains=${pickerDomains(r.kind)} .label=${`Add to ${r.label}`}
               allow-custom-entity @value-changed=${(e: CustomEvent<{ value?: unknown }>) => {
+                e.stopPropagation();
                 const v = String(e.detail?.value ?? '');
                 const el = e.target as HTMLElement & { value?: string };
                 this._add(r, v);
@@ -336,6 +408,7 @@ export class HddRoomPanelEditor extends LitElement {
                 @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); const f = e.target as HTMLInputElement; this._add(r, f.value, f); } }}>
               <button type="button" class="add" @click=${() => { const f = this.renderRoot.querySelector<HTMLInputElement>(`#${addId}`); this._add(r, f?.value ?? '', f); }}>Add</button>`}
         </div>
+        ${listNote(n) ? html`<p class="note list-cap">${listNote(n)}</p>` : nothing}
         ${why}
       </fieldset>`;
   }
@@ -357,7 +430,7 @@ export class HddRoomPanelEditor extends LitElement {
         <div class="blank">
           <label for="hdd-height">Height</label>
           <input id="hdd-height" type="text" inputmode="numeric" autocomplete="off" placeholder="Automatic" aria-describedby="hdd-why-height"
-            .value=${live(typeof h === 'number' || typeof h === 'string' ? String(h) : '')} @change=${(e: Event) => this._height(e.target as HTMLInputElement)}>
+            .value=${live(heightShown(h))} @change=${(e: Event) => this._height(e.target as HTMLInputElement)}>
           <p class="note why" id="hdd-why-height" role="status">${this._why.height ?? 'Pixels; empty fills the window.'}</p>
         </div>
       </section>`;
