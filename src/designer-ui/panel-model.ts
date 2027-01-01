@@ -391,6 +391,15 @@ export function sliderReadsPatch(entity: string, states: StatesLike | undefined,
   return { entity, of: of && sets.includes(of) ? of : sets[0] ?? of };
 }
 
+/** A slider's Sets changed to `of`: a Min or Max it had goes with a
+ *  brightness slider, the only kind that takes them. */
+export function setsPatch(node: DesignNode, of: string): Partial<DesignNode> {
+  const out: Partial<DesignNode> = { of: of as DesignNode['of'] };
+  if (of !== 'brightness' && node.min !== undefined) out.min = undefined;
+  if (of !== 'brightness' && node.max !== undefined) out.max = undefined;
+  return out;
+}
+
 /** A button pointed at `entity`: what only a light (dim, effect), a fan (cycle)
  *  or a script (data) takes is dropped when the new entity is not one. */
 export function buttonReadsPatch(node: DesignNode, entity: string): Partial<DesignNode> {

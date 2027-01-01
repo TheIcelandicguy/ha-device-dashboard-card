@@ -155,6 +155,7 @@ import {
 } from './canvas-model';
 import {
   BACK_LABEL, FIND_LABEL, FIND_PLACEHOLDER, FROM_HEADING, NOTHING_HERE, NOT_ON_DEVICE, NO_MATCH, READINGS_HEADING, SWITCHES_HEADING, WITH_DEVICE, WITH_DEVICE_WHY,
+  BUTTONS_HEADING, SLIDERS_HEADING, THERMOSTATS_HEADING, controlItems,
   captionText, createRegistryCache, type RegistryHass, fromDeviceItems, looseShown, matchDevices, readsListFor, type Addable, type AddableEntity,
 } from './from-device';
 import { INFO_GROUPS, infoItems, infoRoomNames } from './house-info-parts';
@@ -265,7 +266,10 @@ const SENSOR_SETTLE_MS = 2200;
 /** A free tile's roles: none, since it belongs to no device. */
 const NO_ROLES: AvailableRoles = Object.freeze({ device: [], channel: [], maxChannels: 0 }) as AvailableRoles;
 /** Add from a device before a device is chosen. */
-const NO_ADDABLE: Addable = Object.freeze({ readings: [], switches: [] }) as unknown as Addable;
+/** On a free tile Settings reads the states only for these parts (what a
+ *  button, slider or stepper can do), so a push redraws nothing else there. */
+const CONTROL_TYPES: ReadonlySet<string> = new Set(['button', 'slider', 'stepper']);
+const NO_ADDABLE: Addable = Object.freeze({ readings: [], switches: [], buttons: [], thermostats: [], sliders: [] }) as unknown as Addable;
 
 const GROUPS: ReadonlyArray<{ id: PaletteItem['group']; label: string }> = [
   { id: 'layout', label: 'Layout' }, { id: 'show', label: 'Show' }, { id: 'control', label: 'Control' },
@@ -496,7 +500,8 @@ export class HddDzWorkbench extends LitElement {
   /** A panel part's Reads, for the states and type it was made from. */
   private _panelReadsMemo?: { states: unknown; type: string; of?: string; current?: string; list: DeviceSensor[] };
   /** Add from a device's parts, for the lists and boxes they were made from. */
-  private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] };
+  private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[];
+    buttons: PaletteItem[]; sliders: PaletteItem[]; thermostats: PaletteItem[]; rows: DeviceSensor[] };
   /** Settings' Reads on a free tile, for the list it was made from. */
   private _freeReadsMemo?: { list: DeviceSensor[]; own: ReadonlySet<string> };
   /** The device row to focus after "← All devices" (or the search field). */
@@ -1398,7 +1403,11 @@ export class HddDzWorkbench extends LitElement {
       this._commit(setDirection(this.design, d.path, d.patch.type as Direction), d.path);
       return;
     }
-    this._commit(updateNode(this.design, d.path, d.patch), d.path);
+    const r = updateNode(this.design, d.path, d.patch);
+    // A refused change is said under the tile (`_commit`) and told back, so
+    // a box or select the settings changed can be set back.
+    if (!r.ok) (d as { refused?: string }).refused = r.reason;
+    this._commit(r, d.path);
   };
 
   // ── pointer ─────────────────────────────────────────────────────────────
@@ -2133,11 +2142,13 @@ export class HddDzWorkbench extends LitElement {
   }
 
   /** Add from a device's parts for the chosen device (none before one is
-   *  chosen): its readings and switches as Parts items, and its readings as
-   *  "Add several…" lists them. A caption is the entity's label, with the
+   *  chosen): its readings and switches as Parts items — and on a free tile its
+   *  buttons, sliders and thermostats, one part each (`controlItems`) — and its
+   *  readings as "Add several…" lists them. A caption is the entity's label, with the
    *  device's name before it when both boxes are ticked (`captionText`). Kept
    *  as the same objects while the lists and the boxes are. */
-  private _fromParts(): { src: Addable; readings: PaletteItem[]; switches: PaletteItem[]; rows: DeviceSensor[] } {
+  private _fromParts(): { src: Addable; readings: PaletteItem[]; switches: PaletteItem[]; buttons: PaletteItem[]; sliders: PaletteItem[];
+    thermostats: PaletteItem[]; rows: DeviceSensor[] } {
     const src = this._from ? this._reg.addable(this.hass, this._from.id) : NO_ADDABLE;
     const withDevice = this._withName && this._withDevice;
     const name = this._from?.id ? this._reg.deviceName(this.hass, this._from.id) : undefined;
@@ -2150,6 +2161,10 @@ export class HddDzWorkbench extends LitElement {
       // On a panel each control is its panel part, alone (`panelFromItems`).
       switches: this._panel ? panelFromItems({ readings: [], switches: src.switches }, false, this.design, caption, this.hass?.states as never)
         : fromDeviceItems(src.switches, this._withName, this.design, caption),
+      // A panel has them as its Controls already.
+      buttons: this._panel ? [] : controlItems(src.buttons, this._withName, this.design, caption),
+      sliders: this._panel ? [] : controlItems(src.sliders, this._withName, this.design, caption),
+      thermostats: this._panel ? [] : controlItems(src.thermostats, this._withName, this.design, caption),
       rows: src.readings.map(e => ({ ...e, label: captionText(e, name, withDevice) })),
     };
     this._fromMemo = next;
@@ -2271,14 +2286,16 @@ export class HddDzWorkbench extends LitElement {
             </ul>` : html`<p class="note from-none" role="status">${NO_MATCH}</p>`}
         </div>`;
     }
-    const { readings, switches, rows } = this._fromParts();
+    const { readings, switches, buttons, sliders, thermostats, rows } = this._fromParts();
+    const list = (id: string, head: string, items: PaletteItem[]): TemplateResult | typeof nothing => (items.length ? html`<h5 id="dz-from-${id}">${head}</h5>
+            <ul role="list" class="sensors from-${id}" aria-labelledby="dz-from-${id}">${items.map(part)}</ul>` : nothing);
     const name = this._from.id === null ? NOT_ON_DEVICE : this._reg.deviceName(this.hass, this._from.id) ?? '';
     const offWhy = !this._withName;
     return html`${header}
       <div class="from chosen">
         <button type="button" class="from-back" @click=${this._backFrom}>${BACK_LABEL}</button>
         <p class="from-name" id="dz-from-name">${name}</p>
-        ${readings.length || switches.length ? html`
+        ${readings.length || switches.length || buttons.length || sliders.length || thermostats.length ? html`
           <div class="sensors-tools">${rows.length >= 2 ? html`<button type="button" class="sensors-several" aria-haspopup="dialog"
             @click=${this._openRows}>Add several…</button>` : nothing}<label class="sensor-name"><input type="checkbox" id="dz-sensor-name"
             .checked=${this._withName} @change=${this._onSensorName}>Add with name</label><label class="sensor-device ${offWhy ? 'off' : ''}"><input type="checkbox"
@@ -2289,7 +2306,8 @@ export class HddDzWorkbench extends LitElement {
           ${readings.length ? html`<h5 id="dz-from-readings">${READINGS_HEADING}</h5>
             <ul role="list" class="sensors from-readings" aria-labelledby="dz-from-readings">${readings.map(part)}</ul>` : nothing}
           ${switches.length ? html`<h5 id="dz-from-switches">${this._panel ? PANEL_CONTROLS_HEADING : SWITCHES_HEADING}</h5>
-            <ul role="list" class="sensors from-switches" aria-labelledby="dz-from-switches">${switches.map(part)}</ul>` : nothing}`
+            <ul role="list" class="sensors from-switches" aria-labelledby="dz-from-switches">${switches.map(part)}</ul>` : nothing}
+          ${list('buttons', BUTTONS_HEADING, buttons)}${list('sliders', SLIDERS_HEADING, sliders)}${list('thermostats', THERMOSTATS_HEADING, thermostats)}`
         : html`<p class="note from-nothing">${NOTHING_HERE}</p>`}
       </div>`;
   }
@@ -2634,7 +2652,7 @@ export class HddDzWorkbench extends LitElement {
           .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
           .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
-          .rows=${this._rows ?? 0} .states=${this._panel ? this.hass?.states : undefined}
+          .rows=${this._rows ?? 0} .states=${this._panel || (this._free && sel && CONTROL_TYPES.has(nodeAt(this.design!, sel)?.type ?? '')) ? this.hass?.states : undefined}
           .design=${this._panel ? this.design : undefined} .listOf=${this._panel && sel ? this._listOf(sel) : undefined}
           .page=${this._panel ? this.page : ''}
           @hdd-dz-new-blank=${this._onNewBlank} @hdd-dz-page-title=${this._onPageTitle} @hdd-dz-page-remove=${this._onPageRemove}

@@ -294,8 +294,9 @@ export function fromDeviceItems(list: readonly AddableEntity[], withName: boolea
  * order: one item, one part, never a row. A button `{ type: 'button', entity }`
  * (`dim: true` on a light that dims; a fan's `cycle` is offered in Settings,
  * not set), a stepper `{ type: 'stepper', entity }`, a slider `{ type:
- * 'slider', entity, of }` — labelled "<entity> · <what it sets>" and, with
- * `withName`, given `name: caption(entity)`, its own caption. A button and a
+ * 'slider', entity, of, style: { grow: 1 } }` (grown, as Parts' sliders are,
+ * so in a Row it takes the room) — labelled "<entity> · <what it sets>" and,
+ * with `withName`, given `name: caption(entity)`, its own caption. A button and a
  * stepper show their name already, so the box changes nothing for them. Ids
  * of their own (`button:`, `stepper:`, `slider:<of>:`), so a light under
  * Switches, Buttons and Sliders is three parts. Fresh nodes each call.
@@ -304,7 +305,7 @@ export function controlItems(list: readonly AddableEntity[] | undefined, withNam
   caption: (e: AddableEntity) => string): PaletteItem[] {
   return (list ?? []).map((e): PaletteItem => {
     if (e.kind === 'slider') {
-      const node: DesignNode = { type: 'slider', entity: e.entityId, of: e.of as DesignNode['of'], ...(withName ? { name: caption(e) } : {}) };
+      const node: DesignNode = { type: 'slider', entity: e.entityId, of: e.of as DesignNode['of'], ...(withName ? { name: caption(e) } : {}), style: { grow: 1 } };
       return { id: `slider:${e.of}:${e.entityId}`, label: `${e.label} · ${e.sets ?? e.of}`, group: 'sensor', node };
     }
     if (e.kind === 'stepper') return { id: `stepper:${e.entityId}`, label: e.label, group: 'sensor', node: { type: 'stepper', entity: e.entityId } };

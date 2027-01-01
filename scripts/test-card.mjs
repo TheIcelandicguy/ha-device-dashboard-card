@@ -9081,13 +9081,13 @@ try {
     eq('…a stepper', fd.controlItems(a.thermostats, false, freeD, cap).map(i => [i.id, i.label, i.node]),
       [['stepper:climate.stofa_ofn', 'Ofn', { type: 'stepper', entity: 'climate.stofa_ofn' }]]);
     const sl = fd.controlItems(a.sliders, false, freeD, cap);
-    eq('…a slider: of what it sets, labelled "<entity> · <sets>", no name without Add with name',
+    eq('…a slider: of what it sets, grown, labelled "<entity> · <sets>", no name without Add with name',
       sl.slice(0, 2).map(i => [i.id, i.label, i.node]),
-      [['slider:brightness:light.stofa_hvit', 'Hvít · Brightness', { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness' }],
-        ['slider:color_temp:light.stofa_hvit', 'Hvít · Warm–cool', { type: 'slider', entity: 'light.stofa_hvit', of: 'color_temp' }]]);
+      [['slider:brightness:light.stofa_hvit', 'Hvít · Brightness', { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', style: { grow: 1 } }],
+        ['slider:color_temp:light.stofa_hvit', 'Hvít · Warm–cool', { type: 'slider', entity: 'light.stofa_hvit', of: 'color_temp', style: { grow: 1 } }]]);
     eq('…with Add with name its own caption as name; with Include device name captionText\'s',
       [fd.controlItems(a.sliders, true, freeD, cap)[0].node, fd.controlItems(a.sliders, true, freeD, cap2)[0].node],
-      [{ type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Hvít' }, { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Stofa Hvít' }]);
+      [{ type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Hvít', style: { grow: 1 } }, { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Stofa Hvít', style: { grow: 1 } }]);
     ok('…no item is a row or carries a name to place as a pair', [...btn, ...sl].every(i => !i.named && i.node.type !== 'row'));
     ok('…fresh nodes each call', fd.controlItems(a.buttons, false, freeD, cap)[0].node !== btn[0].node);
     const validIn = (d, node) => { const r = bm.insertPart(d, 'root', d.root.children.length, node); return r.ok && dv.validateDesign(r.design).ok; };
@@ -9135,6 +9135,10 @@ try {
       ['hours = 1, hljod = lagt, kalt = true', undefined, undefined]);
     eq('cycleOffered: a fan with speeds, or one that already cycles', [fd.cycleOffered(ctl.states['fan.stofa_vifta']), fd.cycleOffered(ctl.states['fan.stofa_blasari']), fd.cycleOffered(ctl.states['fan.stofa_blasari'], true)],
       [true, false, true]);
+    eq('setsPatch: what a slider sets; a Min or Max dropped when it stops being a brightness slider',
+      [pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'brightness', min: 10 }, 'hue'), pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'hue' }, 'brightness'),
+        pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'brightness', max: 80 }, 'brightness')],
+      [{ of: 'hue', min: undefined }, { of: 'brightness' }, { of: 'brightness' }]);
     eq('the outline names them', [bm.nodeLabel({ type: 'button', entity: 'light.stofa_loftljos' }, new Map([['light.stofa_loftljos', 'Loftljós']])),
       bm.nodeLabel({ type: 'slider', entity: 'light.stofa_loftljos', of: 'brightness' }, new Map([['light.stofa_loftljos', 'Loftljós']])),
       bm.nodeLabel({ type: 'slider', entity: 'light.stofa_loftljos', of: 'saturation' }, new Map([['light.stofa_loftljos', 'Loftljós']])),

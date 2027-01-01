@@ -134,9 +134,10 @@ import {
   sliderRoles, spanNote, stylePatch, textBindingNote, freeTextNote, textShowsChoices, thicknessChoices, tileNumberPatch, toggleRoles, valueRoles, weightChoices, type Direction,
 } from './bench-model';
 import { atNumberPatch, atSizePatch } from './canvas-model';
+import { cycleOffered, effectChoices, scriptDataText } from './from-device';
 import {
   ICON_WHY, PANEL_HEADING, PANEL_SCREENS, SCREEN_MISSING, buttonReadsPatch, digitsPatch, iconNamePatch, lookOffered, screenChoiceOf, screenSide, screenText,
-  sliderReadsPatch, sliderSets,
+  setsPatch, sliderReadsPatch, sliderSets,
 } from './panel-model';
 import type { PanelScreen, TileDesign } from '../types';
 import { ITEM_BLANK } from '../designer/validate';
@@ -255,9 +256,26 @@ export class HddDzSettings extends LitElement {
   }
 
   private _patch(patch: Partial<DesignNode>, draft = false): void {
-    this.dispatchEvent(new CustomEvent('hdd-dz-patch', {
-      detail: draft ? { path: this.path, patch, draft } : { path: this.path, patch }, bubbles: true, composed: true,
-    }));
+    this._patchOr(patch, () => undefined, draft);
+  }
+
+  /** `_patch`, with `back` run when the workbench refused the change (its
+   *  reason is said under the tile): a box or select that showed the change
+   *  shows what the design still has. */
+  private _patchOr(patch: Partial<DesignNode>, back: () => void, draft = false): void {
+    const detail: { path: string; patch: Partial<DesignNode>; draft?: boolean; refused?: string } = draft ? { path: this.path, patch, draft } : { path: this.path, patch };
+    this.dispatchEvent(new CustomEvent('hdd-dz-patch', { detail, bubbles: true, composed: true }));
+    if (detail.refused !== undefined) back();
+  }
+
+  /** A checkbox that patches `key` true (or removes it), set back when refused. */
+  private _check(id: string, label: string, n: DesignNode, key: 'dim' | 'cycle'): TemplateResult {
+    return html`
+        <div class="field check">
+          <label for=${id}>${label}</label>
+          <input id=${id} type="checkbox" .checked=${live(n[key] === true)}
+            @change=${(e: Event) => { const box = e.target as HTMLInputElement; this._patchOr({ [key]: box.checked || undefined }, () => { box.checked = n[key] === true; }); }}>
+        </div>`;
   }
 
   private _tilePatch(patch: Partial<DesignTile>, draft = false): void {
@@ -529,8 +547,11 @@ export class HddDzSettings extends LitElement {
       const reads = (): TemplateResult => this._readsSelect(n, entity => sliderReadsPatch(entity, this.states as never, typeof n.of === 'string' ? n.of : undefined));
       return html`
         ${this.panel ? this._panelReads(n, reads) : reads()}
-        ${this._select('dz-set-of', 'Sets', typeof n.of === 'string' ? n.of : undefined, sets,
-          v => { if (v && v !== n.of) this._patch({ of: v }); }, false)}
+        ${this._pagePick('dz-set-of', 'Sets', typeof n.of === 'string' ? n.of : '', sets,
+          v => { if (v && v !== n.of) this._patch(setsPatch(n, v)); })}
+        ${!this.panel && n.of === 'brightness' ? html`
+          ${this._bound(n, 'min', 'Min', '0', sliderBoundPatch)}
+          ${this._bound(n, 'max', 'Max', '100', sliderBoundPatch)}` : nothing}
         <div class="field">
           <label for="dz-set-slider-name">Name</label>
           <input id="dz-set-slider-name" type="text" autocomplete="off" placeholder="No caption" .value=${live(n.name ?? '')}
@@ -560,6 +581,7 @@ export class HddDzSettings extends LitElement {
    *  Icon and Opens alone. Each change is one patch. */
   private _buttonBody(n: DesignNode): TemplateResult {
     const d = typeof n.entity === 'string' ? n.entity.split('.')[0] : this._blankKind(n) === 'light' ? 'light' : '';
+    if (!this.panel) return this._freeButtonBody(n, d);
     // A button that turns the page has Name, Icon and Opens alone.
     if (n.go !== undefined) return html`${this._buttonNameIcon(n)}${this._opens(n)}`;
     return html`
@@ -582,6 +604,27 @@ export class HddDzSettings extends LitElement {
       ${this._opens(n)}
       ${this.design && fillsBox(this.design, this.path) ? this._pagePick('dz-set-more', 'More box', n.more ?? '', moreChoices(this.design, this.page),
         v => { if ((v || undefined) !== n.more) this._patch({ more: v || undefined }); }) : nothing}`;
+  }
+
+  /** A free tile's Button: Reads (its device's buttons), Name, Icon, Dim on
+   *  hold (a light), Look, Effect (a light with effects), Cycle speeds (a fan
+   *  with speeds) and, on a script, its data shown and left to YAML. No
+   *  Opens, More box or blanks: those are a panel's. Each change is one patch;
+   *  a refused one is set back. */
+  private _freeButtonBody(n: DesignNode, d: string): TemplateResult {
+    const st = typeof n.entity === 'string' ? this.states?.[n.entity] : undefined;
+    const effects = d === 'light' ? effectChoices(st as never, typeof n.effect === 'string' ? n.effect : undefined) : [];
+    const data = d === 'script' ? scriptDataText(n.data) : undefined;
+    return html`
+      ${this._readsSelect(n, entity => buttonReadsPatch(n, entity))}
+      ${this._buttonNameIcon(n)}
+      ${d === 'light' ? this._check('dz-set-dim', 'Dim on hold', n, 'dim') : nothing}
+      ${lookOffered(n) ? this._pagePick('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
+        v => { const look = v === 'heat' ? 'heat' as const : undefined; if (look !== n.look) this._patch({ look }); }) : nothing}
+      ${effects.length ? this._pagePick('dz-set-effect', 'Effect', typeof n.effect === 'string' ? n.effect : '', effects,
+        v => { if ((v || undefined) !== n.effect) this._patch({ effect: v || undefined }); }) : nothing}
+      ${d === 'fan' && cycleOffered(st as never, n.cycle === true) ? this._check('dz-set-cycle', 'Cycle speeds', n, 'cycle') : nothing}
+      ${data ? html`<p class="note script-data">Sends ${data}. Edit it in YAML.</p>` : nothing}`;
   }
 
   /** A select over a panel's pages that a refused pick sets back (`live`), and
@@ -640,6 +683,8 @@ export class HddDzSettings extends LitElement {
 
   /** A panel's Stepper: Reads, over the thermostats. */
   private _stepperBody(n: DesignNode): TemplateResult {
+    // A free tile's: Reads over its device's thermostats.
+    if (!this.panel) return this._readsSelect(n);
     return html`${this._panelReads(n, () => this._readsSelect(n))}${this._blankNote(n)}`;
   }
 
@@ -783,7 +828,8 @@ export class HddDzSettings extends LitElement {
         <input id="dz-set-${key}" type="number" step=${range ? '1' : 'any'} min=${range?.min ?? nothing} max=${range?.max ?? nothing}
           placeholder=${placeholder}
           .value=${live(n[key] === undefined ? '' : String(n[key]))}
-          @change=${(e: Event) => this._patch(shownBack(e, patch(key, (e.target as HTMLInputElement).value), key))}>
+          @change=${(e: Event) => this._patchOr(shownBack(e, patch(key, (e.target as HTMLInputElement).value), key),
+            () => { (e.target as HTMLInputElement).value = n[key] === undefined ? '' : String(n[key]); })}>
       </div>`;
   }
 
