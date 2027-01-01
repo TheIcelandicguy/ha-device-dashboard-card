@@ -711,9 +711,24 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   drew; a text list's words; the earlier room settings' Convert after Cancel
   (nothing) and after Convert (one event, the old keys gone); no design, an
   invalid one and a config that is not an object; 40 px fields at 412 px; zero
-  service calls. `--panel-editor-shot <name{v}.png>` saves the four bodies at
-  1280×800 (`-design`, `-legacy`, `-empty`, `-invalid`) and the design body at
-  412 px (`-phone`).
+  service calls. Then Design panel by Enter: the designer on the edit view
+  (no list, ← Designs, Publish or Use on a display; Apply, Save a copy, Undo,
+  Redo, Close; Shown as "This display" holding the card's fill, no New use,
+  Rename or Delete), a blank taken out and Apply (one `config-changed`, the
+  new design, the fill of its blanks only, the rest kept; open, "Applied.",
+  the store untouched), Save a copy (one panel more, its use the fill, no
+  event), Close's prompt (Cancel keeping the work, Discard sending nothing and
+  focus back on Design panel, a reopen on the applied design, Apply in the
+  prompt), a fill edit undone, redone and applied, the editor removed with
+  unapplied work (the unsaved copy stored, no event), zero service calls; a
+  phone's two-line bar; no design: New panel with only Panel, Create with the
+  card's fill, Apply; a designer that cannot be loaded (the line, the editor
+  still editing) and one that failed once opening on the next press.
+  `--panel-editor-shot <name{v}.png>` saves the four bodies at 1280×800
+  (`-design`, `-legacy`, `-empty`, `-invalid`), the design body at 412 px
+  (`-phone`), the designer on a display's panel (`-designer`), its leave
+  prompt (`-prompt`), its phone bar (`-designer-phone`) and New panel
+  (`-new`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1452,7 +1467,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `execCommand('copy')` (plain http), else left selected (`DISPLAY_COPIED` /
   `DISPLAY_COPY_MANUAL`, shown only while the YAML is the one copied). An
   invalid design gets `displayErrorLine` above the box (`.display-bad`), the
-  YAML still shown. The workbench and Preview mount `hdd-room-panel` by tag through
+  YAML still shown. **A display's own panel** (`HddDesigner.open({ hass, panel:
+  { design, fill, name? }, onPanel, onClose, returnFocus })`, the panel card's
+  editor's Design panel): `_display` set, the design opens straight on the edit
+  view under a fresh id with one use, `displayUse(fill)` — "This display"
+  (`THIS_DISPLAY`) holding the card's fill, in `_usesOf` like any use, so a
+  Fill edit is an undo step —, and the workbench gets `fixedUse` (Shown as is
+  the use's name: no New use, Rename or Delete). With no panel design it opens
+  New design ("New panel for this display") with only Panel offered and no
+  ← Designs (Cancel closes); a Room start with a room fills the use from the
+  room, else from the card. The bar (`.display-bar`) has no ← Designs, id,
+  Publish or Use on a display: the name, Undo, Redo, the chips ("not applied"
+  for unsaved), **Save a copy to My panels** (`.save-copy`, `SAVE_COPY`: a new
+  panel, `panelCopy` under a fresh id, create-only, its one use the display's
+  fill under the panel's name; no config sent, still unapplied), **Apply**
+  where Save stands (`.save.apply`, `APPLY`) and Close; on a phone the name and
+  Apply on the first line, Save a copy first on the second. Apply is
+  `appliedPanel(design, fill)`: refused while the design has errors
+  (`APPLY_INVALID`), else `hdd-designer-panel { design, fill }` with the fill of
+  its blanks only (`cleanFill`), which `open` hands to `onPanel`; the history
+  is marked saved and it says `APPLIED`, staying open. `_dirty()` there is the
+  history's, a name typed, or a panel made by New design not applied yet
+  (`_neverApplied`). Close or Escape with unapplied work asks "Apply your
+  changes?" — Apply, Discard, Cancel —, and a close nobody was asked about (the
+  editor going away, the browser closing the dialog) stores it as a panel of My
+  panels, "<name> (unsaved copy)" (`panelCopy(…, true)`), create-only, sending
+  nothing. The panel store's records are never touched by Apply. The workbench and Preview mount `hdd-room-panel` by tag through
   `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
   card is the card bundle's, never imported) with `panelBenchConfig(design, fill?)` (`{ type,
   design, fill, height }`: the shown use's fill through `cleanFill`, else
@@ -1766,7 +1806,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Convert to a design, which asks in the editor — Convert / Cancel, focus on
   Cancel, never `window.confirm`); no design ("This panel has no design
   yet."). It never loads `ha-entity-picker`: `customElements.whenDefined`
-  redraws it with pickers once Home Assistant defines it.
+  redraws it with pickers once Home Assistant defines it. The design, invalid
+  and empty bodies have **Design panel** (`.design-panel`): `loadDesigner(
+  cardUrl())` as the main editor's Design tiles, a failure said under it
+  (`.load-why`, the main editor's words) and tried again on the next press;
+  then `HddDesigner.open` with `panel` (the config's `design`, none for the
+  empty body, and its `fill`) and `onPanel` emitting `withDesign(config,
+  design, fill)` — one `config-changed`. Its `disconnectedCallback` closes an
+  open designer, which stores unapplied work as an unsaved copy.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,

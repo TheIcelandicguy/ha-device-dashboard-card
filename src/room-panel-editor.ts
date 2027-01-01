@@ -12,6 +12,11 @@
  * invalid design, its name and first error; the earlier room settings, with
  * Convert to a design behind a confirm; or no design at all.
  *
+ * Design panel (on the design, invalid and empty bodies) loads the designer
+ * as the main editor's Design tiles does and opens it on this display's panel
+ * (`HddDesigner.open({ panel, onPanel })`); its Apply comes back here as one
+ * config with the new design and fill (`withDesign`).
+ *
  * Every edit is a pure function of `room-panel-editor-logic.ts` and goes out
  * as one `config-changed` (`{ config }`, bubbling, composed), never for a
  * config equal to the one it has: a config is changed only when its user
@@ -23,12 +28,22 @@
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { ICON_NAME } from './designer/validate';
+import { cardUrl, loadDesigner } from './designer-loader';
 import {
-  addItem, blankRows, convertLegacy, editorState, isEntityId, kindDomains, moveItem, parseHeight, removeItem, removeStrays,
+  addItem, blankRows, convertLegacy, editorState, withDesign, isEntityId, kindDomains, moveItem, parseHeight, removeItem, removeStrays,
   setBlank, setHeight, setItemIcon, setItemName, setItemText, setLanguage, type BlankRow, type EditorState,
 } from './room-panel-editor-logic';
 
 type Config = Record<string, unknown>;
+/** The designer overlay, as far as this editor uses it. */
+interface DesignerEl extends HTMLElement { close(): void }
+interface DesignerClass {
+  open(o: {
+    hass?: unknown; config?: unknown; returnFocus?: HTMLElement | null; onClose?: () => void;
+    panel: { design?: unknown; fill?: unknown; name?: string };
+    onPanel: (r: { design: unknown; fill: Record<string, unknown> }) => void;
+  }): DesignerEl;
+}
 interface EditorHass { states?: Record<string, { attributes?: Record<string, unknown> } | undefined>; language?: string }
 
 /** Why a typed entity id was refused. */
@@ -50,6 +65,7 @@ export class HddRoomPanelEditor extends LitElement {
     _config: { state: true },
     _why: { state: true },
     _confirm: { state: true },
+    _loadWhy: { state: true },
   };
 
   declare hass?: EditorHass;
@@ -58,13 +74,18 @@ export class HddRoomPanelEditor extends LitElement {
   declare _why: Record<string, string>;
   /** Convert to a design is being asked. */
   declare _confirm: boolean;
+  /** Why the designer could not be loaded or opened, under Design panel. */
+  declare _loadWhy: string;
   private _pickerWatch = false;
+  /** The designer this editor opened, while it is open. */
+  private _designer?: DesignerEl;
 
   constructor() {
     super();
     this._config = {};
     this._why = {};
     this._confirm = false;
+    this._loadWhy = '';
   }
 
   setConfig(config: unknown): void {
@@ -78,6 +99,42 @@ export class HddRoomPanelEditor extends LitElement {
     if (!this._pickerWatch && !customElements.get('ha-entity-picker')) {
       this._pickerWatch = true;
       void customElements.whenDefined('ha-entity-picker').then(() => this.requestUpdate());
+    }
+  }
+
+  /** Going away: an open designer closes with it (saving unapplied work as a
+   *  copy in My panels; nothing is sent here). */
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    const d = this._designer;
+    this._designer = undefined;
+    if (d?.isConnected) { try { d.close(); } catch { /* it goes with the page */ } }
+  }
+
+  /** Design panel: the designer loaded as the main card's editor loads it,
+   *  then opened on this display's panel. A failure is said under the button,
+   *  and the next press tries again. Apply writes the design and its fill. */
+  private async _openDesigner(button: HTMLElement): Promise<void> {
+    if (this._designer?.isConnected) return;
+    const r = await loadDesigner(cardUrl());
+    if (r !== 'ok') {
+      this._loadWhy = `The designer could not be loaded (${r.error}). Reinstall or update the card, then hard-refresh.`;
+      return;
+    }
+    try {
+      const cls = customElements.get('hdd-designer') as unknown as DesignerClass;
+      const st = editorState(this._config);
+      const design = st.kind === 'empty' ? undefined : this._config.design;
+      const el = cls.open({
+        hass: this.hass, returnFocus: button,
+        panel: { design, fill: this._config.fill },
+        onPanel: ({ design: d, fill }) => this._emit(withDesign(this._config, d, fill)),
+        onClose: () => { if (this._designer === el) this._designer = undefined; },
+      });
+      this._designer = el;
+      this._loadWhy = '';
+    } catch (e) {
+      this._loadWhy = `The designer could not be opened (${String((e as Error)?.message ?? e)}).`;
     }
   }
 
@@ -165,9 +222,15 @@ export class HddRoomPanelEditor extends LitElement {
     }
   }
 
-  /** Where the designer's button goes (section C); nothing until then. */
-  protected _designButton(_st: EditorState): TemplateResult | typeof nothing {
-    return nothing;
+  /** Design panel, and what a failed load said under it. */
+  private _designButton(st: EditorState): TemplateResult {
+    return html`
+      <div class="dsn-panel">
+        <button type="button" class="primary design-panel" aria-describedby=${this._loadWhy ? 'hdd-load-why' : nothing}
+          @click=${(e: Event) => { void this._openDesigner(e.currentTarget as HTMLElement); }}>Design panel</button>
+        ${st.kind === 'empty' ? html`<p class="note">Opens the designer on a new panel for this display.</p>` : nothing}
+        ${this._loadWhy ? html`<p class="note warn load-why" id="hdd-load-why" role="alert">${this._loadWhy}</p>` : nothing}
+      </div>`;
   }
 
   private _body(st: EditorState): TemplateResult {
@@ -348,6 +411,7 @@ export class HddRoomPanelEditor extends LitElement {
     .add-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
     .add-line input, .add-line ha-entity-picker { flex: 1 1 12em; }
     .strays { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--divider-color, #e0e0e0); border-radius: 8px; justify-items: start; }
+    .dsn-panel { display: grid; gap: 4px; justify-items: start; }
     .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .confirm p { flex: 1 1 100%; margin: 0; }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

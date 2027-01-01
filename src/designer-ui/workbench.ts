@@ -328,6 +328,9 @@ export class HddDzWorkbench extends LitElement {
   /** A panel's uses (the shell's, as its history holds them), and the one shown. */
   @property({ attribute: false }) uses: Use[] = [];
   @property({ attribute: false }) useIndex = -1;
+  /** A display's own panel (the panel card's Design panel): its one use is
+   *  fixed — shown by name, with no New use, Rename or Delete. */
+  @property({ attribute: false }) fixedUse = false;
   /** A panel's page drawn and edited (`''` the main one; the shell's). On a
    *  page `design` is that page's view (`pageView`): its root is the page's, so
    *  every edit, path and outline here is the same as on the main page, and
@@ -1976,6 +1979,9 @@ export class HddDzWorkbench extends LitElement {
   private _renderUses(): TemplateResult {
     const uses = this.uses, at = this.useIndex, form = this._useForm;
     const cur = at >= 0 ? uses[at] : undefined;
+    if (this.fixedUse) {
+      return html`<div class="use-pick use-fixed"><span class="lbl-t">Shown as</span> <strong class="use-name">${cur?.name ?? ''}</strong></div>`;
+    }
     return html`
       <div class="use-pick">
         <label for="dz-use">Shown as</label>

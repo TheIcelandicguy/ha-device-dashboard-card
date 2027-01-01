@@ -11065,6 +11065,19 @@ try {
       [348, keys(CFG), false, true, true, true, { ok: true, value: 300 }, { ok: true }, false]);
     eq('setLanguage: a code is written, empty removes the key, the rest untouched', [pe.setLanguage(CFG, 'en').language, 'language' in pe.setLanguage(CFG, ''), keys(pe.setLanguage({ type: 'x' }, 'is'))],
       ['en', false, ['type', 'language']]);
+    // The designer's panel mode (Design panel in this editor).
+    const pmm = req(join(process.cwd(), OUT, 'designer-ui', 'panel-model.js'));
+    eq('displayUse: the card\'s fill as the one use "This display", a copy; a fill that is not a map is empty', [
+      pmm.displayUse(CFG.fill), pmm.displayUse(CFG.fill).fill === CFG.fill, pmm.displayUse(['a']), pmm.displayUse(undefined)],
+      [{ name: 'This display', fill: CFG.fill }, false, { name: 'This display', fill: {} }, { name: 'This display', fill: {} }]);
+    const ap = pmm.appliedPanel(DESIGN, { ...CFG.fill, temperature: 'sensor.stofa_hiti' });
+    eq('appliedPanel: the design and the fill of its blanks only (the stray gone) — or why not, for an invalid design', [
+      ap.ok, ap.design === DESIGN, ap.fill, pmm.appliedPanel(bad, {}).ok, pmm.appliedPanel(bad, {}).reason],
+      [true, true, { title: 'Stofa', temperature: 'sensor.stofa_hiti', lights: CFG.fill.lights }, false, pmm.APPLY_INVALID]);
+    eq('panelCopy: a new panel record for My panels, named by the design, its use the display\'s fill under that name', pmm.panelCopy('stofa_2', DESIGN, CFG.fill, 'T'),
+      { id: 'stofa_2', design: DESIGN, updated: 'T', kind: 'panel', name: 'Stofa', uses: [{ name: 'Stofa', fill: CFG.fill }] });
+    eq('…an unsaved copy is named "<name> (unsaved copy)", in the design too', (() => { const c = pmm.panelCopy('s', DESIGN, {}, 'T', true); return [c.name, c.design.name, c.uses[0].name, DESIGN.name]; })(),
+      ['Stofa (unsaved copy)', 'Stofa (unsaved copy)', 'Stofa', 'Stofa']);
     eq('isEntityId: what the validator and the panel read as an id', ['light.stofa_loft', 'Light.x', 'light', 'light.', 'light.a b', ''].map(pe.isEntityId), [true, false, false, false, false, false]);
   }
 } finally {

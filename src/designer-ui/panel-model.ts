@@ -442,3 +442,38 @@ export const DISPLAY_UNSAVED = 'Unsaved changes are included.';
 export const DISPLAY_COPIED = 'Copied.';
 export const DISPLAY_COPY_MANUAL = 'Copying was not allowed here. The text is selected: press Ctrl+C.';
 export const PANEL_CHIP = 'Panel';
+
+// ── a display's own panel (Design panel in the panel card's editor) ────────
+
+/** The one use the designer holds while it edits a display's own panel. */
+export const THIS_DISPLAY = 'This display';
+/** The bar's button that writes the design and fill back to the display. */
+export const APPLY = 'Apply';
+export const APPLIED = 'Applied.';
+export const SAVE_COPY = 'Save a copy to My panels';
+export const APPLY_INVALID = 'This panel has errors, so it was not applied. Fix them first.';
+
+/** The display's fill as the one use "This display" (a copy; a fill that is
+ *  not a map is empty). */
+export function displayUse(fill: unknown): Use {
+  const f = typeof fill === 'object' && fill !== null && !Array.isArray(fill) ? { ...(fill as Record<string, unknown>) } : {};
+  return { name: THIS_DISPLAY, fill: f as Use['fill'] };
+}
+
+/** What Apply writes: the design and the fill of its own blanks (`cleanFill`),
+ *  or why not — a design that does not validate is never applied. */
+export function appliedPanel(design: TileDesign, fill: Readonly<Record<string, unknown>> | undefined):
+  { ok: true; design: TileDesign; fill: Record<string, unknown> } | { ok: false; reason: string } {
+  if ('errors' in validateDesign(design)) return { ok: false, reason: APPLY_INVALID };
+  return { ok: true, design, fill: cleanFill(design, fill) };
+}
+
+/** A new record for My panels from the display's panel: named by the design
+ *  (`unsaved`: "<name> (unsaved copy)", in the design too), its one use the
+ *  display's fill under the panel's name. */
+export function panelCopy(id: string, design: TileDesign, fill: Readonly<Record<string, unknown>> | undefined, updated: string, unsaved = false):
+  { id: string; design: TileDesign; updated: string; kind: 'panel'; name: string; uses: Use[] } {
+  const base = typeof design.name === 'string' && design.name.trim() ? design.name : 'Panel';
+  const name = unsaved ? `${base} (unsaved copy)` : base;
+  return { id, design: unsaved ? { ...design, name } : design, updated, kind: 'panel', name, uses: [{ name: base, fill: { ...(fill ?? {}) } as Use['fill'] }] };
+}

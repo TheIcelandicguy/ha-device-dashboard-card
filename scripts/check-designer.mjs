@@ -4182,6 +4182,180 @@ async function panelEditor() {
     if (shotOf) await q.shot(shotOf('-phone'));
     await q.close();
   }
+  await panelEditorDesigner();
+}
+
+
+/** Press Design panel (Enter on it); wait for the overlay or the line under it. */
+async function peOpenDesigner(p) {
+  await p.evaluate(`${PER}.querySelector('.design-panel').focus()`);
+  await p.key('Enter', 'Enter', 13);
+  let s;
+  for (let i = 0; i < 50; i++) {
+    await sleep(120);
+    s = await p.evaluate(`({ overlay: !!${D}, msg: ${PER}.querySelector('.load-why')?.textContent.trim() ?? '' })`);
+    if (s.overlay || s.msg) break;
+  }
+  if (s.overlay) { await sleep(300); await p.evaluate(settle); }
+  return s;
+}
+/** The design with the Temperature blank and its part taken out: an edit as the Blanks panel makes it. */
+const PE_LESS = { ...PE_DESIGN, name: 'Stofa nýtt', blanks: { title: PE_DESIGN.blanks.title, lights: PE_DESIGN.blanks.lights, heating: PE_DESIGN.blanks.heating },
+  root: { type: 'canvas', children: PE_DESIGN.root.children.filter(c => c.blank !== 'temperature') } };
+const peEdit = (p, design) => p.evaluate(`(() => { ${WB}.dispatchEvent(new CustomEvent('hdd-dz-edit', { detail: { design: ${JSON.stringify(design)}, full: true }, bubbles: true, composed: true })); return 1; })()`).then(() => p.evaluate(settle));
+const peRename = (p, name) => setInput(p, R, '.name-input', name, 'change');
+const panelsStored = (p) => p.evaluate(`(window.__userData[${JSON.stringify(PANEL_KEY)}]?.designs ?? [])`);
+
+async function panelEditorDesigner() {
+  section('the panel card\'s editor: Design panel opens the designer on this display');
+  const shotOf = PANEL_EDITOR_SHOT ? (v) => PANEL_EDITOR_SHOT.replace('{v}', v) : null;
+
+  const { p } = await pePage(PE_CFG);
+  await forgetStored(p);
+  const s0 = await peOpenDesigner(p);
+  const bar = await p.evaluate(`(() => { const r = ${R}; return { mode: !!r.querySelector('main.edit'), back: !!r.querySelector('.back'), publish: !!r.querySelector('.publish'),
+    display: !!r.querySelector('.display-btn'), useon: !!r.querySelector('.useon-btn'), apply: r.querySelector('header .apply')?.textContent.trim(),
+    copy: r.querySelector('header .save-copy')?.textContent.trim(), undo: !!r.querySelector('.undo'), close: !!r.querySelector('header .close'),
+    shown: ${WR}.querySelector('.use-fixed')?.textContent.replace(/\\s+/g, ' ').trim(), select: !!${WR}.querySelector('#dz-use'),
+    rename: !!${WR}.querySelector('.use-rename'), del: !!${WR}.querySelector('.use-delete'), name: r.querySelector('.name-input')?.value, chip: [...r.querySelectorAll('.chip')].map(c => c.textContent.trim()) }; })()`);
+  check('Design panel by Enter opens the designer straight on the edit view: no list, no ← Designs, no Publish, no Use on a display',
+    s0.overlay && !s0.msg && bar.mode && !bar.back && !bar.publish && !bar.display && !bar.useon && bar.name === 'Stofa', JSON.stringify({ s0, bar }));
+  check('…the bar: Apply where Save stands, Save a copy to My panels, Undo, Redo, Close; nothing unapplied yet',
+    bar.apply === 'Apply' && bar.copy === 'Save a copy to My panels' && bar.undo && bar.close && !bar.chip.includes('not applied'), JSON.stringify(bar));
+  check('…one use, "This display", shown by name: no New use, Rename or Delete', bar.shown === 'Shown as This display' && !bar.select && !bar.rename && !bar.del, JSON.stringify(bar));
+  const fillShown = await p.evaluate(`JSON.stringify(${WB}.uses)`);
+  check('…it holds the card\'s fill', fillShown === JSON.stringify([{ name: 'This display', fill: PE_CFG.fill }]), fillShown);
+  if (shotOf) await p.shot(shotOf('-designer'));
+
+  // An edit, Apply.
+  await peEdit(p, PE_LESS);
+  check('an edit (a blank and its part taken out): "not applied"', (await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`)));
+  await click(p, R, 'header .apply');
+  let c = await peLast(p);
+  check('Apply: exactly one config-changed, with the new design and the fill of its blanks only (the removed blank\'s and the stray gone); the rest kept',
+    (await peEvents(p)) === 1 && JSON.stringify(c.design) === JSON.stringify(PE_LESS) && JSON.stringify(c.fill) === JSON.stringify({ title: 'Stofa', lights: PE_CFG.fill.lights })
+    && JSON.stringify(Object.keys(c)) === JSON.stringify(Object.keys(PE_CFG)) && c.language === 'is' && c.height === 404, JSON.stringify(c));
+  check('…the designer stays open, says "Applied.", nothing unapplied; the editor shows the new design',
+    (await p.evaluate(`!!${D}`)) && (await text(p, R, '.toast-text')) === 'Applied.' && !(await p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`))
+    && (await peText(p, '.pname')) === 'Stofa nýtt');
+  check('…the panel store is not touched by Apply', (await panelsStored(p)).length === 0);
+
+  // Save a copy.
+  await click(p, R, 'header .save-copy');
+  await sleep(200); await p.evaluate(settle);
+  const st = await panelsStored(p);
+  check('Save a copy to My panels: the store gains one panel — the design, its use the display\'s fill under the panel\'s name —, no config-changed',
+    st.length === 1 && st[0].kind === 'panel' && st[0].name === 'Stofa nýtt' && JSON.stringify(st[0].design) === JSON.stringify(PE_LESS)
+    && JSON.stringify(st[0].uses) === JSON.stringify([{ name: 'Stofa nýtt', fill: PE_CFG.fill }]) && (await peEvents(p)) === 1
+    && /Saved a copy to My panels/.test(await text(p, R, '.toast-text')), JSON.stringify(st).slice(0, 400));
+
+  // Close with unapplied work: the prompt's three answers.
+  await peRename(p, 'Stofa þrjú');
+  await p.evaluate(`${R}.querySelector('header .close').focus()`); await p.key('Enter', 'Enter', 13); await p.evaluate(settle);
+  const pr = await p.evaluate(`({ t: ${R}.querySelector('#dz-prompt-title')?.textContent, b: [...${R}.querySelectorAll('.prompt .acts button')].map(b => b.textContent.trim()), f: ${DEEP}?.className })`);
+  check('Close with unapplied work asks: Apply your changes? — Apply, Discard, Cancel, focus on Cancel', pr.t === 'Apply your changes?' && pr.b.join() === 'Apply,Discard,Cancel' && pr.f === 'cancel', JSON.stringify(pr));
+  if (shotOf) await p.shot(shotOf('-prompt'));
+  await p.key('Enter', 'Enter', 13); await p.evaluate(settle);
+  check('…Cancel: the designer stays, the work with it, nothing sent', (await p.evaluate(`!!${D} && !${R}.querySelector('.prompt')`)) && (await peEvents(p)) === 1
+    && (await p.evaluate(`${R}.querySelector('.name-input').value`)) === 'Stofa þrjú');
+  await click(p, R, 'header .close'); await click(p, R, '.prompt .discard');
+  check('…Discard: the designer closes, nothing sent, focus back on Design panel', !(await p.evaluate(`!!${D}`)) && (await peEvents(p)) === 1
+    && (await p.evaluate(`${peFocus}?.classList.contains('design-panel')`)));
+  await peOpenDesigner(p);
+  check('…opened again, it opens on the applied design', (await p.evaluate(`${R}.querySelector('.name-input').value`)) === 'Stofa nýtt');
+  await peRename(p, 'Stofa fjögur');
+  await click(p, R, 'header .close'); await click(p, R, '.prompt .apply');
+  c = await peLast(p);
+  check('…Apply in the prompt: one config-changed with the new name, the designer closed', (await peEvents(p)) === 2 && c.design.name === 'Stofa fjögur' && !(await p.evaluate(`!!${D}`)));
+
+  // A fill edit (as the Blanks panel's Fill sends it) rides in the history, and Apply writes it.
+  await peOpenDesigner(p);
+  const fillEdit = (title) => p.evaluate(`(() => { ${WB}.dispatchEvent(new CustomEvent('hdd-dz-uses', { detail: { uses: [{ name: 'This display', fill: { title: ${JSON.stringify(title)}, lights: ${JSON.stringify(PE_CFG.fill.lights)} } }], index: 0 }, bubbles: true, composed: true })); return 1; })()`).then(() => p.evaluate(settle));
+  const unapplied = () => p.evaluate(`[...${R}.querySelectorAll('.chip')].some(c => c.textContent.trim() === 'not applied')`);
+  await fillEdit('Stofa ný');
+  const afterFill = await unapplied();
+  await click(p, R, '.undo');
+  check('a fill edit is "not applied"; Undo takes it back, nothing unapplied', afterFill && !(await unapplied()) && (await p.evaluate(`${WB}.uses[0].fill.title`)) === 'Stofa');
+  await click(p, R, '.redo');
+  await click(p, R, 'header .apply');
+  c = await peLast(p);
+  check('…Redo, Apply: one config-changed with the fill edited', (await peEvents(p)) === 3 && c.fill.title === 'Stofa ný' && c.design.name === 'Stofa fjögur', JSON.stringify(c?.fill));
+
+  // The editor removed with unapplied work.
+  await peRename(p, 'Stofa fimm');
+  const before = (await panelsStored(p)).length;
+  await p.evaluate(`(${PE}.remove(), 1)`);
+  await sleep(400);
+  const st2 = await panelsStored(p);
+  const copy = st2.find(d => d.name === 'Stofa fimm (unsaved copy)');
+  check('the editor removed with unapplied work: the designer closes, the work saved in My panels as "Stofa fimm (unsaved copy)", nothing sent',
+    !(await p.evaluate(`!!${D}`)) && st2.length === before + 1 && !!copy && copy.design.name === 'Stofa fimm (unsaved copy)' && (await peEvents(p)) === 3, JSON.stringify(st2.map(d => d.name)));
+  check('no service call and no page error through Design panel', (await p.evaluate(`window.__calls.filter(c => c.kind === 'service').length`)) === 0 && p.errors.length === 0, JSON.stringify(p.errors));
+  await p.close();
+
+  // A phone: Apply on the first line, the rest on the second.
+  {
+    const { p: q } = await pePage(PE_CFG, { width: 412 });
+    await forgetStored(q);
+    await q.phone();
+    await peOpenDesigner(q);
+    const ph = await q.evaluate(`(() => { const r = ${R}; const b1 = r.querySelector('.bar1'); const more = r.querySelector('.more');
+      const out = [...r.querySelectorAll('.bar1 > *')].filter(e => e.getBoundingClientRect().right > innerWidth + 0.5).length;
+      return { apply: !!b1?.querySelector('.apply'), name: !!b1?.querySelector('.name-input'), back: !!r.querySelector('.back'), copy: !!more?.querySelector('.save-copy'),
+        first: more?.firstElementChild?.className, close: !!more?.querySelector('.close'), out, h: r.querySelector('.bar1 .apply')?.getBoundingClientRect().height }; })()`);
+    check('on a phone: the name and Apply on the first line, Save a copy to My panels first on the second, then Undo, Redo and Close; nothing past the screen',
+      ph.apply && ph.name && !ph.back && ph.copy && /save-copy/.test(ph.first) && ph.close && ph.out === 0, JSON.stringify(ph));
+    if (shotOf) await q.shot(shotOf('-designer-phone'));
+    await q.close();
+  }
+
+  // No design: New panel.
+  {
+    const { p: q } = await pePage({ type: 'custom:hdd-room-panel', fill: { title: 'Bað' } });
+    await forgetStored(q);
+    await peOpenDesigner(q);
+    const nw = await q.evaluate(`(() => { const r = ${R}; return { title: r.querySelector('#dz-title')?.textContent, back: !!r.querySelector('.back'),
+      kinds: [...r.querySelectorAll('input[name="dz-for"]')].map(i => i.value + ':' + i.checked) }; })()`);
+    check('no design: Design panel opens New panel for this display — only Panel offered, no ← Designs',
+      nw.title === 'New panel for this display' && !nw.back && nw.kinds.join() === 'panel:true', JSON.stringify(nw));
+    if (shotOf) await q.shot(shotOf('-new'));
+    await setInput(q, R, '#dz-new-name', 'Baðherbergi');
+    await click(q, R, 'input[name="dz-panel-start"][value="blank"]');
+    await q.evaluate(`(${R}.querySelector('.create').click(), 1)`); await q.evaluate(settle);
+    const ed = await q.evaluate(`({ edit: !!${R}.querySelector('main.edit'), shown: ${WR}.querySelector('.use-fixed .use-name')?.textContent, uses: JSON.stringify(${WB}.uses),
+      chip: [...${R}.querySelectorAll('.chip')].map(c => c.textContent.trim()) })`);
+    check('…Create opens it with "This display" holding the card\'s fill, not applied yet', ed.edit && ed.shown === 'This display'
+      && ed.uses === JSON.stringify([{ name: 'This display', fill: { title: 'Bað' } }]) && ed.chip.includes('not applied'), JSON.stringify(ed));
+    await click(q, R, 'header .apply');
+    const qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…Apply: one config-changed with the new panel design and an empty fill (Blank has no blanks); the editor then shows it',
+      (await q.evaluate('window.__pcfg.length')) === 1 && qc.design?.panel === true && qc.design.name === 'Baðherbergi' && JSON.stringify(qc.fill) === '{}'
+      && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-design'), JSON.stringify(qc).slice(0, 300));
+    await q.close();
+  }
+
+  // The designer not loaded.
+  {
+    const q = await browser.page(1280, 800);
+    await q.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=missing&load=module` });
+    await sleep(700);
+    await q.evaluate(PE_MOUNT(PE_CFG));
+    const s = await peOpenDesigner(q);
+    check('a designer that cannot be loaded: no overlay, the line under Design panel', !s.overlay
+      && /^The designer could not be loaded \(.+\)\. Reinstall or update the card, then hard-refresh\.$/.test(s.msg), JSON.stringify(s));
+    await peChange(q, '#hdd-b-temperature', 'sensor.stofa_hiti');
+    check('…the editor still edits: one config-changed', (await q.evaluate('window.__pcfg.length')) === 1);
+    await q.close();
+    flakyRequests = 0;
+    const f = await browser.page(1280, 800);
+    await f.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=flaky&load=module` });
+    await sleep(700);
+    await f.evaluate(PE_MOUNT(PE_CFG));
+    const a = await peOpenDesigner(f);
+    const b = a.overlay ? a : await peOpenDesigner(f);
+    check('…a load that failed once is tried again on the next press, and opens', !!b.overlay && !(await f.evaluate(`!!${PER}.querySelector('.load-why')`)), JSON.stringify({ a, b }));
+    await f.close();
+  }
 }
 
 // ── run ──────────────────────────────────────────────────────────────────────

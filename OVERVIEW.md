@@ -827,7 +827,12 @@ is not one is refused with the reason and nothing written. An invalid design
 shows its first error; the earlier room settings keep working and offer
 Convert to a design behind a question asked in the editor; no design says so.
 Every edit is one `config-changed`, and an edit that changes nothing sends
-none.
+none. Its Design panel button loads the designer as the main editor's Design
+tiles does and opens it on this display's panel alone: no lists, one use
+called "This display" holding the card's fill, Apply in place of Save (the
+design and the fill of its blanks, written back through the editor), Save a
+copy to My panels, and no Publish. Unapplied work is asked about on Close, and
+kept as an unsaved copy in My panels when the editor goes away.
 
 ### Detail view — `src/detail/detail-sheet.ts`
 
