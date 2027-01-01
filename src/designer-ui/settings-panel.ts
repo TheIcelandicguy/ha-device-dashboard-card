@@ -119,13 +119,12 @@
  *
  * May import pure modules only.
  */
-import { LitElement, html, noChange, nothing } from 'lit';
-import type { PropertyPart, PropertyValues, TemplateResult } from 'lit';
+import { LitElement, html, nothing } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { live } from 'lit/directives/live.js';
-import { Directive, directive, PartType, type PartInfo } from 'lit/directive.js';
-import { setCommittedValue } from 'lit/directive-helpers.js';
+import { typed } from '../typed';
 import { styleMap } from 'lit/directives/style-map.js';
 import type { DesignAt, DesignColor, DesignNode, DesignRole, DesignStyle, DesignTile, DesignToken } from '../types';
 import type { AvailableRoles, DeviceSensor } from './palette';
@@ -186,34 +185,6 @@ function shownBack<P extends object>(e: Event, patch: P, key: keyof P): P {
   (e.target as HTMLInputElement).value = v === undefined ? '' : String(v);
   return patch;
 }
-/**
- * A text or number field's `.value`: `live`, except that a field with focus
- * is only written when the value bound changed since the last render — so a
- * render for anything else (a state push, a note shown) never takes back what
- * is being typed. A field without focus shows the design's value, as `live`
- * does; one that committed a refused value is set back by its own handler.
- */
-class TypedDirective extends Directive {
-  private _last: unknown;
-  private _seen = false;
-  constructor(info: PartInfo) {
-    super(info);
-    if (info.type !== PartType.PROPERTY) throw new Error('typed() is for a property binding');
-  }
-  render(value: string): string { return value; }
-  update(part: PropertyPart, [value]: [string]): unknown {
-    const el = part.element as HTMLInputElement;
-    const changed = !this._seen || value !== this._last;
-    this._seen = true;
-    this._last = value;
-    if ((el as unknown as Record<string, unknown>)[part.name] === value) return noChange;
-    const root = el.getRootNode() as Document | ShadowRoot;
-    if (!changed && root.activeElement === el) return noChange;
-    setCommittedValue(part);
-    return value;
-  }
-}
-const typed = directive(TypedDirective);
 
 /** Properties the workbench may hand over as a fresh object equal to the
  *  last: compared by what they hold (`sameValue`), not by identity. */
@@ -311,6 +282,7 @@ export class HddDzSettings extends LitElement {
    *  settings show does. A field being typed in keeps its text either way
    *  (`typed`). */
   protected shouldUpdate(changed: PropertyValues): boolean {
+    if (this._redraw) { this._redraw = false; return true; }
     for (const key of changed.keys()) {
       if (key === 'states') { if (this._fromStates() !== this._statesDrawn) return true; continue; }
       if (EQUAL_WHEN_SAME.has(key as string) && sameValue((this as unknown as Record<string, unknown>)[key as string], changed.get(key))) continue;
@@ -327,7 +299,16 @@ export class HddDzSettings extends LitElement {
   }
 
   private _patch(patch: Partial<DesignNode>, draft = false): void {
-    this._patchOr(patch, () => undefined, draft);
+    this._patchOr(patch, () => this._drawAgain(), draft);
+  }
+
+  /** Set for the next render: a refused change draws the settings again, so
+   *  every select (by its `data-value`, `updated`) and box (`live`) shows what
+   *  the design still has. */
+  private _redraw = false;
+  private _drawAgain(): void {
+    this._redraw = true;
+    this.requestUpdate();
   }
 
   /** `_patch`, with `back` run when the workbench refused the change (its
@@ -677,7 +658,7 @@ export class HddDzSettings extends LitElement {
         <div class="field check">
           <label for="dz-set-dim">Dim on hold</label>
           <input id="dz-set-dim" type="checkbox" .checked=${live(n.dim === true)}
-            @change=${(e: Event) => this._patch({ dim: (e.target as HTMLInputElement).checked || undefined })}>
+            @change=${(e: Event) => { const box = e.target as HTMLInputElement; this._patchOr({ dim: box.checked || undefined }, () => { box.checked = n.dim === true; }); }}>
         </div>` : nothing}
       ${lookOffered(n) ? this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
         v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false) : nothing}
@@ -685,7 +666,7 @@ export class HddDzSettings extends LitElement {
         <div class="field check">
           <label for="dz-set-cycle">Cycle speeds</label>
           <input id="dz-set-cycle" type="checkbox" .checked=${live(n.cycle === true)}
-            @change=${(e: Event) => this._patch({ cycle: (e.target as HTMLInputElement).checked || undefined })}>
+            @change=${(e: Event) => { const box = e.target as HTMLInputElement; this._patchOr({ cycle: box.checked || undefined }, () => { box.checked = n.cycle === true; }); }}>
         </div>` : nothing}
       ${this._opens(n)}
       ${this.design && fillsBox(this.design, this.path) ? this._pagePick('dz-set-more', 'More box', n.more ?? '', moreChoices(this.design, this.page),
@@ -720,7 +701,7 @@ export class HddDzSettings extends LitElement {
       ${lookOffered(n) ? this._pagePick('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
         v => { const look = v === 'heat' ? 'heat' as const : undefined; if (look !== n.look) this._patch({ look }); }) : nothing}
       ${effects.length ? this._pagePick('dz-set-effect', 'Effect', typeof n.effect === 'string' ? n.effect : '', effects,
-        v => { if ((v || undefined) !== n.effect) { const r = effectPatch(n, v); this._patchOr(r.patch, () => undefined, false, r.say); } }) : nothing}
+        v => { if ((v || undefined) !== n.effect) { const r = effectPatch(n, v); this._patchOr(r.patch, () => this._drawAgain(), false, r.say); } }) : nothing}
       ${d === 'fan' && cycleOffered(st as never, n.cycle === true) ? this._check('dz-set-cycle', 'Cycle speeds', n, 'cycle') : nothing}
       ${data ? html`<p class="note script-data">Sends ${data}. Edit it in YAML.</p>` : nothing}`;
   }

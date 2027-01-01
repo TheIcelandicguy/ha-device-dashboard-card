@@ -26,12 +26,13 @@ import { LitElement, css, html, nothing } from 'lit';
 import type { PropertyValues, TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
+import { typed } from '../typed';
 import type { BlankDef, BlankKind, TileDesign } from '../types';
 import type { HomeAssistant } from 'custom-card-helpers';
 import { BLANK_KINDS, ICON_NAME, MAX_BLANKS } from '../designer/validate';
 import type { FillItem } from '../designer/expand';
 import {
-  KIND_WORDS, TEXT_LIST_WHY, addBlank, blankLabel, heatingOffers, kindEntities, moveFillItem, removeBlank, removeBlankInUses, renameBlank, renameBlankInUses,
+  KIND_WORDS, TEXT_LIST_WHY, addBlank, blankLabel, heatingOffersMemo, kindEntitiesMemo, moveFillItem, removeBlank, removeBlankInUses, renameBlank, renameBlankInUses,
   setBlankKind, setBlankLabel, setBlankList, setFill, type Use,
 } from './panel-blanks';
 import type { EditResult } from './model';
@@ -59,6 +60,40 @@ export class HddDzBlanks extends LitElement {
 
   @state() private _why = '';
   private _focusAfter?: string;
+  /** The entity lists, worked out again only when the ids or names they show change. */
+  private _kindList = kindEntitiesMemo();
+  private _heating = heatingOffersMemo();
+  /** What the last render read of `hass` (`_fromHass`). */
+  private _hassDrawn: readonly unknown[] = [];
+
+  /** What this panel shows of `hass`: the entity lists of the kinds filled
+   *  here, the heating offers and the names of the list items. */
+  private _fromHass(): unknown[] {
+    const out: unknown[] = [];
+    const use = this._use;
+    if (!use) return out;
+    for (const [name, b] of Object.entries(this._blanks)) {
+      if (b.kind !== 'text') out.push(this._kindList(this._states, b.kind));
+      if (b.kind === 'heating' && b.list) out.push(this._heating(this.hass as never));
+      const v = use.fill[name];
+      if (b.list && b.kind !== 'text') for (const it of Array.isArray(v) ? v as FillItem[] : v ? [v as FillItem] : []) out.push(this._states[itemId(it)]?.attributes?.friendly_name);
+    }
+    return out;
+  }
+
+  /** A new `hass` that changes nothing this panel shows draws nothing (a
+   *  field being typed in keeps its text either way: `typed`). */
+  protected shouldUpdate(changed: PropertyValues): boolean {
+    if (changed.size === 1 && changed.has('hass')) {
+      const now = this._fromHass();
+      return now.length !== this._hassDrawn.length || now.some((x, i) => x !== this._hassDrawn[i]);
+    }
+    return true;
+  }
+
+  protected willUpdate(): void {
+    this._hassDrawn = this._fromHass();
+  }
 
   private get _blanks(): Record<string, BlankDef> {
     const b = this.design?.blanks;
@@ -99,7 +134,7 @@ export class HddDzBlanks extends LitElement {
   /** An entity typed or picked: one of `kind`'s, else refused (and set back). */
   private _pick(kind: BlankKind, value: string): string | undefined {
     const v = value.trim();
-    if (kindEntities(this._states, kind).some(e => e.id === v)) return v;
+    if (this._kindList(this._states, kind).some(e => e.id === v)) return v;
     this._say(`Pick ${KIND_WORDS[kind].toLowerCase() === 'thermostat' ? 'a thermostat' : `a ${KIND_WORDS[kind].toLowerCase()}`} from the list.`);
     return undefined;
   }
@@ -126,7 +161,7 @@ export class HddDzBlanks extends LitElement {
       return html`
         <div class="field fill-blank" data-blank=${name}>
           <label for=${id}>${label} <span class="hint">Text</span></label>
-          <input id=${id} type="text" autocomplete="off" placeholder="Empty" .value=${live(typeof v === 'string' ? v : '')}
+          <input id=${id} type="text" autocomplete="off" placeholder="Empty" .value=${typed(typeof v === 'string' ? v : '')}
             @change=${(e: Event) => { const t = (e.target as HTMLInputElement).value.trim(); this._setUse(setFill(use, name, t || undefined)); }}>
         </div>`;
     }
@@ -136,18 +171,20 @@ export class HddDzBlanks extends LitElement {
         <div class="field fill-blank" data-blank=${name}>
           <label for=${id}>${label} <span class="hint">${KIND_WORDS[b.kind]}</span></label>
           <input id=${id} type="text" autocomplete="off" spellcheck="false" list="dz-fill-list-${b.kind}" placeholder="Empty"
-            .value=${live(cur)}
+            .value=${typed(cur)}
             @change=${(e: Event) => {
-              const t = (e.target as HTMLInputElement).value.trim();
+              const field = e.target as HTMLInputElement;
+              const t = field.value.trim();
               if (!t) { this._setUse(setFill(use, name, undefined)); return; }
               const pick = this._pick(b.kind, t);
               if (pick) this._setUse(setFill(use, name, pick));
+              else field.value = cur;
             }}>
         </div>`;
     }
     const items: FillItem[] = Array.isArray(v) ? v as FillItem[] : v ? [v as FillItem] : [];
     const setItems = (next: FillItem[]): void => this._setUse(setFill(use, name, next.length ? next : undefined));
-    const offers = b.kind === 'heating' ? heatingOffers(this.hass as never).filter(o => !items.some(it => itemId(it) === o)) : [];
+    const offers = b.kind === 'heating' ? this._heating(this.hass as never).filter(o => !items.some(it => itemId(it) === o)) : [];
     return html`
       <fieldset class="fill-blank fill-list" data-blank=${name}>
         <legend>${label} <span class="hint">${KIND_WORDS[b.kind]} list, ${items.length}</span></legend>
@@ -157,17 +194,20 @@ export class HddDzBlanks extends LitElement {
           return html`
           <li class="fill-item" data-index=${String(i)}>
             <input class="fill-entity" type="text" autocomplete="off" spellcheck="false" list="dz-fill-list-${b.kind}"
-              aria-label="${label} item ${i + 1}" .value=${live(o.entity)}
+              aria-label="${label} item ${i + 1}" .value=${typed(o.entity)}
               @change=${(e: Event) => {
-                const pick = this._pick(b.kind, (e.target as HTMLInputElement).value);
+                const field = e.target as HTMLInputElement;
+                const pick = this._pick(b.kind, field.value);
                 if (pick) setItems(items.map((x, j) => (j === i ? itemOut({ ...o, entity: pick }) : x)));
+                else field.value = o.entity;
               }}>
-            <input class="fill-name" type="text" autocomplete="off" aria-label="Name of ${label} item ${i + 1}" placeholder=${String(named)} .value=${live(o.name ?? '')}
+            <input class="fill-name" type="text" autocomplete="off" aria-label="Name of ${label} item ${i + 1}" placeholder=${String(named)} .value=${typed(o.name ?? '')}
               @change=${(e: Event) => setItems(items.map((x, j) => (j === i ? itemOut({ ...o, name: (e.target as HTMLInputElement).value.trim() || undefined }) : x)))}>
-            <input class="fill-icon" type="text" autocomplete="off" spellcheck="false" aria-label="Icon of ${label} item ${i + 1}" placeholder="mdi:lamp" .value=${live(o.icon ?? '')}
+            <input class="fill-icon" type="text" autocomplete="off" spellcheck="false" aria-label="Icon of ${label} item ${i + 1}" placeholder="mdi:lamp" .value=${typed(o.icon ?? '')}
               @change=${(e: Event) => {
-                const t = (e.target as HTMLInputElement).value.trim();
-                if (t && !ICON_NAME.test(t)) { this._say('An icon is written as mdi:lamp: letters, digits, - and _, a colon between.'); return; }
+                const field = e.target as HTMLInputElement;
+                const t = field.value.trim();
+                if (t && !ICON_NAME.test(t)) { this._say('An icon is written as mdi:lamp: letters, digits, - and _, a colon between.'); field.value = o.icon ?? ''; return; }
                 setItems(items.map((x, j) => (j === i ? itemOut({ ...o, icon: t || undefined }) : x)));
               }}>
             <span class="fill-acts">
@@ -211,7 +251,7 @@ export class HddDzBlanks extends LitElement {
         ${!blanks.length ? html`<p class="note">This panel has no blanks to fill.</p>`
           : !use ? html`<p class="note fill-none">Make a use (Shown as, above the panel) to fill the blanks.</p>`
           : html`${blanks.map(([n, b]) => this._fillField(n, b, use))}
-            ${kinds.map(k => html`<datalist id="dz-fill-list-${k}">${kindEntities(this._states, k).map(e => html`<option value=${e.id}>${e.label}</option>`)}</datalist>`)}`}
+            ${kinds.map(k => html`<datalist id="dz-fill-list-${k}">${this._kindList(this._states, k).map(e => html`<option value=${e.id}>${e.label}</option>`)}</datalist>`)}`}
       </section>`;
   }
 
@@ -223,8 +263,8 @@ export class HddDzBlanks extends LitElement {
     const noList = b.kind === 'text' && b.list !== true;
     return html`
       <li class="blank-row" data-blank=${name}>
-        <input class="blank-label" type="text" autocomplete="off" aria-label="Label of ${label}" placeholder=${name} .value=${live(b.label ?? '')}
-          @change=${(e: Event) => this._edit(setBlankLabel(this.design!, name, (e.target as HTMLInputElement).value))}>
+        <input class="blank-label" type="text" autocomplete="off" aria-label="Label of ${label}" placeholder=${name} .value=${typed(b.label ?? '')}
+          @change=${(e: Event) => { const field = e.target as HTMLInputElement; if (!this._edit(setBlankLabel(this.design!, name, field.value))) field.value = b.label ?? ''; }}>
         <select class="blank-kind" aria-label="Kind of ${label}"
           @change=${(e: Event) => this._edit(setBlankKind(this.design!, name, (e.target as HTMLSelectElement).value as BlankKind))}>
           ${BLANK_KINDS.map(k => html`<option value=${k} ?selected=${k === b.kind} .selected=${live(k === b.kind)}>${KIND_WORDS[k]}</option>`)}
@@ -233,12 +273,13 @@ export class HddDzBlanks extends LitElement {
           aria-disabled=${noList ? 'true' : nothing} aria-describedby=${noList ? `dz-blank-list-why-${name}` : nothing}
           @change=${(e: Event) => this._edit(setBlankList(this.design!, name, (e.target as HTMLInputElement).checked))}>List</label>
         ${noList ? html`<span class="sr" id="dz-blank-list-why-${name}">${TEXT_LIST_WHY}</span>` : nothing}
-        <input class="blank-name" type="text" autocomplete="off" spellcheck="false" aria-label="Name of ${label}" .value=${live(name)}
+        <input class="blank-name" type="text" autocomplete="off" spellcheck="false" aria-label="Name of ${label}" .value=${typed(name)}
           @change=${(e: Event) => {
-            const to = (e.target as HTMLInputElement).value.trim();
+            const field = e.target as HTMLInputElement;
+            const to = field.value.trim();
             const r = renameBlank(this.design!, name, to);
             if (r.ok && r.design !== this.design) this._focusAfter = `.blank-row[data-blank="${to}"] .blank-name`;
-            this._edit(r, r.ok ? renameBlankInUses(this.uses, name, to) : undefined);
+            if (!this._edit(r, r.ok ? renameBlankInUses(this.uses, name, to) : undefined)) field.value = name;
           }}>
         <button type="button" class="blank-remove" aria-label="Remove ${label}"
           @click=${() => { if (this._edit(removeBlank(this.design!, name), removeBlankInUses(this.uses, name))) this._focusAfter = '.blank-add-btn'; }}>Remove</button>

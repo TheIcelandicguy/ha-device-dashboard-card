@@ -532,6 +532,48 @@ export function kindEntities(states: Hasslike['states'] | undefined, kind: Blank
     .sort((a, b) => a.label.localeCompare(b.label) || (a.id < b.id ? -1 : 1));
 }
 
+/** The ids and friendly names of `states`' entities of `domains`, in the
+ *  states' own order: what `kindEntities` and `heatingOffers` read of them,
+ *  worked out without a sort. */
+function labelKey(states: Hasslike['states'] | undefined, domains: ReadonlySet<string>): string {
+  let key = '';
+  for (const id of Object.keys(states ?? {})) {
+    if (!domains.has(domainOf(id))) continue;
+    const n = states![id]?.attributes?.friendly_name;
+    key += `${id}\u0001${typeof n === 'string' ? n : ''}\u0002`;
+  }
+  return key;
+}
+
+/** `kindEntities`, kept: the same array for a kind while its entities' ids
+ *  and names are the same, so a push that changes only states sorts nothing. */
+export function kindEntitiesMemo(): (states: Hasslike['states'] | undefined, kind: BlankKind) => Array<{ id: string; label: string }> {
+  const kept = new Map<BlankKind, { states: unknown; key: string; list: Array<{ id: string; label: string }> }>();
+  return (states, kind) => {
+    const k = kept.get(kind);
+    if (k && k.states === states) return k.list;
+    const key = labelKey(states, new Set(KIND_DOMAINS[kind] ?? []));
+    if (k && k.key === key) { k.states = states; return k.list; }
+    const list = kindEntities(states, kind);
+    kept.set(kind, { states, key, list });
+    return list;
+  };
+}
+
+/** `heatingOffers`, kept: the same array while the registry object and the
+ *  switches', thermostats' and booleans' ids and names are the same. */
+export function heatingOffersMemo(): (hass: Hasslike | undefined) => string[] {
+  let kept: { states: unknown; entities: unknown; key: string; list: string[] } | undefined;
+  return (hass) => {
+    const states = hass?.states, entities = hass?.entities;
+    if (kept && kept.states === states && kept.entities === entities) return kept.list;
+    const key = labelKey(states, HEATING_DOMAINS);
+    if (kept && kept.entities === entities && kept.key === key) { kept.states = states; return kept.list; }
+    kept = { states, entities, key, list: heatingOffers(hass) };
+    return kept.list;
+  };
+}
+
 /** A fill and the offers made for it. */
 export interface RoomFill { fill: Record<string, FillValue>; offered: Record<string, string[]> }
 
