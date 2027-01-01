@@ -5,6 +5,23 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Edit a panel on its display
+
+The room panel card has its own editor in Home Assistant's edit dialog, in
+place of YAML. It shows the panel's name and screen and a field for each blank
+— Home Assistant's entity picker, or a text field listing the entities that
+fit —, a list's items with names, icons and order, fill keys the design no
+longer uses (with one Remove), the language and the height. Every edit is one
+change to the card's config; a typed name that is not an entity id is refused
+with the reason. **Design panel** opens the designer on this display's panel
+alone: one use, *This display*, **Apply** in place of Save (the design and its
+fill written back into the card), **Save a copy to My panels**, and no
+Publish. Changes not applied are asked about on Close, and kept in My panels
+as an unsaved copy if the editor goes away. A panel card with no design opens
+the designer on a new panel. Displays on the earlier room settings keep
+working; their editor offers **Convert to a design**, which draws the same
+panel.
+
 ### Sliders on panels and free tiles
 
 A brightness slider held still keeps what it shows however long the thumb rests,

@@ -385,6 +385,7 @@ export class HddRoomPanelEditor extends LitElement {
   static styles = css`
     :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
     .ed { display: grid; gap: 12px; }
+    .ed > button { justify-self: start; }
     .lead { margin: 0; }
     h3 { margin: 4px 0; font-size: 1.05em; }
     h4 { margin: 0; font-size: 1em; }

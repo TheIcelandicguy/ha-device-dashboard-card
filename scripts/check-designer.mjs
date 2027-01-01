@@ -3971,6 +3971,9 @@ const peEvents = (p) => p.evaluate('window.__pcfg.length');
 const peLast = (p) => p.evaluate('window.__pcfg.at(-1) ?? null');
 const peText = (p, sel) => p.evaluate(`${PER}.querySelector(${JSON.stringify(sel)})?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
 const peFocus = `(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; })()`;
+/** The editor and the 16 px around it, for a screenshot of the editor alone. */
+const peClip = (p) => p.evaluate(`(() => { const b = ${PE}.getBoundingClientRect();
+  return { x: 0, y: 0, width: Math.min(innerWidth, Math.ceil(b.right + 16)), height: Math.min(innerHeight, Math.ceil(Math.max(b.bottom + 16, 120))), scale: 1 }; })()`);
 async function pePage(config, opts = {}) {
   const p = await browser.page(opts.width ?? 1280, 800);
   await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=dist&load=module` });
@@ -4001,7 +4004,7 @@ async function panelEditor() {
     && top.strays === 'gamalt' && (await peText(p, '.strays h4')) === 'Not used by this design', JSON.stringify(top));
   check('…without ha-entity-picker, a text field with a list of the kind\'s entities (the lights for Lights)',
     top.picker === 0 && top.datalist.length >= 2 && top.datalist.every(id => id.startsWith('light.')) && top.datalist.includes('light.stofa_lampi'), JSON.stringify(top.datalist));
-  if (shotOf) await p.shot(shotOf('-design'));
+  if (shotOf) await p.shot(shotOf('-design'), await peClip(p));
 
   // A single blank set, set again, cleared; a refused id.
   await peChange(p, '#hdd-b-temperature', 'sensor.stofa_hiti');
@@ -4138,7 +4141,7 @@ async function panelEditor() {
       convert: !!${PER}.querySelector('.convert'), fill: !!${PER}.querySelector('.fill') })`);
     check('the earlier room settings: a paragraph saying it keeps working, and Convert to a design; no Fill', /state-legacy/.test(l.cls)
       && /keeps working as it is/.test(l.line) && l.convert && !l.fill, JSON.stringify(l));
-    if (shotOf) await q.shot(shotOf('-legacy'));
+    if (shotOf) await q.shot(shotOf('-legacy'), await peClip(q));
     await q.evaluate(`${PER}.querySelector('.convert').focus()`); await q.key('Enter', 'Enter', 13); await q.evaluate(peSettle);
     const ask = await q.evaluate(`({ q: ${PER}.querySelector('#hdd-conv-q')?.textContent, focus: ${peFocus}?.className })`);
     check('…Convert asks in the editor (no window.confirm), focus on Cancel; nothing sent yet', /Convert this display to a design\?/.test(ask.q) && ask.focus === 'cancel-convert'
@@ -4159,13 +4162,13 @@ async function panelEditor() {
     const { p: q } = await pePage({ type: 'custom:hdd-room-panel' });
     check('no design: "This panel has no design yet."', (await peText(q, '.empty-line')) === 'This panel has no design yet.'
       && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-empty'));
-    if (shotOf) await q.shot(shotOf('-empty'));
+    if (shotOf) await q.shot(shotOf('-empty'), await peClip(q));
     await q.close();
     const { p: r } = await pePage(PE_BAD);
     const e = await r.evaluate(`({ cls: ${PER}.querySelector('.ed').className, name: ${PER}.querySelector('.pname')?.textContent, err: ${PER}.querySelector('.error-line')?.textContent,
       role: ${PER}.querySelector('.error-line')?.getAttribute('role') })`);
     check('an invalid design: its name and its first error in words', /state-invalid/.test(e.cls) && e.name === 'Stofa' && /nafn/.test(e.err) && e.role === 'alert', JSON.stringify(e));
-    if (shotOf) await r.shot(shotOf('-invalid'));
+    if (shotOf) await r.shot(shotOf('-invalid'), await peClip(r));
     await r.close();
     const { p: s } = await pePage('not a config');
     check('a config that is not an object: the empty body, no throw, no page error', (await peText(s, '.empty-line')) === 'This panel has no design yet.' && s.errors.length === 0, JSON.stringify(s.errors));
@@ -4179,7 +4182,7 @@ async function panelEditor() {
       return { n: els.length, small: els.filter(e => e.getBoundingClientRect().height < 39.5).map(e => e.id || e.className),
         wide: els.filter(e => e.getBoundingClientRect().right > innerWidth + 0.5).map(e => e.id || e.className) }; })()`);
     check('at 412 px every field and button is at least 40 px high and none is past the screen', small.n > 10 && small.small.length === 0 && small.wide.length === 0, JSON.stringify(small));
-    if (shotOf) await q.shot(shotOf('-phone'));
+    if (shotOf) await q.shot(shotOf('-phone'), await peClip(q));
     await q.close();
   }
   await panelEditorDesigner();

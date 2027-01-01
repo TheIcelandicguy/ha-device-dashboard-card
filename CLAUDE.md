@@ -213,7 +213,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   page with no call and a hold-then-drag dimming with the page still; then the
   panel card (`custom:hdd-room-panel`) from the same bundle, on a page the wall
   display's size (dpr 2) with the card at its top (fleet `/fake-panel.json`,
-  invented Stofa entities, no registry): #89's config at 464 × 404 and
+  invented Stofa entities, no registry): `getConfigElement()` giving
+  `hdd-room-panel-editor`, whose Convert (one `config-changed`: `type`,
+  `design`, `fill`) gives a config drawing the same markup, parts and text as
+  #89's at 464 × 404 and 464 × 348; #89's config at 464 × 404 and
   464 × 348 — the box the window's height, every part inside it, nothing
   scrolling and no text cut (wider than its box or outside its cell), #89's
   order by position, the title, 21.4 °C, 45 % and 1213 W (12.5 W and 1.2 kW) —;

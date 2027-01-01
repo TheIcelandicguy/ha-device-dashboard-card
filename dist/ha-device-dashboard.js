@@ -7261,6 +7261,7 @@
         </div>`:q`<button type="button" class="primary convert" @click=${()=>{this._confirm=!0,this.updateComplete.then(()=>this.renderRoot.querySelector(".cancel-convert")?.focus())}}>Convert to a design</button>`}`}}Lp.properties={hass:{attribute:!1},_config:{state:!0},_why:{state:!0},_confirm:{state:!0},_loadWhy:{state:!0}},Lp.styles=r`
     :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
     .ed { display: grid; gap: 12px; }
+    .ed > button { justify-self: start; }
     .lead { margin: 0; }
     h3 { margin: 4px 0; font-size: 1.05em; }
     h4 { margin: 0; font-size: 1em; }
