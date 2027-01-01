@@ -687,11 +687,13 @@ export interface Throttle { sent?: number; at: number }
 
 /** One value from a key or a slider: `send` it now (the first at once, then at
  *  most every `SEND_MS`; a `final` one always, unless it was the last sent),
- *  or wait `waitMs` and send the latest then, so the last value always goes. */
+ *  or wait `waitMs` and send the latest then, so the last value always goes.
+ *  A `final` value sent is not remembered: the gesture is over, and the same
+ *  value chosen again later (the entity moved meanwhile) is sent again. */
 export function throttleStep(t: Throttle | undefined, value: number, now: number, final: boolean):
   { t: Throttle; send: boolean; waitMs?: number } {
   const at = t?.at ?? 0;
-  if (sendDue(value, t?.sent, at, now, final)) return { t: { sent: value, at: now }, send: true };
+  if (sendDue(value, t?.sent, at, now, final)) return { t: final ? { at: now } : { sent: value, at: now }, send: true };
   const base: Throttle = t ?? { at };
   return value === base.sent ? { t: base, send: false } : { t: base, send: false, waitMs: Math.max(0, SEND_MS - (now - at)) };
 }

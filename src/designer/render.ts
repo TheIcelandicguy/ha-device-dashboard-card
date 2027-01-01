@@ -35,7 +35,7 @@ import type { DrawNode, Expanded } from './expand';
 import { CANVAS_COLUMNS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, HEX_COLOR, type DesignError } from './validate';
 import { fanStops, kelvinStopIndex, kelvinStops, nextSetpoint } from './press';
 import {
-  brightnessInput, buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, kelvinInput, noMenu, sliderGrip, stepperKey, stripInput,
+  brightnessInput, buttonCancel, buttonClick, buttonDown, buttonKey, buttonMove, buttonTouchMove, buttonUp, forgetSent, kelvinInput, noMenu, sliderGrip, stepperKey, stripInput,
   type ButtonInfo,
 } from './gestures';
 
@@ -95,8 +95,11 @@ export interface DesignActions {
    *  colour kept and the white set (`whiteData`) when `send`. */
   white(entityId: string, pct: number, send: boolean): void;
   /** The speed slider, a whole percent on the fan's step: show it, and call
-   *  `fan.set_percentage` when `send` (0 turns the fan off). */
-  speed(entityId: string, pct: number, send: boolean): void;
+   *  `fan.set_percentage` when `send` (0 turns the fan off). `final`: the
+   *  slider let go (its `change`). A host that answers `false` did not send
+   *  (a 0 mid-drag on a fan whose device asks before turning off: it asks
+   *  only when the slider is let go there), and the send is not counted. */
+  speed(entityId: string, pct: number, send: boolean, final?: boolean): boolean | void;
 }
 
 // Fixed lookup tables: a design value picks a row, it is never pasted in.
@@ -332,7 +335,7 @@ function drawKelvin(n: DrawNode, a: DesignActions): TemplateResult {
     ? html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
         .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} disabled>`
     : html`<input type="range" class=${cls} style=${boxStyle(n.style, n)} data-p=${n.path} min="0" max=${stops.length - 1} step="1"
-        .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'}
+        .value=${val} aria-label=${n.label ?? 'kelvin'} aria-valuetext=${n.reading?.text || '—'} @pointerdown=${forgetSent} @focus=${forgetSent}
         @input=${(e: Event) => kelvinInput(e, id, range, a, false)} @change=${(e: Event) => kelvinInput(e, id, range, a, true)}>`,
     k === undefined ? 1 : Number(val) / Math.max(1, stops.length - 1));
 }
@@ -360,7 +363,7 @@ function drawStrip(n: DrawNode, a: DesignActions): TemplateResult {
     ? html`<input type="range" class=${cls} style=${style} data-p=${n.path} min="0" max=${max} step="1"
         .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'} disabled>`
     : html`<input type="range" class=${cls} style=${style} data-p=${n.path} min="0" max=${max} step="1"
-        .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'}
+        .value=${val} aria-label=${label} aria-valuetext=${n.reading?.text || '—'} @pointerdown=${forgetSent} @focus=${forgetSent}
         @input=${(e: Event) => stripInput(e, id, kind, stops, a, false)} @change=${(e: Event) => stripInput(e, id, kind, stops, a, true)}>`,
     Number(val) / Math.max(1, max));
 }

@@ -9982,6 +9982,9 @@ try {
       const t5 = pr.throttleStep(t3.t, 80, 1300, true);
       eq('throttleStep: the first value sent at once; the next within SEND_MS waits, with how long to wait for the trailing send; a final value sent unless it was the last',
         [t1.send, t2.send, t2.waitMs, t3.send, t4.send, t4.waitMs, t5.send], [true, false, 150, true, false, undefined, true]);
+      // The entity may move after a slider is let go: the same value chosen again must go.
+      eq('throttleStep: a final value sent is forgotten, so the same value later is sent again; a value sent mid-gesture is remembered',
+        [t5.t.sent, pr.throttleStep(t5.t, 80, 5000, false).send, pr.throttleStep(t3.t, 70, 5000, false).send], [undefined, true, false]);
       const h = pr.pressHold(pr.pressBegin({ x: 0, y: 100, now: 0, dim: true, on: true, pct: 50 }), 400).press;
       const m1 = pr.pressMove(h, { x: 0, y: 90, now: 500, height: 100 });
       const m2 = pr.pressMove(m1.press, { x: 0, y: 80, now: 550, height: 100 });

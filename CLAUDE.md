@@ -1212,7 +1212,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `kelvinStops(range)` (the range's ends and every multiple of 50 between:
     the slider's stops, so a 2202–6535 K light steps 2202, 2250 … 6500, 6535)
     and `kelvinStopIndex`, `throttleStep` (a key repeat or a drag sent at most
-    every `SEND_MS`, with the wait for the trailing send), `pressFlush` (a held
+    every `SEND_MS`, with the wait for the trailing send; a `final` value sent
+    is forgotten, so the same value chosen later goes again), `pressFlush` (a held
     drag resting on a value not sent yet),
     `nextSetpoint`, `buttonCall(entityId, state, data?)` (light, switch,
     input_boolean and fan by `homeassistant.turn_on` / `turn_off`, a scene or a
@@ -1271,8 +1272,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     presses), so nothing acts twice; arrow keys dimming, the
     kelvin input mapped to its stop; a held drag, the kelvin input and the arrow
     keys of a button and a stepper sent at most every `SEND_MS` through
-    `throttleStep`, with a trailing send of the last value; a cancelled press
-    sends its last dim. A press counts only while its element is on the page
+    `throttleStep`, with a trailing send of the last value (a send the host
+    answers `false`, a speed's 0 mid-drag, is not counted); a strip or the
+    warm–cool slider forgets what it sent on a pointer down and on keyboard
+    focus (`forgetSent`); a cancelled press sends its last dim; the held look
+    asked again every `PENDING_MS / 2` while the finger rests. The stepper's −
+    and + press as buttons do (on the release, the click after it not again).
+    A press that acted on its release marks the time (`lastAct`), and a pointer
+    click on any design button within `GHOST_CLICK_MS` of it is dropped
+    (`clickIsGhost`, which the main card's `confirm_off` prompt asks too): a
+    page turned or a prompt opened under the finger is not pressed by that
+    finger's click. A press counts only while its element is on the page
     and holds the pointer: the hold timer firing for one that does not ends it,
     and a stale press never blocks the next.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile

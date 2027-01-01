@@ -96,25 +96,48 @@ const stillPressed = (el: Element, l: Live): boolean =>
   live.get(el) === l && el.isConnected && (el.hasPointerCapture?.(l.pointerId) ?? true);
 
 /** `send(value, true)` now or after the wait `throttleStep` says, the latest
- *  value then; `send(value, false)` (show only) in between. */
-function rated(el: Element, value: number, final: boolean, send: (v: number, now: boolean) => void): void {
+ *  value then; `send(value, false)` (show only) in between. `final` is the
+ *  gesture's end (a `change`); a send the host answers with `false` did not go
+ *  (it waits for the end: a switch-off that asks first), and is not counted. */
+type Send = (v: number, now: boolean, final: boolean) => boolean | void;
+function rated(el: Element, value: number, final: boolean, send: Send): void {
   const r = rates.get(el) ?? { latest: value };
   rates.set(el, r);
   r.latest = value;
+  const before = r.t;
   const s = throttleStep(r.t, value, now(), final);
   r.t = s.t;
   if (r.timer !== undefined) { clearTimeout(r.timer); r.timer = undefined; }
-  send(value, s.send);
+  if (send(value, s.send, final && s.send) === false && s.send) r.t = before;
   if (s.waitMs !== undefined) {
     r.timer = setTimeout(() => {
       r.timer = undefined;
       if (!el.isConnected) return;
       const v = r.latest;
-      const t = throttleStep(r.t, v, now(), true);
-      r.t = t.t;
-      if (t.send) send(v, true);
+      // The trailing send of a value resting mid-gesture: remembered, so a key
+      // still repeating is still throttled.
+      if (v === r.t?.sent) return;
+      const prev = r.t;
+      r.t = { sent: v, at: now() };
+      if (send(v, true, false) === false) r.t = prev;
     }, s.waitMs);
   }
+}
+
+/** A strip or the warm–cool slider taken up again (a pointer down on it, or
+ *  focus): what it sent last is forgotten, so the same value chosen again is
+ *  sent again — the entity may have moved since. */
+export function forgetSent(e: Event): void {
+  const el = e.currentTarget as Element | null;
+  if (!el) return;
+  // A pointer's press focuses the slider after its own input has been sent:
+  // only focus from the keyboard starts a gesture.
+  if (e.type === 'focus') {
+    try { if (!el.matches(':focus-visible')) return; } catch { return; }
+  }
+  const r = rates.get(el);
+  if (r?.timer !== undefined) return; // a trailing send still to go: it is this gesture's
+  rates.delete(el);
 }
 
 export function buttonDown(e: PointerEvent, info: ButtonInfo, a: DesignActions): void {
@@ -265,11 +288,11 @@ export function stripInput(e: Event, entityId: string, kind: 'hue' | 'saturation
   const i = Math.round(Number(el.value));
   if (!Number.isFinite(i)) return;
   const v = stops ? stops[Math.max(0, Math.min(stops.length - 1, i))] : Math.max(0, Math.min(kind === 'hue' ? 359 : 100, i));
-  rated(el, v, final, (x, send) => {
+  rated(el, v, final, (x, send, end) => {
     if (kind === 'hue') a.hue(entityId, x, send);
     else if (kind === 'saturation') a.saturation(entityId, x, send);
     else if (kind === 'white') a.white(entityId, x, send);
-    else a.speed(entityId, x, send);
+    else return a.speed(entityId, x, send, end);
   });
 }
 
