@@ -1,0 +1,360 @@
+/**
+ * The panel card's editor (`hdd-room-panel-editor`, the card's tag with
+ * `-editor` under a `ROOM_TAG` build): what Home Assistant's edit dialog shows
+ * for a `custom:hdd-room-panel` card in place of YAML. It sits in Home
+ * Assistant's dialog, so it draws with the theme's variables, not the panel's
+ * dark palette.
+ *
+ * One of four bodies (`editorState`): a panel design — its name and screen,
+ * then Fill, one row per blank (an entity picker, a text field, or a list's
+ * items with Add, Remove, Up, Down, Name and Icon), the fill's keys no blank
+ * declares under "Not used by this design", then Language and Height —; an
+ * invalid design, its name and first error; the earlier room settings, with
+ * Convert to a design behind a confirm; or no design at all.
+ *
+ * Every edit is a pure function of `room-panel-editor-logic.ts` and goes out
+ * as one `config-changed` (`{ config }`, bubbling, composed), never for a
+ * config equal to the one it has: a config is changed only when its user
+ * presses something. Home Assistant's `ha-entity-picker` is used when the page
+ * has it (Home Assistant defines it; this file never loads it); without it a
+ * text field with a list of the matching entities does the same. It never
+ * throws, whatever the config.
+ */
+import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
+import { live } from 'lit/directives/live.js';
+import { ICON_NAME } from './designer/validate';
+import {
+  addItem, blankRows, convertLegacy, editorState, isEntityId, kindDomains, moveItem, parseHeight, removeItem, removeStrays,
+  setBlank, setHeight, setItemIcon, setItemName, setItemText, setLanguage, type BlankRow, type EditorState,
+} from './room-panel-editor-logic';
+
+type Config = Record<string, unknown>;
+interface EditorHass { states?: Record<string, { attributes?: Record<string, unknown> } | undefined>; language?: string }
+
+/** Why a typed entity id was refused. */
+export const ID_WHY = 'That is not an entity id. An entity id is a domain, a dot and a name, such as light.stofa_loft.';
+/** Why a typed icon was refused. */
+export const ICON_WHY = 'An icon is an icon name such as mdi:lamp.';
+const FIRST_WHY = 'It is already the first.';
+const LAST_WHY = 'It is already the last.';
+
+const isObj = (x: unknown): x is Config => typeof x === 'object' && x !== null && !Array.isArray(x);
+/** The same config, as JSON: what decides whether an edit changed anything. */
+function same(a: unknown, b: unknown): boolean {
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+}
+
+export class HddRoomPanelEditor extends LitElement {
+  static properties = {
+    hass: { attribute: false },
+    _config: { state: true },
+    _why: { state: true },
+    _confirm: { state: true },
+  };
+
+  declare hass?: EditorHass;
+  declare _config: Config;
+  /** A refusal said under a field, by the field's key (a blank's name, `height`). */
+  declare _why: Record<string, string>;
+  /** Convert to a design is being asked. */
+  declare _confirm: boolean;
+  private _pickerWatch = false;
+
+  constructor() {
+    super();
+    this._config = {};
+    this._why = {};
+    this._confirm = false;
+  }
+
+  setConfig(config: unknown): void {
+    this._config = isObj(config) ? config : {};
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    // Home Assistant defines its picker when its own code needs it: once it
+    // does, the fields become pickers.
+    if (!this._pickerWatch && !customElements.get('ha-entity-picker')) {
+      this._pickerWatch = true;
+      void customElements.whenDefined('ha-entity-picker').then(() => this.requestUpdate());
+    }
+  }
+
+  /** Send a config that differs from the one held; an equal one sends nothing. */
+  protected _emit(next: Config): void {
+    if (same(next, this._config)) return;
+    this._config = next;
+    this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: next }, bubbles: true, composed: true }));
+  }
+
+  private _say(key: string, why = ''): void {
+    if ((this._why[key] ?? '') === why) return;
+    this._why = { ...this._why, [key]: why };
+  }
+
+  /** An entity's friendly name, else its id. */
+  private _nameOf(id: string): string {
+    const n = this.hass?.states?.[id]?.attributes?.friendly_name;
+    return typeof n === 'string' && n.trim() ? n : id;
+  }
+
+  /** The entities Home Assistant has of a kind's domains, by name. */
+  private _entitiesOf(kind: string): Array<{ id: string; name: string }> {
+    const domains = kindDomains(kind);
+    return Object.keys(this.hass?.states ?? {}).filter(id => domains.includes(id.slice(0, id.indexOf('.'))))
+      .map(id => ({ id, name: this._nameOf(id) })).sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1));
+  }
+
+  // ── edits ──────────────────────────────────────────────────────────────────
+
+  /** A typed or picked id for a single blank: an id, or empty to clear; else refused. */
+  private _setEntity(row: BlankRow, raw: string, field?: HTMLInputElement): void {
+    const id = raw.trim();
+    if (id && !isEntityId(id)) {
+      this._say(row.name, ID_WHY);
+      if (field) field.value = row.value;
+      return;
+    }
+    this._say(row.name);
+    this._emit(setBlank(this._config, row.name, id));
+  }
+
+  private _add(row: BlankRow, raw: string, field?: HTMLInputElement | null): void {
+    const id = raw.trim();
+    if (!id) return;
+    if (row.kind !== 'text' && !isEntityId(id)) { this._say(row.name, ID_WHY); return; }
+    this._say(row.name);
+    if (field) field.value = '';
+    this._emit(addItem(this._config, row.name, id, row.kind));
+  }
+
+  private _move(row: BlankRow, i: number, by: -1 | 1): void {
+    const to = i + by;
+    if (to < 0 || to >= row.items.length) { this._say(row.name, by < 0 ? FIRST_WHY : LAST_WHY); return; }
+    this._say(row.name);
+    this._emit(moveItem(this._config, row.name, i, to));
+    // Focus follows the item to its new place.
+    const sel = `[data-blank="${row.name}"] li[data-i="${to}"] .${by < 0 ? 'up' : 'down'}`;
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(sel)?.focus());
+  }
+
+  private _icon(row: BlankRow, i: number, raw: string, field: HTMLInputElement): void {
+    const icon = raw.trim();
+    if (icon && !ICON_NAME.test(icon)) { this._say(row.name, ICON_WHY); field.value = row.items[i]?.icon ?? ''; return; }
+    this._say(row.name);
+    this._emit(setItemIcon(this._config, row.name, i, icon));
+  }
+
+  private _height(field: HTMLInputElement): void {
+    const h = parseHeight(field.value);
+    if (!h.ok) { this._say('height', h.reason); field.value = typeof this._config.height === 'number' || typeof this._config.height === 'string' ? String(this._config.height) : ''; return; }
+    this._say('height');
+    this._emit(setHeight(this._config, field.value));
+  }
+
+  // ── render ─────────────────────────────────────────────────────────────────
+
+  protected render(): TemplateResult {
+    let st: EditorState;
+    try { st = editorState(this._config); } catch { st = { kind: 'empty' }; }
+    try {
+      return html`<div class="ed state-${st.kind}">${this._body(st)}</div>`;
+    } catch (e) {
+      return html`<div class="ed"><p class="note">${String((e as Error)?.message ?? e).slice(0, 200)}</p></div>`;
+    }
+  }
+
+  /** Where the designer's button goes (section C); nothing until then. */
+  protected _designButton(_st: EditorState): TemplateResult | typeof nothing {
+    return nothing;
+  }
+
+  private _body(st: EditorState): TemplateResult {
+    if (st.kind === 'legacy') return this._legacy();
+    if (st.kind === 'empty') {
+      return html`<p class="lead empty-line">This panel has no design yet.</p>${this._designButton(st)}`;
+    }
+    if (st.kind === 'invalid') {
+      return html`
+        <p class="lead"><strong class="pname">${st.name || 'This panel'}</strong></p>
+        <p class="note warn error-line" role="alert">${st.error}</p>
+        ${this._designButton(st)}`;
+    }
+    const { rows, strays } = blankRows(st.design, this._config.fill);
+    const kinds = [...new Set(rows.filter(r => r.kind !== 'text').map(r => r.kind))];
+    const picker = !!customElements.get('ha-entity-picker');
+    return html`
+      <p class="lead"><strong class="pname">${st.name || 'Panel'}</strong>${st.screen ? html` · <span class="screen">${st.screen}</span>` : nothing}</p>
+      ${this._designButton(st)}
+      <section class="fill" aria-labelledby="hdd-fill-h">
+        <h3 id="hdd-fill-h">Fill</h3>
+        ${rows.length ? rows.map(r => this._row(r, picker))
+          : html`<p class="note no-blanks">This design has no blanks: every display that has it shows the same.</p>`}
+        ${strays.length ? html`
+          <div class="strays" role="group" aria-labelledby="hdd-strays-h">
+            <h4 id="hdd-strays-h">Not used by this design</h4>
+            <p class="note stray-keys">${strays.join(', ')}</p>
+            <button type="button" class="remove-strays" @click=${() => this._emit(removeStrays(this._config))}>Remove</button>
+          </div>` : nothing}
+      </section>
+      ${picker ? nothing : kinds.map(k => html`<datalist id="hdd-dl-${k}">${this._entitiesOf(k).map(e => html`<option value=${e.id}>${e.name}</option>`)}</datalist>`)}
+      ${this._settings()}`;
+  }
+
+  /** One blank: its label and its field, and the line a refusal is said on. */
+  private _row(r: BlankRow, picker: boolean): TemplateResult {
+    const id = `hdd-b-${r.name}`;
+    const whyId = `hdd-why-${r.name}`;
+    const why = html`<p class="note why" id=${whyId} role="status">${this._why[r.name] ?? ''}</p>`;
+    if (r.list) return this._list(r, picker, why, whyId);
+    let field: TemplateResult;
+    if (r.kind === 'text') {
+      field = html`<input id=${id} type="text" autocomplete="off" .value=${live(r.value)}
+        @change=${(e: Event) => this._emit(setBlank(this._config, r.name, (e.target as HTMLInputElement).value))}>`;
+    } else if (picker) {
+      field = html`<ha-entity-picker id=${id} .hass=${this.hass} .value=${r.value} .includeDomains=${[...kindDomains(r.kind)]} .label=${r.label}
+        allow-custom-entity @value-changed=${(e: CustomEvent<{ value?: unknown }>) => this._setEntity(r, String(e.detail?.value ?? ''))}></ha-entity-picker>`;
+    } else {
+      field = html`<input id=${id} type="text" autocomplete="off" spellcheck="false" list="hdd-dl-${r.kind}" .value=${live(r.value)}
+        aria-describedby=${whyId} placeholder=${`${kindDomains(r.kind)[0] ?? 'light'}.…`}
+        @change=${(e: Event) => this._setEntity(r, (e.target as HTMLInputElement).value, e.target as HTMLInputElement)}>`;
+    }
+    return html`
+      <div class="blank" data-blank=${r.name}>
+        <label for=${id}>${r.label}</label>
+        ${field}
+        ${r.value && r.kind !== 'text' ? html`<span class="note ent-name">${this._nameOf(r.value)}</span>` : nothing}
+        ${why}
+      </div>`;
+  }
+
+  /** A list blank: its items, each with Name, Icon, Up, Down and Remove, then Add. */
+  private _list(r: BlankRow, picker: boolean, why: TemplateResult, whyId: string): TemplateResult {
+    const addId = `hdd-add-${r.name}`;
+    const n = r.items.length;
+    return html`
+      <fieldset class="blank list" data-blank=${r.name}>
+        <legend>${r.label}</legend>
+        ${n ? html`<ul class="items">${r.items.map((it, i) => {
+          const who = it.odd ? `item ${i + 1}` : r.kind === 'text' ? (it.text ?? '') : it.name || this._nameOf(it.entity);
+          return html`
+          <li class="item" data-i=${String(i)}>
+            ${it.odd ? html`<span class="ent note odd">Item ${i + 1} is not ${r.kind === 'text' ? 'words' : 'an entity'}: the display leaves it out.</span>`
+            : r.kind === 'text' ? html`<label class="sub words">Words <input class="iword" type="text" autocomplete="off" .value=${live(it.text ?? '')}
+                @change=${(e: Event) => this._emit(setItemText(this._config, r.name, i, (e.target as HTMLInputElement).value))}></label>`
+            : html`
+            <span class="ent"><span class="ent-name">${this._nameOf(it.entity)}</span> <code>${it.entity}</code></span>
+            <label class="sub">Name <input class="iname" type="text" autocomplete="off" .value=${live(it.name ?? '')} placeholder=${this._nameOf(it.entity)}
+              @change=${(e: Event) => this._emit(setItemName(this._config, r.name, i, (e.target as HTMLInputElement).value))}></label>
+            <label class="sub">Icon <input class="iicon" type="text" autocomplete="off" spellcheck="false" .value=${live(it.icon ?? '')} placeholder="mdi:…"
+              aria-describedby=${whyId} @change=${(e: Event) => this._icon(r, i, (e.target as HTMLInputElement).value, e.target as HTMLInputElement)}></label>`}
+            <span class="acts">
+              <button type="button" class="up" aria-label="Move ${who} up" aria-disabled=${i === 0 ? 'true' : nothing} @click=${() => this._move(r, i, -1)}>Up</button>
+              <button type="button" class="down" aria-label="Move ${who} down" aria-disabled=${i === n - 1 ? 'true' : nothing} @click=${() => this._move(r, i, 1)}>Down</button>
+              <button type="button" class="remove" aria-label="Remove ${who}" @click=${() => {
+                this._say(r.name);
+                this._emit(removeItem(this._config, r.name, i));
+                void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`#${addId}`)?.focus());
+              }}>Remove</button>
+            </span>
+          </li>`; })}</ul>` : html`<p class="note none">None yet.</p>`}
+        <div class="add-line">
+          ${picker && r.kind !== 'text' ? html`<ha-entity-picker id=${addId} .hass=${this.hass} .value=${''} .includeDomains=${[...kindDomains(r.kind)]} .label=${`Add to ${r.label}`}
+              allow-custom-entity @value-changed=${(e: CustomEvent<{ value?: unknown }>) => {
+                const v = String(e.detail?.value ?? '');
+                const el = e.target as HTMLElement & { value?: string };
+                this._add(r, v);
+                el.value = '';
+              }}></ha-entity-picker>`
+            : html`<label class="sr" for=${addId}>Add to ${r.label}</label>
+              <input id=${addId} type="text" autocomplete="off" spellcheck="false" list=${r.kind === 'text' ? nothing : `hdd-dl-${r.kind}`} aria-describedby=${whyId}
+                placeholder=${r.kind === 'text' ? 'Add words' : `Add: ${kindDomains(r.kind)[0] ?? 'light'}.…`}
+                @keydown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); const f = e.target as HTMLInputElement; this._add(r, f.value, f); } }}>
+              <button type="button" class="add" @click=${() => { const f = this.renderRoot.querySelector<HTMLInputElement>(`#${addId}`); this._add(r, f?.value ?? '', f); }}>Add</button>`}
+        </div>
+        ${why}
+      </fieldset>`;
+  }
+
+  private _settings(): TemplateResult {
+    const lang = typeof this._config.language === 'string' ? this._config.language : '';
+    const h = this._config.height;
+    return html`
+      <section class="settings" aria-label="Display">
+        <div class="blank">
+          <label for="hdd-lang">Language</label>
+          <select id="hdd-lang" .value=${live(lang)} @change=${(e: Event) => this._emit(setLanguage(this._config, (e.target as HTMLSelectElement).value))}>
+            <option value="" ?selected=${lang === ''}>Home Assistant's</option>
+            <option value="en" ?selected=${lang === 'en'}>English</option>
+            <option value="is" ?selected=${lang === 'is'}>Íslenska</option>
+            ${lang && lang !== 'en' && lang !== 'is' ? html`<option value=${lang} selected>${lang}</option>` : nothing}
+          </select>
+        </div>
+        <div class="blank">
+          <label for="hdd-height">Height</label>
+          <input id="hdd-height" type="text" inputmode="numeric" autocomplete="off" placeholder="Automatic" aria-describedby="hdd-why-height"
+            .value=${live(typeof h === 'number' || typeof h === 'string' ? String(h) : '')} @change=${(e: Event) => this._height(e.target as HTMLInputElement)}>
+          <p class="note why" id="hdd-why-height" role="status">${this._why.height ?? 'Pixels; empty fills the window.'}</p>
+        </div>
+      </section>`;
+  }
+
+  private _legacy(): TemplateResult {
+    return html`
+      <p class="lead legacy-line">This display uses the earlier room settings (lights and heating in YAML) and keeps working as it is.
+        Convert it to a design to fill it in here and change its layout in the designer.</p>
+      ${this._confirm ? html`
+        <div class="confirm" role="group" aria-labelledby="hdd-conv-q">
+          <p id="hdd-conv-q">Convert this display to a design? It draws the same parts; the earlier settings are replaced in its config.</p>
+          <button type="button" class="primary confirm-convert" @click=${() => { this._confirm = false; this._emit(convertLegacy(this._config)); }}>Convert</button>
+          <button type="button" class="cancel-convert" @click=${() => {
+            this._confirm = false;
+            void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.convert')?.focus());
+          }}>Cancel</button>
+        </div>`
+      : html`<button type="button" class="primary convert" @click=${() => {
+          this._confirm = true;
+          void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.cancel-convert')?.focus());
+        }}>Convert to a design</button>`}`;
+  }
+
+  static styles = css`
+    :host { display: block; container-type: inline-size; color: var(--primary-text-color, #212121); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+    .ed { display: grid; gap: 12px; }
+    .lead { margin: 0; }
+    h3 { margin: 4px 0; font-size: 1.05em; }
+    h4 { margin: 0; font-size: 1em; }
+    .note { margin: 0; color: var(--secondary-text-color, #727272); font-size: .9em; }
+    .note.warn { color: var(--error-color, #db4437); }
+    .fill, .settings { display: grid; gap: 10px; }
+    .blank { display: grid; gap: 4px; margin: 0; }
+    fieldset.blank { border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; padding: 8px 10px; }
+    legend, label { font-weight: 500; }
+    label.sub { font-weight: 400; display: inline-flex; gap: 4px; align-items: center; }
+    input, select, button { font: inherit; color: inherit; box-sizing: border-box; min-height: 32px; }
+    input, select { background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #e0e0e0); border-radius: 6px; padding: 4px 8px; max-width: 100%; }
+    button { background: var(--secondary-background-color, #f3f3f3); border: 1px solid var(--divider-color, #e0e0e0); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+    button.primary { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); border-color: transparent; }
+    button[aria-disabled="true"] { opacity: .5; cursor: default; }
+    :focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
+    .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .item { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
+    .ent, label.words { flex: 1 1 100%; }
+    .iword { flex: 1 1 auto; }
+    code { font-size: .85em; color: var(--secondary-text-color, #727272); }
+    .acts { display: inline-flex; gap: 6px; }
+    .iname { width: 10em; } .iicon { width: 9em; }
+    .add-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .add-line input, .add-line ha-entity-picker { flex: 1 1 12em; }
+    .strays { display: grid; gap: 6px; padding: 8px 10px; border: 1px dashed var(--divider-color, #e0e0e0); border-radius: 8px; justify-items: start; }
+    .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .confirm p { flex: 1 1 100%; margin: 0; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    @container (max-width: 500px) {
+      input, select, button { min-height: 40px; }
+      .iname, .iicon { width: 100%; }
+      label.sub { flex: 1 1 100%; }
+    }
+  `;
+}

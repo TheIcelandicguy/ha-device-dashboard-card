@@ -187,6 +187,10 @@ const PANEL_ONLY = args.includes('--panel-only');
 /** Only the panels' pages (`--pages-only`), a part of `--panel-only`. */
 const PAGES_ONLY = args.includes('--pages-only');
 const PANEL_SHOT = opt('--panel-shot');
+/** Only the panel card's own editor (`--panel-editor-only`); `--panel-editor-shot <name{v}.png>` saves its four bodies at
+ *  1280×800 (`-design`, `-legacy`, `-empty`, `-invalid`) and the design body at 412 px (`-phone`). */
+const PANEL_EDITOR_ONLY = args.includes('--panel-editor-only');
+const PANEL_EDITOR_SHOT = opt('--panel-editor-shot');
 const DPR = Number(opt('--dpr') ?? 1) || 1;
 const NO_PIXELS = args.includes('--no-pixels');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -3910,11 +3914,281 @@ async function panelPages() {
   }
 }
 
+// ── the panel card's own editor ─────────────────────────────────────────────
+
+/** A panel with every kind of row the editor draws: words, a reading, a list of lights, heating. */
+const PE_DESIGN = { name: 'Stofa', panel: true, screen: { width: 464, height: 404 },
+  blanks: { title: { kind: 'text', label: 'Room name' }, temperature: { kind: 'sensor', label: 'Temperature' },
+    lights: { kind: 'light', list: true, label: 'Lights' }, heating: { kind: 'heating', label: 'Heating' } },
+  root: { type: 'canvas', children: [
+    { type: 'text', blank: 'title', at: { x: 1, y: 1, w: 8, h: 1 } },
+    { type: 'value', blank: 'temperature', at: { x: 9, y: 1, w: 4, h: 1 } },
+    { type: 'each', of: 'lights', children: [{ type: 'button', blank: 'item', dim: true }], at: { x: 1, y: 2, w: 12, h: 6 } },
+    { type: 'button', blank: 'heating', look: 'heat', at: { x: 1, y: 8, w: 12, h: 3 } }] } };
+const PE_CFG = { type: 'custom:hdd-room-panel', design: PE_DESIGN, language: 'is', height: 404, aukalykill: { a: 1 },
+  fill: { title: 'Stofa', lights: ['light.stofa_loftljos_light_0'], gamalt: 'light.gangur_pera' } };
+/** #89's config, as the displays run it. */
+const PE_OLD = { type: 'custom:hdd-room-panel', title: 'Stofa', temperature: 'sensor.stofa_hiti', aukalykill: 1,
+  lights: [{ entity: 'light.stofa_lampi', name: 'Lampi', color_temp: true, scenes: ['scene.stofa_kvold'] }], heating: ['climate.stofa_ofn'] };
+const PE_BAD = { type: 'custom:hdd-room-panel', design: { ...PE_DESIGN, root: { type: 'canvas', children: [{ type: 'text', blank: 'nafn', at: { x: 1, y: 1, w: 4, h: 1 } }] } } };
+
+const PE = `window.__pe`;
+const PER = `${PE}.shadowRoot`;
+/** The panel's editor mounted alone, as Home Assistant's dialog does it: the
+ *  card's getConfigElement(), a fake hass (a spy on every call), `config-changed`
+ *  recorded. `picker`: a stand-in ha-entity-picker defined first. */
+const PE_MOUNT = (config, { width = 560, picker = false } = {}) => `(async () => {
+  const snap = await (await fetch('/fleet.json?x=panel')).json();
+  window.__calls = []; window.__pcfg = []; window.__userData = {};
+  const hass = { ...snap,
+    callService: (domain, service, data) => { window.__calls.push({ kind: 'service', domain, service, data }); return Promise.resolve(); },
+    callApi: (method, path) => { window.__calls.push({ kind: 'api', method, path }); return Promise.resolve([]); },
+    callWS: (msg) => { if (msg.type === 'frontend/get_user_data') return Promise.resolve({ value: window.__userData[msg.key] ?? null });
+      if (msg.type === 'frontend/set_user_data') { window.__userData[msg.key] = msg.value; return Promise.resolve(null); }
+      window.__calls.push({ kind: 'ws', msg }); return Promise.reject(new Error('fake hass')); },
+    connection: { subscribeMessage: () => Promise.resolve(() => {}), subscribeEvents: () => Promise.resolve(() => {}) }, localize: (k) => k };
+  window.__hass = hass;
+  for (let i = 0; i < 80 && !customElements.get('hdd-room-panel'); i++) await new Promise(r => setTimeout(r, 100));
+  ${picker ? `if (!customElements.get('ha-entity-picker')) customElements.define('ha-entity-picker', class extends HTMLElement {
+    constructor() { super(); this.value = ''; this.includeDomains = undefined; this.hass = undefined; this.label = ''; } });` : ''}
+  document.body.style.width = 'auto'; document.body.style.background = '#fff';
+  const box = document.createElement('div'); box.style.width = '${width - 32}px'; document.body.appendChild(box);
+  const ed = customElements.get('hdd-room-panel').getConfigElement();
+  ed.hass = hass;
+  ed.setConfig(${JSON.stringify(config)});
+  ed.addEventListener('config-changed', (e) => window.__pcfg.push(JSON.parse(JSON.stringify(e.detail.config))));
+  box.appendChild(ed);
+  window.__pe = ed;
+  await ed.updateComplete; await new Promise(r => setTimeout(r, 100)); await ed.updateComplete;
+  return ed.tagName.toLowerCase();
+})()`;
+const peSettle = `(async () => { await new Promise(r => setTimeout(r, 60)); await ${PE}.updateComplete; await new Promise(r => requestAnimationFrame(r)); return 1; })()`;
+/** Set a field's value and send `change`, as a user's typing and leaving it does. */
+const peChange = (p, sel, value) => p.evaluate(`(() => { const i = ${PER}.querySelector(${JSON.stringify(sel)});
+  if (!i) throw new Error('no ' + ${JSON.stringify(sel)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`).then(() => p.evaluate(peSettle));
+const peClick = (p, sel) => p.evaluate(`(() => { const b = ${PER}.querySelector(${JSON.stringify(sel)}); if (!b) throw new Error('no ' + ${JSON.stringify(sel)}); b.click(); return 1; })()`).then(() => p.evaluate(peSettle));
+const peEvents = (p) => p.evaluate('window.__pcfg.length');
+const peLast = (p) => p.evaluate('window.__pcfg.at(-1) ?? null');
+const peText = (p, sel) => p.evaluate(`${PER}.querySelector(${JSON.stringify(sel)})?.textContent.replace(/\\s+/g, ' ').trim() ?? null`);
+const peFocus = `(() => { let a = document.activeElement; while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a; })()`;
+async function pePage(config, opts = {}) {
+  const p = await browser.page(opts.width ?? 1280, 800);
+  await p.S('Page.navigate', { url: `http://127.0.0.1:${HTTP_PORT}/?mode=dist&load=module` });
+  await sleep(700);
+  const tag = await p.evaluate(PE_MOUNT(config, opts));
+  return { p, tag };
+}
+
+async function panelEditor() {
+  section('the panel card\'s own editor: four bodies, the fill as rows, one config-changed per edit');
+  const shotOf = PANEL_EDITOR_SHOT ? (v) => PANEL_EDITOR_SHOT.replace('{v}', v) : null;
+
+  // ── a panel design ──
+  const { p, tag } = await pePage(PE_CFG);
+  check('the panel card\'s getConfigElement() is hdd-room-panel-editor, defined by the card\'s own bundle', tag === 'hdd-room-panel-editor', tag);
+  const top = await p.evaluate(`(() => { const r = ${PER};
+    const tied = [...r.querySelectorAll('.blank:not(.list) > label')].map(l => !!l.htmlFor && !!r.getElementById(l.htmlFor));
+    return { state: r.querySelector('.ed')?.className, name: r.querySelector('.pname')?.textContent, screen: r.querySelector('.screen')?.textContent,
+      rows: [...r.querySelectorAll('.fill [data-blank]')].map(b => b.dataset.blank), labels: [...r.querySelectorAll('.fill [data-blank] > label, .fill [data-blank] > legend')].map(l => l.textContent.trim()),
+      tied, strays: r.querySelector('.stray-keys')?.textContent, lang: r.querySelector('#hdd-lang')?.value, height: r.querySelector('#hdd-height')?.value,
+      title: r.querySelector('#hdd-b-title')?.value, items: [...r.querySelectorAll('[data-blank="lights"] li.item code')].map(c => c.textContent),
+      datalist: [...r.querySelectorAll('#hdd-dl-light option')].map(o => o.value), picker: r.querySelectorAll('ha-entity-picker').length }; })()`);
+  check('the design body: its name and screen ("Stofa · 464 × 404"), Fill with a row per blank in the design\'s order, labelled by the blank\'s label',
+    /state-design/.test(top.state) && top.name === 'Stofa' && top.screen === '464 × 404' && top.rows.join() === 'title,temperature,lights,heating'
+    && top.labels.join() === 'Room name,Temperature,Lights,Heating', JSON.stringify(top));
+  check('…every field\'s label is tied to it; the fill\'s values shown; Language and Height from the config; the stray under "Not used by this design"',
+    top.tied.length === 5 && top.tied.every(Boolean) && top.title === 'Stofa' && top.items.join() === 'light.stofa_loftljos_light_0' && top.lang === 'is' && top.height === '404'
+    && top.strays === 'gamalt' && (await peText(p, '.strays h4')) === 'Not used by this design', JSON.stringify(top));
+  check('…without ha-entity-picker, a text field with a list of the kind\'s entities (the lights for Lights)',
+    top.picker === 0 && top.datalist.length >= 2 && top.datalist.every(id => id.startsWith('light.')) && top.datalist.includes('light.stofa_lampi'), JSON.stringify(top.datalist));
+  if (shotOf) await p.shot(shotOf('-design'));
+
+  // A single blank set, set again, cleared; a refused id.
+  await peChange(p, '#hdd-b-temperature', 'sensor.stofa_hiti');
+  let c = await peLast(p);
+  check('a reading typed: one config-changed, the fill given the key; every other key and its place kept',
+    (await peEvents(p)) === 1 && c.fill.temperature === 'sensor.stofa_hiti' && JSON.stringify(Object.keys(c)) === JSON.stringify(Object.keys(PE_CFG))
+    && JSON.stringify(c.design) === JSON.stringify(PE_DESIGN) && JSON.stringify(c.aukalykill) === '{"a":1}', JSON.stringify(c));
+  await peChange(p, '#hdd-b-temperature', 'sensor.stofa_hiti');
+  check('…the same id again sends nothing', (await peEvents(p)) === 1);
+  await peChange(p, '#hdd-b-temperature', 'stofa hiti');
+  const why = await peText(p, '#hdd-why-temperature');
+  check('…a typed name that is not an entity id is refused: nothing sent, the reason said under it, the field back to the id',
+    (await peEvents(p)) === 1 && /not an entity id/.test(why) && (await p.evaluate(`${PER}.querySelector('#hdd-b-temperature').value`)) === 'sensor.stofa_hiti'
+    && (await p.evaluate(`${PER}.querySelector('#hdd-b-temperature').getAttribute('aria-describedby')`)) === 'hdd-why-temperature', why);
+  await peChange(p, '#hdd-b-title', '');
+  c = await peLast(p);
+  check('…the words cleared: one config-changed, the key gone from the fill', (await peEvents(p)) === 2 && !('title' in c.fill) && c.fill.temperature === 'sensor.stofa_hiti', JSON.stringify(c.fill));
+
+  // A list: add by the keyboard, move, name, remove.
+  await p.evaluate(`${PER}.querySelector('#hdd-add-lights').focus()`);
+  await p.S('Input.insertText', { text: 'light.stofa_lampi' });
+  await p.key('Enter', 'Enter', 13); await p.evaluate(peSettle);
+  c = await peLast(p);
+  check('a light added by typing its id and Enter: one config-changed, appended to the list; the field emptied',
+    (await peEvents(p)) === 3 && JSON.stringify(c.fill.lights) === '["light.stofa_loftljos_light_0","light.stofa_lampi"]'
+    && (await p.evaluate(`${PER}.querySelector('#hdd-add-lights').value`)) === '', JSON.stringify(c.fill));
+  await peChange(p, '#hdd-add-lights', 'not an id');
+  await peClick(p, '[data-blank="lights"] .add');
+  check('…Add with a name that is not an entity id sends nothing and says why', (await peEvents(p)) === 3 && /not an entity id/.test(await peText(p, '#hdd-why-lights')));
+  await p.evaluate(`${PER}.querySelector('[data-blank="lights"] li[data-i="1"] .up').focus()`);
+  await p.key('Enter', 'Enter', 13); await p.evaluate(peSettle); await p.evaluate(peSettle);
+  c = await peLast(p);
+  const moved = await p.evaluate(`(() => { const a = ${peFocus}; return a?.classList.contains('up') ? a.closest('li')?.dataset.i : null; })()`);
+  check('…Up on the second by Enter: one config-changed, the two swapped; focus follows it to the first place',
+    (await peEvents(p)) === 4 && JSON.stringify(c.fill.lights) === '["light.stofa_lampi","light.stofa_loftljos_light_0"]' && moved === '0', JSON.stringify({ lights: c.fill.lights, moved }));
+  await p.key('Enter', 'Enter', 13); await p.evaluate(peSettle);
+  check('…Up on the first sends nothing: aria-disabled, and pressed it says why', (await peEvents(p)) === 4
+    && (await p.evaluate(`${PER}.querySelector('[data-blank="lights"] li[data-i="0"] .up').getAttribute('aria-disabled')`)) === 'true'
+    && (await peText(p, '#hdd-why-lights')) === 'It is already the first.');
+  await peChange(p, '[data-blank="lights"] li[data-i="0"] .iname', 'Lampi');
+  c = await peLast(p);
+  check('…a name for the first: one config-changed, the item written as { entity, name }', (await peEvents(p)) === 5
+    && JSON.stringify(c.fill.lights[0]) === '{"entity":"light.stofa_lampi","name":"Lampi"}', JSON.stringify(c.fill.lights));
+  await peChange(p, '[data-blank="lights"] li[data-i="0"] .iname', 'Lampi');
+  check('…the same name again sends nothing', (await peEvents(p)) === 5);
+  await peChange(p, '[data-blank="lights"] li[data-i="0"] .iicon', 'lampi');
+  check('…an icon that is not an icon name is refused and said', (await peEvents(p)) === 5 && /icon name/.test(await peText(p, '#hdd-why-lights')));
+  await peChange(p, '[data-blank="lights"] li[data-i="0"] .iicon', 'mdi:lamp');
+  c = await peLast(p);
+  check('…mdi:lamp taken: one config-changed', (await peEvents(p)) === 6 && c.fill.lights[0].icon === 'mdi:lamp', JSON.stringify(c.fill.lights));
+  await peClick(p, '[data-blank="lights"] li[data-i="1"] .remove');
+  c = await peLast(p);
+  check('…Remove on the second: one config-changed, the list of one left; focus on the Add field',
+    (await peEvents(p)) === 7 && JSON.stringify(c.fill.lights) === '[{"entity":"light.stofa_lampi","name":"Lampi","icon":"mdi:lamp"}]'
+    && (await p.evaluate(`${peFocus}?.id`)) === 'hdd-add-lights', JSON.stringify(c.fill.lights));
+
+  // Strays, Language, Height.
+  const beforeStray = await peLast(p);
+  await peClick(p, '.remove-strays');
+  c = await peLast(p);
+  check('"Not used by this design": Remove takes out the stray alone, in one config-changed; the section then goes',
+    (await peEvents(p)) === 8 && !('gamalt' in c.fill) && JSON.stringify({ ...beforeStray.fill, gamalt: undefined }) === JSON.stringify(c.fill)
+    && !(await p.evaluate(`!!${PER}.querySelector('.strays')`)), JSON.stringify(c.fill));
+  await peChange(p, '#hdd-lang', '');
+  c = await peLast(p);
+  check('Language: Home Assistant\'s removes the key, in one config-changed', (await peEvents(p)) === 9 && !('language' in c));
+  await peChange(p, '#hdd-height', 'hátt');
+  check('Height: words refused with the reason, nothing sent, the field back to 404', (await peEvents(p)) === 9
+    && /whole number/.test(await peText(p, '#hdd-why-height')) && (await p.evaluate(`${PER}.querySelector('#hdd-height').value`)) === '404');
+  await peChange(p, '#hdd-height', '');
+  c = await peLast(p);
+  check('…emptied: automatic, the key removed in one config-changed', (await peEvents(p)) === 10 && !('height' in c));
+  check('no service call and no page error while editing the fill', (await p.evaluate('window.__calls.length')) === 0 && p.errors.length === 0, JSON.stringify(p.errors));
+  await p.close();
+
+  // ── a stand-in ha-entity-picker ──
+  {
+    const { p: q } = await pePage(PE_CFG, { picker: true });
+    const pk = await q.evaluate(`(() => { const ps = [...${PER}.querySelectorAll('ha-entity-picker')];
+      return ps.map(x => ({ id: x.id, value: x.value, domains: x.includeDomains, custom: x.hasAttribute('allow-custom-entity'), hass: x.hass === window.__hass })); })()`);
+    check('with ha-entity-picker defined: a picker for each entity blank and each list\'s Add, the kind\'s domains and the value set, no text list',
+      pk.map(x => x.id).join() === 'hdd-b-temperature,hdd-add-lights,hdd-b-heating' && pk[0].value === '' && pk[0].domains.join() === 'sensor'
+      && pk[2].domains.join() === 'switch,climate,input_boolean,light' && pk[1].domains.join() === 'light' && pk.every(x => x.custom && x.hass)
+      && !(await q.evaluate(`!!${PER}.querySelector('datalist')`)), JSON.stringify(pk));
+    await q.evaluate(`(() => { const x = ${PER}.querySelector('#hdd-b-heating'); x.value = 'climate.stofa_ofn';
+      x.dispatchEvent(new CustomEvent('value-changed', { detail: { value: 'climate.stofa_ofn' }, bubbles: true, composed: true })); return 1; })()`);
+    await q.evaluate(peSettle);
+    let qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…its value-changed is taken: one config-changed, heating filled', (await q.evaluate('window.__pcfg.length')) === 1 && qc?.fill.heating === 'climate.stofa_ofn', JSON.stringify(qc));
+    await q.evaluate(`(() => { const x = ${PER}.querySelector('#hdd-add-lights');
+      x.dispatchEvent(new CustomEvent('value-changed', { detail: { value: 'light.stofa_lampi' }, bubbles: true, composed: true })); return 1; })()`);
+    await q.evaluate(peSettle);
+    qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…the list\'s picker adds the light, and is emptied', (await q.evaluate('window.__pcfg.length')) === 2
+      && JSON.stringify(qc.fill.lights) === '["light.stofa_loftljos_light_0","light.stofa_lampi"]' && (await q.evaluate(`${PER}.querySelector('#hdd-add-lights').value`)) === '', JSON.stringify(qc?.fill));
+    await q.evaluate(`(() => { const x = ${PER}.querySelector('#hdd-b-heating');
+      x.dispatchEvent(new CustomEvent('value-changed', { detail: { value: 'climate.stofa_ofn' }, bubbles: true, composed: true })); return 1; })()`);
+    await q.evaluate(peSettle);
+    check('…the same value again sends nothing', (await q.evaluate('window.__pcfg.length')) === 2);
+    check('…no page error', q.errors.length === 0, JSON.stringify(q.errors));
+    await q.close();
+  }
+  // The picker defined after the editor drew: the fields become pickers.
+  {
+    const { p: q } = await pePage(PE_CFG);
+    await q.evaluate(`(() => { customElements.define('ha-entity-picker', class extends HTMLElement {}); return 1; })()`);
+    await sleep(100); await q.evaluate(peSettle);
+    check('ha-entity-picker defined after the editor drew: the fields become pickers', (await q.evaluate(`${PER}.querySelectorAll('ha-entity-picker').length`)) === 3);
+    await q.close();
+  }
+
+  // ── a text list: words, not entities ──
+  {
+    const words = { type: 'custom:hdd-room-panel', design: PANEL_TEXTS, fill: { heiti: 'Stofa', ord: ['Góðan dag', 7] } };
+    const { p: q } = await pePage(words);
+    const w = await q.evaluate(`[...${PER}.querySelectorAll('[data-blank="ord"] .iword')].map(i => i.value)`);
+    check('a text list: its words as fields (a number as its text), no Name or Icon', w.join('|') === 'Góðan dag|7'
+      && !(await q.evaluate(`!!${PER}.querySelector('[data-blank="ord"] .iname')`)), JSON.stringify(w));
+    await peChange(q, '#hdd-add-ord', 'Bless');
+    await q.evaluate(`${PER}.querySelector('#hdd-add-ord').focus()`); await q.key('Enter', 'Enter', 13); await q.evaluate(peSettle);
+    let qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…words added by Enter: one config-changed, the other items kept as they were', (await q.evaluate('window.__pcfg.length')) === 1
+      && JSON.stringify(qc.fill.ord) === '["Góðan dag",7,"Bless"]', JSON.stringify(qc?.fill));
+    await peChange(q, '[data-blank="ord"] li[data-i="0"] .iword', '');
+    qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…an item\'s words emptied removes it', (await q.evaluate('window.__pcfg.length')) === 2 && JSON.stringify(qc.fill.ord) === '[7,"Bless"]', JSON.stringify(qc?.fill));
+    await q.close();
+  }
+
+  // ── the earlier room settings ──
+  {
+    const { p: q } = await pePage(PE_OLD);
+    const l = await q.evaluate(`({ cls: ${PER}.querySelector('.ed').className, line: ${PER}.querySelector('.legacy-line')?.textContent.replace(/\\s+/g, ' ').trim(),
+      convert: !!${PER}.querySelector('.convert'), fill: !!${PER}.querySelector('.fill') })`);
+    check('the earlier room settings: a paragraph saying it keeps working, and Convert to a design; no Fill', /state-legacy/.test(l.cls)
+      && /keeps working as it is/.test(l.line) && l.convert && !l.fill, JSON.stringify(l));
+    if (shotOf) await q.shot(shotOf('-legacy'));
+    await q.evaluate(`${PER}.querySelector('.convert').focus()`); await q.key('Enter', 'Enter', 13); await q.evaluate(peSettle);
+    const ask = await q.evaluate(`({ q: ${PER}.querySelector('#hdd-conv-q')?.textContent, focus: ${peFocus}?.className })`);
+    check('…Convert asks in the editor (no window.confirm), focus on Cancel; nothing sent yet', /Convert this display to a design\?/.test(ask.q) && ask.focus === 'cancel-convert'
+      && (await q.evaluate('window.__pcfg.length')) === 0, JSON.stringify(ask));
+    await q.key('Enter', 'Enter', 13); await q.evaluate(peSettle);
+    check('…Cancel: nothing sent, the question gone, focus back on Convert', (await q.evaluate('window.__pcfg.length')) === 0
+      && !(await q.evaluate(`!!${PER}.querySelector('.confirm')`)) && (await q.evaluate(`${peFocus}?.className`)) === 'primary convert');
+    await peClick(q, '.convert'); await peClick(q, '.confirm-convert');
+    const qc = await q.evaluate('window.__pcfg.at(-1) ?? null');
+    check('…Convert after it: one config-changed with type, design and fill, the old keys gone and the rest kept; the design body then',
+      (await q.evaluate('window.__pcfg.length')) === 1 && JSON.stringify(Object.keys(qc)) === '["type","design","fill","aukalykill"]' && qc.design?.panel === true
+      && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-design'), JSON.stringify(qc).slice(0, 300));
+    await q.close();
+  }
+
+  // ── no design, an invalid one ──
+  {
+    const { p: q } = await pePage({ type: 'custom:hdd-room-panel' });
+    check('no design: "This panel has no design yet."', (await peText(q, '.empty-line')) === 'This panel has no design yet.'
+      && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-empty'));
+    if (shotOf) await q.shot(shotOf('-empty'));
+    await q.close();
+    const { p: r } = await pePage(PE_BAD);
+    const e = await r.evaluate(`({ cls: ${PER}.querySelector('.ed').className, name: ${PER}.querySelector('.pname')?.textContent, err: ${PER}.querySelector('.error-line')?.textContent,
+      role: ${PER}.querySelector('.error-line')?.getAttribute('role') })`);
+    check('an invalid design: its name and its first error in words', /state-invalid/.test(e.cls) && e.name === 'Stofa' && /nafn/.test(e.err) && e.role === 'alert', JSON.stringify(e));
+    if (shotOf) await r.shot(shotOf('-invalid'));
+    await r.close();
+    const { p: s } = await pePage('not a config');
+    check('a config that is not an object: the empty body, no throw, no page error', (await peText(s, '.empty-line')) === 'This panel has no design yet.' && s.errors.length === 0, JSON.stringify(s.errors));
+    await s.close();
+  }
+
+  // ── a phone ──
+  {
+    const { p: q } = await pePage(PE_CFG, { width: 412 });
+    const small = await q.evaluate(`(() => { const r = ${PER}; const els = [...r.querySelectorAll('input, select, button')];
+      return { n: els.length, small: els.filter(e => e.getBoundingClientRect().height < 39.5).map(e => e.id || e.className),
+        wide: els.filter(e => e.getBoundingClientRect().right > innerWidth + 0.5).map(e => e.id || e.className) }; })()`);
+    check('at 412 px every field and button is at least 40 px high and none is past the screen', small.n > 10 && small.small.length === 0 && small.wide.length === 0, JSON.stringify(small));
+    if (shotOf) await q.shot(shotOf('-phone'));
+    await q.close();
+  }
+}
+
 // ── run ──────────────────────────────────────────────────────────────────────
 
 const browser = await launch();
 try {
-  if (EDITOR_ONLY) { await editorDesignRow(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); } else {
+  if (EDITOR_ONLY) { await editorDesignRow(); } else if (PANEL_EDITOR_ONLY) { await panelEditor(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -9472,7 +9746,7 @@ try {
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); }
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); await panelEditor(); }
   }
 } finally {
   browser.close();

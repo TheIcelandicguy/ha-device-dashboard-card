@@ -47,11 +47,14 @@ import {
   fillNames, goPage, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, PAGE_IDLE_MS, ROOM_TAG_DEFAULT,
   type RoomPanelConfig, type StatesLike,
 } from './room-panel-logic';
+import { HddRoomPanelEditor } from './room-panel-editor';
 
 /** The element's tag: `ROOM_TAG` at build time (a second panel beside the
  *  first, under its own type), else `hdd-room-panel`. */
 declare const __ROOM_TAG__: string | undefined;
 const TAG = typeof __ROOM_TAG__ === 'string' ? __ROOM_TAG__ : ROOM_TAG_DEFAULT;
+/** The card's editor follows the card's tag. */
+const EDITOR_TAG = `${TAG}-editor`;
 
 interface PanelHass {
   states: StatesLike;
@@ -119,6 +122,9 @@ export class HddRoomPanel extends LitElement {
   }
 
   static getStubConfig(hass?: PanelHass) { return stubConfig(hass?.states, TAG); }
+  /** Home Assistant's edit dialog shows this in place of YAML: the card's
+   *  editor, under the card's tag with `-editor`. */
+  static getConfigElement(): HTMLElement { return document.createElement(EDITOR_TAG); }
   getCardSize(): number { return 8; }
 
   setConfig(config: RoomPanelConfig): void {
@@ -464,6 +470,7 @@ export class HddRoomPanel extends LitElement {
 
 // Guarded: the panel is also built as a file of its own (`npm run build:room`),
 // and a dashboard may load both — or two of these under different tags.
+if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, HddRoomPanelEditor);
 if (!customElements.get(TAG)) {
   customElements.define(TAG, HddRoomPanel);
   window.customCards = window.customCards || [];

@@ -698,6 +698,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   display with its use picker (`-display-uses`), the phone's Blanks tab
   (`-blanks-phone`), and the pages panel on Vifta (`-pages`), its Page settings
   (`-pages-page`) and on a phone (`-pages-phone`).
+  The panel card's own editor, last (`--panel-editor-only` alone): mounted
+  alone from the card's `getConfigElement()` with a fake `hass`, a spy on
+  `config-changed`: the design body (name and screen, rows in the design's
+  order, labels tied, the stray), a reading typed, typed again (nothing), a
+  name that is not an id refused with the reason, words cleared, a light added
+  by Enter, a refused Add, Up by Enter (focus following) and on the first
+  (nothing, why), a name, a refused icon, an icon, Remove (focus on Add),
+  the strays removed, Language and Height — exactly one event per edit, none
+  for a no-op —; a stand-in `ha-entity-picker` (domains and value set,
+  `value-changed` taken, the list's emptied) and one defined after the editor
+  drew; a text list's words; the earlier room settings' Convert after Cancel
+  (nothing) and after Convert (one event, the old keys gone); no design, an
+  invalid one and a config that is not an object; 40 px fields at 412 px; zero
+  service calls. `--panel-editor-shot <name{v}.png>` saves the four bodies at
+  1280×800 (`-design`, `-legacy`, `-empty`, `-invalid`) and the design body at
+  412 px (`-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1710,10 +1726,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   declared blank of a known kind in the design's order: name, label or the
   name, kind, list, a single blank's value — an id, a text blank's words, a
   number as its text, an item object's `entity` — or a list's items `{ entity,
-  name?, icon? }`, one item alone a list of one, non-entities left out; fill keys
-  the design does not declare are `strays`, never dropped by reading), the
-  edits `setBlank`, `addItem`, `removeItem`, `moveItem`, `setItemName`,
-  `setItemIcon`, `removeStrays`, `convertLegacy` (`legacyToDesign`'s design and
+  name?, icon? }` (a text list's `{ entity: '', text }`), one item alone a list
+  of one, an item the display cannot use kept in its place as `odd` — so an
+  edit moves no item and only Remove takes one out —; fill keys the design does
+  not declare are `strays`, never dropped by reading), the edits `setBlank`,
+  `addItem` (words on a text list), `setItemText`, `removeItem`, `moveItem`,
+  `setItemName` / `setItemIcon` (entity items only), `removeStrays`, `convertLegacy` (`legacyToDesign`'s design and
   fill after `type`, every other key after them in order, #89's keys and `pages`
   gone), `withDesign`, `setHeight` (`parseHeight`, `HEIGHT_WHY`) and
   `setLanguage` — each a new config with every other key, unknown ones included,
@@ -1723,6 +1741,32 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   config —, `kindDomains(kind)` (`BLANK_KIND_DOMAINS` in validate.ts, the one
   table the designer's Fill reads as `KIND_DOMAINS`) and `isEntityId`
   (`ENTITY_ID`).
+- `src/room-panel-editor.ts` — `hdd-room-panel-editor` (the card's tag and
+  `-editor` under a `ROOM_TAG` build), what the panel card's
+  `getConfigElement()` returns: Home Assistant's edit dialog shows it in place
+  of YAML. Defined by the card's bundle beside the card, behind its own define
+  guard. `setConfig` never throws; each edit is one of the pure functions above
+  and goes out as one `config-changed` (`{ config }`, bubbling, composed), never
+  for a config equal to the one held (compared as JSON). Drawn with the theme's
+  variables (`--primary-text-color`, `--card-background-color`…), not the
+  panel's palette, fields 40 px high in a box under 500 px wide (a container
+  query). Four bodies by `editorState`: the design (`.pname` · `.screen`, Fill
+  with a `[data-blank]` row per blank — a single entity blank is
+  `ha-entity-picker` with `includeDomains` when the page defines it, else a text
+  field `#hdd-b-<name>` with a `datalist` `hdd-dl-<kind>` of that kind's
+  entities; a text blank a text field; a list its `li.item`s with Name, Icon, Up,
+  Down and Remove (a text list: Words), then an Add field `#hdd-add-<name>`
+  taking Enter and an Add button —, a refused id or icon said under the row
+  (`#hdd-why-<name>`, `ID_WHY`, `ICON_WHY`) with nothing written, Up on the
+  first and Down on the last `aria-disabled` saying why, focus following a
+  moved item and going to Add after a Remove; the strays under "Not used by
+  this design" with one Remove; Language — Home Assistant's, English,
+  Íslenska — and Height, empty for automatic); an invalid design (its name and
+  first error, `role="alert"`); the earlier room settings (a paragraph and
+  Convert to a design, which asks in the editor — Convert / Cancel, focus on
+  Cancel, never `window.confirm`); no design ("This panel has no design
+  yet."). It never loads `ha-entity-picker`: `customElements.whenDefined`
+  redraws it with pickers once Home Assistant defines it.
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,

@@ -7,10 +7,12 @@
  * `npm run test:card` can exercise it.
  *
  * A list blank's items are read as the expander reads them (an entity id, or
- * `{ entity, name?, icon? }`; one item alone is a list of one), and an edit
- * writes the list back as a list, bare ids where an item has nothing else.
- * Reading never drops anything: fill keys of no declared blank are listed as
- * `strays`, and only `removeStrays` takes them out.
+ * `{ entity, name?, icon? }`; a text list's words; one item alone is a list of
+ * one), and an edit writes the list back as a list, bare ids where an item has
+ * nothing else. Reading never drops anything: an item the display cannot use
+ * is listed (`odd`) in its place, so only Remove takes it out, and fill keys
+ * of no declared blank are listed as `strays`, which only `removeStrays`
+ * takes out.
  */
 import type { BlankKind, TileDesign } from './types';
 import { compiledFor } from './designer/compile';
@@ -69,7 +71,16 @@ export function editorState(config: unknown): EditorState {
 }
 
 /** One item of a list blank, as the editor shows it. */
-export interface FillEntry { entity: string; name?: string; icon?: string }
+export interface FillEntry {
+  /** The entity id; `''` for a text list's words and an odd item. */
+  entity: string;
+  name?: string;
+  icon?: string;
+  /** A text list's item: its words. */
+  text?: string;
+  /** An item the display cannot use (not an entity, or not words): shown so it can be removed. */
+  odd?: true;
+}
 
 /** One declared blank and what this display fills it with. */
 export interface BlankRow {
@@ -98,13 +109,17 @@ function asList(x: unknown): unknown[] {
   return x === undefined || x === null ? [] : [x];
 }
 
-/** The items of a list that are entities (an id, or an object with an `entity`
- *  id), as they are stored. */
-function rawItems(x: unknown): unknown[] {
-  return asList(x).filter(i => isEntityId(i) || isEntityId(read(i, 'entity')));
-}
+/** An entity item: an id, or an object with an `entity` id. */
+const isEntityItem = (i: unknown): boolean => isEntityId(i) || isEntityId(read(i, 'entity'));
 
-function entryOf(raw: unknown): FillEntry {
+/** A stored item as the editor shows it, by the list's kind. */
+function entryOf(raw: unknown, kind: BlankKind): FillEntry {
+  if (kind === 'text') {
+    if (typeof raw === 'string') return { entity: '', text: raw };
+    if (typeof raw === 'number' && Number.isFinite(raw)) return { entity: '', text: String(raw) };
+    return { entity: '', odd: true };
+  }
+  if (!isEntityItem(raw)) return { entity: '', odd: true };
   if (typeof raw === 'string') return { entity: raw };
   const out: FillEntry = { entity: read(raw, 'entity') as string };
   const name = read(raw, 'name'), icon = read(raw, 'icon');
@@ -136,7 +151,7 @@ export function blankRows(design: unknown, fill: unknown): { rows: BlankRow[]; s
     const list = def.list === true;
     const label = typeof def.label === 'string' && def.label.trim() ? def.label : name;
     const v = own(f, name) ? read(f, name) : undefined;
-    if (list) return { name, label, kind, list, value: '', items: rawItems(v).map(entryOf) };
+    if (list) return { name, label, kind, list, value: '', items: asList(v).map(i => entryOf(i, kind)) };
     let value = '';
     if (typeof v === 'string') value = v;
     else if (typeof v === 'number' && Number.isFinite(v) && kind === 'text') value = String(v);
@@ -179,18 +194,30 @@ export function setBlank(config: unknown, name: string, value: string | readonly
   return fillWith(config, name, typeof value === 'string' && value.trim() ? value : undefined);
 }
 
-/** A list blank's stored items, and the config with them replaced (`[]` removes the key). */
+/** A list blank's stored items, every one in its place, and the config with
+ *  them replaced (`[]` removes the key). */
 function listOf(config: unknown, name: string): unknown[] {
-  return rawItems(read(fillOf(config), name));
+  return [...asList(read(fillOf(config), name))];
 }
 function withList(config: unknown, name: string, items: unknown[]): Config {
   return fillWith(config, name, items.length ? items : undefined);
 }
 
-/** Add an entity at the end of a list blank. */
-export function addItem(config: unknown, name: string, entity: string): Config {
-  if (!isEntityId(entity)) return base(config);
-  return withList(config, name, [...listOf(config, name), entity]);
+/** Add an entity (a text list: words) at the end of a list blank; anything
+ *  else is the same config. */
+export function addItem(config: unknown, name: string, entity: string, kind?: string): Config {
+  const v = typeof entity === 'string' ? entity.trim() : '';
+  if (kind === 'text' ? !v : !isEntityId(v)) return base(config);
+  return withList(config, name, [...listOf(config, name), v]);
+}
+
+/** A text list's item given new words; empty removes it. */
+export function setItemText(config: unknown, name: string, index: number, text: string): Config {
+  const items = listOf(config, name);
+  if (!(index >= 0 && index < items.length)) return base(config);
+  const t = typeof text === 'string' ? text.trim() : '';
+  if (t) items[index] = t; else items.splice(index, 1);
+  return withList(config, name, items);
 }
 
 /** Remove a list blank's item; the last one takes the key with it. */
@@ -215,6 +242,8 @@ function setItemKey(config: unknown, name: string, index: number, key: 'name' | 
   const items = listOf(config, name);
   if (!(index >= 0 && index < items.length)) return base(config);
   const raw = items[index];
+  // Only an entity item has a name and an icon.
+  if (!isEntityItem(raw)) return base(config);
   const o: Record<string, unknown> = typeof raw === 'string' ? { entity: raw } : { ...(raw as Record<string, unknown>) };
   const t = typeof text === 'string' ? text.trim() : '';
   if (t) o[key] = t; else delete o[key];

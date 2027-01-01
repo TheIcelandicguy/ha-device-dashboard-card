@@ -10980,10 +10980,24 @@ try {
       pe.blankRows(DESIGN, ['light.a']).rows.map(r => r.value + r.items.length), pe.blankRows(DESIGN, ['light.a']).strays,
       pe.blankRows(DESIGN, undefined).strays, pe.blankRows({ ...DESIGN, blanks: undefined }, { a: 1 }), pe.blankRows(null, null),
     ], [['0', '0', '0', '0'], [], [], { rows: [], strays: ['a'] }, { rows: [], strays: [] }]);
-    eq('…list items that are not entities are left out; a blank of an unknown kind is not a row',
+    eq('…list items that are not entities are kept in their places as odd ones (so Remove is what takes them out); a blank of an unknown kind is not a row',
       [pe.blankRows(DESIGN, { lights: [1, 'nope', { entity: 'light.a' }, null] }).rows[2].items,
         pe.blankRows({ ...DESIGN, blanks: { a: { kind: 'lampi' }, b: 'x', c: { kind: 'light' } } }, {}).rows.map(r => r.name)],
-      [[{ entity: 'light.a' }], ['c']]);
+      [[{ entity: '', odd: true }, { entity: '', odd: true }, { entity: 'light.a' }, { entity: '', odd: true }], ['c']]);
+    const ODD_LIST = { fill: { lights: [1, 'light.a', 'nope'] } };
+    eq('…an edit keeps the odd items where they were: a move, an add, a name; Remove takes one out', [
+      pe.moveItem(ODD_LIST, 'lights', 1, 0).fill.lights, pe.addItem(ODD_LIST, 'lights', 'light.b').fill.lights, pe.setItemName(ODD_LIST, 'lights', 1, 'A').fill.lights,
+      pe.setItemName(ODD_LIST, 'lights', 0, 'A') === ODD_LIST, pe.removeItem(ODD_LIST, 'lights', 2).fill.lights],
+      [['light.a', 1, 'nope'], [1, 'light.a', 'nope', 'light.b'], [1, { entity: 'light.a', name: 'A' }, 'nope'], true, [1, 'light.a']]);
+    const WORDS = { name: 'Orð', panel: true, screen: { width: 464, height: 404 }, blanks: { ord: { kind: 'text', list: true } },
+      root: { type: 'canvas', children: [{ type: 'each', of: 'ord', children: [{ type: 'text', blank: 'item' }], at: { x: 1, y: 1, w: 12, h: 4 } }] } };
+    const WCFG = { design: WORDS, fill: { ord: ['Góðan dag', 3, { a: 1 }] } };
+    eq('…a text list\'s items are its words (a number as its text); anything else is odd', pe.blankRows(WORDS, WCFG.fill).rows[0].items,
+      [{ entity: '', text: 'Góðan dag' }, { entity: '', text: '3' }, { entity: '', odd: true }]);
+    eq('…words added to a text list, new words for one, empty words removing it; an entity id is refused unless the list is of entities', [
+      pe.addItem(WCFG, 'ord', '  Bless ', 'text').fill.ord, pe.addItem(WCFG, 'ord', '  ', 'text') === WCFG, pe.addItem(WCFG, 'ord', 'Bless') === WCFG,
+      pe.setItemText(WCFG, 'ord', 1, 'Þrír').fill.ord, pe.setItemText(WCFG, 'ord', 0, ' ').fill.ord, pe.setItemText(WCFG, 'ord', 7, 'x') === WCFG],
+      [['Góðan dag', 3, { a: 1 }, 'Bless'], true, true, ['Góðan dag', 'Þrír', { a: 1 }], [3, { a: 1 }], true]);
 
     // setBlank and the list edits: a new config, the rest untouched.
     const s1 = pe.setBlank(CFG, 'temperature', 'sensor.stofa_hiti');
@@ -11019,7 +11033,7 @@ try {
     eq('…on a fill with no strays it is the same config', pe.removeStrays(clean) === clean, true);
     eq('edits on odd configs never throw: null, a list, a fill of numbers', [
       pe.setBlank(null, 'title', 'a').fill, pe.addItem([1], 'lights', 'light.a').fill, pe.removeItem({ fill: { lights: 7 } }, 'lights', 0).fill, pe.setItemName({ fill: 3 }, 'lights', 0, 'a').fill ?? null],
-      [{ title: 'a' }, { lights: ['light.a'] }, { lights: 7 }, 3]);
+      [{ title: 'a' }, { lights: ['light.a'] }, {}, 3]);
 
     // The domains, shared with the designer's Fill.
     eq('kindDomains: the same table the designer\'s Fill offers by (one table, not two)', [pe.kindDomains('light'), pe.kindDomains('heating'), pe.kindDomains('text'), pe.kindDomains('nope'),

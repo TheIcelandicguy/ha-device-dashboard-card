@@ -806,13 +806,28 @@ copies it anywhere).
 covered by `test:card`: which of four bodies a config gets (`editorState`: a
 panel design, an invalid one, the old keys, nothing), the design's blanks as
 rows with what this display fills them with (`blankRows`, with the fill's keys
-no blank declares listed apart), and the edits — a blank set or cleared, a
-list's items added, removed, moved, named and given an icon, the strays
+no blank declares listed apart, and a list item the display cannot use kept in
+its place), and the edits — a blank set or cleared, a list's items added,
+removed, moved, named and given an icon, a text list's words, the strays
 removed, the old config converted (`convertLegacy`, through `legacyToDesign`),
 the designer's answer written (`withDesign`), height and language — each a
 new config in which every key it did not edit keeps its value and its place.
 The domains a blank's kind accepts are `BLANK_KIND_DOMAINS` in
 `designer/validate.ts`, the one table the designer's Fill reads too.
+
+`room-panel-editor.ts` is the editor itself, `hdd-room-panel-editor`, which
+the panel card's `getConfigElement()` returns so Home Assistant's edit dialog
+shows it in place of YAML. It is in the card's bundle, behind its own define
+guard, and draws with the theme's variables. For a panel design it shows the
+name and screen, then Fill — a field per blank (Home Assistant's entity picker
+when the page has it, else a text field with a list of that kind's entities),
+a list's items with Name, Icon, Up, Down and Remove, and Add —, the fill's
+keys no blank uses with one Remove, then Language and Height. A typed id that
+is not one is refused with the reason and nothing written. An invalid design
+shows its first error; the earlier room settings keep working and offer
+Convert to a design behind a question asked in the editor; no design says so.
+Every edit is one `config-changed`, and an edit that changes nothing sends
+none.
 
 ### Detail view — `src/detail/detail-sheet.ts`
 
