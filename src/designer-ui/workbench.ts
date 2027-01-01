@@ -125,7 +125,8 @@ import { live } from 'lit/directives/live.js';
 import type { HomeAssistant } from 'custom-card-helpers';
 import type { DesignNode, DesignTile, DesignToken, DeviceProfile, HADevice, HADeviceDashboardConfig, InfoKey, TileDesign } from '../types';
 import type { States } from '../channels';
-import { CANVAS_COLUMNS, validateDesign } from '../designer/validate';
+import { CANVAS_COLUMNS } from '../designer/validate';
+import { compiledFor } from '../designer/compile';
 import { resolveRoles } from '../designer/roles';
 import { nodeAt, updateNode, updateTile, type EditResult } from './model';
 import {
@@ -201,6 +202,30 @@ interface Drag {
 }
 /** How long a refusal (or what an edit did) stays under the tile. */
 const REFUSAL_MS = 4000;
+/** Two Reads lists naming the same entities by the same names, in one order. */
+/** What a panel part's Reads reads of `states`: the ids and names of what a
+ *  Button, Switch, Stepper or Slider can read (`PANEL_PRESS_DOMAINS`), and with
+ *  `slider` what each light or fan can set. Built without a sort. */
+function pressKey(states: Record<string, { attributes?: Record<string, unknown> }> | undefined, slider: boolean): string {
+  let key = '';
+  for (const id of Object.keys(states ?? {})) {
+    const d = id.substring(0, id.indexOf('.'));
+    if (!PANEL_PRESS_DOMAINS.includes(d)) continue;
+    const a = states![id]?.attributes;
+    key += id + '\u0001' + String(a?.friendly_name ?? '');
+    if (slider && (d === 'light' || d === 'fan')) {
+      key += '\u0001' + JSON.stringify([a?.supported_color_modes, a?.supported_features, a?.percentage_step, a?.effect_list, a?.min_color_temp_kelvin, a?.max_color_temp_kelvin]);
+    }
+    key += '\u0002';
+  }
+  return key;
+}
+/** A panel's Settings lists no rooms (it has no House info): one empty list. */
+const NO_ROOMS: string[] = [];
+const sameSensors = (a: readonly DeviceSensor[], b: readonly DeviceSensor[]): boolean =>
+  a.length === b.length && a.every((e, i) => e.entityId === b[i].entityId && e.label === b[i].label);
+/** The least height a panel gets on a phone, however crowded its block. */
+const PANEL_MIN_ROOM = 48;
 /** The reason a move button gives when the move would change nothing. */
 const NO_CHANGE = 'That move would change nothing.';
 
@@ -498,7 +523,7 @@ export class HddDzWorkbench extends LitElement {
   /** Parts for a panel, for the states they were picked from. */
   private _panelParts?: { states: unknown; items: PaletteItem[]; note?: string };
   /** A panel part's Reads, for the states and type it was made from. */
-  private _panelReadsMemo?: { states: unknown; type: string; of?: string; current?: string; list: DeviceSensor[] };
+  private _panelReadsMemo?: { states: unknown; key: string; type: string; of?: string; current?: string; list: DeviceSensor[] };
   /** Add from a device's parts, for the lists and boxes they were made from. */
   private _fromMemo?: { src: Addable; withName: boolean; withDevice: boolean; name?: string; readings: PaletteItem[]; switches: PaletteItem[];
     buttons: PaletteItem[]; sliders: PaletteItem[]; thermostats: PaletteItem[]; rows: DeviceSensor[] };
@@ -666,7 +691,8 @@ export class HddDzWorkbench extends LitElement {
   /** The names and owners of the entities the design reads, worked out again
    *  when the design, the states or the registries change. */
   private _entityNamesNow(): void {
-    const all = this._fc.devices(this.hass, this.config);
+    // A free tile names entities from the registries alone: no discovery asked.
+    const all = this._free ? undefined : this._fc.devices(this.hass, this.config);
     const reg = this.hass as unknown as RegistryHass | undefined;
     const key = [this.design, this.hass?.states, all, reg?.entities, reg?.devices];
     if (this._namesKey && this._namesKey.every((v, i) => v === key[i])) return;
@@ -683,9 +709,9 @@ export class HddDzWorkbench extends LitElement {
     }
     // Kept as the same objects while equal, so a state push changes nothing
     // that is keyed on them (the move buttons, the settings, the notes).
-    const names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all) : new Map<string, string>();
+    const names = ids.length ? entityNames(ids, this.hass as unknown as { states: States }, all ?? []) : new Map<string, string>();
     if (!sameEntries(names, this._names)) this._names = names;
-    const owners = ids.length ? entityOwners(ids, all) : new Map<string, HADevice>();
+    const owners = ids.length ? entityOwners(ids, all ?? []) : new Map<string, HADevice>();
     if (!sameEntries(owners, this._owners)) this._owners = owners;
     this._tie = designTie(this.design, this._owners);
   }
@@ -796,9 +822,32 @@ export class HddDzWorkbench extends LitElement {
     const cs = getComputedStyle(mid);
     const w = mid.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
     if (!(w > 0)) return;
-    const h = this.narrow ? Math.max(120, window.innerHeight * 0.4 - 96) : undefined;
+    const h = this.narrow ? this._panelRoom(mid) : undefined;
     const fit = panelScale(screen, w, h);
     if (fit !== this._fit) this._fit = fit;
+  }
+
+  /** On a phone, the height the panel may take: the sticky block's cap (its
+   *  `max-height`) less everything else in it — the lines above and below the
+   *  panel and its padding, measured as the block's content less the panel's
+   *  frame — so the whole panel shows and the block does not scroll. At least
+   *  `PANEL_MIN_ROOM`, so a block crowded by notes still draws a panel. */
+  private _panelRoom(block: HTMLElement): number | undefined {
+    const frame = block.querySelector<HTMLElement>('.panel-frame');
+    // With the panels collapsed the block has no cap: it fills the height above
+    // the tab strip, whatever it holds, so its own height is the room.
+    const capped = parseFloat(getComputedStyle(block).maxHeight);
+    const cap = capped > 0 ? capped : block.clientHeight;
+    if (!frame || !(cap > 0)) return Math.max(PANEL_MIN_ROOM, window.innerHeight * 0.4 - 96);
+    // The content's height from its first line's top to its last line's foot
+    // (scrollHeight never reads less than the box, so it cannot say this).
+    const first = block.firstElementChild, last = block.lastElementChild;
+    if (!first || !last) return Math.max(PANEL_MIN_ROOM, window.innerHeight * 0.4 - 96);
+    const cs = getComputedStyle(block);
+    const content = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top
+      + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const others = content - frame.getBoundingClientRect().height;
+    return Math.max(PANEL_MIN_ROOM, Math.floor(cap - others - 2));
   }
 
   /** The scale the panel is drawn at now: 1 with the 100 % switch on. */
@@ -1400,7 +1449,9 @@ export class HddDzWorkbench extends LitElement {
     // Direction: a row, column or grid turned into another, children and style kept.
     const keys = Object.keys(d.patch);
     if (keys.length === 1 && keys[0] === 'type') {
-      this._commit(setDirection(this.design, d.path, d.patch.type as Direction), d.path);
+      const r = setDirection(this.design, d.path, d.patch.type as Direction);
+      if (!r.ok) (d as { refused?: string }).refused = r.reason;
+      this._commit(r, d.path);
       return;
     }
     const r = updateNode(this.design, d.path, d.patch);
@@ -2102,19 +2153,22 @@ export class HddDzWorkbench extends LitElement {
       </div>`;
   }
 
-  private _renderPicker(): TemplateResult {
+  private _renderPicker(nav: TemplateResult): TemplateResult {
     const list = this._kindDevices;
     if (this._panel) {
       const screen = screenOf(this.design);
       const scaled = this._fit < 1;
       return html`
+        <div class="panel-lines">
         <div class="picker">
           <p class="note panel-bench">${screenText(screen)}${scaled || this._full ? html` · shown at <span class="panel-scale">${scaleText(this._scale)}</span>` : nothing}</p>
           ${scaled || this._full ? html`<label class="layout-switch full-switch"><input type="checkbox" id="dz-panel-full" .checked=${this._full}
             @change=${this._onFull}>100 %</label>` : nothing}
         </div>
         ${this._renderUses()}
-        ${this._renderPages()}`;
+        ${this._renderPages()}
+        ${nav}
+        </div>`;
     }
     if (this._free) {
       return html`
@@ -2370,10 +2424,15 @@ export class HddDzWorkbench extends LitElement {
     const states = this.hass?.states;
     const m = this._panelReadsMemo;
     if (m && m.states === states && m.type === type && m.of === of && m.current === current) return m.list;
+    // A push that changes no id, name or (for a slider) what a light or fan can
+    // set keeps the list it had, sorting nothing.
+    const key = pressKey(states as never, type === 'slider');
+    if (m && m.key === key && m.type === type && m.of === of && m.current === current) { m.states = states; return m.list; }
     const list = panelReads(type, states as never, { of, current });
     if (!list) return undefined;
-    this._panelReadsMemo = { states, type, of, current, list };
-    return list;
+    const kept = m && m.type === type && m.of === of && m.current === current && sameSensors(m.list, list) ? m.list : list;
+    this._panelReadsMemo = { states, key, type, of, current, list: kept };
+    return kept;
   }
 
   /** Parts on a panel (`panelPaletteItems`), each reading the first entity of
@@ -2382,7 +2441,11 @@ export class HddDzWorkbench extends LitElement {
     const states = this.hass?.states;
     if (this._panelParts?.states !== states) {
       const picks = panelPicks(states as never);
-      this._panelParts = { states, items: panelPaletteItems(picks, states as never), note: panelPaletteNote(picks) };
+      const items = panelPaletteItems(picks, states as never), note = panelPaletteNote(picks);
+      // The same parts as the last push: the objects it had, so nothing in Parts changes.
+      const had = this._panelParts;
+      const same = had && had.note === note && JSON.stringify(had.items) === JSON.stringify(items);
+      this._panelParts = same ? { ...had, states } : { states, items, note };
     }
     return this._panelParts!;
   }
@@ -2406,15 +2469,16 @@ export class HddDzWorkbench extends LitElement {
     if (!this.design) return '';
     if (this._free) {
       if (!cardDefined(this._panel ? PANEL_TAG : undefined)) return 'The card is not loaded on this page, so the tile cannot be shown.';
-      const fv = validateDesign(this.design);
-      return 'errors' in fv ? designErrorText(this.design, fv.errors, this._names) : '';
+      // compiledFor: validated once per design object, not on every render of a drag.
+      const fv = compiledFor(this.design);
+      return fv.ok ? '' : designErrorText(this.design, fv.errors, this._names);
     }
     if (!this._kindDevices.length) {
       return 'There is no device of this kind on this dashboard, so there is no tile to design on. The outline and the parts still work.';
     }
     if (!cardDefined()) return 'The card is not loaded on this page, so the tile cannot be shown.';
-    const v = validateDesign(this.design);
-    if ('errors' in v) return designErrorText(this.design, v.errors, this._names);
+    const v = compiledFor(this.design);
+    if (!v.ok) return designErrorText(this.design, v.errors, this._names);
     const device = this._kindDevices.find(d => d.device_id === this._deviceId);
     if (this._settled && !this._drawn) {
       return `None of this design's parts apply to ${device?.name ?? 'this device'}, so the card draws its normal tile.`;
@@ -2451,15 +2515,18 @@ export class HddDzWorkbench extends LitElement {
     // The tile stays one cell wide here; a wider design says how wide it is.
     const wide = hasTile && !this._free ? spanBenchNote((this._draft ?? this.design)?.tile?.span, this._columns()) : undefined;
     const { tied, foreign } = this._tiedNotes();
-    return html`
-      <section class="stage" aria-label="Tile">
-        ${this._renderPicker()}
+    // A panel's crumbs share its lines above it (on a phone, one wrapping line).
+    const nav = html`
         <nav class="crumbs" aria-label="Selected part">
           <ol>${crumbs.map((c, i) => html`
             <li>${i ? html`<span class="crumb-sep" aria-hidden="true">›</span>` : nothing}<button type="button" class="quiet crumb"
               data-path=${c.path} aria-current=${i === crumbs.length - 1 ? 'true' : 'false'}
               @click=${() => { this._pick(i === 0 ? undefined : c.path); this._tabEvent({ kind: 'crumb' }); }}>${hoverText(c.label, this._entityAt(c.path))}</button></li>`)}</ol>
-        </nav>
+        </nav>`;
+    return html`
+      <section class="stage" aria-label="Tile">
+        ${this._renderPicker(nav)}
+        ${this._panel ? nothing : nav}
         ${hasTile && this._panel ? this._renderPanelWrap(outlines, handles) : hasTile ? html`
           <div class="tile-wrap ${this._drag?.active ? 'dragging' : ''} ${this._overSelf ? 'no-drop' : ''} ${canvas ? 'canvas' : ''}">
             <div class="tile-host"></div>
@@ -2654,7 +2721,7 @@ export class HddDzWorkbench extends LitElement {
           .columns=${this._columns()} .removal=${sel ? this._moveButtons(sel).remove : undefined}
           .sensors=${this._free ? this._freeReads(sel).list : this._sensors} .names=${this._names}
           .own=${this._free ? this._freeReads(sel).own : this._ownIds()} .ownOnly=${sel || this._free ? undefined : this._ownOnlyChoice()} ?free=${this._free}
-          .rooms=${this._free ? this._rooms() : []} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
+          .rooms=${this._free && !this._panel ? this._rooms() : NO_ROOMS} ?panel=${this._panel} .screen=${this._panel ? screenOf(this.design) : undefined} ?screenMissing=${this._panel && screenMissing(this.design)}
           .rows=${this._rows ?? 0} .states=${this._panel || (this._free && sel && CONTROL_TYPES.has(nodeAt(this.design!, sel)?.type ?? '')) ? this.hass?.states : undefined}
           .design=${this._panel ? this.design : undefined} .listOf=${this._panel && sel ? this._listOf(sel) : undefined}
           .page=${this._panel ? this.page : ''}

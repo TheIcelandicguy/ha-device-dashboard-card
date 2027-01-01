@@ -350,6 +350,12 @@ export const workbenchStyles = css`
   .panel-frame { position: relative; overflow: hidden; flex: none; outline: 1px solid var(--border2); }
   .tile-wrap.panel .tile-host { transform-origin: 0 0; min-height: 0; }
   .panel-bench { margin: 0; }
+  /* A panel's lines above it — the size and 100 %, Shown as, the pages — as they
+     always were when wide; on a phone they share lines, so the sticky block
+     keeps more of its height for the panel. */
+  .panel-lines { display: contents; }
+  :host([narrow]) .panel-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  :host([narrow]) .panel-lines > * { margin: 0; }
   .marker.cells { background: rgba(251, 191, 36, 0.18); outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 3px; box-shadow: none; }
   .marker.cells.refused { background: rgba(248, 113, 113, 0.18); outline-color: var(--red); }
   /* The selected canvas part's corner handles: a 12 px square drawn on the

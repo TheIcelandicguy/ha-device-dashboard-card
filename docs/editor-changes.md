@@ -11,6 +11,30 @@ difference.
 
 ---
 
+## Unreleased — a panel on a phone fits the sticky block
+
+`npm run check:designer -- --fields-only --panel-shot <name{v}.png>` at
+412 × 915, 360 × 800 and 915 × 412 (fake `hass`, invented names), a panel
+design open in the designer. The befores are the bundle before the change.
+
+**What to look at:**
+
+- **The panel.** Before: scaled for a guess at the block's height, so its foot
+  was cut off and the sticky block scrolled (66 %, 55 % and 29 %). After: scaled
+  for the height really left in the block, the whole panel shows and the block
+  does not scroll (46 % at 412 × 915).
+- **The lines above it.** The size and 100 % line, Shown as, the pages and the
+  breadcrumb now share wrapping lines on a phone: on its side, one line.
+  At 1280 px nothing moves.
+- **On its side** the block is short (40 % of the screen), so the panel is
+  small; the 100 % box, or the handle that hides the panels, gives it more room.
+
+| Before | After |
+|---|---|
+| ![412 × 915 before: the panel cut off at the block's foot](images/editor/unreleased-panel-phone-412x915-before.png) | ![412 × 915 after: the whole panel inside the block](images/editor/unreleased-panel-phone-412x915-after.png) |
+| ![360 × 800 before](images/editor/unreleased-panel-phone-360x800-before.png) | ![360 × 800 after](images/editor/unreleased-panel-phone-360x800-after.png) |
+| ![915 × 412 before: no room left for the panel](images/editor/unreleased-panel-phone-915x412-before.png) | ![915 × 412 after: the lines on one line, the panel under them](images/editor/unreleased-panel-phone-915x412-after.png) |
+
 ## Unreleased — the tile designer: buttons, sliders and a stepper on a free tile
 
 `npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800

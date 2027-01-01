@@ -4300,12 +4300,12 @@ async function panelFields() {
     await sleep(400); await q.evaluate(settle);
     const FIT = `(() => { const s = ${WR}.querySelector('.stage'); const f = ${WR}.querySelector('.panel-frame'); if (!s || !f) return null;
       const sr = s.getBoundingClientRect(), fr = f.getBoundingClientRect();
-      return { narrow: ${WB}.narrow, stage: [Math.round(sr.top), Math.round(sr.bottom)], frame: [Math.round(fr.top), Math.round(fr.bottom), Math.round(fr.width)], scrolls: s.scrollHeight > s.clientHeight + 1,
+      return { narrow: ${WB}.narrow, block: [Math.round(sr.top), Math.round(sr.bottom)], frame: [Math.round(fr.top), Math.round(fr.bottom), Math.round(fr.width)], scrolls: s.scrollHeight > s.clientHeight + 1,
         sh: [s.scrollHeight, s.clientHeight, [...s.children].map(c => c.className.split(' ')[0] + ':' + Math.round(c.getBoundingClientRect().height)).join(' ')],
         scale: ${WR}.querySelector('.panel-scale')?.textContent ?? null }; })()`;
     const fit = await q.evaluate(FIT);
     check(`at ${pw} × ${ph}: the panel inside the sticky block, top to bottom, and the block does not scroll`,
-      !!fit && fit.narrow && fit.frame[0] >= fit.stage[0] && fit.frame[1] <= fit.stage[1] + 1 && !fit.scrolls, JSON.stringify(fit));
+      !!fit && fit.narrow && fit.frame[0] >= fit.block[0] && fit.frame[1] <= fit.block[1] + 1 && !fit.scrolls, JSON.stringify(fit));
     if (PANEL_SHOT) await q.shot(PANEL_SHOT.replace('{v}', `-phone-${pw}x${ph}`));
     // The panels hidden under the handle: the block fills the height above the
     // tab strip, and the panel takes that room.
@@ -4313,7 +4313,7 @@ async function panelFields() {
       await click(q, WR, '.sheet-handle'); await sleep(300); await q.evaluate(settle);
       const low = await q.evaluate(FIT);
       check(`…at ${pw} × ${ph} with the panels hidden: the panel drawn larger, still inside the block, nothing scrolling`,
-        !!low && !!fit && parseInt(low.scale, 10) > parseInt(fit.scale, 10) && low.frame[0] >= low.stage[0] && low.frame[1] <= low.stage[1] + 1 && !low.scrolls, JSON.stringify(low));
+        !!low && !!fit && parseInt(low.scale, 10) > parseInt(fit.scale, 10) && low.frame[0] >= low.block[0] && low.frame[1] <= low.block[1] + 1 && !low.scrolls, JSON.stringify(low));
     }
     await q.close();
   }
