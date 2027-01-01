@@ -28,7 +28,7 @@
  * Pure: no DOM, no Lit, no `hass` writes.
  */
 import type { BlankDef, BlankKind, DesignNode, PanelScreen, TileDesign } from '../types';
-import { BLANK_NAME, ITEM_BLANK, MAX_BLANKS, MAX_BLANK_NAME, MAX_LABEL_LENGTH, MAX_PANEL_PAGES, PAGE_BACK, panelRows } from '../designer/validate';
+import { BLANK_KIND_DOMAINS, BLANK_NAME, ITEM_BLANK, MAX_BLANKS, MAX_BLANK_NAME, MAX_LABEL_LENGTH, MAX_PANEL_PAGES, PAGE_BACK, panelRows } from '../designer/validate';
 import type { FillItem, FillValue } from '../designer/expand';
 import { nodeLabel } from './bench-model';
 import { finish, nodeAt, type EditResult } from './model';
@@ -519,11 +519,9 @@ export function heatingOffers(hass: Hasslike | undefined): string[] {
     && (HEATING.test(id) || HEATING.test(String(states[id]?.attributes?.friendly_name ?? ''))));
 }
 
-/** The domains a blank of each kind is filled from. */
-export const KIND_DOMAINS: Readonly<Record<BlankKind, readonly string[]>> = {
-  light: ['light'], switch: ['switch', 'input_boolean', 'fan'], heating: ['switch', 'climate', 'input_boolean', 'light'],
-  climate: ['climate'], sensor: ['sensor'], scene: ['scene', 'script'], text: [],
-};
+/** The domains a blank of each kind is filled from (`BLANK_KIND_DOMAINS`,
+ *  the table the panel card's editor reads too). */
+export const KIND_DOMAINS: Readonly<Record<BlankKind, readonly string[]>> = BLANK_KIND_DOMAINS;
 
 /** The entities a blank of `kind` can be filled with: those of its domains
  *  Home Assistant has, each with its friendly name (else its id), by name. */

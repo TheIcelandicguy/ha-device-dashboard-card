@@ -802,6 +802,18 @@ the environment variable `ROOM_TAG`, set to a tag, builds it under another eleme
 can be tried beside the one a display runs (`npm run build:room:local` never
 copies it anywhere).
 
+`room-panel-editor-logic.ts` is the pure half of the panel card's editor,
+covered by `test:card`: which of four bodies a config gets (`editorState`: a
+panel design, an invalid one, the old keys, nothing), the design's blanks as
+rows with what this display fills them with (`blankRows`, with the fill's keys
+no blank declares listed apart), and the edits — a blank set or cleared, a
+list's items added, removed, moved, named and given an icon, the strays
+removed, the old config converted (`convertLegacy`, through `legacyToDesign`),
+the designer's answer written (`withDesign`), height and language — each a
+new config in which every key it did not edit keeps its value and its place.
+The domains a blank's kind accepts are `BLANK_KIND_DOMAINS` in
+`designer/validate.ts`, the one table the designer's Fill reads too.
+
 ### Detail view — `src/detail/detail-sheet.ts`
 
 `renderDetailSheet(...)` produces the expandable panel shown below a tile row: all

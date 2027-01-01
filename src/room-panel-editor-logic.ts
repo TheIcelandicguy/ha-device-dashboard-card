@@ -1,0 +1,298 @@
+/**
+ * The pure half of the panel card's editor (`src/room-panel-editor.ts`): which
+ * body it shows for a config (`editorState`), the design's blanks as rows with
+ * the fill's values (`blankRows`), and every edit it makes, each a new config
+ * in which only what was edited changed — every other key, unknown ones
+ * included, keeps its value and its place. No DOM, no Lit, no `hass`, so
+ * `npm run test:card` can exercise it.
+ *
+ * A list blank's items are read as the expander reads them (an entity id, or
+ * `{ entity, name?, icon? }`; one item alone is a list of one), and an edit
+ * writes the list back as a list, bare ids where an item has nothing else.
+ * Reading never drops anything: fill keys of no declared blank are listed as
+ * `strays`, and only `removeStrays` takes them out.
+ */
+import type { BlankKind, TileDesign } from './types';
+import { compiledFor } from './designer/compile';
+import { BLANK_KIND_DOMAINS, BLANK_KINDS, ENTITY_ID } from './designer/validate';
+import { translate } from './localize';
+import { legacyToDesign, panelSource, ROOM_TAG_DEFAULT } from './room-panel-logic';
+
+type Config = Record<string, unknown>;
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+/** A key that may throw (a getter in hand-made config) read as absent. */
+function read(o: unknown, key: string): unknown {
+  try { return isObj(o) ? o[key] : undefined; } catch { return undefined; }
+}
+const base = (config: unknown): Config => (isObj(config) ? config : {});
+
+/** An entity id as the validator and the panel card read one. */
+export function isEntityId(x: unknown): x is string {
+  return typeof x === 'string' && ENTITY_ID.test(x);
+}
+
+/** Which body the editor shows. */
+export type EditorState =
+  | { kind: 'design'; design: TileDesign; name: string; screen: string }
+  | { kind: 'invalid'; name: string; error: string }
+  | { kind: 'legacy' }
+  | { kind: 'empty' };
+
+/** The screen as the editor names it: "464 × 404". */
+function screenWords(design: unknown): string {
+  const s = read(design, 'screen');
+  const w = read(s, 'width'), h = read(s, 'height');
+  return typeof w === 'number' && typeof h === 'number' ? `${w} × ${h}` : '';
+}
+
+/**
+ * `design` for a panel design that compiles; `invalid` for a `design` that does
+ * not compile as a panel — its name and the first error, in the card's own
+ * words; `legacy` for #89's keys and no design; `empty` for neither. A
+ * `design` of null is no design, as the card reads it.
+ */
+export function editorState(config: unknown): EditorState {
+  try {
+    const src = panelSource(config);
+    if ('error' in src) return { kind: 'empty' };
+    if (src.legacy) return { kind: 'legacy' };
+    const name = typeof read(src.design, 'name') === 'string' ? read(src.design, 'name') as string : '';
+    const c = compiledFor(src.design);
+    if (!c.panel) return { kind: 'invalid', name, error: translate('en', 'room.not_panel') };
+    if (!c.ok || !c.design) return { kind: 'invalid', name, error: c.errors[0]?.message ?? translate('en', 'room.invalid') };
+    return { kind: 'design', design: src.design as TileDesign, name, screen: screenWords(src.design) };
+  } catch {
+    return { kind: 'empty' };
+  }
+}
+
+/** One item of a list blank, as the editor shows it. */
+export interface FillEntry { entity: string; name?: string; icon?: string }
+
+/** One declared blank and what this display fills it with. */
+export interface BlankRow {
+  name: string;
+  /** The blank's label, else its name. */
+  label: string;
+  kind: BlankKind;
+  list: boolean;
+  /** A single blank's value: an entity id, or a text blank's words; `''` unfilled. */
+  value: string;
+  /** A list blank's items; `[]` for a single blank. */
+  items: FillEntry[];
+}
+
+const KINDS = new Set<string>(BLANK_KINDS);
+
+/** A fill: the config's `fill` when it is a map, else nothing. */
+function fillOf(config: unknown): Config {
+  const f = read(config, 'fill');
+  return isObj(f) ? f : {};
+}
+
+/** A list value as the expander reads it: a list, or one item alone. */
+function asList(x: unknown): unknown[] {
+  if (Array.isArray(x)) return x;
+  return x === undefined || x === null ? [] : [x];
+}
+
+/** The items of a list that are entities (an id, or an object with an `entity`
+ *  id), as they are stored. */
+function rawItems(x: unknown): unknown[] {
+  return asList(x).filter(i => isEntityId(i) || isEntityId(read(i, 'entity')));
+}
+
+function entryOf(raw: unknown): FillEntry {
+  if (typeof raw === 'string') return { entity: raw };
+  const out: FillEntry = { entity: read(raw, 'entity') as string };
+  const name = read(raw, 'name'), icon = read(raw, 'icon');
+  if (typeof name === 'string' && name) out.name = name;
+  if (typeof icon === 'string' && icon) out.icon = icon;
+  return out;
+}
+
+/** The blanks a design declares, in order, with a kind the format knows. */
+function declared(design: unknown): Array<[string, Record<string, unknown>]> {
+  const b = read(design, 'blanks');
+  if (!isObj(b)) return [];
+  return Object.keys(b).map(k => [k, read(b, k)] as [string, unknown])
+    .filter((e): e is [string, Record<string, unknown>] => isObj(e[1]) && typeof e[1].kind === 'string' && KINDS.has(e[1].kind));
+}
+
+/**
+ * One row per declared blank, in the design's order, with the value the fill
+ * gives it: a text blank's words (a number as its text), a single blank's
+ * entity id (an item object's `entity`), a list's items. Anything of another
+ * type shows as unfilled. Fill keys of no declared blank are `strays`, in the
+ * fill's order.
+ */
+export function blankRows(design: unknown, fill: unknown): { rows: BlankRow[]; strays: string[] } {
+  const f = isObj(fill) ? fill : {};
+  const blanks = declared(design);
+  const rows = blanks.map(([name, def]): BlankRow => {
+    const kind = def.kind as BlankKind;
+    const list = def.list === true;
+    const label = typeof def.label === 'string' && def.label.trim() ? def.label : name;
+    const v = own(f, name) ? read(f, name) : undefined;
+    if (list) return { name, label, kind, list, value: '', items: rawItems(v).map(entryOf) };
+    let value = '';
+    if (typeof v === 'string') value = v;
+    else if (typeof v === 'number' && Number.isFinite(v) && kind === 'text') value = String(v);
+    else if (isEntityId(read(v, 'entity'))) value = read(v, 'entity') as string;
+    return { name, label, kind, list, value, items: [] };
+  });
+  // Every own key the design does not declare, whatever it holds.
+  const b = read(design, 'blanks');
+  return { rows, strays: Object.keys(f).filter(k => !(isObj(b) && own(b, k))) };
+}
+
+/** The config with `fill` replaced in its place (added last when it had none). */
+function withFill(config: unknown, fill: Config): Config {
+  return { ...base(config), fill };
+}
+
+/** The fill with `name` set to `value`, in its place; `undefined` removes it. */
+function fillWith(config: unknown, name: string, value: unknown): Config {
+  const f = { ...fillOf(config) };
+  if (value === undefined) delete f[name];
+  else f[name] = value;
+  return withFill(config, f);
+}
+
+/** An item as it is written: the bare id when it carries nothing else. */
+function itemOut(o: Record<string, unknown>): unknown {
+  return Object.keys(o).length === 1 && own(o, 'entity') ? o.entity : o;
+}
+
+/**
+ * Set a blank: an id or a text blank's words, or a list of items. Empty
+ * (`''`, spaces, `[]`) removes the blank's key; an emptied fill stays `{}`.
+ * A list is written as a list, a bare id for an item with no name or icon.
+ */
+export function setBlank(config: unknown, name: string, value: string | readonly FillEntry[]): Config {
+  if (Array.isArray(value)) {
+    const items = value.filter(i => isEntityId(i?.entity)).map(i => itemOut({ entity: i.entity, ...(i.name ? { name: i.name } : {}), ...(i.icon ? { icon: i.icon } : {}) }));
+    return fillWith(config, name, items.length ? items : undefined);
+  }
+  return fillWith(config, name, typeof value === 'string' && value.trim() ? value : undefined);
+}
+
+/** A list blank's stored items, and the config with them replaced (`[]` removes the key). */
+function listOf(config: unknown, name: string): unknown[] {
+  return rawItems(read(fillOf(config), name));
+}
+function withList(config: unknown, name: string, items: unknown[]): Config {
+  return fillWith(config, name, items.length ? items : undefined);
+}
+
+/** Add an entity at the end of a list blank. */
+export function addItem(config: unknown, name: string, entity: string): Config {
+  if (!isEntityId(entity)) return base(config);
+  return withList(config, name, [...listOf(config, name), entity]);
+}
+
+/** Remove a list blank's item; the last one takes the key with it. */
+export function removeItem(config: unknown, name: string, index: number): Config {
+  const items = listOf(config, name);
+  if (!(index >= 0 && index < items.length)) return base(config);
+  items.splice(index, 1);
+  return withList(config, name, items);
+}
+
+/** Move an item from `from` to `to`; out of range, or in place, is the same config. */
+export function moveItem(config: unknown, name: string, from: number, to: number): Config {
+  const items = listOf(config, name);
+  if (!(from >= 0 && from < items.length && to >= 0 && to < items.length) || from === to) return base(config);
+  const [it] = items.splice(from, 1);
+  items.splice(to, 0, it);
+  return withList(config, name, items);
+}
+
+/** One key of an item set (or removed, for empty words), its other keys kept. */
+function setItemKey(config: unknown, name: string, index: number, key: 'name' | 'icon', text: string): Config {
+  const items = listOf(config, name);
+  if (!(index >= 0 && index < items.length)) return base(config);
+  const raw = items[index];
+  const o: Record<string, unknown> = typeof raw === 'string' ? { entity: raw } : { ...(raw as Record<string, unknown>) };
+  const t = typeof text === 'string' ? text.trim() : '';
+  if (t) o[key] = t; else delete o[key];
+  items[index] = itemOut(o);
+  return withList(config, name, items);
+}
+
+/** The name an item shows (the entity's own when empty). */
+export function setItemName(config: unknown, name: string, index: number, text: string): Config {
+  return setItemKey(config, name, index, 'name', text);
+}
+
+/** The icon an item shows, an icon name (`mdi:lamp`); the entity's own when empty. */
+export function setItemIcon(config: unknown, name: string, index: number, icon: string): Config {
+  return setItemKey(config, name, index, 'icon', icon);
+}
+
+/** The fill without the keys of no declared blank; with none, the same config. */
+export function removeStrays(config: unknown): Config {
+  const c = base(config);
+  const { strays } = blankRows(read(c, 'design'), fillOf(c));
+  if (!strays.length) return c;
+  const f = { ...fillOf(c) };
+  for (const k of strays) delete f[k];
+  return withFill(c, f);
+}
+
+/** The entity domains a blank of `kind` accepts (`BLANK_KIND_DOMAINS`, the
+ *  designer's own table). */
+export function kindDomains(kind: string): readonly string[] {
+  return KINDS.has(kind) ? BLANK_KIND_DOMAINS[kind as BlankKind] : [];
+}
+
+/** #89's keys, which a converted config no longer has (`pages` went into the design). */
+const LEGACY_KEYS = ['title', 'temperature', 'humidity', 'lights', 'heating', 'pages'];
+
+/**
+ * #89's config as a panel design and its fill (`legacyToDesign`, the card's
+ * own conversion, so it draws the same parts): `type`, `design`, `fill`, then
+ * every other key in its order; the old keys removed. Never throws.
+ */
+export function convertLegacy(config: unknown): Config {
+  const c = base(config);
+  const { design, fill } = legacyToDesign(c);
+  const type = read(c, 'type');
+  const out: Config = { type: typeof type === 'string' ? type : `custom:${ROOM_TAG_DEFAULT}`, design, fill };
+  for (const k of Object.keys(c)) if (!own(out, k) && !LEGACY_KEYS.includes(k)) out[k] = read(c, k);
+  return out;
+}
+
+/** What the designer's Apply writes: the design and the fill, each in its place. */
+export function withDesign(config: unknown, design: unknown, fill: unknown): Config {
+  return { ...base(config), design, fill: isObj(fill) ? fill : {} };
+}
+
+/** Why a typed height was refused. */
+export const HEIGHT_WHY = 'Type a whole number of pixels, or leave it empty to fill the window.';
+
+/** A typed height: empty is automatic (no value), a whole number of px above 0 its value. */
+export function parseHeight(raw: string): { ok: true; value?: number } | { ok: false; reason: string } {
+  const t = String(raw ?? '').trim();
+  if (!t) return { ok: true };
+  return /^\d+$/.test(t) && Number(t) > 0 ? { ok: true, value: Number(t) } : { ok: false, reason: HEIGHT_WHY };
+}
+
+/** The box's height: a number; empty removes the key; anything else is the same config. */
+export function setHeight(config: unknown, raw: string): Config {
+  const c = base(config);
+  const h = parseHeight(raw);
+  if (!h.ok) return c;
+  const out = { ...c };
+  if (h.value === undefined) delete out.height; else out.height = h.value;
+  return out;
+}
+
+/** The panel's language (`en`, `is`); empty removes the key (Home Assistant's). */
+export function setLanguage(config: unknown, lang: string): Config {
+  const out = { ...base(config) };
+  if (lang) out.language = lang; else delete out.language;
+  return out;
+}

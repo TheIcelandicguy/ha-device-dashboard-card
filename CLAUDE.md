@@ -1702,6 +1702,27 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `panelHeight` (a number or a string of px, `"350px"`; `PANEL_MIN_HEIGHT` 240
   when measured), `panelSource` (a `design` of `null` is no design),
   `ROOM_TAG_DEFAULT`, `pickerEntry(tag)` and `stubConfig(states, tag)`.
+- `src/room-panel-editor-logic.ts` — the panel card's editor's pure half,
+  tested by `npm run test:card`: `editorState(config)` (`design` — a valid
+  panel, its name and screen "464 × 404" —, `invalid` — its name and the first
+  error, or `room.not_panel` in English —, `legacy` — #89's keys and no
+  design —, `empty`; never throws), `blankRows(design, fill)` (one row per
+  declared blank of a known kind in the design's order: name, label or the
+  name, kind, list, a single blank's value — an id, a text blank's words, a
+  number as its text, an item object's `entity` — or a list's items `{ entity,
+  name?, icon? }`, one item alone a list of one, non-entities left out; fill keys
+  the design does not declare are `strays`, never dropped by reading), the
+  edits `setBlank`, `addItem`, `removeItem`, `moveItem`, `setItemName`,
+  `setItemIcon`, `removeStrays`, `convertLegacy` (`legacyToDesign`'s design and
+  fill after `type`, every other key after them in order, #89's keys and `pages`
+  gone), `withDesign`, `setHeight` (`parseHeight`, `HEIGHT_WHY`) and
+  `setLanguage` — each a new config with every other key, unknown ones included,
+  in its place; an emptied blank's key removed, an emptied `fill` kept as `{}`, a
+  list written as a list (a bare id for an item with nothing else), other keys
+  on an item (`more`) kept; a no-op `moveItem` / out-of-range edit the same
+  config —, `kindDomains(kind)` (`BLANK_KIND_DOMAINS` in validate.ts, the one
+  table the designer's Fill reads as `KIND_DOMAINS`) and `isEntityId`
+  (`ENTITY_ID`).
 - `src/styles/designer.ts` — the `dz-` CSS block and the token → palette-variable map
   (`TOKEN_VAR` in `render.ts` is its twin; keep them in step).
 - `src/helpers.ts` — discovery (`getAllDevices`, `DEFAULT_EXCLUDE_INTEGRATIONS`,
