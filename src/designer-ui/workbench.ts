@@ -1387,7 +1387,7 @@ export class HddDzWorkbench extends LitElement {
   }
 
   private _onPatch = (e: Event): void => {
-    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean }>).detail;
+    const d = (e as CustomEvent<{ path?: string; patch?: Partial<DesignNode>; draft?: boolean; say?: string }>).detail;
     if (!this.design || !d?.path || !d.patch) return;
     e.stopPropagation();
     // A colour picker being dragged: draw it, keep it out of the history.
@@ -1407,7 +1407,9 @@ export class HddDzWorkbench extends LitElement {
     // A refused change is said under the tile (`_commit`) and told back, so
     // a box or select the settings changed can be set back.
     if (!r.ok) (d as { refused?: string }).refused = r.reason;
-    this._commit(r, d.path);
+    // A choice that took another off (an Effect turning Dim on hold off) says so.
+    const say = d.say;
+    this._commit(r, d.path, say ? () => say : undefined);
   };
 
   // ── pointer ─────────────────────────────────────────────────────────────

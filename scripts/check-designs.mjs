@@ -1958,6 +1958,21 @@ async function runOn(b, port) {
       { type: 'button', entity: 'switch.eldhus_relay_switch_0', at: at(7, 8, 6, 2) },
     ] } };
     const ACT_CONFIG = { type: 'custom:ha-device-dashboard', designs: { stofa: ACT }, special_tiles: [{ design: 'stofa' }], device_styles: { pm1: { confirm_off: true } } };
+    // The same controls in a Row and in a Column on a rows design: recorded
+    // on their own, so a change to how a button, a named slider or a stepper
+    // draws there shows.
+    const ACT_ROWS = { name: 'Stofa í röðum', free: true, root: { type: 'column', style: { gap: 8 }, children: [
+      { type: 'row', style: { gap: 8, align: 'center' }, children: [
+        { type: 'button', entity: 'light.stofa_loft', dim: true },
+        { type: 'slider', of: 'brightness', entity: 'light.stofa_lampi', name: 'Lampi', style: { grow: 1 } },
+        { type: 'stepper', entity: 'climate.herbergi_ofn' }] },
+      { type: 'column', style: { gap: 6 }, children: [
+        { type: 'button', entity: 'scene.stofa_kvold' },
+        { type: 'slider', of: 'color_temp', entity: 'light.stofa_loft', name: 'Hlýtt–kalt' },
+        { type: 'stepper', entity: 'climate.herbergi_ofn' }] }] } };
+    const pRows = await mount({ type: 'custom:ha-device-dashboard', designs: { rodun: ACT_ROWS }, special_tiles: [{ design: 'rodun' }] }, '/fake-act.json');
+    await againstBaseline(pRows, 'free-controls-rows');
+    await pRows.close();
     const actMount = async () => {
       const pp = await mount(ACT_CONFIG, '/fake-act.json');
       await pp.evaluate(`(() => { const r = window.__card.shadowRoot;

@@ -1857,5 +1857,57 @@
    "html": "<!--?lit$358889980$--><div class=\"dz-error\" role=\"alert\"><div class=\"dz-error-name\"><!--?lit$358889980$--></div><strong><!--?lit$358889980$-->villa</strong>\n    <!--?lit$358889980$--><!----><div><!--?lit$358889980$-->root.children[0].info: <!--?lit$358889980$-->unknown info \"ljos_kveikt\"; expected one of lights_on, switches_on, covers_open, openings_open, locks_unlocked, alerts, power_now, offline, attention, low_battery, lowest_battery, updates, devices, people_home, ha_version, clock, date</div><!---->\n    <!--?lit$358889980$--></div>",
    "rects": []
   }
+ },
+ "free-controls-rows": {
+  "special:0": {
+   "html": "<!--?lit$358889980$--><div class=\"dz-root\" style=\"\" data-d=\"special:0\"><!--?lit$358889980$--><div class=\"dz-column dz-box\" style=\"gap:8px;\" data-p=\"root\"><!--?lit$358889980$--><!----><div class=\"dz-row dz-box dz-a-center\" style=\"gap:8px;\" data-p=\"root.children.0\"><!--?lit$358889980$--><!----><button class=\"dz-button dz-btn dz-on dz-dim\" style=\"--dz-fill:50%;\" data-p=\"root.children.0.children.0\" aria-pressed=\"true\" aria-description=\"Arrow keys change the brightness.\"><ha-icon class=\"dz-btn-icon\" aria-hidden=\"true\"></ha-icon><span class=\"dz-btn-name\"><!--?lit$358889980$-->Stofa loft</span><!--?lit$358889980$--><span class=\"dz-btn-word\"><!--?lit$358889980$-->50%</span></button><!----><!----><span class=\"dz-ctl dz-named\" style=\"flex-grow:1\"><!--?lit$358889980$--><input type=\"range\" class=\"dz-slider dz-slider\" style=\"flex-grow:1;\" data-p=\"root.children.0.children.1\" min=\"1\" max=\"100\" step=\"1\" aria-label=\"Lampi\"><span aria-hidden=\"true\" class=\"dz-cap dz-cap-end\"><!--?lit$358889980$-->Lampi Off</span></span><!----><!----><div role=\"group\" class=\"dz-stepper dz-heat dz-on\" style=\"\" data-p=\"root.children.0.children.2\" aria-label=\"Herbergi ofn\"><ha-icon class=\"dz-btn-icon\" aria-hidden=\"true\"></ha-icon><span class=\"dz-btn-name\"><!--?lit$358889980$-->Herbergi ofn</span><span class=\"dz-step-now\"><!--?lit$358889980$-->19.5°</span><button class=\"dz-step-btn\" aria-label=\"Lower Herbergi ofn\">−</button><span class=\"dz-step-val\" aria-live=\"polite\"><!--?lit$358889980$-->21.0°</span><button class=\"dz-step-btn\" aria-label=\"Raise Herbergi ofn\">+</button></div><!----></div><!----><!----><div class=\"dz-column dz-box\" style=\"gap:6px;\" data-p=\"root.children.1\"><!--?lit$358889980$--><!----><button class=\"dz-button dz-btn dz-scene\" style=\"\" data-p=\"root.children.1.children.0\"><ha-icon class=\"dz-btn-icon\" aria-hidden=\"true\"></ha-icon><span class=\"dz-btn-name\"><!--?lit$358889980$-->Stofa kvöld</span><!--?lit$358889980$--></button><!----><!----><span class=\"dz-ctl dz-named\"><!--?lit$358889980$--><input type=\"range\" min=\"0\" step=\"1\" class=\"dz-slider dz-kelvin\" style=\"\" data-p=\"root.children.1.children.1\" max=\"86\" aria-label=\"Hlýtt–kalt\" aria-valuetext=\"3000 K\"><span aria-hidden=\"true\" class=\"dz-cap dz-cap-end\"><!--?lit$358889980$-->Hlýtt–kalt 3000 K</span></span><!----><!----><div role=\"group\" class=\"dz-stepper dz-heat dz-on\" style=\"\" data-p=\"root.children.1.children.2\" aria-label=\"Herbergi ofn\"><ha-icon class=\"dz-btn-icon\" aria-hidden=\"true\"></ha-icon><span class=\"dz-btn-name\"><!--?lit$358889980$-->Herbergi ofn</span><span class=\"dz-step-now\"><!--?lit$358889980$-->19.5°</span><button class=\"dz-step-btn\" aria-label=\"Lower Herbergi ofn\">−</button><span class=\"dz-step-val\" aria-live=\"polite\"><!--?lit$358889980$-->21.0°</span><button class=\"dz-step-btn\" aria-label=\"Raise Herbergi ofn\">+</button></div><!----></div><!----></div></div>",
+   "rects": [
+    [
+     "root",
+     343.3,
+     298.6
+    ],
+    [
+     "root.children.0",
+     343.3,
+     90.5
+    ],
+    [
+     "root.children.0.children.0",
+     45.6,
+     78
+    ],
+    [
+     "root.children.0.children.1",
+     153.4,
+     40
+    ],
+    [
+     "root.children.0.children.2",
+     128.4,
+     90.5
+    ],
+    [
+     "root.children.1",
+     343.3,
+     200.1
+    ],
+    [
+     "root.children.1.children.0",
+     343.3,
+     57.6
+    ],
+    [
+     "root.children.1.children.1",
+     343.3,
+     40
+    ],
+    [
+     "root.children.1.children.2",
+     343.3,
+     90.5
+    ]
+   ]
+  }
  }
 }

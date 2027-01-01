@@ -391,6 +391,8 @@ function fakeFleet(fan = false, pc = false, extra = '') {
     put('light.stofa_ljos_hvitt', 'ljos', st('on', { friendly_name: 'Stofa ljós Hvítt', brightness: 90, supported_color_modes: ['color_temp'], color_mode: 'color_temp',
       color_temp_kelvin: 3000, min_color_temp_kelvin: 2700, max_color_temp_kelvin: 6500 }));
     put('fan.badvifta', 'bvifta', st('on', { friendly_name: 'Baðvifta', percentage: 33, percentage_step: 100 / 3, supported_features: 1 }));
+    // A fan in the light fitting: a slider there can be moved from a light to it.
+    put('fan.stofa_ljos_vifta', 'ljos', st('on', { friendly_name: 'Stofa ljós Vifta', percentage: 50, percentage_step: 25, supported_features: 1 }));
     put('climate.herbergi_ofn', 'hofn', st('heat', { friendly_name: 'Herbergi ofn', temperature: 21, current_temperature: 20, min_temp: 7, max_temp: 30,
       target_temp_step: 0.5, hvac_modes: ['off', 'heat'], hvac_action: 'heating' }));
     put('scene.kvold', undefined, st('unknown', { friendly_name: 'Kvöld' }));
@@ -1700,6 +1702,28 @@ const FREE_CTL_ROWS = { name: 'Stýring', free: true, root: { type: 'column', st
   { type: 'slider', entity: 'light.stofa_ljos_hvitt', of: 'color_temp', name: 'Hvítt', style: { grow: 1 } },
   { type: 'stepper', entity: 'climate.herbergi_ofn' }] } };
 
+/** Steppers in Columns aligned start, centre and end, and in a Row beside a
+ *  long Text: each must keep a width its −, setpoint and + fit in. */
+const FREE_CTL_ALIGN = { name: 'Röðun', free: true, root: { type: 'column', style: { gap: 8 }, children: [
+  { type: 'column', style: { align: 'start' }, children: [{ type: 'stepper', entity: 'climate.herbergi_ofn' }] },
+  { type: 'column', style: { align: 'center' }, children: [{ type: 'stepper', entity: 'climate.herbergi_ofn' }] },
+  { type: 'column', style: { align: 'end' }, children: [{ type: 'stepper', entity: 'climate.herbergi_ofn' }] },
+  { type: 'row', style: { gap: 8, align: 'center' }, children: [
+    { type: 'text', text: 'Herbergið hans afa og ömmu á efri hæðinni' }, { type: 'stepper', entity: 'climate.herbergi_ofn' }] },
+  { type: 'row', style: { gap: 8 }, children: [
+    { type: 'button', entity: 'light.stofa_ljos_loftljos', name: 'Loftljósið yfir borðstofuborðinu' }, { type: 'button', entity: 'light.stofa_ljos_hvitt', name: 'Hvítt' }] }] } };
+
+/** Every stepper's −, setpoint and + inside it and apart, each button at least
+ *  24 px each way, and the stepper inside its box; `wide` also asks it to be
+ *  its box's width (a Column), else at least 8em or its box (a Row). */
+const stepsOk = (steps, wide) => steps.length > 0 && steps.every(s => {
+  const [m, p] = s.btns; const v = s.val;
+  const inside = (q) => q.x >= s.st.x - 0.5 && q.r <= s.st.r + 0.5 && q.y >= s.st.y - 0.5 && q.b <= s.st.b + 0.5;
+  const apart = (a, b) => Math.min(a.r, b.r) - Math.max(a.x, b.x) <= 0.5 || Math.min(a.b, b.b) - Math.max(a.y, b.y) <= 0.5;
+  return m && p && v && [m, p, v].every(inside) && apart(m, v) && apart(v, p) && apart(m, p) && m.w >= 24 && m.h >= 24 && p.w >= 24 && p.h >= 24
+    && s.st.x >= s.box.x - 0.5 && s.st.r <= s.box.r + 0.5 && (!wide || s.st.w >= s.box.w - 1);
+});
+
 /** The card on the test page with `design` as its one special tile, its tile
  *  `width` px wide (the host corrected until it is); every part's rectangle,
  *  the tile's, and what overlaps. */
@@ -1726,16 +1750,53 @@ async function measureFreeTile(pg, design, width, shot) {
       const a = leaf[i], b = leaf[j];
       if (Math.min(a.r, b.r) - Math.max(a.x, b.x) > 0.5 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 0.5) over.push(a.p + '/' + b.p);
     }
-    return { tile: { w: t.width, h: t.height }, parts, inside, over, scrollW: tile().scrollWidth <= tile().clientWidth + 1 };
+    // Each stepper's −, setpoint and + as drawn, and the box it is in; each button's name.
+    const R = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom }; };
+    const steps = [...tile().querySelectorAll('.dz-stepper')].map(st => ({ p: st.dataset.p, box: R(st.parentElement), st: R(st),
+      btns: [...st.querySelectorAll(':scope > .dz-step-btn')].map(R), val: st.querySelector(':scope > .dz-step-val') ? R(st.querySelector(':scope > .dz-step-val')) : null }));
+    const names = [...tile().querySelectorAll('.dz-btn')].map(b => { const n = b.querySelector('.dz-btn-name'); const lh = n ? parseFloat(getComputedStyle(n).lineHeight) : 0;
+      return { p: b.dataset.p, inRow: !!b.parentElement?.classList.contains('dz-row'), text: n?.textContent.trim() ?? '', h: n?.clientHeight ?? 0, full: n?.scrollHeight ?? 0, lh }; });
+    return { tile: { w: t.width, h: t.height }, parts, inside, over, scrollW: tile().scrollWidth <= tile().clientWidth + 1, steps, names };
   })()`).then(async (m) => { if (shot) { const b = await pg.evaluate(`(() => { const r = document.querySelector('#hdd-measure ha-device-dashboard').shadowRoot.querySelector('.tile--free').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, scale: 1 }; })()`); await pg.shot(shot, b); } return m; });
 }
+
+/** Type into a Settings field in two goes with three pushes of new states
+ *  after each (a reading on no device and in no registry: nothing Settings
+ *  shows), then press `key`. What the field held between, at the end and
+ *  whether it kept focus, how often Settings drew during it, and how many
+ *  edits the key made, are left for `readTyped`. The states are put back after. */
+async function typeDuringPushes(pg, sel, first, rest, key) {
+  await pg.evaluate(`(() => { const s = ${WR}.querySelector('hdd-dz-settings'); window.__sr = 0; const o = Object.getPrototypeOf(s).render;
+    s.render = function () { window.__sr++; return o.call(this); }; window.__edits = 0;
+    if (${WB}.__editSpy !== 1) { ${WB}.__editSpy = 1; ${WB}.addEventListener('hdd-dz-edit', () => { window.__edits++; }); }
+    window.__statesKeep = window.__hass.states;
+    const i = s.shadowRoot.querySelector(${JSON.stringify(sel)}); i.focus(); i.select?.(); return 1; })()`);
+  const push = async (n) => {
+    for (let k = 0; k < 3; k++) {
+      await pg.evaluate(`(() => { const h = window.__hass; const n = { ...h, states: { ...h.states, 'sensor.hdd_push_test': { entity_id: 'sensor.hdd_push_test', state: '${n * 10 + k}', attributes: {} } } };
+        window.__hass = n; ${D}.hass = n; return 1; })()`);
+      await sleep(60); await pg.evaluate(settle);
+    }
+  };
+  await pg.S('Input.insertText', { text: first }); await push(1);
+  await pg.evaluate(`window.__mid = ${SET}.querySelector(${JSON.stringify(sel)}).value`);
+  await pg.S('Input.insertText', { text: rest }); await push(2);
+  await pg.evaluate(`(() => { const i = ${SET}.querySelector(${JSON.stringify(sel)}); window.__end = i.value; window.__focused = ${SET}.activeElement === i;
+    window.__renders = window.__sr; delete ${WR}.querySelector('hdd-dz-settings').render; window.__edits = 0; return 1; })()`);
+  // The states as they were, so what follows reads the fleet it always did.
+  await pg.evaluate(`(() => { const n = { ...window.__hass, states: window.__statesKeep }; window.__hass = n; ${D}.hass = n; return 1; })()`);
+  await sleep(60); await pg.evaluate(settle); await pg.evaluate(`${SET}.querySelector(${JSON.stringify(sel)}).focus()`);
+  if (key === 'Enter') await pg.key('Enter', 'Enter', 13);
+  await sleep(150); await pg.evaluate(settle);
+}
+const readTyped = (pg) => pg.evaluate(`({ mid: window.__mid, end: window.__end, focused: window.__focused, renders: window.__renders, edits: window.__edits })`);
 
 /** A free tile's buttons, sliders and thermostat stepper, from a device. */
 async function freeControls() {
   section('free tiles: buttons, sliders and a stepper');
   // `--controls-shot <name{v}.png>`, or `--free-shot`'s name with `-controls` before `{v}`.
   const CSHOT = CONTROLS_SHOT ?? (FREE_SHOT ? FREE_SHOT.replace('{v}', '-controls{v}') : undefined);
-  const LIGHT = 'light.stofa_ljos_loftljos', WARM = 'light.stofa_ljos_hvitt', FAN = 'fan.badvifta', OFN = 'climate.herbergi_ofn';
+  const LIGHT = 'light.stofa_ljos_loftljos', WARM = 'light.stofa_ljos_hvitt', FAN = 'fan.badvifta', OFN = 'climate.herbergi_ofn', LFAN = 'fan.stofa_ljos_vifta';
   const cfg = { ...freeCfg, device_styles: { ...(freeCfg.device_styles ?? {}), bvifta: { confirm_off: true } } };
   const PCARD1 = `${PR}.querySelector('.prev-host ha-device-dashboard')`;
   const said = (pg) => text(pg, WR, '.refusal');
@@ -1767,7 +1828,22 @@ async function freeControls() {
     const btns = r.parts.filter(q => /dz-btn\b/.test(q.type));
     check(`a rows design with two buttons, two sliders, two steppers and a fan's button at ${w} px: every part inside the tile, none over another, nothing scrolling sideways`,
       r.inside && r.over.length === 0 && r.scrollW && types.length === 10, JSON.stringify({ inside: r.inside, scrollW: r.scrollW, tile: r.tile, over: r.over, parts: r.parts.map(q => [q.p, Math.round(q.x), Math.round(q.w), Math.round(q.h)]) }));
-    if (w >= 280) check(`…at ${w} px each button at least 24 px high and wide`, btns.length === 3 && btns.every(q => q.h >= 24 && q.w >= 24), JSON.stringify(btns.map(q => [q.p, q.w, q.h])));
+    check(`…at ${w} px each button at least 24 px high and wide`, btns.length === 3 && btns.every(q => q.h >= 24 && q.w >= 24), JSON.stringify(btns.map(q => [q.p, q.w, q.h])));
+    check(`…at ${w} px each stepper's −, setpoint and + (measured themselves) inside it and apart, each button 24 px or more`, stepsOk(r.steps, false) && r.steps.length === 2, JSON.stringify(r.steps));
+    // In a Row a name may take two lines before it is cut; never more.
+    const rowNames = r.names.filter(q => q.inRow);
+    check(`…at ${w} px a button's name in a Row on two lines at most, and on two before it is cut`,
+      rowNames.length === 2 && rowNames.every(q => q.h <= 2 * q.lh + 1 && (q.full <= q.h + 1 || q.h >= 2 * q.lh - 1)), JSON.stringify(rowNames));
+    const al = await measureFreeTile(m, FREE_CTL_ALIGN, w);
+    check(`…at ${w} px a stepper in a Column aligned start, centre or end is the Column's width, its −, setpoint and + inside it and apart`,
+      al.steps.length === 4 && stepsOk(al.steps.slice(0, 3), true), JSON.stringify(al.steps.slice(0, 3)));
+    if (w === 150) {
+      const long = al.names.find(q => q.text.startsWith('Loftljósið'));
+      check('…at 150 px a long button name in a Row wraps to two lines before it is cut (as on a panel), never three',
+        !!long && long.h >= 2 * long.lh - 1 && long.h <= 2 * long.lh + 1, JSON.stringify(long));
+    }
+    check(`…at ${w} px a stepper in a Row beside a long Text keeps its −, setpoint and + inside it, at least 96 px wide or its Row's width; everything inside the tile`,
+      stepsOk(al.steps.slice(3), false) && al.steps[3].st.w >= Math.min(96, al.steps[3].box.w - 1) && al.inside && al.scrollW, JSON.stringify([al.steps[3], al.inside, al.scrollW]));
   }
   await m.close();
 
@@ -1778,8 +1854,8 @@ async function freeControls() {
   await choose(a, 'ljos');
   const lj = await lists(a);
   check('Add from a device on Stofa ljós: Switches, Buttons and Sliders after them; a slider per thing each light can set ("Loftljós · Brightness")',
-    lj.heads.join() === 'Switches,Buttons,Sliders' && lj.buttons.join() === 'Hvítt,Loftljós'
-    && lj.sliders.join() === 'Hvítt · Brightness,Hvítt · Warm–cool,Loftljós · Brightness,Loftljós · Colour,Loftljós · Saturation,Loftljós · White'
+    lj.heads.join() === 'Switches,Buttons,Sliders' && lj.buttons.join() === 'Hvítt,Loftljós,Vifta'
+    && lj.sliders.join() === 'Hvítt · Brightness,Hvítt · Warm–cool,Loftljós · Brightness,Loftljós · Colour,Loftljós · Saturation,Loftljós · White,Vifta · Speed'
     && lj.thermostats.length === 0, JSON.stringify(lj));
   if (CSHOT) await a.shot(CSHOT.replace('{v}', '-list'));
   await pressKey(a, `.from-buttons .part[data-part="button:${LIGHT}"]`);
@@ -1856,15 +1932,42 @@ async function freeControls() {
     effect: [...(s.querySelector('#dz-set-effect')?.options ?? [])].map(o => o.value), cycle: !!s.querySelector('#dz-set-cycle'),
     opens: !!s.querySelector('#dz-set-opens'), more: !!s.querySelector('#dz-set-more') }; })()`);
   check('Settings on the light\'s button: Reads (its device\'s buttons), Name, Icon, Dim on hold ticked, Look, Effect (None, Regnbogi, Kerti); no Opens, More box or Cycle',
-    s1.reads.join() === `${WARM},${LIGHT}` && s1.name && s1.icon && s1.dim === true && s1.look === 'normal' && s1.effect.join() === ',Regnbogi,Kerti'
+    s1.reads.join() === `${WARM},${LIGHT},${LFAN}` && s1.name && s1.icon && s1.dim === true && s1.look === 'normal' && s1.effect.join() === ',Regnbogi,Kerti'
     && !s1.cycle && !s1.opens && !s1.more, JSON.stringify(s1));
   if (CSHOT) await a.shot(CSHOT.replace('{v}', '-settings'));
-  // An effect with dim: refused (the validator's words), set back.
+  // A Name typed while Home Assistant pushes new states: the text stays, and
+  // Enter writes it once. Settings draws nothing for a push that changes
+  // none of what it shows.
+  const t0 = await now(a);
+  await typeDuringPushes(a, '#dz-set-name', 'Loftljós', ' uppi', 'Enter');
+  const typedName = await readTyped(a);
+  check('…a Name typed while the states are pushed (six pushes): the field keeps every letter and focus, and Settings draws nothing for those pushes',
+    typedName.mid === 'Loftljós' && typedName.end === 'Loftljós uppi' && typedName.focused && typedName.renders === 0, JSON.stringify(typedName));
+  check('…Enter writes it once: one edit, the name "Loftljós uppi"', typedName.edits === 1 && (await design(a)).root.children[btnAt].name === 'Loftljós uppi',
+    JSON.stringify([typedName.edits, (await design(a)).root.children[btnAt]]));
+  await click(a, R, '.undo');
+  check('…one undo step takes it back', (await now(a)) === t0);
+  // A name past 60: the field takes 60; one written past it by script is refused and set back.
+  const nLong = await now(a);
+  await setInput(a, SET, '#dz-set-name', 'Loftljósið í stofunni sem logar á kvöldin þegar gestir koma í heimsókn', 'change');
+  const longName = await a.evaluate(`(() => { const i = ${SET}.querySelector('#dz-set-name'); return { max: i.maxLength, value: i.value }; })()`);
+  check('…a Name field takes at most 60 characters; a longer one refused, the reason said, the field set back to the name the part has, the design unchanged',
+    longName.max === 60 && longName.value === '' && (await now(a)) === nLong && /60/.test((await said(a)) ?? ''), JSON.stringify([longName, await said(a)]));
+  // An effect on a button that dims: taken, Dim on hold turned off in the same edit, and said.
   const e0 = await now(a);
   await setSel(a, '#dz-set-effect', 'Kerti');
-  const e1 = await a.evaluate(`${SET}.querySelector('#dz-set-effect').value`);
-  check('…Effect Kerti on a button that dims: refused, the reason said under the tile, the select set back, the design unchanged',
-    (await now(a)) === e0 && e1 === '' && /effect/i.test((await said(a)) ?? ''), JSON.stringify([e1, await said(a)]));
+  const eff = async () => a.evaluate(`(() => { const s = ${SET}; return { effect: s.querySelector('#dz-set-effect')?.value ?? null, dim: s.querySelector('#dz-set-dim')?.checked ?? null }; })()`);
+  const e1 = await eff(), b1 = (await design(a)).root.children[btnAt];
+  check('…Effect Kerti on a button that dims: taken, Dim on hold off in the same edit, said "Dim on hold is off: a button with an effect does not dim."',
+    b1.effect === 'Kerti' && !('dim' in b1) && e1.effect === 'Kerti' && e1.dim === false && (await said(a)) === 'Dim on hold is off: a button with an effect does not dim.',
+    JSON.stringify([b1, e1, await said(a)]));
+  await click(a, R, '.undo');
+  check('…one undo step: Dim on hold back, no effect', (await now(a)) === e0, await now(a));
+  await click(a, R, '.redo');
+  await click(a, SET, '#dz-set-dim');
+  const e2 = await eff(), b2 = (await design(a)).root.children[btnAt];
+  check('…Dim on hold ticked clears the effect in the same edit, said "Effect cleared: a button that dims on hold has no effect."',
+    b2.dim === true && !('effect' in b2) && e2.effect === '' && e2.dim === true && (await said(a)) === 'Effect cleared: a button that dims on hold has no effect.', JSON.stringify([b2, e2, await said(a)]));
   await click(a, SET, '#dz-set-dim');
   check('…Dim on hold unticked: `dim` removed (one edit)', !('dim' in (await design(a)).root.children[btnAt]), JSON.stringify((await design(a)).root.children[btnAt]));
   await setSel(a, '#dz-set-effect', 'Kerti');
@@ -1878,6 +1981,15 @@ async function freeControls() {
   const undone = (await design(a)).root.children[btnAt];
   await click(a, R, '.redo');
   check('…one undo step each (Undo takes the name back, Redo gives it)', !undone.name && (await now(a)) === before, JSON.stringify(undone));
+  // Reads to a light without that effect: the effect goes in the same edit, Look and Name stay.
+  const r0 = await now(a);
+  await setSel(a, '#dz-set-entity', WARM);
+  const moved = (await design(a)).root.children[btnAt];
+  const movedSel = await a.evaluate(`(() => { const s = ${SET}; return { reads: s.querySelector('#dz-set-entity')?.value, effect: !!s.querySelector('#dz-set-effect') }; })()`);
+  check('…Reads Hvítt (no effects): the effect dropped in the same edit, Look and Name kept; Reads shows Hvítt, no Effect offered',
+    moved.entity === WARM && !('effect' in moved) && moved.look === 'heat' && moved.name === 'Loft' && movedSel.reads === WARM && !movedSel.effect, JSON.stringify([moved, movedSel]));
+  await click(a, R, '.undo');
+  check('…one undo step back to Loftljós with Kerti', (await now(a)) === r0);
   // The fan's button: Cycle speeds.
   const fanAt = kids.findIndex(c => c.type === 'button' && c.entity === FAN);
   await click(a, WR, `.outline [data-path="root.children.${fanAt}"]`);
@@ -1892,8 +2004,26 @@ async function freeControls() {
     min: !!s.querySelector('#dz-set-min'), max: !!s.querySelector('#dz-set-max'), reads: !!s.querySelector('#dz-set-entity') }; })()`);
   check('Settings on the brightness slider: Reads, Sets (what the RGBW light can set: brightness, colour, saturation, white), Min and Max',
     s3.reads && s3.of === 'brightness' && s3.sets.join() === 'brightness,hue,saturation,white' && s3.min && s3.max, JSON.stringify(s3));
-  await setInput(a, SET, '#dz-set-min', '20', 'change');
-  check('…Min 20 taken', (await design(a)).root.children[slAt].min === 20, JSON.stringify((await design(a)).root.children[slAt]));
+  // Min typed while the states are pushed: kept, and Enter writes it once.
+  await typeDuringPushes(a, '#dz-set-min', '2', '0', 'Enter');
+  const typedMin = await readTyped(a);
+  check('…Min typed as states are pushed keeps what is typed; Enter writes 20 once',
+    typedMin.mid === '2' && typedMin.end === '20' && typedMin.edits === 1 && (await design(a)).root.children[slAt].min === 20, JSON.stringify([typedMin, (await design(a)).root.children[slAt]]));
+  // Reads to the light fitting's fan with Min 20: goes through as one edit.
+  const m0 = await now(a);
+  await setSel(a, '#dz-set-entity', LFAN);
+  const toFan = (await design(a)).root.children[slAt];
+  const fanSel = await a.evaluate(`(() => { const s = ${SET}; return { reads: s.querySelector('#dz-set-entity')?.value, of: s.querySelector('#dz-set-of')?.value, min: !!s.querySelector('#dz-set-min') }; })()`);
+  check('…Reads Vifta with Min 20: taken as one edit — `of: speed`, Min dropped —, Reads and Sets show it, no Min',
+    toFan.entity === LFAN && toFan.of === 'speed' && !('min' in toFan) && fanSel.reads === LFAN && fanSel.of === 'speed' && !fanSel.min, JSON.stringify([toFan, fanSel]));
+  await click(a, R, '.undo');
+  check('…one undo step back to Loftljós\'s brightness slider with Min 20', (await now(a)) === m0);
+  // A Reads pick the design refuses is set back in the select.
+  await a.evaluate(`(() => { const sel = ${SET}.querySelector('#dz-set-entity'); const o = document.createElement('option'); o.value = 'switch.vedurstod_hitari'; o.id = 'dz-test-extra'; sel.appendChild(o); return 1; })()`);
+  await setSel(a, '#dz-set-entity', 'switch.vedurstod_hitari');
+  const backSel = await a.evaluate(`(() => { const sel = ${SET}.querySelector('#dz-set-entity'); const v = sel.value; sel.querySelector('#dz-test-extra')?.remove(); return v; })()`);
+  check('…a Reads pick that is refused: the reason said, the select set back to Loftljós, the design unchanged',
+    backSel === LIGHT && (await now(a)) === m0 && !!(await said(a)), JSON.stringify([backSel, await said(a)]));
   await setSel(a, '#dz-set-of', 'hue');
   const s4 = await a.evaluate(`(() => { const s = ${SET}; return { min: !!s.querySelector('#dz-set-min'), of: s.querySelector('#dz-set-of')?.value }; })()`);
   check('…Sets Colour: `of: hue`, Min dropped, no Min or Max shown', (await design(a)).root.children[slAt].of === 'hue' && !('min' in (await design(a)).root.children[slAt]) && !s4.min && s4.of === 'hue',
@@ -1977,12 +2107,21 @@ async function freeControls() {
   await choose(cv, 'hofn');
   await pressKey(cv, `.from-thermostats .part[data-part="stepper:${OFN}"]`);
   const ct = await last(cv);
-  check('on a free canvas: a button placed 4 × 3, a slider 12 × 2, a stepper 12 × 3, each at the first free place',
-    cb.type === 'button' && cb.at?.w === 4 && cb.at?.h === 3 && cs.type === 'slider' && cs.at?.w === 12 && cs.at?.h === 2 && ct.type === 'stepper' && ct.at?.w === 12 && ct.at?.h === 3,
+  check('on a free canvas: a button placed 4 × 3, a slider 12 × 3, a stepper 12 × 4, each at the first free place',
+    cb.type === 'button' && cb.at?.w === 4 && cb.at?.h === 3 && cs.type === 'slider' && cs.at?.w === 12 && cs.at?.h === 3 && ct.type === 'stepper' && ct.at?.w === 12 && ct.at?.h === 4,
     JSON.stringify([cb, cs, ct]));
   const small = await cv.evaluate(`[...${PR}.querySelectorAll('.prev-small')].map(n => n.textContent.replace(/\\s+/g, ' ').trim())`);
-  check('…under Preview\'s 150 px tile, advice for the slider alone (20 px high, as on a device design), none for the button or the stepper',
-    JSON.stringify(small) === JSON.stringify(['On a tile this narrow, Brightness slider is 20 px high: hard to press.']), JSON.stringify(small));
+  check('…under Preview\'s 150 px tile, no advice: each new part is big enough to press', JSON.stringify(small) === '[]', JSON.stringify(small));
+  // The stepper made 3 high: judged by its − and + as drawn, and named by its entity.
+  await click(cv, WR, `.outline [data-path="root.children.${(await design(cv)).root.children.length - 1}"]`);
+  await setInput(cv, SET, '#dz-set-at-h', '3', 'change');
+  const small3 = await cv.evaluate(`[...${PR}.querySelectorAll('.prev-small')].map(n => n.textContent.replace(/\\s+/g, ' ').trim())`);
+  const drawn = await cv.evaluate(`(() => { const c = ${PR}.querySelector('.prev-narrow-host ha-device-dashboard'); const st = c?.shadowRoot?.querySelector('.tile--free .dz-stepper');
+    return st ? [...st.querySelectorAll('.dz-step-btn')].map(b => Math.round(b.getBoundingClientRect().height * 10) / 10) : null; })()`);
+  const said3 = /(\d+) px high/.exec(small3[0] ?? '')?.[1];
+  check('…made 3 high: "On a tile this narrow, Herbergi ofn stepper is N px high" (named by its thermostat), N its − and + as Preview\'s 150 px tile draws them (within a pixel)',
+    small3.length === 1 && /^On a tile this narrow, Herbergi ofn stepper is \d+ px high: hard to press\.$/.test(small3[0]) && !!drawn && drawn.length === 2 && drawn.every(h => Math.abs(h - Number(said3)) <= 1),
+    JSON.stringify([small3, drawn]));
   check('…no service call, no page error', (await actuations(cv)).length === 0 && cv.errors.length === 0, JSON.stringify(cv.errors));
   await cv.close();
 
@@ -2011,7 +2150,7 @@ async function freeControls() {
   await ph.touch.tap(await centre(ph, `${WR}.querySelector('.from-device[data-from="ljos"]')`)); await ph.evaluate(settle);
   const pr = await ph.evaluate(`(() => { const ps = [...${WR}.querySelectorAll('.from-buttons .part, .from-sliders .part')].map(b => b.getBoundingClientRect());
     return { n: ps.length, min: Math.min(...ps.map(b => b.height)), right: Math.max(...ps.map(b => b.right)) }; })()`);
-  check('on a phone: the Buttons and Sliders parts at least 40 px high, within 412 px', pr.n === 8 && pr.min >= 40 && pr.right <= 412, JSON.stringify(pr));
+  check('on a phone: the Buttons and Sliders parts at least 40 px high, within 412 px', pr.n === 10 && pr.min >= 40 && pr.right <= 412, JSON.stringify(pr));
   if (CSHOT) await ph.shot(CSHOT.replace('{v}', '-phone'));
   await ph.touch.tap(await centre(ph, `${WR}.querySelector('.from-sliders .part[data-part="slider:brightness:${LIGHT}"]')`)); await ph.evaluate(settle);
   check('…a touch tap adds the slider', JSON.stringify(await last(ph)) === JSON.stringify({ type: 'slider', entity: LIGHT, of: 'brightness', style: { grow: 1 } }), JSON.stringify(await last(ph)));
@@ -3205,6 +3344,15 @@ async function panelBench() {
   section('panels: each part\'s settings');
   const node = async (i) => kid(await design(w), i);
   await click(w, WR, '.outline [data-path="root.children.0"]');
+  // A Name typed while the states are pushed keeps what is typed; Enter writes it once.
+  const pn0 = JSON.stringify(await design(w));
+  await typeDuringPushes(w, '#dz-set-name', 'Loft', 'ljós', 'Enter');
+  const pTyped = await readTyped(w);
+  check('panel: a Name typed while the states are pushed (six pushes) keeps every letter and focus, Settings draws nothing for them, and Enter writes "Loftljós" once',
+    pTyped.mid === 'Loft' && pTyped.end === 'Loftljós' && pTyped.focused && pTyped.renders === 0 && pTyped.edits === 1 && (await node(0)).name === 'Loftljós',
+    JSON.stringify([pTyped, await node(0)]));
+  await click(w, R, '.undo');
+  check('…one undo step takes it back', JSON.stringify(await design(w)) === pn0);
   await setInput(w, SET, '#dz-set-name', 'Loftljós', 'change');
   await setInput(w, SET, '#dz-set-btn-icon', 'lampi', 'change');
   const iw = await w.evaluate(`(() => { const s = ${SET}; const i = s.querySelector('#dz-set-btn-icon'); const why = s.querySelector('#dz-set-icon-why');

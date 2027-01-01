@@ -39,7 +39,7 @@
 import type { DesignNode, HADevice, TileDesign } from '../types';
 import type { States } from '../channels';
 import { nameWords, stripDevicePrefix } from '../helpers';
-import { BUTTON_DOMAINS, TOGGLE_ENTITY_DOMAINS } from '../designer/validate';
+import { BUTTON_DOMAINS, MAX_LABEL_LENGTH, TOGGLE_ENTITY_DOMAINS } from '../designer/validate';
 import { fanSpeeds, hasColorTemp, hasHue, isDimmable, whiteMode } from '../designer/press';
 import { READING_DOMAINS, entityLabels, entityPart, sensorRow, type DeviceSensor, type PaletteItem } from './palette';
 
@@ -189,19 +189,47 @@ function asDevice(name: string, ids: readonly string[], hass: RegistryHass | und
   };
 }
 
-/** What a device's (or, `null`, no device's) entities are called. */
-function labelsOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw: Domains = TOGGLE_ENTITY_DOMAINS): Map<string, string> {
+/** The domains each list is named among: twins are told apart inside one
+ *  list only, so a switch is not "Ofn (switch)" because a thermostat of that
+ *  name is on the device. */
+const THERMOSTAT_DOMAINS: Domains = ['climate'];
+const SLIDER_DOMAINS: Domains = ['light', 'fan'];
+
+/** What a device's (or, `null`, no device's) entities are called, per list:
+ *  Readings, Switches, Buttons, Thermostats and Sliders each named among their
+ *  own domains. */
+interface ListLabels { readings: Map<string, string>; switches: Map<string, string>; buttons: Map<string, string>; thermostats: Map<string, string>; sliders: Map<string, string> }
+function listLabels(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw: Domains = TOGGLE_ENTITY_DOMAINS): ListLabels {
   const d = asDevice(deviceName ?? '', ids, hass);
   const fallback = deviceName === undefined ? 'id' : 'object';
-  // What a button presses beyond the switches is named with them, so a scene
-  // and a switch of one name are told apart as twins.
-  const presses = [...new Set([...sw, ...BUTTON_DOMAINS])];
-  return new Map([...entityLabels(d, hass?.states, READING_DOMAINS, fallback), ...entityLabels(d, hass?.states, presses, fallback)]);
+  const of = (domains: Domains) => entityLabels(d, hass?.states, domains, fallback);
+  return { readings: of(READING_DOMAINS), switches: of(sw), buttons: of(BUTTON_DOMAINS), thermostats: of(THERMOSTAT_DOMAINS), sliders: of(SLIDER_DOMAINS) };
+}
+
+/** One name per entity, for the outline, crumbs and announcements: its
+ *  reading's or switch's name first (as before there were buttons), then its
+ *  thermostat's or slider's, then its button's. */
+function labelsOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw: Domains = TOGGLE_ENTITY_DOMAINS): Map<string, string> {
+  const l = listLabels(hass, ids, deviceName, sw);
+  const out = new Map<string, string>();
+  for (const m of [l.readings, l.switches, l.thermostats, l.sliders, l.buttons]) for (const [k, v] of m) if (!out.has(k)) out.set(k, v);
+  return out;
+}
+
+/** A thermostat a stepper can set: one that takes a single setpoint — its
+ *  `temperature` a number, or `supported_features` saying so (1) with no
+ *  low / high range. A heat / cool range alone, or no temperature at all,
+ *  would draw a stepper that cannot step. */
+function singleSetpoint(s: States[string] | undefined): boolean {
+  const a = (s?.attributes ?? {}) as Record<string, unknown>;
+  if (typeof a.temperature === 'number' && Number.isFinite(a.temperature)) return true;
+  const f = Number(a.supported_features);
+  return Number.isFinite(f) && (f & 1) === 1 && a.target_temp_low == null && a.target_temp_high == null;
 }
 
 function addableOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw?: Domains): Addable {
   if (!ids.length) return EMPTY;
-  const labels = labelsOf(hass, ids, deviceName, sw);
+  const names = listLabels(hass, ids, deviceName, sw);
   const readings: AddableEntity[] = [], switches: AddableEntity[] = [], buttons: AddableEntity[] = [], thermostats: AddableEntity[] = [];
   const sliding: AddableEntity[] = [];
   const seen = new Set<string>();
@@ -213,12 +241,16 @@ function addableOf(hass: RegistryHass | undefined, ids: readonly string[], devic
     if (seen.has(id) || !((kind && usable(s)) || presses)) continue;
     seen.add(id);
     const state = String(s?.state ?? '').trim();
-    const base = { entityId: id, label: labels.get(id) ?? id, diagnostic: !!hass?.entities?.[id]?.entity_category,
+    const base = { entityId: id, label: id, diagnostic: !!hass?.entities?.[id]?.entity_category,
       numeric: state !== '' && Number.isFinite(Number(state)), title: id };
-    if (kind && usable(s)) (kind === 'value' ? readings : switches).push({ ...base, kind });
-    if (presses) buttons.push({ ...base, kind: 'button', ...(d === 'light' && isDimmable(s) ? { dim: true } : {}) });
-    if (d === 'climate' && usable(s)) thermostats.push({ ...base, kind: 'stepper' });
-    if ((d === 'light' || d === 'fan') && usable(s) && sliderKinds(id, s).length) sliding.push({ ...base, kind: 'slider' });
+    const as = (m: Map<string, string>) => ({ ...base, label: m.get(id) ?? id });
+    if (kind && usable(s)) {
+      if (kind === 'value') readings.push({ ...as(names.readings), kind });
+      else switches.push({ ...as(names.switches), kind });
+    }
+    if (presses) buttons.push({ ...as(names.buttons), kind: 'button', ...(d === 'light' && isDimmable(s) ? { dim: true } : {}) });
+    if (d === 'climate' && usable(s) && singleSetpoint(s)) thermostats.push({ ...as(names.thermostats), kind: 'stepper' });
+    if ((d === 'light' || d === 'fan') && usable(s) && sliderKinds(id, s).length) sliding.push({ ...as(names.sliders), kind: 'slider' });
   }
   const order = (a: AddableEntity, b: AddableEntity): number =>
     Number(a.diagnostic) - Number(b.diagnostic) || a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1);
@@ -305,13 +337,24 @@ export function controlItems(list: readonly AddableEntity[] | undefined, withNam
   caption: (e: AddableEntity) => string): PaletteItem[] {
   return (list ?? []).map((e): PaletteItem => {
     if (e.kind === 'slider') {
-      const node: DesignNode = { type: 'slider', entity: e.entityId, of: e.of as DesignNode['of'], ...(withName ? { name: caption(e) } : {}), style: { grow: 1 } };
+      const node: DesignNode = { type: 'slider', entity: e.entityId, of: e.of as DesignNode['of'], ...(withName ? { name: capName(caption(e)) } : {}), style: { grow: 1 } };
       return { id: `slider:${e.of}:${e.entityId}`, label: `${e.label} · ${e.sets ?? e.of}`, group: 'sensor', node };
     }
     if (e.kind === 'stepper') return { id: `stepper:${e.entityId}`, label: e.label, group: 'sensor', node: { type: 'stepper', entity: e.entityId } };
     return { id: `button:${e.entityId}`, label: e.label, group: 'sensor',
       node: { type: 'button', entity: e.entityId, ...(e.dim ? { dim: true } : {}) } };
   });
+}
+
+/** A control's name cut to what the validator takes (`MAX_LABEL_LENGTH`): on
+ *  the last space when there is one in its second half, else at the cap, with
+ *  no space left at the end. A name that fits is as it is. */
+export function capName(name: string, max = MAX_LABEL_LENGTH): string {
+  const s = String(name ?? '');
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max + 1);
+  const space = cut.lastIndexOf(' ');
+  return (space >= max / 2 ? cut.slice(0, space) : s.slice(0, max)).trimEnd();
 }
 
 /** Each entity once, in the list's order (a light's several sliders are one entity). */

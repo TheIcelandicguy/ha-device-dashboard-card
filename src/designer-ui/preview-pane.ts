@@ -81,6 +81,8 @@ import { pickPreviewDevices } from './preview-pick';
 import { createFleetCache, roomLabel } from './shell-model';
 import { FREE_PREVIEW_CAPTION, FREE_PREVIEW_NARROW, benchConfig, designTie, isFree, entityOwnersOf, pinsTiedText, previewConfig, previewConfigFree, previewSpanNote, previewTieNote, tiedTo, type DesignTie } from './bench-model';
 import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
+import { createRegistryCache } from './from-device';
+import { namedEntities } from '../designer/compile';
 import { resolveRoles } from '../designer/roles';
 import { PANEL_TAG, cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { isPanel, panelBenchConfig, panelScale, scaleText, screenOf, screenText } from './panel-model';
@@ -361,6 +363,9 @@ export class HddDzPreview extends LitElement {
 
   /** The advice under the narrow tile: worked out again only when the design,
    *  the device, its states or the config change. */
+  /** Entity names on a free tile, as Add from a device gives them. */
+  private _reg = createRegistryCache();
+
   private _smallLines(): string[] {
     const design = this.design, device = this._shown[0];
     // A free canvas is judged as drawn: it has no Per channel block, so one channel.
@@ -370,7 +375,9 @@ export class HddDzPreview extends LitElement {
     const m = this._small;
     if (m && m.key.every((v, i) => v === key[i])) return m.lines;
     const channels = device ? resolveRoles(device, (this.hass?.states ?? {}) as States, this.config ?? ({} as Config)).channels.length : 1;
-    const lines = tooSmallLines(design, { tileWidth: NARROW_TILE, channels });
+    // A free tile's parts are named by their entity, as the outline names them ("Ofn stepper").
+    const names = free ? this._reg.names(this.hass as never, namedEntities(design)) : undefined;
+    const lines = tooSmallLines(design, { tileWidth: NARROW_TILE, channels, names });
     this._small = { key, lines };
     return lines;
   }

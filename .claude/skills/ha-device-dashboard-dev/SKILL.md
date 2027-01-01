@@ -396,10 +396,14 @@ a light that dims gets `dim: true`), **Sliders** (one per `sliderKinds`:
 brightness, warm–cool, colour, saturation, white, a fan's speed; `{ type:
 'slider', entity, of, style: { grow: 1 } }`) and **Thermostats** (a stepper),
 from `addable`'s `buttons` / `sliders` / `thermostats` and `controlItems`; on a
-free canvas a button is 4 × 3 and a stepper 12 × 3. Settings on a free design
-(`_freeButtonBody`): Reads, Name, Icon, Dim on hold, Look, Effect, Cycle speeds,
-a script's data shown; a slider's Sets (`setsPatch`) and brightness Min / Max;
-a refused patch is set back. `check:designer -- --controls-only` checks it.
+free canvas a button is 4 × 3, a stepper 12 × 4 and a slider 12 × 3
+(`FREE_SIZE`). Settings on a free design (`_freeButtonBody`): Reads
+(`buttonReadsPatch` / `sliderReadsPatch` drop what the new entity cannot have),
+Name (at most 60), Icon, Dim on hold, Look, Effect (`effectPatch` / `dimPatch`:
+each turns the other off, said via `detail.say`), Cycle speeds, a script's data
+shown; a slider's Sets (`setsPatch`) and brightness Min / Max; a refused patch
+is set back. Text and number fields bind through `typed`, and Settings skips a
+`states` change that alters none of its choices, so a push never wipes typing. `check:designer -- --controls-only` checks it.
 House info: a free design's `value` / `badge` may
 carry `info:` (`INFO_KEYS` in validate.ts: `lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`) in place of
 `entity`, with `area` (device items, `INFO_AREA_KEYS`; `''` is no room), `show:

@@ -1452,8 +1452,10 @@ also lists its **Buttons** (a light, switch, helper, fan, scene, thermostat or
 script to press; a light that dims also dims on hold), **Sliders** (one per
 thing a light or fan can set — brightness, warm–cool, colour, saturation, white,
 a fan's speed) and **Thermostats** (a stepper with − and +). Select one to set
-its name, icon, look, a light's effect, a fan's cycling through its speeds, or
-what a slider sets. In YAML they are written by `entity`, as below.
+its name (up to 60 characters), icon, look, a light's effect (a button with an
+effect does not dim on hold), a fan's cycling through its speeds, or what a
+slider sets. Only a thermostat with one setpoint is listed. In YAML they are
+written by `entity`, as below.
 
 ```yaml
 special_tiles:

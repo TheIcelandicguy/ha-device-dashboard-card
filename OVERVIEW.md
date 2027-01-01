@@ -1471,18 +1471,38 @@ type: 'button', entity }` with `dim: true` for a light that dims, `{ type:
 'stepper', entity }` and `{ type: 'slider', entity, of, style: { grow: 1 } }`,
 named with Add with name (the caption Include device name would give). They add
 like any part — tap, drag, slot, container — and on a free canvas at
-`DEFAULT_SIZE`'s button 4 × 3 and stepper 12 × 3 (a slider keeps 12 × 2), which
-`tooSmallLine` judges as it does a switch. The card draws and acts on them as
+`DEFAULT_SIZE`'s button 4 × 3 and stepper 12 × 4, and `FREE_SIZE`'s slider
+12 × 3 (a device design's slider keeps 12 × 2), each big enough on a 150 px tile
+that `tooSmallLine` gives no advice; it judges a stepper by its − and + as the
+card draws them and names it by its entity ("Herbergi ofn stepper"). A slider's
+name from Add with name is cut to the validator's 60 characters on a word
+(`capName`). Each list names its own twins (`listLabels`), so a switch does not
+gain "(switch)" because a scene or thermostat of its name is in another list,
+and a thermostat with no single setpoint (only a low and a high) is not
+offered. The card draws and acts on them as
 it does a panel's (`_designActions`: pending, `confirm_off`, nothing while
 inert). Settings on a free design (`_freeButtonBody` in `settings-panel.ts`)
 has no Opens, More box or blanks; a button's Effect (`effectChoices`), Cycle
 speeds (`cycleOffered`) and a script's data (`scriptDataText`, read only) are
 free-tile additions, and a slider's Sets goes through `setsPatch`, which drops
-Min and Max off brightness. A patch the validator refuses is told back
-(`detail.refused`) and the control set back. Two small rules scoped to
+Min and Max off brightness. A slider's Reads (`sliderReadsPatch`) keeps `of`
+when the new entity can take it, else takes the first it can, and drops Min and
+Max off anything but brightness, in the same edit; a button's Reads
+(`buttonReadsPatch`) drops an effect the new light lacks, Dim on hold on what
+does not dim, Cycle off a fan. An effect on a dimming button turns Dim on hold
+off, and Dim on hold clears the effect (`effectPatch` / `dimPatch`), each one
+edit and said in the status line (`detail.say`). A patch the validator refuses
+is told back (`detail.refused`) and the control set back; Name fields take at
+most 60 characters. A text or number field is bound through `typed` (in
+`settings-panel.ts`), which never writes the field while it has focus unless
+the design's value itself changed, and Settings does not redraw for a new
+`states` that changes none of what it shows, so a state push cannot wipe what
+is being typed. Two small rules scoped to
 `.tile--free` in `src/styles/designer.ts` lay a stepper in a box out as a grid
-and let buttons in a row share it, so a rows tile fits at 150 px; device tiles
-and panels never match them.
+and let buttons in a row share it, so a rows tile fits at 150 px; a stepper is
+its Column's width whatever the Column's Align (at least 8em), takes what is left
+in a Row (at least 6.5em), and a button's name in a Row may wrap to two lines
+before it is cut. Device tiles and panels never match them.
 
 A free design's `value` or `badge` may show a **house info item** instead of an
 entity: `info:` one of `INFO_KEYS` (validate.ts) — `lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`. The

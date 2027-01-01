@@ -385,10 +385,36 @@ export function iconNamePatch(raw: string): { ok: true; patch: { icon?: string }
 }
 
 /** A slider pointed at `entity`: what it sets kept when the entity allows it,
- *  else the first the entity allows (`sliderSets`). */
-export function sliderReadsPatch(entity: string, states: StatesLike | undefined, of: string | undefined): { entity: string; of?: string } {
-  const sets = sliderSets(entity, states).map(o => o.value);
-  return { entity, of: of && sets.includes(of) ? of : sets[0] ?? of };
+ *  else the first the entity allows (`sliderKinds`); and, when it then no
+ *  longer sets brightness, the Min and Max `node` has dropped in the same
+ *  patch (only a brightness slider takes them). An entity that allows
+ *  nothing keeps `of`, and the validator says why. */
+export function sliderReadsPatch(entity: string, states: StatesLike | undefined, of: string | undefined, node?: DesignNode): Partial<DesignNode> {
+  const sets = sliderKinds(entity, states?.[entity]).map(o => o.value);
+  const next = of && sets.includes(of) ? of : sets[0] ?? of;
+  const out: Partial<DesignNode> = { entity, of: next as DesignNode['of'] };
+  if (next !== 'brightness' && node?.min !== undefined) out.min = undefined;
+  if (next !== 'brightness' && node?.max !== undefined) out.max = undefined;
+  return out;
+}
+
+/** What the status line says when an Effect turns Dim on hold off, and when
+ *  Dim on hold clears an Effect: a button has one or the other. */
+export const EFFECT_UNDIMS = 'Dim on hold is off: a button with an effect does not dim.';
+export const DIM_CLEARS_EFFECT = 'Effect cleared: a button that dims on hold has no effect.';
+
+/** A free button's Effect: `''` is None. On a button that dims on hold the
+ *  effect turns that off in the same patch, with the line to say. */
+export function effectPatch(node: DesignNode, effect: string): { patch: Partial<DesignNode>; say?: string } {
+  if (!effect) return { patch: { effect: undefined } };
+  return node.dim === true ? { patch: { effect, dim: undefined }, say: EFFECT_UNDIMS } : { patch: { effect } };
+}
+
+/** A free button's Dim on hold: on, it clears an effect in the same patch,
+ *  with the line to say. */
+export function dimPatch(node: DesignNode, on: boolean): { patch: Partial<DesignNode>; say?: string } {
+  if (!on) return { patch: { dim: undefined } };
+  return node.effect !== undefined ? { patch: { dim: true, effect: undefined }, say: DIM_CLEARS_EFFECT } : { patch: { dim: true } };
 }
 
 /** A slider's Sets changed to `of`: a Min or Max it had goes with a
@@ -401,12 +427,17 @@ export function setsPatch(node: DesignNode, of: string): Partial<DesignNode> {
 }
 
 /** A button pointed at `entity`: what only a light (dim, effect), a fan (cycle)
- *  or a script (data) takes is dropped when the new entity is not one. */
-export function buttonReadsPatch(node: DesignNode, entity: string): Partial<DesignNode> {
+ *  or a script (data) takes is dropped when the new entity is not one; with
+ *  `states`, also an effect the new light does not list and Dim on hold on a
+ *  light that does not dim. Look stays. */
+export function buttonReadsPatch(node: DesignNode, entity: string, states?: StatesLike): Partial<DesignNode> {
   const d = domain(entity);
   const out: Partial<DesignNode> = { entity };
-  if (d !== 'light' && node.dim !== undefined) out.dim = undefined;
-  if (d !== 'light' && node.effect !== undefined) out.effect = undefined;
+  const st = states?.[entity];
+  const effects: unknown = st?.attributes?.effect_list;
+  const hasEffect = typeof node.effect === 'string' && Array.isArray(effects) && effects.includes(node.effect);
+  if (node.dim !== undefined && (d !== 'light' || (states && !isDimmable(st)))) out.dim = undefined;
+  if (node.effect !== undefined && (d !== 'light' || (states && !hasEffect))) out.effect = undefined;
   if (d !== 'fan' && node.cycle !== undefined) out.cycle = undefined;
   if (d !== 'script' && node.data !== undefined) out.data = undefined;
   return out;
