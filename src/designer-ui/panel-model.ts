@@ -34,7 +34,7 @@ import { ROOM_TAG_DEFAULT } from '../room-panel-logic';
 import { nodeLabel, type EntityNames } from './bench-model';
 import { designErrorLine } from './model';
 import type { DeviceSensor, PaletteItem } from './palette';
-import { fromDeviceItems, type Addable, type AddableEntity } from './from-device';
+import { fromDeviceItems, sliderKinds, SLIDER_KINDS, type Addable, type AddableEntity } from './from-device';
 import { cleanFill, roomDesign, type Use } from './panel-blanks';
 
 type StateLike = { state: string; attributes: Record<string, any> };
@@ -305,21 +305,10 @@ export function buttonEntities(states: StatesLike | undefined): string[] {
 /** What a slider on `entity` may set (`SliderOf`), as its light or fan allows:
  *  the one it sets now is kept, so it can always be shown. */
 export function sliderSets(entity: string | undefined, states: StatesLike | undefined, current?: string): Array<{ value: string; label: string }> {
-  const s = entity ? states?.[entity] : undefined;
-  const d = entity ? domain(entity) : '';
-  const out: Array<{ value: string; label: string }> = [];
-  const add = (value: string, label: string, ok: boolean): void => { if (ok || value === current) out.push({ value, label }); };
-  add('brightness', 'Brightness', d === 'light' && isDimmable(s));
-  add('color_temp', 'Warm–cool', d === 'light' && hasColorTemp(s));
-  // Colour and Saturation on a light with a colour mode that takes a hue.
-  const colour = d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
-    && (s!.attributes!.supported_color_modes as unknown[]).some(m => ['hs', 'rgb', 'rgbw', 'rgbww', 'xy'].includes(String(m)));
-  add('hue', 'Colour', colour);
-  add('saturation', 'Saturation', colour);
-  add('white', 'White', d === 'light' && Array.isArray(s?.attributes?.supported_color_modes)
-    && (s!.attributes!.supported_color_modes as unknown[]).some(m => m === 'rgbw' || m === 'rgbww'));
-  add('speed', 'Speed', d === 'fan' && fanSpeeds(s));
-  return out;
+  // What the entity can set (`sliderKinds`, over press.ts's predicates), and
+  // the one set now kept in its place.
+  const can = new Set(entity ? sliderKinds(entity, states?.[entity]).map(k => k.value) : []);
+  return SLIDER_KINDS.filter(k => can.has(k.value) || k.value === current).map(k => ({ ...k }));
 }
 
 /** The decimals a panel value shows: a whole number 0–2, empty clears. */

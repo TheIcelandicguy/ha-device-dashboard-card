@@ -9,12 +9,18 @@
  *   room's name (`''` for none); and whether any entity belongs to no device
  *   (the group `NOT_ON_DEVICE`).
  * - `addable(hass, id)`: a device's readings (`sensor`, `binary_sensor`, each a
- *   value) and switches (the card's `TOGGLE_ENTITY_DOMAINS`, each a toggle),
- *   or with `null` the entities on no device — a registry entry with no device,
- *   or a state with no registry entry at all. Nothing else is offered. An
- *   entity that is disabled, or has no usable state (none, `unavailable`,
- *   `unknown`, as "This device's sensors" judges), is left out; a hidden one is
- *   offered. A device's entities are named as Parts names a device's sensors
+ *   value), switches (the card's `TOGGLE_ENTITY_DOMAINS`, each a toggle),
+ *   buttons (`BUTTON_DOMAINS`, each a button), thermostats (`climate`, each a
+ *   stepper) and sliders (per light what it can set — brightness when it dims,
+ *   warm–cool with a white scale, colour and saturation with a hue, white with
+ *   a white channel — and per fan with speeds its speed: `sliderKinds`, over
+ *   press.ts's predicates), or with `null` the entities on no device — a
+ *   registry entry with no device, or a state with no registry entry at all.
+ *   Nothing else is offered. An entity that is disabled, or has no usable
+ *   state (none, `unavailable`, `unknown`, as "This device's sensors" judges),
+ *   is left out; a hidden one is offered. A scene or script is a button while
+ *   its state is there and not `unavailable`: a scene never run reads
+ *   `unknown`. A device's entities are named as Parts names a device's sensors
  *   (`entityLabels`: its name taken off the front, twins told apart); one on no
  *   device by its friendly name, or its entity id, twins told apart the same
  *   way. Primary before diagnostic, then by name.
@@ -33,7 +39,8 @@
 import type { DesignNode, HADevice, TileDesign } from '../types';
 import type { States } from '../channels';
 import { nameWords, stripDevicePrefix } from '../helpers';
-import { TOGGLE_ENTITY_DOMAINS } from '../designer/validate';
+import { BUTTON_DOMAINS, TOGGLE_ENTITY_DOMAINS } from '../designer/validate';
+import { fanSpeeds, hasColorTemp, hasHue, isDimmable, whiteMode } from '../designer/press';
 import { READING_DOMAINS, entityLabels, entityPart, sensorRow, type DeviceSensor, type PaletteItem } from './palette';
 
 /** The section heading, the search field, and the lines Parts shows. */
@@ -46,21 +53,55 @@ export const NOTHING_HERE = 'Nothing on this device can be added to a tile.';
 export const BACK_LABEL = '← All devices';
 export const READINGS_HEADING = 'Readings';
 export const SWITCHES_HEADING = 'Switches';
+export const BUTTONS_HEADING = 'Buttons';
+export const SLIDERS_HEADING = 'Sliders';
+export const THERMOSTATS_HEADING = 'Thermostats';
 export const WITH_DEVICE = 'Include device name';
 export const WITH_DEVICE_WHY = 'Tick Add with name first.';
 
 /** One device as the list shows it. `area` is the room's name, `''` for none. */
 export interface DeviceRow { id: string; name: string; area: string }
 
-/** A reading (`kind` `'value'`) or a switch (`'toggle'`) that can be added:
- *  `DeviceSensor`'s fields, its kind and its title (the whole entity id). */
+/** A reading (`kind` `'value'`), a switch (`'toggle'`), a button, a
+ *  thermostat (`'stepper'`) or one thing a slider sets (`'slider'`) that can
+ *  be added: `DeviceSensor`'s fields, its kind and its title (the whole entity
+ *  id). A button on a light that dims has `dim`; a slider has `of` (what it
+ *  sets) and `sets` (its word), its `label` the entity's. */
 export interface AddableEntity extends DeviceSensor {
-  kind: 'value' | 'toggle';
+  kind: 'value' | 'toggle' | 'button' | 'stepper' | 'slider';
   title: string;
+  dim?: boolean;
+  of?: string;
+  sets?: string;
 }
 
-export interface Addable { readings: AddableEntity[]; switches: AddableEntity[] }
+export interface Addable {
+  readings: AddableEntity[]; switches: AddableEntity[];
+  /** Free tiles only (a panel reads `switches`): see the top. Absent reads as none. */
+  buttons?: AddableEntity[]; thermostats?: AddableEntity[]; sliders?: AddableEntity[];
+}
 
+/** What a slider can set, in this order, with its word. */
+export const SLIDER_KINDS: ReadonlyArray<{ readonly value: string; readonly label: string }> = [
+  { value: 'brightness', label: 'Brightness' }, { value: 'color_temp', label: 'Warm–cool' }, { value: 'hue', label: 'Colour' },
+  { value: 'saturation', label: 'Saturation' }, { value: 'white', label: 'White' }, { value: 'speed', label: 'Speed' },
+];
+
+/** What a slider on `entity` can set, as the card draws and acts on it
+ *  (press.ts): a light's brightness when it dims, warm–cool with a white
+ *  scale, colour and saturation with a hue, white with a white channel; a
+ *  fan's speed when it has speeds. */
+export function sliderKinds(entity: string, st: StateLike | undefined): Array<{ value: string; label: string }> {
+  const d = domainOf(entity);
+  const can: Record<string, boolean> = {
+    brightness: d === 'light' && isDimmable(st), color_temp: d === 'light' && hasColorTemp(st),
+    hue: d === 'light' && hasHue(st), saturation: d === 'light' && hasHue(st), white: d === 'light' && !!whiteMode(st),
+    speed: d === 'fan' && fanSpeeds(st),
+  };
+  return SLIDER_KINDS.filter(k => can[k.value]).map(k => ({ ...k }));
+}
+
+type StateLike = { state: string; attributes: Record<string, any> };
 type RegDevice = { id?: string; name?: string | null; name_by_user?: string | null; area_id?: string | null; disabled_by?: string | null };
 type RegEntity = { entity_id?: string; device_id?: string | null; entity_category?: string | null; disabled_by?: string | null };
 /** What is read of `hass`. */
@@ -77,9 +118,15 @@ const domainOf = (id: string): string => id.split('.')[0] ?? '';
 type Domains = readonly string[];
 const kindOf = (id: string, sw: Domains = TOGGLE_ENTITY_DOMAINS): 'value' | 'toggle' | undefined =>
   (READING_DOMAINS.includes(domainOf(id)) ? 'value' : sw.includes(domainOf(id)) ? 'toggle' : undefined);
+/** Whether an entity is listed at all: a reading, a switch, or what a button presses. */
+const listed = (id: string, sw?: Domains): boolean => !!kindOf(id, sw) || BUTTON_DOMAINS.includes(domainOf(id));
 /** A state a part can show: there, and not `unavailable` or `unknown`. */
 const usable = (s: States[string] | undefined): boolean => !!s && s.state !== 'unavailable' && s.state !== 'unknown';
-const EMPTY: Addable = Object.freeze({ readings: [], switches: [] }) as unknown as Addable;
+/** A scene's or a script's state: there and not `unavailable` (a scene never
+ *  run reads `unknown`, and is pressed all the same). */
+const pressable = (id: string, s: States[string] | undefined): boolean =>
+  (domainOf(id) === 'scene' || domainOf(id) === 'script' ? !!s && s.state !== 'unavailable' : usable(s));
+const EMPTY: Addable = Object.freeze({ readings: [], switches: [], buttons: [], thermostats: [], sliders: [] }) as unknown as Addable;
 
 /** A device's name as the card gives it: the user's, else the integration's, else its id. */
 function deviceNameOf(d: RegDevice | undefined, id: string): string {
@@ -111,7 +158,7 @@ function entityIndex(hass: RegistryHass | undefined, sw?: Domains): EntityIndex 
   for (const [key, e] of Object.entries(hass?.entities ?? {})) {
     const id = e?.entity_id ?? key;
     registered.add(id);
-    if (!e || e.disabled_by || !kindOf(id, sw)) continue;
+    if (!e || e.disabled_by || !listed(id, sw)) continue;
     const dev = e.device_id && hass?.devices?.[e.device_id] ? e.device_id : undefined;
     if (!dev) continue;
     owner.set(id, dev);
@@ -125,7 +172,7 @@ function entityIndex(hass: RegistryHass | undefined, sw?: Domains): EntityIndex 
 function looseIds(hass: RegistryHass | undefined, index: EntityIndex, sw?: Domains): string[] {
   const out: string[] = [];
   for (const id of Object.keys(hass?.states ?? {})) {
-    if (!kindOf(id, sw) || index.owner.has(id)) continue;
+    if (!listed(id, sw) || index.owner.has(id)) continue;
     const e = hass?.entities?.[id];
     if (e?.disabled_by) continue;
     out.push(id);
@@ -146,27 +193,37 @@ function asDevice(name: string, ids: readonly string[], hass: RegistryHass | und
 function labelsOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw: Domains = TOGGLE_ENTITY_DOMAINS): Map<string, string> {
   const d = asDevice(deviceName ?? '', ids, hass);
   const fallback = deviceName === undefined ? 'id' : 'object';
-  return new Map([...entityLabels(d, hass?.states, READING_DOMAINS, fallback), ...entityLabels(d, hass?.states, sw, fallback)]);
+  // What a button presses beyond the switches is named with them, so a scene
+  // and a switch of one name are told apart as twins.
+  const presses = [...new Set([...sw, ...BUTTON_DOMAINS])];
+  return new Map([...entityLabels(d, hass?.states, READING_DOMAINS, fallback), ...entityLabels(d, hass?.states, presses, fallback)]);
 }
 
 function addableOf(hass: RegistryHass | undefined, ids: readonly string[], deviceName: string | undefined, sw?: Domains): Addable {
   if (!ids.length) return EMPTY;
   const labels = labelsOf(hass, ids, deviceName, sw);
-  const readings: AddableEntity[] = [], switches: AddableEntity[] = [];
+  const readings: AddableEntity[] = [], switches: AddableEntity[] = [], buttons: AddableEntity[] = [], thermostats: AddableEntity[] = [];
+  const sliding: AddableEntity[] = [];
   const seen = new Set<string>();
   for (const id of ids) {
     const kind = kindOf(id, sw);
     const s = hass?.states?.[id];
-    if (!kind || seen.has(id) || !usable(s)) continue;
+    const d = domainOf(id);
+    const presses = BUTTON_DOMAINS.includes(d) && pressable(id, s);
+    if (seen.has(id) || !((kind && usable(s)) || presses)) continue;
     seen.add(id);
     const state = String(s?.state ?? '').trim();
-    const e: AddableEntity = { entityId: id, label: labels.get(id) ?? id, diagnostic: !!hass?.entities?.[id]?.entity_category,
-      numeric: state !== '' && Number.isFinite(Number(state)), kind, title: id };
-    (kind === 'value' ? readings : switches).push(e);
+    const base = { entityId: id, label: labels.get(id) ?? id, diagnostic: !!hass?.entities?.[id]?.entity_category,
+      numeric: state !== '' && Number.isFinite(Number(state)), title: id };
+    if (kind && usable(s)) (kind === 'value' ? readings : switches).push({ ...base, kind });
+    if (presses) buttons.push({ ...base, kind: 'button', ...(d === 'light' && isDimmable(s) ? { dim: true } : {}) });
+    if (d === 'climate' && usable(s)) thermostats.push({ ...base, kind: 'stepper' });
+    if ((d === 'light' || d === 'fan') && usable(s) && sliderKinds(id, s).length) sliding.push({ ...base, kind: 'slider' });
   }
   const order = (a: AddableEntity, b: AddableEntity): number =>
     Number(a.diagnostic) - Number(b.diagnostic) || a.label.localeCompare(b.label) || (a.entityId < b.entityId ? -1 : 1);
-  return { readings: readings.sort(order), switches: switches.sort(order) };
+  const sliders = sliding.sort(order).flatMap(e => sliderKinds(e.entityId, hass?.states?.[e.entityId]).map(k => ({ ...e, of: k.value, sets: k.label })));
+  return { readings: readings.sort(order), switches: switches.sort(order), buttons: buttons.sort(order), thermostats: thermostats.sort(order), sliders };
 }
 
 /** Every device, and whether any entity is on no device. */
@@ -200,7 +257,7 @@ export function matchDevices(devices: readonly DeviceRow[], query: string): read
  *  and the search is empty, or matches its own name or one of its entities by
  *  name or id. */
 export function looseShown(loose: Addable, query: string): boolean {
-  const all = [...loose.readings, ...loose.switches];
+  const all = [...loose.readings, ...loose.switches, ...(loose.buttons ?? []), ...(loose.thermostats ?? []), ...(loose.sliders ?? [])];
   if (!all.length) return false;
   const words = queryWords(query);
   if (!words.length) return true;
@@ -225,20 +282,84 @@ export function fromDeviceItems(list: readonly AddableEntity[], withName: boolea
   caption: (e: AddableEntity) => string): PaletteItem[] {
   return (list ?? []).map(e => {
     const id = `entity:${e.entityId}`;
-    if (!withName) return { id, label: e.label, group: 'sensor' as const, node: entityPart(e.entityId, e.kind) as DesignNode };
+    if (!withName) return { id, label: e.label, group: 'sensor' as const, node: entityPart(e.entityId, e.kind === 'toggle' ? 'toggle' : 'value') as DesignNode };
     const label = caption(e);
     const named = e.kind === 'toggle' ? { entityId: e.entityId, label, kind: 'toggle' as const } : { entityId: e.entityId, label };
     return { id, label: e.label, group: 'sensor' as const, node: sensorRow(named, design), named };
   });
 }
 
+/**
+ * Parts items for a chosen device's buttons, thermostats or sliders, in their
+ * order: one item, one part, never a row. A button `{ type: 'button', entity }`
+ * (`dim: true` on a light that dims; a fan's `cycle` is offered in Settings,
+ * not set), a stepper `{ type: 'stepper', entity }`, a slider `{ type:
+ * 'slider', entity, of }` — labelled "<entity> · <what it sets>" and, with
+ * `withName`, given `name: caption(entity)`, its own caption. A button and a
+ * stepper show their name already, so the box changes nothing for them. Ids
+ * of their own (`button:`, `stepper:`, `slider:<of>:`), so a light under
+ * Switches, Buttons and Sliders is three parts. Fresh nodes each call.
+ */
+export function controlItems(list: readonly AddableEntity[] | undefined, withName: boolean, _design: TileDesign | undefined,
+  caption: (e: AddableEntity) => string): PaletteItem[] {
+  return (list ?? []).map((e): PaletteItem => {
+    if (e.kind === 'slider') {
+      const node: DesignNode = { type: 'slider', entity: e.entityId, of: e.of as DesignNode['of'], ...(withName ? { name: caption(e) } : {}) };
+      return { id: `slider:${e.of}:${e.entityId}`, label: `${e.label} · ${e.sets ?? e.of}`, group: 'sensor', node };
+    }
+    if (e.kind === 'stepper') return { id: `stepper:${e.entityId}`, label: e.label, group: 'sensor', node: { type: 'stepper', entity: e.entityId } };
+    return { id: `button:${e.entityId}`, label: e.label, group: 'sensor',
+      node: { type: 'button', entity: e.entityId, ...(e.dim ? { dim: true } : {}) } };
+  });
+}
+
+/** Each entity once, in the list's order (a light's several sliders are one entity). */
+const onceEach = new WeakMap<AddableEntity[], AddableEntity[]>();
+function entitiesOnce(list: AddableEntity[]): AddableEntity[] {
+  let out = onceEach.get(list);
+  if (!out) {
+    const seen = new Set<string>();
+    out = list.filter(e => !seen.has(e.entityId) && !!seen.add(e.entityId));
+    onceEach.set(list, out);
+  }
+  return out;
+}
+
 /** What Settings' Reads lists on a free design for a part of `type` bound to
  *  an entity: its device's readings for a value or a bar (Reads keeps a bar's
- *  numeric ones), its switches for a toggle; nothing for any other part. */
+ *  numeric ones), its switches for a toggle, its buttons for a button, its
+ *  thermostats for a stepper, and its lights and fans that take a slider
+ *  (each once; Sets then says what) for a slider; nothing for any other part.
+ *  The same array for the same lists. */
 export function readsListFor(lists: Addable, type: string | undefined): AddableEntity[] | undefined {
   if (type === 'value' || type === 'bar') return lists.readings;
   if (type === 'toggle') return lists.switches;
+  if (type === 'button') return lists.buttons ?? [];
+  if (type === 'stepper') return lists.thermostats ?? [];
+  if (type === 'slider') return entitiesOnce(lists.sliders ?? []);
   return undefined;
+}
+
+/** A button's Effect: None, then the light's `effect_list` (the current one
+ *  kept when the list lacks it); nothing for a light with no effects. */
+export function effectChoices(st: StateLike | undefined, current?: string): Array<{ value: string; label: string }> {
+  const raw: unknown = st?.attributes?.effect_list;
+  const list = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= 60) : [];
+  if (current && !list.includes(current)) list.push(current);
+  return list.length ? [{ value: '', label: 'None' }, ...list.map(v => ({ value: v, label: v }))] : [];
+}
+
+/** A script button's `data` as one line ("hours = 1, hljod = lagt"), which
+ *  Settings shows and leaves to YAML; nothing without. */
+export function scriptDataText(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const parts = Object.entries(data as Record<string, unknown>).map(([k, v]) => `${k} = ${String(v)}`);
+  return parts.length ? parts.join(', ') : undefined;
+}
+
+/** Cycle speeds is offered on a fan with speeds, or one that already cycles. */
+export function cycleOffered(st: StateLike | undefined, cycling = false): boolean {
+  return cycling || fanSpeeds(st);
 }
 
 /** The same answers, kept while what they read is the same (see the top). */
@@ -254,9 +375,11 @@ export interface RegistryCache {
 }
 
 const sameAddable = (a: Addable, b: Addable): boolean => {
-  const same = (x: AddableEntity[], y: AddableEntity[]) => x.length === y.length
-    && x.every((e, i) => e.entityId === y[i].entityId && e.label === y[i].label && e.numeric === y[i].numeric && e.diagnostic === y[i].diagnostic);
-  return same(a.readings, b.readings) && same(a.switches, b.switches);
+  const same = (x: AddableEntity[] = [], y: AddableEntity[] = []) => x.length === y.length
+    && x.every((e, i) => e.entityId === y[i].entityId && e.label === y[i].label && e.numeric === y[i].numeric && e.diagnostic === y[i].diagnostic
+      && e.dim === y[i].dim && e.of === y[i].of);
+  return same(a.readings, b.readings) && same(a.switches, b.switches) && same(a.buttons, b.buttons)
+    && same(a.thermostats, b.thermostats) && same(a.sliders, b.sliders);
 };
 
 /** `sw`: the domains Switches lists (a panel passes `PANEL_PRESS_DOMAINS`). */

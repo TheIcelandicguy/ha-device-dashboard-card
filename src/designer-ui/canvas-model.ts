@@ -52,11 +52,17 @@ const BY_CELLS = 'A part on the canvas moves by cells.';
 const NO_SENSORS = 'No sensors to add.';
 
 /** A part's size when it is first put on a canvas, by kind: text one cell
- *  high, a switch and the long controls two, containers 6 × 4. A spacer is not
+ *  high, a switch and the long controls two, a button and a stepper three,
+ *  containers 6 × 4. A spacer is not
  *  offered on a canvas, nor is a canvas inside one, so they have none. */
 export const DEFAULT_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
   text: { w: 8, h: 1 }, value: { w: 4, h: 1 }, badge: { w: 4, h: 1 },
   toggle: { w: 3, h: 2 }, slider: { w: 12, h: 2 }, bar: { w: 12, h: 2 }, icon: { w: 2, h: 2 },
+  // A free tile's button and thermostat stepper (a panel has `PANEL_SIZE`):
+  // three cells high, so each is 30 px high on a 150 px tile and 63 px on a
+  // 280 px one; a button a third of the width, a stepper across it for its
+  // − reading + line.
+  button: { w: 4, h: 3 }, stepper: { w: 12, h: 3 },
   row: { w: 6, h: 4 }, column: { w: 6, h: 4 }, grid: { w: 6, h: 4 }, each: { w: 6, h: 4 },
 };
 
@@ -632,9 +638,11 @@ export function canvasCellPx(design: TileDesign, tileWidth: number): number {
   return Math.max(0, tileWidth - 2 * (TILE_BORDER + pad + own)) / CANVAS_COLUMNS;
 }
 
-const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider']);
+const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider', 'button', 'stepper']);
 
-/** The first switch or slider in `node` or inside it, in the design's order. */
+/** The first switch, slider, button or stepper in `node` or inside it, in the
+ *  design's order. A button and a stepper fill their box on a canvas, so
+ *  they are judged by its height, as a slider is. */
 function pressedIn(node: DesignNode): DesignNode | undefined {
   if (PRESSED.has(node.type)) return node;
   for (const c of node.children ?? []) {

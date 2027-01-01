@@ -495,7 +495,7 @@ const BADGE_LABEL_MAX = 20;
 
 /** A free tile's or a panel's slider by what it sets (`of`). */
 const SLIDER_OF_LABELS: Record<string, string> = {
-  brightness: 'Brightness slider', color_temp: 'Warm–cool slider', hue: 'Colour slider', white: 'White slider', speed: 'Speed slider',
+  brightness: 'Brightness slider', color_temp: 'Warm–cool slider', hue: 'Colour slider', saturation: 'Saturation slider', white: 'White slider', speed: 'Speed slider',
 };
 
 /** What the outline and breadcrumb call a node. A value or bar reading a fixed
