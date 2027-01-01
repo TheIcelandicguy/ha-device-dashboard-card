@@ -52,13 +52,27 @@ const BY_CELLS = 'A part on the canvas moves by cells.';
 const NO_SENSORS = 'No sensors to add.';
 
 /** A part's size when it is first put on a canvas, by kind: text one cell
- *  high, a switch and the long controls two, containers 6 × 4. A spacer is not
+ *  high, a switch and the long controls two, a button and a stepper three,
+ *  containers 6 × 4. A spacer is not
  *  offered on a canvas, nor is a canvas inside one, so they have none. */
 export const DEFAULT_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
   text: { w: 8, h: 1 }, value: { w: 4, h: 1 }, badge: { w: 4, h: 1 },
   toggle: { w: 3, h: 2 }, slider: { w: 12, h: 2 }, bar: { w: 12, h: 2 }, icon: { w: 2, h: 2 },
+  // A free tile's button and thermostat stepper (a panel has `PANEL_SIZE`):
+  // three cells high, so each is 30 px high on a 150 px tile and 63 px on a
+  // 280 px one; a button a third of the width, a stepper across it for its
+  // − reading + line.
+  button: { w: 4, h: 3 }, stepper: { w: 12, h: 4 },
   row: { w: 6, h: 4 }, column: { w: 6, h: 4 }, grid: { w: 6, h: 4 }, each: { w: 6, h: 4 },
 };
+
+/** On a free tile's canvas, where a slider drives one entity with a finger: three
+ *  cells high, so a new one is 30 px high on a 150 px tile. A device design's
+ *  slider keeps `DEFAULT_SIZE`'s. */
+export const FREE_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h: number }>>> = {
+  slider: { w: 12, h: 3 },
+};
+const free = (design: TileDesign | undefined): boolean => !!design && (design as { free?: unknown }).free === true;
 
 const ROOT = 'root';
 const child = (i: number): string => `${ROOT}.children.${i}`;
@@ -138,11 +152,12 @@ export function dropPlace(cell: { x: number; y: number }, size: { w: number; h: 
 }
 
 /** A part's size on the canvas: its own when it has an `at`, else its kind's
- *  (`PANEL_SIZE` on a panel, `DEFAULT_SIZE` on a tile). */
+ *  (`PANEL_SIZE` on a panel, `FREE_SIZE` then `DEFAULT_SIZE` on a free tile,
+ *  `DEFAULT_SIZE` on a device's). */
 export function sizeOf(node: DesignNode | undefined, design?: TileDesign): { w: number; h: number } {
   if (node?.at) return { w: node.at.w, h: node.at.h };
   const t = node?.type as DesignNodeType;
-  return (panel(design) ? PANEL_SIZE[t] : undefined) ?? DEFAULT_SIZE[t] ?? { w: 4, h: 1 };
+  return (panel(design) ? PANEL_SIZE[t] : free(design) ? FREE_SIZE[t] : undefined) ?? DEFAULT_SIZE[t] ?? { w: 4, h: 1 };
 }
 
 /** Whether `at` is a free place on the canvas: inside its 12 columns and 48 rows
@@ -632,9 +647,11 @@ export function canvasCellPx(design: TileDesign, tileWidth: number): number {
   return Math.max(0, tileWidth - 2 * (TILE_BORDER + pad + own)) / CANVAS_COLUMNS;
 }
 
-const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider']);
+const PRESSED: ReadonlySet<string> = new Set(['toggle', 'slider', 'button', 'stepper']);
 
-/** The first switch or slider in `node` or inside it, in the design's order. */
+/** The first switch, slider, button or stepper in `node` or inside it, in the
+ *  design's order. A button and a stepper fill their box on a canvas, so
+ *  they are judged by its height, as a slider is. */
 function pressedIn(node: DesignNode): DesignNode | undefined {
   if (PRESSED.has(node.type)) return node;
   for (const c of node.children ?? []) {
@@ -646,7 +663,12 @@ function pressedIn(node: DesignNode): DesignNode | undefined {
 
 /** What the advice is worked out on: the tile's width, and the channels of the
  *  device it is drawn for (a Per channel box shares its height among them). */
-export interface NarrowTile { tileWidth?: number; channels?: number }
+export interface NarrowTile { tileWidth?: number; channels?: number; names?: EntityNames }
+
+/** A stepper on a canvas: `.dz-cv-stepper>.dz-stepper>.dz-step-btn` is 80 % of
+ *  its height, and `.dz-stepper` has a 1 px border (`src/styles/designer.ts`). */
+const STEP_BUTTONS = 0.8;
+const STEPPER_BORDER = 1;
 
 /** How high, px, the control the canvas part at `path` gives a finger on a
  *  narrow tile, with what to call it; undefined when it holds none. */
@@ -661,11 +683,17 @@ function pressHeight(design: TileDesign, path: string, tile: NarrowTile): { px: 
     // Drawn from the box's content, at the shape's own ratio.
     const r = TOGGLE_RATIO[node.shape ?? 'switch'] ?? TOGGLE_RATIO.switch;
     const h = boxH - 2 * ITEM_INSET * cell, w = at.w * cell - 2 * ITEM_INSET * cell;
-    return { px: Math.max(0, Math.min(h, (w * r.a) / r.b)), what: nodeLabel(node) };
+    return { px: Math.max(0, Math.min(h, (w * r.a) / r.b)), what: nodeLabel(node, tile.names) };
   }
-  if (inner === node) return { px: boxH, what: nodeLabel(node) };
+  if (inner === node && node.type === 'stepper') {
+    // Its − and + are what a finger presses: STEP_BUTTONS of the stepper's
+    // height inside the item's inset and its own 1 px border.
+    const h = boxH - 2 * ITEM_INSET * cell - 2 * STEPPER_BORDER;
+    return { px: Math.max(0, h * STEP_BUTTONS), what: nodeLabel(node, tile.names) };
+  }
+  if (inner === node) return { px: boxH, what: nodeLabel(node, tile.names) };
   const n = node.type === 'each' ? Math.max(1, Math.floor(tile.channels ?? 1)) : 1;
-  return { px: boxH / n, what: `${nodeLabel(node)} (with ${nodeLabel(inner)} in it)` };
+  return { px: boxH / n, what: `${nodeLabel(node, tile.names)} (with ${nodeLabel(inner, tile.names)} in it)` };
 }
 
 /**

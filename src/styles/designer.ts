@@ -100,6 +100,19 @@ import { css } from 'lit';
  *   named brightness slider runs its wrapper's full height (on a canvas its box's), so the
  *   caption lies over the slider itself.
  * - .dz-go and .dz-script have no on look; a press shows as a lighter ground while held.
+ *
+ * A free tile's controls in a Row, Column or Grid (.tile--free, the main card's free tile, so a
+ * panel never matches; .dz-box> is a part directly in one, never a canvas box), the last block:
+ * - a stepper is two lines on a grid of three columns: icon, name (cut with an ellipsis) and the
+ *   temperature now, then − setpoint +, so it fits a 150 px tile; in a Row it takes the room.
+ *   It is an inline-size container: 150 px wide or less its − and + are narrower and the setpoint
+ *   is drawn at the text's size, so all three fit. Its content gives it no width under that
+ *   containment, so it is its box's width (at least 8em, or all of a narrower box): a Column
+ *   aligned start, centre or end would otherwise shrink it to its padding. In a Row it takes
+ *   what is left beside the other parts, at least 6.5em (all of a narrower Row).
+ * - buttons in a Row share its width (flex 1 1 0, no 4.5em floor), so two fit a 150 px tile, and
+ *   a name may take two lines before it is cut, as on a panel (not in a Row on a canvas, whose
+ *   box is fixed).
  */
 export const designerStyles = css`
 .dz-root { display:flex; flex-direction:column; min-width:0; width:100%; box-sizing:border-box; color:var(--sc-text-primary); }
@@ -253,4 +266,12 @@ export const designerStyles = css`
 .dz-cap{position:absolute;top:.25em;inset-inline-start:.6em;max-width:calc(100% - 1.2em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;user-select:none;-webkit-user-select:none;font-size:clamp(10px,30cqh,14px);font-weight:500;line-height:1.2;color:#fff;text-shadow:0 0 2px #000,0 1px 3px rgba(0,0,0,.85)}
 .dz-cap.dz-cap-end{inset-inline-start:auto;inset-inline-end:.6em}
 .dz-btn.dz-go:active,.dz-btn.dz-script:active{background:rgba(232,236,239,.14)}
+.tile--free .dz-box>.dz-stepper{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.3em .5em;padding:.4em .5em;container-type:inline-size;width:100%;min-width:min(100%,8em)}
+@container (max-width:150px){.tile--free .dz-box>.dz-stepper>.dz-step-btn{min-width:1.5em}.tile--free .dz-box>.dz-stepper>.dz-step-val{font-size:1em}}
+.tile--free .dz-box>.dz-stepper>.dz-btn-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile--free .dz-box>.dz-stepper>.dz-step-now{justify-self:end}
+.tile--free .dz-box>.dz-stepper>.dz-step-val{min-width:0}
+.tile--free .dz-row>.dz-stepper{flex:1 1 auto;width:auto;min-width:min(100%,6.5em)}
+.tile--free .dz-row>.dz-btn{flex:1 1 0;min-width:0}
+.tile--free .dz-row:not(.dz-canvas .dz-row)>.dz-btn>.dz-btn-name{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.15}
 `;

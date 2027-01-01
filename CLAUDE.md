@@ -605,7 +605,41 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   same numbers; Save and reopen the same JSON; a Label with `info` from YAML
   getting the same settings; a free canvas (a tap at 4 × 1, the pair 8 × 1 and
   4 × 1 with the name); on a phone 40 px parts and box within 412 px and a touch
-  add; zero service calls.
+  add; zero service calls. Then buttons, sliders and a stepper (`extra`
+  'controls': the free fleet and an RGBW light with effects and a warm–cool one
+  on Stofa ljós, a fan of three speeds with `confirm_off`, a thermostat, and a
+  scene and a script on no device): a rows tile of one of each measured at 340,
+  280 and 150 px (every part inside the tile, none over another, no sideways
+  scroll; each button at least 24 px, at 150 px too; each stepper's −,
+  setpoint and + measured themselves, inside it and apart; a Row's button names
+  on two lines at most), steppers in Columns aligned start, centre and end (the
+  Column's width) and in a Row beside a long Text, and at 150 px a long button
+  name in a Row on two lines; the light's Switches,
+  Buttons and Sliders (one per thing each light sets), the fan's and the
+  thermostat's lists, Not on a device's scene and script; each added by Enter
+  with its JSON, said and named ("Loftljós button added to the tile", "Loftljós
+  brightness slider"), a slider named with Add with name and Include device
+  name, a drag, a Row selected, a layout slot, a free canvas (4 × 3, 12 × 3,
+  12 × 4, no advice; the stepper made 3 high "Herbergi ofn stepper is N px
+  high", N its − and + as Preview draws them); Settings (a Name typed while six
+  state pushes arrive kept with focus, Settings drawing nothing for them, Enter
+  one edit; a Name past 60 refused and set back, `maxlength` 60; the button's
+  Reads, Name, Icon, Dim on hold, Look, Effect — an effect on a dimming button
+  taken with Dim on hold off and said, Dim on hold ticked clearing the effect
+  and said, one undo step each —, Reads to a light without the effect dropping
+  it; Cycle speeds on the fan; Sets and Min on the slider (Min typed during
+  pushes), Min dropped off brightness, Reads to a fan with Min set taking `of:
+  speed` and dropping Min in one edit, a refused Reads set back; the stepper's
+  Reads); no call from the
+  workbench or from Preview with Live controls off, and with it on the effect,
+  `scene.turn_on`, `climate.set_temperature` 21.5, `fan.set_percentage` by
+  arrow and by the cycling button (stepping on from the pending 66),
+  `color_temp_kelvin` 3050 and `hs_color`, and `confirm_off` asking before the
+  fan's button turns it off, its Turn off the one call; Save and reopen the
+  same JSON; on a phone 40 px parts within 412 px and a touch add.
+  `--controls-only` runs that part alone, `--controls-shot <name{v}.png>` its
+  pictures (`-rows-340` / `-280` / `-150`, `-list`, `''`, `-settings`,
+  `-phone`).
   `--free-only` runs it alone; `--free-shot <name{v}.png>` saves the list
   (`-list`), New design with Free tile chosen (`-new`), a new free tile with a
   Label at 1280×800 (`''`, `-canvas`) and on a phone (`-phone`), a published
@@ -614,7 +648,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   boxes ticked (`-from-device`), a finished mixed tile (`-from-tile`) and the
   chosen device on a phone (`-from-phone`), and House info: Parts at 1280×800
   (`-info`), a tile of several items with one selected (`-info-settings`) and
-  Parts on a phone (`-info-phone`).
+  Parts on a phone (`-info-phone`), and the controls' pictures above with
+  `-controls` before each (`-controls`, `-controls-settings`,
+  `-controls-phone`, …).
   The last section, work that must not be lost or written over: a dashboard
   design under `constructor` opened, saved and published under usable ids (and
   a forced close with the account unread keeping the edit), Update published copy
@@ -1582,11 +1618,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no
-  device), `addable(hass, id | null)` (`{ readings, switches }`: `sensor` /
-  `binary_sensor` values and `TOGGLE_ENTITY_DOMAINS` toggles with a usable state,
-  not disabled, named by `entityLabels` — on no device by friendly name or id —,
-  primary before diagnostic, then by name; `null` the entities on no device: a
-  registry entry with no device, or a state with no entry), `matchDevices` /
+  device), `addable(hass, id | null)` (`{ readings, switches, buttons, sliders,
+  thermostats }`: `sensor` / `binary_sensor` values and `TOGGLE_ENTITY_DOMAINS`
+  toggles with a usable state, `BUTTON_DOMAINS` buttons — a scene or script while
+  its state is there and not `unavailable` —, a slider per `sliderKinds(entity,
+  st)` over `SLIDER_KINDS` (brightness, warm–cool, colour, saturation, white,
+  speed; press.ts's predicates), climates; not disabled, named by `entityLabels`
+  — on no device by friendly name or id —, primary before diagnostic, then by
+  name; `null` the entities on no device: a registry entry with no device, or a
+  state with no entry), `controlItems(list, withName, design, caption)` (Parts
+  items `button:<id>`, `slider:<of>:<id>`, `stepper:<id>`: a button, `dim: true`
+  on a light that dims; a slider with `style: { grow: 1 }` and, with Add with
+  name, `name`; a stepper), `effectChoices` / `scriptDataText` / `cycleOffered`
+  (a free button's Effect, script data line and Cycle speeds), `matchDevices` /
   `looseShown` (the search: every typed word inside the folded name or room),
   `captionText` (the label, or "<device> <label>" with Include device name; never
   the device name twice; on no device the label), `fromDeviceItems` (Parts items,
@@ -1596,7 +1640,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   which keeps every answer as the same object while the registries and states
   it reads are, so a push rebuilds nothing; and the words (`FROM_HEADING`,
   `FIND_LABEL`, `FIND_PLACEHOLDER`, `NOT_ON_DEVICE`, `NO_MATCH`, `NOTHING_HERE`,
-  `BACK_LABEL`, `READINGS_HEADING`, `SWITCHES_HEADING`, `WITH_DEVICE`,
+  `BACK_LABEL`, `READINGS_HEADING`, `SWITCHES_HEADING`, `BUTTONS_HEADING`,
+  `SLIDERS_HEADING`, `THERMOSTATS_HEADING`, `WITH_DEVICE`,
   `WITH_DEVICE_WHY`). It reads `hass.devices` / `entities` / `areas` / `states`
   directly, never the card's discovery.
 - `src/designer-ui/house-info-parts.ts` — a free tile's House info in the
@@ -1619,7 +1664,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `npm run test:card`, used only when `isCanvas(design)` (a Row / Column design
   takes the paths it always did): `DEFAULT_SIZE` (a kind's size when placed —
   text 8×1, value and Label 4×1, switch 3×2, slider and bar 12×2, icon 2×2, a
-  container 6×4), `cellAt(rect, point)`, `boxOf`, `fits(design, at, except?)`
+  container 6×4, and on a free tile a button 4×3 and a stepper 12×4, and a
+  slider 12×3 (`FREE_SIZE`; a device design's slider stays 12×2); `PRESSED`,
+  what `tooSmallLine` judges, holds the toggle, slider, button and stepper — a
+  stepper by its − and + as drawn, 80 % of its box less the item's inset and
+  its 1 px border, and named by its entity through `NarrowTile.names`), `cellAt(rect, point)`, `boxOf`, `fits(design, at, except?)`
   (`TAKEN` "Another part is there.", `PAST_EDGE` "That is past the edge of the
   tile."), `firstFree` (row by row; `FULL` "No free place that size. Make room or
   resize a part."), `placePart`, `placeSensorParts` ("Add several…" onto the
@@ -2700,9 +2749,17 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   same box and key as "This device's sensors") and **Include device name**
   (`SENSOR_DEVICE_NAME_KEY`, off by default; `aria-disabled` with "Tick Add with
   name first." under it while Add with name is off, a press then changing
-  nothing and saying it again), then **Readings** and **Switches** as parts —
-  tap, drag, slot and canvas as a sensor part — or "Nothing on this device can be
-  added to a tile."; nothing found is "No device matches.". A caption is
+  nothing and saying it again), then **Readings**, **Switches**, **Buttons**,
+  **Sliders** ("Loftljós · Brightness") and **Thermostats** as parts — tap,
+  drag, slot and canvas as a sensor part, said and named by what they press
+  ("Loftljós button added to Row") — or, with all five empty, "Nothing on this
+  device can be added to a tile.". Settings on a free design's button, slider
+  or stepper (`_freeButtonBody`; the states passed for these types only) has
+  none of a panel's Opens, More box or blanks; a patch the validator refuses is
+  told back on the event (`detail.refused`) and its control set back
+  (`_patchOr`, `_check`). Rules under `.tile--free` in `src/styles/designer.ts`
+  lay a stepper in a box out as a grid and let buttons in a row share it, so a
+  rows tile fits at 150 px; nothing else matches them; nothing found is "No device matches.". A caption is
   `captionText` (the device's name only when both boxes are ticked, also for Add
   several…'s rows), and on a free design every caption is a Text (`captionType`).
   The chosen device and the search survive an edit, a push and a resize, and

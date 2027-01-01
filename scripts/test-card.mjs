@@ -9003,6 +9003,236 @@ try {
     eq('…search narrows as typed', [fd.matchDevices(bl.devices, 'taeki 29').length, fd.matchDevices(bl.devices, 'tæki 299').map(d => d.id)], [13, ['d299']]);
   }
 
+  console.log('\ndesigner — a free tile: buttons, sliders and a stepper from a device');
+  {
+    const pm = req(join(process.cwd(), OUT, 'designer-ui', 'panel-model.js'));
+    const S = (state, attributes = {}) => ({ state, attributes });
+    const E = (id, device) => [id, { entity_id: id, device_id: device ?? null, platform: 'x' }];
+    const ctl = {
+      devices: { st: { id: 'st', name: 'Stofa', area_id: 'stofa' } },
+      areas: { stofa: { area_id: 'stofa', name: 'Stofa' } },
+      entities: Object.fromEntries([
+        E('light.stofa_loftljos', 'st'), E('light.stofa_pera', 'st'), E('light.stofa_hvit', 'st'), E('fan.stofa_vifta', 'st'),
+        E('fan.stofa_blasari', 'st'), E('climate.stofa_ofn', 'st'), E('scene.stofa_kvold', 'st'), E('script.stofa_timi', 'st'),
+        E('switch.stofa_rofi', 'st'), E('sensor.stofa_hiti', 'st'), E('scene.gone', 'st'),
+        E('scene.kvold_laus', null), E('script.laus', null),
+      ]),
+      states: {
+        'light.stofa_loftljos': S('on', { friendly_name: 'Stofa Loftljós', brightness: 120, supported_color_modes: ['rgbw'], color_mode: 'rgbw', effect_list: ['Regnbogi', 'Kerti'] }),
+        'light.stofa_pera': S('off', { friendly_name: 'Stofa Pera', supported_color_modes: ['onoff'] }),
+        'light.stofa_hvit': S('on', { friendly_name: 'Stofa Hvít', supported_color_modes: ['color_temp'], color_temp_kelvin: 3000 }),
+        'fan.stofa_vifta': S('on', { friendly_name: 'Stofa Vifta', percentage: 33, percentage_step: 33.333333333333336, supported_features: 1 }),
+        'fan.stofa_blasari': S('off', { friendly_name: 'Stofa Blásari', supported_features: 0 }),
+        'climate.stofa_ofn': S('heat', { friendly_name: 'Stofa Ofn', temperature: 21 }),
+        'scene.stofa_kvold': S('unknown', { friendly_name: 'Stofa Kvöld' }),
+        'script.stofa_timi': S('off', { friendly_name: 'Stofa Tími' }),
+        'switch.stofa_rofi': S('unavailable', { friendly_name: 'Stofa Rofi' }),
+        'sensor.stofa_hiti': S('21', { friendly_name: 'Stofa Hiti' }),
+        'scene.gone': S('unavailable', { friendly_name: 'Stofa Farin' }),
+        'scene.kvold_laus': S('2026-12-31T20:00:00Z', { friendly_name: 'Áramót' }),
+        'script.laus': S('off', { friendly_name: 'Gestahamur' }),
+      },
+    };
+    const a = fd.addable(ctl, 'st');
+    eq('addable: Buttons — every entity a button presses, by name; a scene that was never run (unknown) offered, an unavailable one not',
+      a.buttons.map(e => [e.entityId, e.label, e.kind]),
+      [['fan.stofa_blasari', 'Blásari', 'button'], ['light.stofa_hvit', 'Hvít', 'button'], ['scene.stofa_kvold', 'Kvöld', 'button'],
+        ['light.stofa_loftljos', 'Loftljós', 'button'], ['climate.stofa_ofn', 'Ofn', 'button'], ['light.stofa_pera', 'Pera', 'button'],
+        ['script.stofa_timi', 'Tími', 'button'], ['fan.stofa_vifta', 'Vifta', 'button']]);
+    eq('…Thermostats: the climate entities', a.thermostats.map(e => [e.entityId, e.label, e.kind]), [['climate.stofa_ofn', 'Ofn', 'stepper']]);
+    eq('…Sliders: per light what it can take, per fan with speeds its speed; grouped by entity in the lists\' order',
+      a.sliders.map(e => [e.entityId, e.of, e.label, e.sets]),
+      [['light.stofa_hvit', 'brightness', 'Hvít', 'Brightness'], ['light.stofa_hvit', 'color_temp', 'Hvít', 'Warm–cool'],
+        ['light.stofa_loftljos', 'brightness', 'Loftljós', 'Brightness'], ['light.stofa_loftljos', 'hue', 'Loftljós', 'Colour'],
+        ['light.stofa_loftljos', 'saturation', 'Loftljós', 'Saturation'], ['light.stofa_loftljos', 'white', 'Loftljós', 'White'],
+        ['fan.stofa_vifta', 'speed', 'Vifta', 'Speed']]);
+    ok('…a light with no white scale has no Warm–cool; an on / off light and a fan without speeds no slider at all',
+      !a.sliders.some(e => e.entityId === 'light.stofa_loftljos' && e.of === 'color_temp')
+      && !a.sliders.some(e => e.entityId === 'light.stofa_pera' || e.entityId === 'fan.stofa_blasari'));
+    eq('…the readings and switches are as they were', [a.readings.map(e => e.entityId), a.switches.map(e => e.entityId)],
+      [['sensor.stofa_hiti'], ['fan.stofa_blasari', 'light.stofa_hvit', 'light.stofa_loftljos', 'light.stofa_pera', 'fan.stofa_vifta']]);
+    eq('…the same predicates as the card and the panel\'s Sets', a.sliders.filter(e => e.entityId === 'light.stofa_loftljos').map(e => e.of),
+      pm.sliderSets('light.stofa_loftljos', ctl.states).map(o => o.value));
+    const loose = fd.addable(ctl, null);
+    eq('Not on a device: scenes and scripts on no device are buttons', loose.buttons.map(e => [e.entityId, e.label]),
+      [['scene.kvold_laus', 'Áramót'], ['script.laus', 'Gestahamur']]);
+    ok('…and make the group shown', fd.allDevices(ctl).loose && fd.looseShown(loose, 'áramót') && fd.looseShown({ readings: [], switches: [] }, '') === false);
+    eq('a device with nothing of any kind: every list empty', Object.values(fd.addable({ ...ctl, states: {} }, 'st')).map(l => l.length), [0, 0, 0, 0, 0]);
+    eq('the headings', [fd.BUTTONS_HEADING, fd.SLIDERS_HEADING, fd.THERMOSTATS_HEADING], ['Buttons', 'Sliders', 'Thermostats']);
+
+    // The parts: one item, one part.
+    const freeD = { name: 'F', free: true, root: { type: 'column', children: [{ type: 'text', text: 'F' }] } };
+    const cap = (e) => fd.captionText(e, 'Stofa', false);
+    const cap2 = (e) => fd.captionText(e, 'Stofa', true);
+    const btn = fd.controlItems(a.buttons, false, freeD, cap);
+    eq('controlItems: a button of its entity, dim on a light that dims; a fan\'s cycle offered, not set; ids of their own',
+      btn.map(i => [i.id, i.label, i.node]),
+      [['button:fan.stofa_blasari', 'Blásari', { type: 'button', entity: 'fan.stofa_blasari' }],
+        ['button:light.stofa_hvit', 'Hvít', { type: 'button', entity: 'light.stofa_hvit', dim: true }],
+        ['button:scene.stofa_kvold', 'Kvöld', { type: 'button', entity: 'scene.stofa_kvold' }],
+        ['button:light.stofa_loftljos', 'Loftljós', { type: 'button', entity: 'light.stofa_loftljos', dim: true }],
+        ['button:climate.stofa_ofn', 'Ofn', { type: 'button', entity: 'climate.stofa_ofn' }],
+        ['button:light.stofa_pera', 'Pera', { type: 'button', entity: 'light.stofa_pera' }],
+        ['button:script.stofa_timi', 'Tími', { type: 'button', entity: 'script.stofa_timi' }],
+        ['button:fan.stofa_vifta', 'Vifta', { type: 'button', entity: 'fan.stofa_vifta' }]]);
+    ok('…Add with name changes nothing for a button or a stepper (they show their name)',
+      JSON.stringify(fd.controlItems(a.buttons, true, freeD, cap2)) === JSON.stringify(btn)
+      && JSON.stringify(fd.controlItems(a.thermostats, true, freeD, cap2)) === JSON.stringify(fd.controlItems(a.thermostats, false, freeD, cap)));
+    eq('…a stepper', fd.controlItems(a.thermostats, false, freeD, cap).map(i => [i.id, i.label, i.node]),
+      [['stepper:climate.stofa_ofn', 'Ofn', { type: 'stepper', entity: 'climate.stofa_ofn' }]]);
+    const sl = fd.controlItems(a.sliders, false, freeD, cap);
+    eq('…a slider: of what it sets, grown, labelled "<entity> · <sets>", no name without Add with name',
+      sl.slice(0, 2).map(i => [i.id, i.label, i.node]),
+      [['slider:brightness:light.stofa_hvit', 'Hvít · Brightness', { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', style: { grow: 1 } }],
+        ['slider:color_temp:light.stofa_hvit', 'Hvít · Warm–cool', { type: 'slider', entity: 'light.stofa_hvit', of: 'color_temp', style: { grow: 1 } }]]);
+    eq('…with Add with name its own caption as name; with Include device name captionText\'s',
+      [fd.controlItems(a.sliders, true, freeD, cap)[0].node, fd.controlItems(a.sliders, true, freeD, cap2)[0].node],
+      [{ type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Hvít', style: { grow: 1 } }, { type: 'slider', entity: 'light.stofa_hvit', of: 'brightness', name: 'Stofa Hvít', style: { grow: 1 } }]);
+    ok('…no item is a row or carries a name to place as a pair', [...btn, ...sl].every(i => !i.named && i.node.type !== 'row'));
+    ok('…fresh nodes each call', fd.controlItems(a.buttons, false, freeD, cap)[0].node !== btn[0].node);
+    const validIn = (d, node) => { const r = bm.insertPart(d, 'root', d.root.children.length, node); return r.ok && dv.validateDesign(r.design).ok; };
+    ok('every one is valid on a free design, and refused on a device design',
+      [...btn, ...sl, ...fd.controlItems(a.thermostats, true, freeD, cap2), ...fd.controlItems(a.sliders, true, freeD, cap2)].every(i => validIn(freeD, i.node))
+      && !validIn({ name: 'D', root: { type: 'column', children: [{ type: 'text', source: 'name' }] } }, btn[0].node));
+
+    // Reads on a free design.
+    eq('readsListFor: a button its device\'s buttons, a stepper its thermostats, a slider its lights and fans that take a slider (once each)',
+      [fd.readsListFor(a, 'button').map(e => e.entityId).length, fd.readsListFor(a, 'stepper').map(e => e.entityId), fd.readsListFor(a, 'slider').map(e => e.entityId)],
+      [8, ['climate.stofa_ofn'], ['light.stofa_hvit', 'light.stofa_loftljos', 'fan.stofa_vifta']]);
+    ok('…the same array for the same lists', fd.readsListFor(a, 'slider') === fd.readsListFor(a, 'slider'));
+
+    // The cache.
+    const rc = fd.createRegistryCache();
+    const c0 = rc.addable(ctl, 'st');
+    const pushed = { ...ctl, states: { ...ctl.states, 'light.stofa_loftljos': S('on', { ...ctl.states['light.stofa_loftljos'].attributes, brightness: 40 }), 'climate.stofa_ofn': S('heat', { friendly_name: 'Stofa Ofn', temperature: 22 }) } };
+    ok('createRegistryCache: a push that changes none of the lists returns the same objects', rc.addable(pushed, 'st') === c0);
+    const lost = { ...pushed, states: { ...pushed.states, 'light.stofa_hvit': S('on', { friendly_name: 'Stofa Hvít', supported_color_modes: ['brightness'] }) } };
+    const c1 = rc.addable(lost, 'st');
+    ok('…a light losing its white scale: new lists, the warm–cool slider gone', c1 !== c0 && !c1.sliders.some(e => e.of === 'color_temp'));
+
+    // Sizes on a free canvas, and the narrow-tile advice.
+    eq('DEFAULT_SIZE: a button 4 × 3, a stepper 12 × 4 (a slider stays 12 × 2)',
+      [cm.DEFAULT_SIZE.button, cm.DEFAULT_SIZE.stepper, cm.DEFAULT_SIZE.slider], [{ w: 4, h: 3 }, { w: 12, h: 4 }, { w: 12, h: 2 }]);
+    const fcv = (children) => ({ name: 'F', free: true, root: { type: 'canvas', children } });
+    const at = (x, y, w, h) => ({ x, y, w, h });
+    ok('tooSmallLine: a 4 × 3 button on a 150 px tile is 31 px high: no line',
+      cm.tooSmallLine(fcv([{ type: 'button', entity: 'light.stofa_pera', at: at(1, 1, 4, 3) }]), 'root.children.0') === undefined);
+    eq('…a button 2 high is judged as a switch is: by its box, 20 px',
+      cm.tooSmallLine(fcv([{ type: 'button', entity: 'light.stofa_pera', at: at(1, 1, 4, 2) }]), 'root.children.0'), 'On a tile this narrow, Button is 20 px high: hard to press.');
+    eq('…a stepper 2 high: its − and + as drawn, 80 % of the box inside its inset and border', cm.tooSmallLine(fcv([{ type: 'stepper', entity: 'climate.stofa_ofn', at: at(1, 1, 12, 2) }]), 'root.children.0'),
+      'On a tile this narrow, Stepper is 13 px high: hard to press.');
+    ok('…at 280 px a 4 × 2 button is 42 px: no line', cm.tooSmallLine(fcv([{ type: 'button', entity: 'light.stofa_pera', at: at(1, 1, 4, 2) }]), 'root.children.0', { tileWidth: 280 }) === undefined);
+
+    // No bare items on a free tile.
+    ok('paletteFor on a free design: no bare Button, Slider or Stepper', !upl.paletteFor({ device: [], channel: [], maxChannels: 0 }, { free: true })
+      .some(i => ['button', 'slider', 'stepper'].includes(i.node.type)));
+
+    // Settings choices.
+    eq('effectChoices: None, then the light\'s effects; none without an effect list; the current one kept',
+      [fd.effectChoices(ctl.states['light.stofa_loftljos']).map(o => [o.value, o.label]), fd.effectChoices(ctl.states['light.stofa_pera']), fd.effectChoices(ctl.states['light.stofa_pera'], 'Gamalt').map(o => o.value)],
+      [[['', 'None'], ['Regnbogi', 'Regnbogi'], ['Kerti', 'Kerti']], [], ['', 'Gamalt']]);
+    eq('scriptDataText: a script button\'s data as a line, nothing without', [fd.scriptDataText({ hours: 1, hljod: 'lagt', kalt: true }), fd.scriptDataText(undefined), fd.scriptDataText({})],
+      ['hours = 1, hljod = lagt, kalt = true', undefined, undefined]);
+    eq('cycleOffered: a fan with speeds, or one that already cycles', [fd.cycleOffered(ctl.states['fan.stofa_vifta']), fd.cycleOffered(ctl.states['fan.stofa_blasari']), fd.cycleOffered(ctl.states['fan.stofa_blasari'], true)],
+      [true, false, true]);
+    eq('setsPatch: what a slider sets; a Min or Max dropped when it stops being a brightness slider',
+      [pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'brightness', min: 10 }, 'hue'), pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'hue' }, 'brightness'),
+        pm.setsPatch({ type: 'slider', entity: 'light.x', of: 'brightness', max: 80 }, 'brightness')],
+      [{ of: 'hue', min: undefined }, { of: 'brightness' }, { of: 'brightness' }]);
+    eq('the outline names them', [bm.nodeLabel({ type: 'button', entity: 'light.stofa_loftljos' }, new Map([['light.stofa_loftljos', 'Loftljós']])),
+      bm.nodeLabel({ type: 'slider', entity: 'light.stofa_loftljos', of: 'brightness' }, new Map([['light.stofa_loftljos', 'Loftljós']])),
+      bm.nodeLabel({ type: 'slider', entity: 'light.stofa_loftljos', of: 'saturation' }, new Map([['light.stofa_loftljos', 'Loftljós']])),
+      bm.nodeLabel({ type: 'stepper', entity: 'climate.stofa_ofn' }, new Map([['climate.stofa_ofn', 'Ofn']]))],
+      ['Loftljós button', 'Loftljós brightness slider', 'Loftljós saturation slider', 'Ofn stepper']);
+
+    // A slider's Reads to an entity that cannot take what it sets, or its Min / Max.
+    const sl20 = { type: 'slider', entity: 'light.stofa_loftljos', of: 'brightness', min: 20, max: 90 };
+    eq('sliderReadsPatch: a brightness slider with Min and Max moved to a fan sets its speed and drops Min and Max in the same patch',
+      pm.sliderReadsPatch('fan.stofa_vifta', ctl.states, 'brightness', sl20), { entity: 'fan.stofa_vifta', of: 'speed', min: undefined, max: undefined });
+    eq('…moved to another light that dims: brightness, Min and Max kept', pm.sliderReadsPatch('light.stofa_hvit', ctl.states, 'brightness', sl20), { entity: 'light.stofa_hvit', of: 'brightness' });
+    eq('…a colour slider moved to a light with no hue: its first (brightness)', pm.sliderReadsPatch('light.stofa_hvit', ctl.states, 'hue', { type: 'slider', entity: 'light.stofa_loftljos', of: 'hue' }),
+      { entity: 'light.stofa_hvit', of: 'brightness' });
+    {
+      const d = { name: 'F', free: true, root: { type: 'column', children: [sl20] } };
+      const r = um.updateNode(d, 'root.children.0', pm.sliderReadsPatch('fan.stofa_vifta', ctl.states, 'brightness', sl20));
+      ok('…and the validator takes it', r.ok && dv.validateDesign(r.design).ok && !('min' in r.design.root.children[0]), JSON.stringify(r));
+    }
+
+    // Add with name never makes a slider name the validator refuses.
+    {
+      const long = { entityId: 'light.stofa_loftljos', label: 'Loftljós vinstri megin', kind: 'slider', of: 'brightness', sets: 'Brightness', title: 'light.stofa_loftljos' };
+      const capL = (e) => fd.captionText(e, 'Shelly Pro Dimmer 2PM Stofa loftljós vinstri hlið', true);
+      const it = fd.controlItems([long], true, freeD, capL)[0];
+      const full = capL(long);
+      ok('controlItems: a caption past 60 characters is cut to 60 on a word, no trailing space, and the slider is valid',
+        full.length > 60 && it.node.name.length <= 60 && !/\s$/.test(it.node.name) && full.startsWith(it.node.name) && /\s/.test(full[it.node.name.length]) && validIn(freeD, it.node),
+        JSON.stringify([full, it.node.name]));
+      eq('capName: a name of 60 or fewer as it is; one word past 60 cut at 60', [fd.capName('Stofa'), fd.capName('x'.repeat(70)).length], ['Stofa', 60]);
+    }
+
+    // Effect and Dim on hold on one button: each choice takes the other off.
+    eq('effectPatch: an effect on a button that dims turns Dim on hold off in the same patch, and says so',
+      pm.effectPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true }, 'Kerti'),
+      { patch: { effect: 'Kerti', dim: undefined }, say: pm.EFFECT_UNDIMS });
+    eq('…None, or a button that does not dim: the effect alone, nothing said',
+      [pm.effectPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true }, ''), pm.effectPatch({ type: 'button', entity: 'light.stofa_loftljos' }, 'Kerti')],
+      [{ patch: { effect: undefined } }, { patch: { effect: 'Kerti' } }]);
+    eq('dimPatch: Dim on hold on clears an effect, and says so; off, or no effect, alone',
+      [pm.dimPatch({ type: 'button', entity: 'light.stofa_loftljos', effect: 'Kerti' }, true), pm.dimPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true }, false),
+        pm.dimPatch({ type: 'button', entity: 'light.stofa_loftljos' }, true)],
+      [{ patch: { dim: true, effect: undefined }, say: pm.DIM_CLEARS_EFFECT }, { patch: { dim: undefined } }, { patch: { dim: true } }]);
+    ok('…both results validate', [pm.effectPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true }, 'Kerti'), pm.dimPatch({ type: 'button', entity: 'light.stofa_loftljos', effect: 'Kerti' }, true)]
+      .every(r => { const n = { type: 'button', entity: 'light.stofa_loftljos', dim: true, effect: 'Kerti', ...r.patch }; for (const k of Object.keys(n)) if (n[k] === undefined) delete n[k]; return dv.validateDesign({ name: 'F', free: true, root: { type: 'column', children: [n] } }).ok; }));
+
+    // A button's Reads to another entity drops what that entity cannot take.
+    eq('buttonReadsPatch: to a light without that effect the effect goes; to a light that does not dim Dim on hold goes; Look stays',
+      [pm.buttonReadsPatch({ type: 'button', entity: 'light.stofa_loftljos', effect: 'Kerti', look: 'heat' }, 'light.stofa_hvit', ctl.states),
+        pm.buttonReadsPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true }, 'light.stofa_pera', ctl.states),
+        pm.buttonReadsPatch({ type: 'button', entity: 'light.stofa_loftljos', dim: true, effect: 'Kerti' }, 'light.stofa_loftljos', ctl.states),
+        pm.buttonReadsPatch({ type: 'button', entity: 'fan.stofa_vifta', cycle: true, look: 'heat' }, 'switch.stofa_rofi', ctl.states)],
+      [{ entity: 'light.stofa_hvit', effect: undefined }, { entity: 'light.stofa_pera', dim: undefined }, { entity: 'light.stofa_loftljos' },
+        { entity: 'switch.stofa_rofi', cycle: undefined }]);
+
+    // The narrow-tile advice on a stepper: its − and + as drawn, named by its entity.
+    const names = new Map([['climate.stofa_ofn', 'Ofn']]);
+    eq('tooSmallLine: a 12 × 3 stepper on a 150 px tile: its − and + are 21 px high, named "Ofn stepper"',
+      cm.tooSmallLine(fcv([{ type: 'stepper', entity: 'climate.stofa_ofn', at: at(1, 1, 12, 3) }]), 'root.children.0', { names }), 'On a tile this narrow, Ofn stepper is 21 px high: hard to press.');
+    ok('…a 12 × 4 stepper: 30 px, no line', cm.tooSmallLine(fcv([{ type: 'stepper', entity: 'climate.stofa_ofn', at: at(1, 1, 12, 4) }]), 'root.children.0', { names }) === undefined);
+    eq('sizeOf on a free canvas: a slider 12 × 3 and a stepper 12 × 4 (a device design\'s slider 12 × 2)',
+      [cm.sizeOf({ type: 'slider', entity: 'light.x', of: 'brightness' }, fcv([])), cm.sizeOf({ type: 'stepper', entity: 'climate.x' }, fcv([])),
+        cm.sizeOf({ type: 'slider', role: 'brightness' }, { name: 'D', root: { type: 'canvas', children: [] } })],
+      [{ w: 12, h: 3 }, { w: 12, h: 4 }, { w: 12, h: 2 }]);
+    ok('…a new 12 × 3 slider on a 150 px free tile: no line', cm.tooSmallLine(fcv([{ type: 'slider', entity: 'light.x', of: 'brightness', at: at(1, 1, 12, 3) }]), 'root.children.0') === undefined);
+
+    // Twins: each list is named on its own.
+    {
+      const tw = {
+        devices: { ho: { id: 'ho', name: 'Herbergi', area_id: null } },
+        entities: Object.fromEntries([E('switch.herbergi_ofn', 'ho'), E('climate.herbergi_ofn', 'ho'), E('scene.herbergi_ofn', 'ho')]),
+        states: { 'switch.herbergi_ofn': S('on', { friendly_name: 'Herbergi Ofn' }), 'climate.herbergi_ofn': S('heat', { friendly_name: 'Herbergi Ofn', temperature: 21 }),
+          'scene.herbergi_ofn': S('unknown', { friendly_name: 'Herbergi Ofn' }) },
+      };
+      const t = fd.addable(tw, 'ho');
+      eq('a switch, a climate and a scene of one name: Switches says "Ofn", Thermostats "Ofn"; Buttons tells the three apart',
+        [t.switches.map(e => e.label), t.thermostats.map(e => e.label), t.buttons.map(e => e.label).sort()],
+        [['Ofn'], ['Ofn'], ['Ofn (climate)', 'Ofn (scene)', 'Ofn (switch)']]);
+      eq('…the outline names the switch and the thermostat as their lists do', [...fd.createRegistryCache().names(tw, ['switch.herbergi_ofn', 'climate.herbergi_ofn'])],
+        [['switch.herbergi_ofn', 'Ofn'], ['climate.herbergi_ofn', 'Ofn']]);
+    }
+
+    // A thermostat with no single setpoint is not a stepper.
+    {
+      const th = { ...ctl, states: { ...ctl.states,
+        'climate.stofa_ofn': S('heat_cool', { friendly_name: 'Stofa Ofn', temperature: null, target_temp_low: 19, target_temp_high: 24, supported_features: 2 }) } };
+      const t = fd.addable(th, 'st');
+      ok('a thermostat in heat_cool with only a low and a high: not under Thermostats (still a button)', t.thermostats.length === 0 && t.buttons.some(e => e.entityId === 'climate.stofa_ofn'));
+      const none = { ...ctl, states: { ...ctl.states, 'climate.stofa_ofn': S('off', { friendly_name: 'Stofa Ofn', supported_features: 0 }) } };
+      ok('…one with no temperature support: not either', fd.addable(none, 'st').thermostats.length === 0);
+      const off = { ...ctl, states: { ...ctl.states, 'climate.stofa_ofn': S('off', { friendly_name: 'Stofa Ofn', temperature: null, supported_features: 1 }) } };
+      ok('…one that is off but takes a single setpoint (supported_features 1): offered', fd.addable(off, 'st').thermostats.length === 1);
+    }
+  }
+
   // ── house info in the designer (house-info-parts.ts) ──
   {
     // Every item of the card's vocabulary has a name and a heading here.
