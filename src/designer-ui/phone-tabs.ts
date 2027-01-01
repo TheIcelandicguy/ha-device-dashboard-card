@@ -18,7 +18,7 @@
  * swipes the list, taps a part to add it, and holds one before dragging it.
  */
 
-export type DzTab = 'parts' | 'outline' | 'settings' | 'preview';
+export type DzTab = 'parts' | 'outline' | 'settings' | 'blanks' | 'preview';
 
 export const DZ_TABS: ReadonlyArray<{ id: DzTab; label: string }> = [
   { id: 'parts', label: 'Parts' },
@@ -26,6 +26,16 @@ export const DZ_TABS: ReadonlyArray<{ id: DzTab; label: string }> = [
   { id: 'settings', label: 'Settings' },
   { id: 'preview', label: 'Preview' },
 ];
+
+/** A panel's tabs: Blanks after Settings. */
+export const PANEL_TABS: ReadonlyArray<{ id: DzTab; label: string }> = [
+  ...DZ_TABS.slice(0, 3), { id: 'blanks', label: 'Blanks' }, ...DZ_TABS.slice(3),
+];
+
+/** The tabs a design shows: a panel's, else the four. */
+export function tabsFor(panel: boolean): ReadonlyArray<{ id: DzTab; label: string }> {
+  return panel ? PANEL_TABS : DZ_TABS;
+}
 
 /** The tab a design opens on. */
 export const DEFAULT_TAB: DzTab = 'parts';
@@ -90,7 +100,7 @@ export type TabEvent =
   | { kind: 'sheet-tap' }                   // the handle over the tab strip: a tap, Enter or Space
   | { kind: 'sheet-drag'; dy: number };     // …a drag on it, `dy` px down (negative: up)
 
-const isTab = (t: unknown): t is DzTab => DZ_TABS.some(x => x.id === t);
+const isTab = (t: unknown): t is DzTab => PANEL_TABS.some(x => x.id === t);
 
 /**
  * The tab after an event. Adding a part keeps the user where they are (on
@@ -116,14 +126,15 @@ export function tabAfter(tab: DzTab, ev: TabEvent): DzTab {
  * End — or undefined when the key is not the strip's. A key with Alt, Ctrl or
  * Meta never is: Alt+Arrow moves the selected part, Ctrl+Z undoes.
  */
-export function tabByKey(tab: DzTab, key: string, mods: { alt?: boolean; ctrl?: boolean; meta?: boolean } = {}): DzTab | undefined {
+export function tabByKey(tab: DzTab, key: string, mods: { alt?: boolean; ctrl?: boolean; meta?: boolean } = {},
+  tabs: ReadonlyArray<{ id: DzTab }> = DZ_TABS): DzTab | undefined {
   if (mods.alt || mods.ctrl || mods.meta) return undefined;
-  const i = DZ_TABS.findIndex(t => t.id === tab);
-  const n = DZ_TABS.length;
-  if (key === 'ArrowRight') return DZ_TABS[(i + 1) % n].id;
-  if (key === 'ArrowLeft') return DZ_TABS[(i - 1 + n) % n].id;
-  if (key === 'Home') return DZ_TABS[0].id;
-  if (key === 'End') return DZ_TABS[n - 1].id;
+  const i = Math.max(0, tabs.findIndex(t => t.id === tab));
+  const n = tabs.length;
+  if (key === 'ArrowRight') return tabs[(i + 1) % n].id;
+  if (key === 'ArrowLeft') return tabs[(i - 1 + n) % n].id;
+  if (key === 'Home') return tabs[0].id;
+  if (key === 'End') return tabs[n - 1].id;
   return undefined;
 }
 

@@ -258,7 +258,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Enter), an
   unrelated push and one for an entity only the hidden page names drawing
   nothing (a page not shown is not watched) and the page then drawn as things
-  are, inert turning no page and calling nothing, #89's config with `pages:`
+  are, inert turning no page and calling nothing, the `page` property (an inert
+  card holding the page asked for over a new config and a reconnect with no idle
+  return, a card no longer inert a display again, each turn an `hdd-panel-page`), #89's config with `pages:`
   and a light's `more:` (one naming no page dropped) and invalid pages' error
   line; then on the main card a free tile's script button with `data`
   (`script.turn_on` with the data as `variables`) and two cycling fans on no
@@ -660,11 +662,42 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   beside `uses` kept through a Save, a `go` button with no Look and Use on a
   display's error line; a panel, a tile design and the panel again in one
   session (history, selection, card, Parts, the bar and the store each Save
-  writes), Duplicate from the list; and a 4000 × 4000 screen on a phone inside
-  the column. `--panel-only` runs it alone; `--panel-shot <name{v}.png>` saves
+  writes), Duplicate from the list (the uses copied); and a 4000 × 4000 screen on a phone inside
+  the column. Then blanks and uses (`PB_STORE`: the YAML panel with uses Eldhús
+  and Gangur): Shown as (the uses, the workbench's and Preview's fill, a choice
+  no edit), the untouched panel saved byte for byte with its uses, New use from
+  Stofa by Enter and Empty, Rename refused and taken, Delete asked (Escape keeps
+  it); the Blanks panel in the side column (its rows, Tab through a row, a label
+  one edit, a kind, an unticked List and a Remove refused and set back with the
+  reader named, the name `item` refused, a rename carrying the part and every
+  use in one undo step, Add a blank focusing its label); Reads to Own text and
+  back (JSON compared with keys sorted) and New blank… (one edit, one Undo); a
+  Repeating block made on a blank panel with its list, its Repeats and Columns
+  (9 set to 6), the "Blanks are empty" line, 1, 4 and 7 lights added drawing 1, 4
+  and 7 cells, an item moved Up (focus kept; Enter on the first saying why),
+  named, and an entity of another kind refused; Undo and Redo across a design
+  edit and a fill edit; Total of a sensor list; Save and reopen equal and
+  Duplicate with uses; Use on a display's use picker, each use's YAML parsed back
+  equal to the panel card's config and its "For <use>." line; and the Blanks tab
+  at 412, 360 and 320 px (five tabs, the panel alone, 40 px controls, nothing past
+  the screen). Then pages (the pages panel, page Vifta): the page strip (Main,
+  Vifta, + Page; no edit for a turn), the workbench and outline on Vifta with
+  Preview following, the page's Title (one edit, one Undo) and Remove page
+  (refused while a button opens it, named; then taken), a Text, a blank and a
+  Repeating block made on the page, a blank renamed on the page reaching the
+  main page and every use, + Page (Page 2 with its Back button), Undo and Redo
+  with the uses kept, a button's Opens (a page: Name, Icon and Opens alone;
+  Nothing back to its entity) and More box, a deleted use's Undo bringing it
+  back with its fill, Preview's strip (inert: no turn; Live controls: Back and
+  More turn the card and the strip follows; no call), Save and reopen equal, and
+  the strip 40 px at 412, 360 and 320 px. `--pages-only` runs that alone.
+  `--panel-only` runs the panel sections alone; `--panel-shot <name{v}.png>` saves
   New design with Panel chosen (`-new`) and with Free tile chosen (`-new-free`),
-  a panel at 1280×800 (`''`), Use on a display open (`-display`) and a panel on
-  a phone (`-phone`).
+  a panel at 1280×800 (`''`), Use on a display open (`-display`), a panel on
+  a phone (`-phone`), the Blanks block (`-blanks`), its Fill (`-fill`), Use on a
+  display with its use picker (`-display-uses`), the phone's Blanks tab
+  (`-blanks-phone`), and the pages panel on Vifta (`-pages`), its Page settings
+  (`-pages-page`) and on a phone (`-pages-phone`).
   Not in `npm test`; run it after touching `src/designer-ui/`.
   `--no-pixels` skips only the three `DESKTOP_RECTS` comparisons (printed as
   SKIP and counted in the last line; the "no tab strip" half of each still
@@ -1012,10 +1045,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     `DesignActions` — what a host gives `renderDesign` — is `toggle`,
     `setValue`, `press`, and for these parts `tap(entityId, data?)` (a script
     button's `data`, from the draw node's `scriptData`, never drawn), `hold(entityId,
-    held)`, `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
+    held)`, `grip(entityId, on)` (a brightness slider held by a pointer, from
+    `pointerdown` to its `change`), `dim(entityId, pct, send)`, `kelvin(entityId, kelvin, send)`,
     `setTemperature(entityId, temperature, send?)`, `go(page)`, `effect(entityId,
     effect)`, `cycle(entityId)`, `hue` / `saturation` / `white` / `speed(entityId, value, send)`
-    (the hosts send `hueData(hue, st)` and `satData(st, pct)` over the
+    (the hosts send `hueData(hue, st, pendingSat)` and `satData(st, pct)` over the
     states with the pending overlay, and make both halves of `hs_color` pending;
     `dim` with a pct below 1 asks `{ on: false }` pending);
     with `send` false only show it. A button with `more` is followed by a
@@ -1041,17 +1075,25 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     reaches the slider; a named brightness slider stretched to its box so the
     caption lies over it); a slider without one goes through `control`, its
     markup as before. The caption's text is only ever Lit's: an `of:
-    brightness` slider is `dim(id, v, false)` on `input` and `dim(id, v, true)`
-    on `change`, so a drag is pending and redraws, as the strips do. Nothing in
-    `render.ts` writes into a node Lit owns; the one direct write, a thick
-    slider's `--dz-f` on `input`, is a style property the binding sets again on
-    every render. A brightness slider with `of` gets `min` 1 unless the
+    brightness` slider (`gestures.ts`' `sliderGrip` / `brightnessInput`) is
+    `grip(id, true)` on `pointerdown`, `dim(id, v, false)` on each `input` and
+    one `dim(id, v, true)` with `grip(id, false)` on the release's `change`, so a
+    drag is pending, redraws and sends once; a release whose `change` does not
+    come (a cancelled touch, a value equal to the last, a `change` a task late)
+    sends the last value dragged to when the grip ends, once; by keys it is sent at most every
+    `SEND_MS` with a trailing send (`throttleStep`); its thumb is `live`, so a
+    value set back is drawn again, and its fill comes from the redraw alone.
+    Off, its caption is the off word ("Birta Off"). Nothing in `render.ts`
+    writes into a node Lit owns; the one direct write, a device tile's thick
+    slider's `--dz-f` on `input`, stays until a render changes the value
+    (`styleMap` writes only what changed), so a refused call leaves that fill
+    where the drag let go. A brightness slider with `of` gets `min` 1 unless the
     design sets one (`min: 0` honoured) or a `max` of 1 or less leaves no range
     above it; a role slider is unchanged.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
-    `DIM_SIDEWAYS_RATIO` 2;
+    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000;
     the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
     hold fixes the drag's axis —, `pressMove` — the hold decided from where
     the press was before the move, so a late timer still dims —, `pressEnd`:
@@ -1071,10 +1113,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     script `turn_on` — a script with `data` as `{ entity_id, variables: data }`,
     which starts it and returns at once —, a climate `climate.turn_on` / `turn_off`; nothing for a
     gone entity), `buttonGone` / `buttonOn`, `effectOn` / `effectCall`, the
-    colour (`hasHue`, `hueOf`, `satOf`, `hueSat(st)`: the light's saturation
+    colour (`hasHue`, `hueOf`, `satOf`, `inColour`, `colourHue` / `colourSat` —
+    the hue and saturation in a colour mode, else 0: in white or colour
+    temperature `hs_color` is the white point —, `hueSat(st)`: the light's saturation
     while its `color_mode` is hs, xy, rgb, rgbw or rgbww and it is above 0, else
-    100; `hueData(h, st?)`: `hs_color` [h, `hueSat(st)`], the pending overlay
-    the same; `satData(st, pct)`: [the light's hue or 0, pct]; a pending hue
+    100; `hueData(h, st?, keep?)`: `hs_color` [h, `keep` — a pending saturation,
+    0 too — else `hueSat(st)`], the pending overlay the same; `satData(st,
+    pct)`: [`colourHue`, pct]; the saturation strip reads `colourSat`; a pending hue
     asked with a saturation below 1 is not waited for), the white channel
     (`whiteMode`, `whitePct`, `whiteData`: W = round(pct × 255 / 100), an RGBW
     light's colour kept, an RGBWW light's warm and cool scaled so the larger is W
@@ -1091,16 +1136,19 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     overlay so quick presses step on; the current stop is the nearest, so 66 and
     67 both read as the middle one —, `cycleWord`: Off / Low / Mid / High with
     three speeds, Off / On with none, else Off or the percentage), the pending shape (`Pending`: `on`,
-    `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`; `PendingMap`;
+    `brightness`, `kelvin`, `temperature`, `hue`, `saturation`, `white`, `percentage`, `held`, `grip`; `PendingMap`;
     the overlay lays a hue with the light's saturation, 100 from none, and a
     saturation with its hue; settled within 1 each),
     `overlayPending`, `pendingSettled` (every value an entry holds answered by
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
     functions: `pendingAsk(map, id, values, now)` (the values replace the last,
-    a held look kept; the same map when equal), `pendingHold`, `pendingSettle(
-    map, states, now)` (values answered or `PENDING_MS` old dropped, a held look
-    `PENDING_MS` after its last hold or drag; the same map when nothing went)
+    a held look and a grip kept; the same map when equal), `pendingHold`,
+    `pendingGrip(map, id, on, now)` (held, the values stay however long the
+    thumb rests; let go, they count as asked then), `pendingSettle(
+    map, states, now)` (values answered or `PENDING_MS` old dropped — not by time
+    while gripped —, a held look `PENDING_MS` after its last hold or drag, a grip
+    `GRIP_MS` after it began; the same map when nothing went)
     and `pendingNextExpiry` (when one timer must next run), and `panelColumns` / `sumPower`.
   - `gestures.ts` — the DOM listeners `render.ts` puts on those parts, shared by
     every host, so a host writes no pointer code: a button's pointer down /
@@ -1259,35 +1307,119 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Parts' "Add with name" box, `readSensorName` / `writeSensorName`
   (`SENSOR_NAME_KEY`; on unless remembered off — nothing remembered, or a
   storage that cannot be read, is on).
+- `src/designer-ui/panel-blanks.ts` — a panel's blanks, uses and pages in the
+  designer, pure, tested by `npm run test:card`. Blanks: `blankName(label,
+  taken, alsoBack?)` (folded — þ th, ð d, æ ae, accents off —, lower case,
+  `blank_` before a digit, never `item` or a reserved name, at most 32, `_2`,
+  `_3` … when taken), `addBlank(design, { kind, label?, list? })` (labelled its
+  kind's word, `KIND_WORDS`, with none; refused past `MAX_BLANKS`),
+  `renameBlank` (the key in its place and every `blank`, `sum` and each `of` on
+  every page; refused for a name in use, `BLANK_NAME_WHY`, `item` or a reserved
+  one) with `renameBlankInUses` (a use's stale key under the new name
+  dropped, so the renamed fill wins), `setBlankLabel`, `setBlankKind`,
+  `setBlankList` (a text blank is never made a list, nor a list a text:
+  `TEXT_LIST_WHY`; `LIST_KINDS` is every kind but text, what a Repeating block
+  offers; a text list from YAML may stop being one) and `removeBlank`, with
+  `removeBlankInUses` (its key from every use, in the same edit; refused while `blankReaders` — `blank`, `sum`, `each` and
+  `item` readers, with path and page — has one that could not read the result,
+  "Lights is read by Button on the main page."; an empty `blanks` removed), each
+  through `model.ts`'s `finish`. `readsKinds(part)` (a button light / switch /
+  heating / climate / scene, with `effect` a light, `cycle` a switch, `data` a
+  scene, a go button none; a stepper climate / heating; a slider a light, `of:
+  speed` a switch; a value or bar a sensor; a toggle a light or switch; a text
+  or Label a text), `readsBlankChoices(design, part, listOf?)` (the list block's
+  item first, "Each item of <label>", then single blanks, a value's sensor lists
+  as "Total of <label>") and `readsPatch` (exactly one of `entity` / `blank` /
+  `sum`; on a text `text` or `blank`). `repeatPart(name, kind)` (an each over the
+  blank, its child reading `item`: a light a dimming button, heating a heat
+  button, a thermostat a stepper, a reading a value, a text a text, else a
+  button), `REPEAT_SIZE` 12 × 6, `columnsPatch` (1–6, empty clears). Uses
+  (`Use`: `{ name, fill }`): `addUse` (unique, case-insensitive; empty "Use N"),
+  `renameUse`, `removeUse`, `setFill`, `moveFillItem`, `useNames`, `usesFrom` (a
+  stored list read leniently: an entry with a string `name` and a `fill` that is
+  absent or a plain object, every other key kept on it; `Use` carries them),
+  `usesOut(stored, uses)` (what is saved: the uses, then the stored entries that
+  are not one, or a stored value that is not a list, as it was) and `cleanFill` (keys of blanks gone dropped; only
+  on the way out, in `panelCardConfig`). `roomFill(hass, area, design)` (by
+  kind: a text the room's name; a sensor named or labelled temperature /
+  humidity / power — or hiti, raki, afl — its first of that class; a light list
+  the room's lights, by id; a sensor list the power sensors on those lights'
+  devices; scenes and a thermostat the room's; heating never filled but
+  `offered`: every switch, thermostat or boolean in the house named hiti, heat
+  or floor; an empty list left out; a single sensor's state a number; nothing
+  `offerable` refuses — hidden, disabled, `entity_category` config or
+  diagnostic, unavailable or unknown — so a group stays and its hidden members
+  go, and the power list is in-room, live and numeric), whose lights skip `leftOutOfRoom` ones (a
+  device whose model says Wall Display or whose model id starts SAWD, a `wled`
+  entity ending `_main` or named "… Main", a light on a device with a camera).
+  `roomDesign(name, screen)` — blanks `title`, `temperature`, `humidity`,
+  `power` (list), `lights` (list), `heating` (list); the title 6 × 2, the
+  readings 2 × 2 (the power a `sum`), the lights a repeating block of dimming
+  buttons down to the last two rows, the heating one on them; on a screen of
+  4 rows the heating is one row high and the lights get one, so every row count
+  4–48 is valid — and `roomStart`
+  (it and a first use named for the panel, filled by `roomFill`; no room, an
+  empty fill). Pages: `addPage` (named by `blankName` from the title, never
+  `back`; one Back button 12 wide on the last two rows; refused past
+  `MAX_PANEL_PAGES`), `renamePageTitle`, `removePage` (refused while
+  `pageOpeners` finds a `go` or `more` naming it), `pageNames`, `pageTitle`,
+  `pageRoot` / `withPageRoot`, `pageView(design, page)` (a page as a design of
+  its own: its root the root, the main root in the page's place, so the node
+  cap counts each part once; seen again it is the design it came from; `''` or
+  a page not there is the design itself), `goChoices` (Nothing, the other
+  pages, Back off the main page), `moreChoices(design, on)` (None and the pages
+  but `on`), `fillsBox(design, path)` (a part placed on the canvas, or a
+  repeating block's only part: where a More box can go) and `opensPatch(node,
+  value, entity?)` (a page or Back sets `go` and drops `entity`, `blank`,
+  `dim`, `look`, `effect`, `more`, `cycle` and `data`; Nothing on a `go`
+  button presses `entity`, refused with none). For the Fill: `KIND_DOMAINS` (what each
+  blank kind is filled from: a heating blank a switch, thermostat, boolean or
+  light; a scene a scene or script; a text nothing), `kindEntities(states,
+  kind)` (those entities by name) and `heatingOffers(hass)`.
+- `src/designer-ui/blanks-panel.ts` — `hdd-dz-blanks`, a panel's **Fill** and
+  **Blanks**, a third block in the workbench's side column after Settings (on
+  the phone layout the Blanks tab, after Settings: `PANEL_TABS` / `tabsFor`
+  in `phone-tabs.ts`; a tile design keeps its four). Fill is for the use
+  shown: a text blank's text field, a single blank's entity field (a
+  `<datalist>` of `kindEntities`; an id not of the kind refused, "Pick a
+  light from the list."), a list blank's items (entity, Name, Icon — an icon
+  name or refused —, Up, Down, Remove; Up on the first and Down on the last
+  `aria-disabled`, saying why; Add), and a heating list's `heatingOffers`
+  unticked. Blanks: a row per blank (label, kind, List, the name, Remove) and
+  Add a blank (its label focused). Each change is one `hdd-dz-edit { design,
+  uses? }` (a rename carries the uses with the key renamed) or `hdd-dz-uses {
+  uses }`, one undo step; a refused one is set back and its reason said in
+  `.blanks-why`, emptied first so a repeat is said again. Focus after an
+  edit waits for the element to be drawn.
 - `src/designer-ui/panel-model.ts` — panels in the designer, pure, tested by
   `npm run test:card`: `PANEL_SCREENS` (the 4" Wall Display 464 × 404, with Home
   Assistant's header 464 × 348, Custom), `screenSide` (a Custom side: whole px,
   clamped to 200–4000 and `note` saying so, text refused with `SCREEN_SIDE_WHY`),
-  `starterPanel(name, screen, 'room' | 'blank', picks, states)` (Room: a title
-  6 × 2, the `roomPicks` temperature, humidity and power values 2 × 2 each, up
-  to four lights as buttons filling the rows, `dim` when the light dims; fixed
-  entities, never `blanks`), `roomPicks(states, registry, area)` (the room
-  New design's Room picker names, `#dz-panel-room` over `panelRooms` — Home
-  Assistant's rooms by name —: an entity's own room, else its device's; a
-  room with none of something leaves that part out, never borrowed; no room,
-  no picks, so the title alone), `screenOf` / `screenMissing` (a panel stored
+  `starterPanel(name, screen, 'room' | 'blank')` (Room: `roomDesign`, panel-blanks.ts;
+  New design's Room picker, `#dz-panel-room` over `panelRooms` — Home
+  Assistant's rooms by name — names the room its first use is filled from),
+`screenOf` / `screenMissing` (a panel stored
   with no screen, `null` or not two positive numbers is drawn on
   `DEFAULT_SCREEN`, 464 × 404: the workbench, Preview, `panelBenchConfig`,
   `rowsOf` and `canvasRowLimit` read through `screenOf`, and the Panel settings
   say `SCREEN_MISSING` with no screen picked, so any choice sets one),
   `lookOffered` (no Look on a button with `go`), `displayErrorLine`,
-  `panelCardConfig` / `panelYaml` (`type:
+  `panelCardConfig(design, use?)` / `panelYaml` (`type:
   custom:hdd-room-panel`, the design, and `fill` only with blanks: each blank
-  given, `[]` for a list, `''` else, unless the fill names it), `screenChangeLosers`
+  given, `[]` for a list, `''` else, unless the use's `cleanFill` names it), `screenChangeLosers`
   / `withScreen` / `screenChangeText` (the parts of the main page and every page
   below another screen's last row), `panelPicks` / `panelPaletteItems` /
   `panelPaletteNote`, `panelEntityPart`, `sliderSets`, `digitsPatch`,
-  `pagesLine`, `PANEL_SIZE` (a Value 4 × 2). Panels are stored by `createPanelStore`
+  `PANEL_SIZE` (a Value 4 × 2). Panels are stored by `createPanelStore`
   (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
   'panel'` whose design has `panel: true` (any other entry there is left where it
   is and not listed), the name, and `uses` and every other key the entry was
   stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
-  `prototype`) carried untouched through a save; listed under *My panels*
+  `prototype`) carried untouched through a save — `uses` too, unless the
+  uses were edited: then `usesOut` (the uses, each with the keys it was stored
+  with, and after them any stored entry that is not one, or a `uses` that is
+  not a list, kept as it was; the designer shows no use for it until one is
+  made). A designer bundle older than this one drops `uses` on Duplicate; listed under *My panels*
   (Open, Duplicate, Delete), never published. The two keys are read and judged
   apart: a panel key that cannot be read makes only panels "account unread"
   (`_panelAccountRead`). Every save picks its store from the kind open when it
@@ -1306,8 +1438,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   invalid design gets `displayErrorLine` above the box (`.display-bad`), the
   YAML still shown. The workbench and Preview mount `hdd-room-panel` by tag through
   `card-host.ts` (`mountCard` / `syncCard` take a `tag`, `PANEL_TAG`; the panel
-  card is the card bundle's, never imported) with `panelBenchConfig` (`{ type,
-  design, fill: {}, height }`), inert, at the screen's pixels inside a
+  card is the card bundle's, never imported) with `panelBenchConfig(design, fill?)` (`{ type,
+  design, fill, height }`: the shown use's fill through `cleanFill`, else
+  `{}`), inert, at the screen's pixels inside a
   `.panel-frame` sized to `panelScale` (the room's width, and on a phone at most
   40 % of the window's height less 96 px, at least 120 px; floored to a
   hundredth, never under 0.01, so a 4000 px screen stays in a phone's column): a CSS `transform: scale()` from the top
@@ -1327,7 +1460,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   button; a control is the bare part, with no caption; headed Controls). Settings
   on a panel: Button — Reads (`panelReads`, `BUTTON_DOMAINS`; `buttonReadsPatch`
   drops what the new entity does not take), Name, Icon (`iconNamePatch`, refused
-  with `ICON_WHY`), Dim on hold (lights), Look (not on a `go` button), Cycle speeds (fans); Slider —
+  with `ICON_WHY`), Dim on hold (lights), Look, Cycle speeds (fans), **Opens**
+  (`#dz-set-opens`: `goChoices` on the page shown, `opensPatch`; a `go` button
+  has Name, Icon and Opens alone; Nothing with nothing to press is said in
+  `.opens-why`) and, where `fillsBox`, **More box** (`#dz-set-more`,
+  `moreChoices`); Slider —
   Reads (`panelReads(…, { of, current })`: what Sets can drive — lights that dim,
   lights with a warm–cool scale, lights with colour for Colour and Saturation,
   fans with speeds… —, the current entity kept; `sliderReadsPatch`), Sets
@@ -1337,10 +1474,31 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   nothing selected the settings are headed `PANEL_HEADING` (Panel): Screen
   (`hdd-dz-screen`, `withScreen`; refused with the parts that would fall off and
   why, one undo step otherwise), Background and Padding; the outline's and
-  breadcrumb's root is Panel (`rootName`). The workbench draws the main page and
-  says `pagesLine`; blanks and pages are carried through every edit. Preview
-  draws the panel at 100 %, scaled to the pane, with Live controls (off: no
-  call) and no pins.
+  breadcrumb's root is Panel (`rootName`), on a page "Page · <title>". **Pages:** a page strip under Shown
+  as (`.page-strip`: Main, each page by `pageTitle`, **+ Page** — `addPage`,
+  the new page shown). The page shown is the shell's `_page` (not an edit; the
+  main page again when another design opens or an undo takes the page away),
+  and the workbench gets that page's `pageView` as its `design` and the page
+  as `page`: every canvas edit, path, outline and hit-test is the main page's,
+  and the shell turns each `hdd-dz-edit` back with `pageView` (an edit marked
+  `full` — the Blanks panel, which is given the whole design, and a page added,
+  retitled or removed — is the whole design already), keeping the view it was
+  handed per design object (`_viewOf`) so the workbench gets back the object
+  its edit made; the uses ride with the design as for any edit, and a fill
+  edit (uses only) hands the workbench the same view (`_copyOf`), so a chosen
+  slot, a drag and the selection hold. On a page with
+  nothing selected the settings start with the page's own: Title
+  (`hdd-dz-page-title`, `renamePageTitle`) and Remove page
+  (`hdd-dz-page-remove`, cancelable: refused with `removePage`'s reason in
+  `.page-why`, else the main page shown). Blanks, the fill and the uses are
+  the design's, shared by every page. Preview draws the whole panel at 100 %,
+  scaled to the pane, with Live controls (off: no call) and no pins, and for a
+  panel with pages its own strip (Main and the pages): it follows the
+  workbench's page, the page pressed is set as the panel card's `page`, and
+  with Live controls on a go button or a More box turns the card, which the
+  strip follows by `hdd-panel-page`; an edit keeps the page it shows while the
+  design still has it. The Reads select's value is bound with `live`, so a
+  pick always shows.
 - `src/designer-ui/from-device.ts` — a free tile's "Add from a device", pure, tested
   by `npm run test:card`: `allDevices(hass)` (every device not disabled, by name —
   `name_by_user` first —, with its room's name, and whether any entity is on no
@@ -1452,6 +1610,29 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
   drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.
+- **A panel's uses ride in the undo history with its design.** The shell keeps
+  a `WeakMap` from each design object it holds to that step's uses; a uses
+  edit pushes a shallow copy of the design mapped to the new uses, so Undo,
+  Redo, the unsaved state, Save, the leave prompt and a forced close treat a
+  fill edit as any edit. The use shown is the shell's (`_useIdx`, clamped to
+  the uses), and choosing one is no edit. The workbench's top line has **Shown
+  as** (`#dz-use`: the uses by name, No use with none, New use…), Rename and
+  Delete (asked first, Escape keeps it); New use asks a name and From (Empty, or
+  a room by `panelRooms`, filled by `roomFill`) and `addUse`s it, shown;
+  `renameUse` refusals said under the tile. With blanks and no use the line
+  under the tile is "Blanks are empty. Make a use to fill them." (`BLANKS_EMPTY`).
+  Parts on a panel ends with **Repeating block**: added at once over the one
+  list blank, else a picker (no list: a kind, making a list blank labelled
+  "Lights" and so on, in the same edit; several: which), placed at
+  `firstFree` at `REPEAT_SIZE`. Its settings are Repeats (the list blanks)
+  and Columns (`columnsPatch`); `nodeLabel` names it "Repeating block". A
+  part's Reads on a panel (`#dz-set-reads-how`) is This entity… (Own text on a
+  Text or Label), Each item of the list it repeats inside, A blank, a value's
+  Total of a list (`readsBlankChoices`) and New blank… (`hdd-dz-new-blank`:
+  `addBlank` of the part's first kind labelled after it, and the part reading
+  it, one edit), each a `readsPatch`; an entity is then picked in Entity. Use on
+  a display has `#dz-display-use` (absent with no uses), the YAML for that use
+  and "For <use>. Paste it…". Duplicate copies the uses.
 - `src/room-panel.ts` — `custom:hdd-room-panel`, the panel card: one room on
   one small wall display, a host of the design engine. `setConfig` throws only
   for a config that is not an object; `panelSource` gives the design and fill
@@ -1480,6 +1661,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   calling nothing), and it returns to the main page on `setConfig`, on
   disconnect and reconnect, and after `PAGE_IDLE_MS` with no pointer or key on
   the card (one timer, re-armed by capture listeners, cleared on disconnect).
+  The public `page` (the designer's) turns to a page at once (an unknown one is
+  the main page); once it has been set, while the card is `inert` that page
+  holds (`_held`): `setConfig`, reconnecting and the idle timer leave it, and
+  turning `inert` off makes it a display again, idle timer and all, its page
+  then turned by a press or the idle timer as a display's, and a new config
+  keeps the page shown while the design has it (an edit in the designer with
+  Live controls on). A card never given `page` — a display — is exactly as above. Every turn dispatches
+  `hdd-panel-page` (`detail: { page }`, not bubbling).
 - `src/room-panel-logic.ts` — the panel card's pure half, tested by `npm run
   test:card`: `panelSource` (a `design` wins over the old keys, a `fill` that
   is not an object is `{}`; the old keys alone are converted; neither is

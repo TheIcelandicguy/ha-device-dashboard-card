@@ -5,14 +5,36 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Sliders on panels and free tiles
+
+A brightness slider held still keeps what it shows however long the thumb rests,
+and sends one call when it is let go; by arrow keys it sends at most every
+200 ms, the last value always. A light that is off says the off word on a named
+brightness slider ("Birta Off"), not "1 %". The colour slider keeps a
+saturation just set, 0 included, rather than jumping to 100. The saturation
+slider of a light showing white or a colour temperature reads 0, and its first
+move starts from the colour strip's start (hue 0) rather than tinting the light
+with its white point's orange. A drag let go where the last one ended, a
+touch that is cancelled, and a release whose `change` comes late each still
+send the value let go at, once.
+
 ### Design a panel in the tile designer
 
 New design has a third kind, **Panel**: one screen for the room panel card on a
 wall display. Pick the 4" Wall Display (464 × 404), the same under Home
-Assistant's header (464 × 348) or a Custom size, then start from *Room* (pick
-one of your rooms: a title, its temperature, humidity and power readings, and
-up to four of its lights as buttons; what the room has none of is left out) or
-*Blank*. Panels are kept in a list of their own, *My panels*, with
+Assistant's header (464 × 348) or a Custom size, then start from *Room* or
+*Blank*. Room lays out a title, the temperature, humidity and total power, the
+lights and the heating as blanks, with a first use filled from the room you
+pick: its name, readings, lights and the power sensors on their devices (never a
+wall display's own relay, a WLED main light or a camera's light, and nothing
+hidden, disabled, a config or diagnostic entity, or unavailable; a light group
+stays while its hidden members go). Heating found by name in any room is offered
+rather than filled, by the same rule. A short screen still gets a valid Room
+start: the lights get at least one row. A text blank cannot be a list; removing a
+blank takes its fill from every use in the same step; a use's keys the designer
+does not know, and stored uses it cannot read, are kept as they were. With Live
+controls on, an edit keeps the Preview on the page it shows, and on a page the
+outline and breadcrumb name it "Page · <title>". Panels are kept in a list of their own, *My panels*, with
 Open, Duplicate and Delete, under their own key in your Home Assistant user data
 (or this browser), apart from your tile designs.
 
@@ -26,8 +48,23 @@ scene or script into a button. Each part has its settings (a button's name,
 icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
 slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
 Background and Padding, where a smaller screen is refused while a part would
-fall off it. Preview shows the panel with Live controls. Pages and blanks are
-edited in YAML for now and kept through every edit.
+fall off it. Preview shows the panel with Live controls. A panel's pages are
+edited there too: a page strip (Main, the pages, + Page) shows one, a page's
+Title and Remove page head its settings, a button's Opens makes it open a page
+or go Back and More box adds a corner box that opens one, and Preview follows
+with its own strip. The panel card has a `page` property for this, which a
+display never sets: its pages turn and return exactly as before.
+
+Blanks and uses are edited in the designer. **Shown as**, above the panel, picks
+the use the workbench and Preview draw, makes a new one (empty or from a room),
+renames or deletes it. The **Blanks** block after Settings (a Blanks tab on a
+phone) fills the shown use — an entity per blank, a text, a list's items in
+order with a name and icon each, heating offered unticked — and edits the
+blanks: label, kind, List, name, Remove, Add a blank, a change a part would not
+survive refused with its reason. A part's Reads picks an entity, a blank, each
+item of its list, a sensor list's total or a new blank, and Parts has a
+Repeating block over a list. Each change is one undo step; Save keeps the uses
+and Duplicate copies them. Use on a display asks which use and gives its YAML.
 
 A panel is put on a display with **Use on a display**, where Publish stands for
 a tile design: the panel card's config as YAML, as the design is now (unsaved

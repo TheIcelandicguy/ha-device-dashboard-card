@@ -20,6 +20,15 @@
  * button turns to one, `go: back` to the main one. The page shown (`_page`,
  * `''` the main one) is this element's alone: a new config, the card leaving
  * the page or `PAGE_IDLE_MS` with no pointer or key on it turn it back.
+ *
+ * `page`, set by the tile designer on its inert copies, asks for a page: it
+ * turns there at once, and while the card is inert that page holds — a new
+ * config, the card leaving the page and the idle timer leave it there. Not
+ * inert (Live controls on), it turns by press and idle as a display does, but
+ * a new config (an edit) keeps the page shown while the design has it. A card
+ * never given `page` (a display) behaves as above. Every turn, however made,
+ * is said as `hdd-panel-page` (`detail: { page }`), so the designer's page
+ * strip can follow a press with Live controls on.
  */
 import { LitElement, html, css, PropertyValues, TemplateResult } from 'lit';
 import { translate } from './localize';
@@ -29,7 +38,7 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
   speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
 import { TILE_NUMBERS } from './designer/validate';
@@ -79,12 +88,34 @@ export class HddRoomPanel extends LitElement {
   private _frame: number | null = null;
   private _settle: number | null = null;
   private _idle: number | null = null;
+  /** On the designer's copies, the page to show: the one `page` asked for,
+   *  then whichever a press or the idle timer turned to. Undefined until `page`
+   *  is set (a display never sets it). */
+  private _asked?: string;
 
   constructor() {
     super();
     this._pending = {};
     this._height = 0;
     this._page = '';
+  }
+
+  /** The page shown (`''` the main one). Setting it turns there (a page the
+   *  design does not have is the main one); while the card is inert the page
+   *  asked for holds (`_held`). */
+  get page(): string { return this._page; }
+  set page(page: string) {
+    this._asked = typeof page === 'string' ? page : '';
+    this._turn(this._pageFor(this._asked), true);
+  }
+
+  /** The asked-for page holds: the designer set `page` and the card is inert. */
+  private get _held(): boolean { return this._asked !== undefined && this.inert; }
+
+  /** `page` if the drawn design has it, else the main page. */
+  private _pageFor(page: string): string {
+    const d = this._drawn;
+    return d?.kind === 'panel' ? goPage(d.compiled.design, page) : '';
   }
 
   static getStubConfig(hass?: PanelHass) { return stubConfig(hass?.states, TAG); }
@@ -94,23 +125,31 @@ export class HddRoomPanel extends LitElement {
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid configuration');
     this._config = config;
     this._drawn = this._work(config);
-    this._turn('');
+    // A display starts on its main page. The designer's copy (an edit, Live
+    // controls on or off) stays on its page while the design has it.
+    this._turn(this._asked !== undefined ? this._pageFor(this._asked) : '', true);
     this._clearPending();
     this._measure();
   }
 
   /** Show a page (`''` the main one) and watch what it reads. The idle timer
-   *  runs while a page other than the main one is shown. */
-  private _turn(page: string): void {
+   *  runs while a page other than the main one is shown. On the designer's
+   *  copy a turn that was not asked for (a press, the idle timer) is the page
+   *  it then keeps; `asked` keeps the page asked for, which a design may have
+   *  only once its config comes. */
+  private _turn(page: string, asked = false): void {
+    const was = this._page;
     this._page = page;
+    if (this._asked !== undefined && !asked) this._asked = page;
     const d = this._drawn;
     this._watched = d?.kind === 'panel' ? watchedIds(d.compiled.design, d.fill, page) : [];
     this._armIdle();
+    if (page !== was) this.dispatchEvent(new CustomEvent('hdd-panel-page', { detail: { page } }));
   }
 
   private _armIdle = (): void => {
     if (this._idle != null) { clearTimeout(this._idle); this._idle = null; }
-    if (!this._page || !this.isConnected) return;
+    if (!this._page || !this.isConnected || this._held) return;
     this._idle = window.setTimeout(() => { this._idle = null; if (this._page) this._turn(''); }, PAGE_IDLE_MS);
   };
 
@@ -144,14 +183,16 @@ export class HddRoomPanel extends LitElement {
     // Any pointer or key on the card keeps a page other than the main one up.
     this.addEventListener('pointerdown', this._armIdle, true);
     this.addEventListener('keydown', this._armIdle, true);
-    // Back on the page, the panel starts on its main page.
-    if (this._page) this._turn('');
+    // Back on the page, the panel starts on its main page (unless it holds one).
+    if (this._page && !this._held) this._turn('');
     // The view settles its own padding and header after the card is attached.
     this._frame = requestAnimationFrame(() => { this._frame = null; this._measure(); });
     this._settle = window.setTimeout(() => { this._settle = null; this._measure(); }, 600);
     // Turned inert (a preview, say): nothing it asked for is kept.
     if (typeof MutationObserver !== 'undefined') {
-      this._inertWatch ??= new MutationObserver(() => { if (this.inert) this._clearPending(); });
+      // The designer's copy: inert holds its page (no idle timer), and turning
+      // Live controls on makes it a display again, idle timer and all.
+      this._inertWatch ??= new MutationObserver(() => { if (this.inert) this._clearPending(); if (this._asked !== undefined) this._armIdle(); });
       this._inertWatch.observe(this, { attributes: true, attributeFilter: ['inert'] });
     }
   }
@@ -164,7 +205,7 @@ export class HddRoomPanel extends LitElement {
     this.removeEventListener('keydown', this._armIdle, true);
     this._inertWatch?.disconnect();
     if (this._idle != null) { clearTimeout(this._idle); this._idle = null; }
-    if (this._page) this._turn('');
+    if (this._page && !this._held) this._turn('');
     if (this._frame != null) { cancelAnimationFrame(this._frame); this._frame = null; }
     if (this._settle != null) { clearTimeout(this._settle); this._settle = null; }
     this._clearPending();
@@ -253,6 +294,11 @@ export class HddRoomPanel extends LitElement {
       if (held && this.inert) return;
       this._setPending(pendingHold(this._pending, entityId, held, Date.now()));
     },
+    // A brightness slider held keeps what it shows; letting go is never blocked.
+    grip: (entityId, on) => {
+      if (on && this.inert) return;
+      this._setPending(pendingGrip(this._pending, entityId, on, Date.now()));
+    },
     // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
@@ -294,7 +340,7 @@ export class HddRoomPanel extends LitElement {
     hue: (entityId, hue, send) => {
       if (this.inert || !this.hass) return;
       const st = overlayPending(this.hass.states as never, this._pending)[entityId] as never;
-      const data = hueData(hue, st);
+      const data = hueData(hue, st, this._pending[entityId]?.saturation);
       this._ask(entityId, { on: true, hue, saturation: data.hs_color[1] });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },

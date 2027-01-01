@@ -32,6 +32,9 @@ export const SETPOINT_STEP = 0.5;
  *  drag sideways; any other, up and down. The fill's CSS uses the same ratio
  *  (`min-aspect-ratio:2/1` in `src/styles/designer.ts`). */
 export const DIM_SIDEWAYS_RATIO = 2;
+/** A slider held (pointer down, no `change` yet) keeps its pending value this
+ *  long at most: a safety net for a release the page never saw. */
+export const GRIP_MS = 60000;
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Readonly<Record<string, StateLike | undefined>>;
@@ -40,13 +43,16 @@ type StatesLike = Readonly<Record<string, StateLike | undefined>>;
  *  `PENDING_MS` passes): the light on or off, its brightness (1–100), its
  *  kelvin, its hue (0–359), its saturation (0–100), its white channel (0–100), a fan's percentage, a
  *  thermostat's setpoint; `held` while a dimming button is held, for
- *  its held look. `at` is when the values were asked for and `heldAt` when the
- *  hold (or a drag under it) last moved, both on the host's clock; the pending
+ *  its held look; `grip` while a slider is held (pointer down, no `change`
+ *  yet), which keeps the values however long the thumb rests. `at` is when the
+ *  values were asked for, `heldAt` when the hold (or a drag under it) last
+ *  moved and `gripAt` when the grip began, all on the host's clock; the pending
  *  functions below keep them. */
 export interface Pending {
   on?: boolean; brightness?: number; kelvin?: number; temperature?: number;
   hue?: number; saturation?: number; white?: number; percentage?: number;
   held?: true; at?: number; heldAt?: number;
+  grip?: true; gripAt?: number;
 }
 /** The values a press asks for, without the bookkeeping. */
 export type PendingValues = Pick<Pending, 'on' | 'brightness' | 'kelvin' | 'temperature' | 'hue' | 'saturation' | 'white' | 'percentage'>;
@@ -251,17 +257,39 @@ export function hueSat(st: StateLike | undefined): number {
   return COLOUR_MODES.includes(String(mode)) && s > 0 ? s : 100;
 }
 
-/** What a hue slider sends: that hue, whole degrees 0–359, at `hueSat` of the
- *  light — so a hue slider and a saturation slider on one light do not undo
- *  each other, and a light with no colour yet gets a full one. */
-export function hueData(h: number, st?: StateLike): { hs_color: [number, number] } {
-  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), hueSat(st)] };
+/** Whether the light is in a colour mode now (`color_mode` hs, xy, rgb, rgbw or
+ *  rgbww): only then is its `hs_color` a colour rather than its white point. */
+export function inColour(st: StateLike | undefined): boolean {
+  return COLOUR_MODES.includes(String(st?.attributes?.color_mode));
 }
 
-/** What a saturation slider sends: the light's hue (0 when it has none) at
- *  that saturation, a whole percent 0–100. */
+/** The light's hue as a colour: `hueOf` in a colour mode, else 0 (the colour
+ *  strip's start). In white or colour temperature `hs_color` is the white
+ *  point, and its hue would tint the light orange. */
+export function colourHue(st: StateLike | undefined): number {
+  return inColour(st) ? hueOf(st) : 0;
+}
+
+/** The light's saturation as a colour: `satOf` in a colour mode, else 0 — a
+ *  light showing white has none. */
+export function colourSat(st: StateLike | undefined): number {
+  return inColour(st) ? satOf(st) : 0;
+}
+
+/** What a hue slider sends: that hue, whole degrees 0–359, at `hueSat` of the
+ *  light — so a hue slider and a saturation slider on one light do not undo
+ *  each other, and a light with no colour yet gets a full one. `keep`, a
+ *  saturation the user has just asked for and Home Assistant has not answered
+ *  (the host's pending one), is kept as it is, 0 included. */
+export function hueData(h: number, st?: StateLike, keep?: number): { hs_color: [number, number] } {
+  const s = typeof keep === 'number' && Number.isFinite(keep) ? Math.max(0, Math.min(100, Math.round(keep))) : hueSat(st);
+  return { hs_color: [Math.max(0, Math.min(359, Math.round(h))), s] };
+}
+
+/** What a saturation slider sends: the light's hue as a colour (`colourHue`:
+ *  0 in white or colour temperature) at that saturation, a whole percent 0–100. */
 export function satData(st: StateLike | undefined, pct: number): { hs_color: [number, number] } {
-  return { hs_color: [hueOf(st), Math.max(0, Math.min(100, Math.round(pct)))] };
+  return { hs_color: [colourHue(st), Math.max(0, Math.min(100, Math.round(pct)))] };
 }
 
 /** Which white channel a light has: `rgbww` (cool and warm), else `rgbw`, else
@@ -423,7 +451,7 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
     if (p.hue !== undefined || p.saturation !== undefined) {
       // A hue keeps the saturation the light has (`hueSat`), a saturation the hue.
       state = 'on';
-      attributes.hs_color = [p.hue ?? hueOf(st), p.saturation ?? hueSat(st)];
+      attributes.hs_color = [p.hue ?? colourHue(st), p.saturation ?? hueSat(st)];
       attributes.color_mode = 'hs';
     }
     if (p.white !== undefined) {
@@ -483,13 +511,14 @@ export function pendingSettled(entityId: string, p: Pending, st: StateLike | und
 const hasValues = (p: Pending | undefined): boolean => !!p && VALUE_KEYS.some(k => p[k] !== undefined);
 
 /** An entry with only what is left of it, or undefined when nothing is. */
-function entryOf(values: PendingValues | undefined, at: number | undefined, heldAt: number | undefined): Pending | undefined {
+function entryOf(values: PendingValues | undefined, at: number | undefined, heldAt: number | undefined, gripAt?: number): Pending | undefined {
   const e: Pending = {};
   if (values && hasValues(values)) {
     for (const k of VALUE_KEYS) if (values[k] !== undefined) (e as Record<string, unknown>)[k] = values[k];
     if (at !== undefined) e.at = at;
   }
   if (heldAt !== undefined) { e.held = true; e.heldAt = heldAt; }
+  if (gripAt !== undefined) { e.grip = true; e.gripAt = gripAt; }
   return Object.keys(e).length ? e : undefined;
 }
 
@@ -513,7 +542,7 @@ function withEntry(map: PendingMap, id: string, e: Pending | undefined): Pending
 export function pendingAsk(map: PendingMap, entityId: string, values: PendingValues, now: number): PendingMap {
   const cur = map[entityId];
   if (sameValues(cur, values)) return map;
-  return withEntry(map, entityId, entryOf(values, now, cur?.held ? now : undefined));
+  return withEntry(map, entityId, entryOf(values, now, cur?.held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
 }
 
 /** A dimming button's held look on (`held` true, at `now`) or off. */
@@ -521,36 +550,53 @@ export function pendingHold(map: PendingMap, entityId: string, held: boolean, no
   const cur = map[entityId];
   if (held === (cur?.held === true) && !held) return map;
   if (held && cur?.held) return map;
-  return withEntry(map, entityId, entryOf(cur, cur?.at, held ? now : undefined));
+  return withEntry(map, entityId, entryOf(cur, cur?.at, held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
+}
+
+/** A slider taken hold of (`on`, at `now`) or let go. While held its values
+ *  stay however long the thumb rests (`GRIP_MS` at most, a safety net); let go,
+ *  they count as asked for `now`, so they stand `PENDING_MS` from the release —
+ *  the release's own send is answered or not in that time. A held look is not
+ *  touched. The same map when nothing changes. */
+export function pendingGrip(map: PendingMap, entityId: string, on: boolean, now: number): PendingMap {
+  const cur = map[entityId];
+  if (on) return cur?.grip ? map : withEntry(map, entityId, entryOf(cur, cur?.at, cur?.held ? cur.heldAt : undefined, now));
+  if (!cur?.grip) return map;
+  return withEntry(map, entityId, entryOf(cur, now, cur.held ? cur.heldAt : undefined));
 }
 
 /** What is left at `now` over these states: values Home Assistant has answered
- *  (`pendingSettled`) or asked for `PENDING_MS` ago or more go; a held look goes
- *  `PENDING_MS` after it last moved (a safety net: its release ends it), never
- *  because of a state. */
+ *  (`pendingSettled`) or asked for `PENDING_MS` ago or more go — not by time
+ *  while a slider holds them (`grip`); a held look goes `PENDING_MS` after it
+ *  last moved and a grip `GRIP_MS` after it began (safety nets: their release
+ *  ends them), never because of a state. */
 export function pendingSettle(map: PendingMap, states: StatesLike, now: number): PendingMap {
   let out: PendingMap = map;
   for (const id of Object.keys(map)) {
     const p = map[id];
     if (!p) { out = withEntry(out, id, undefined); continue; }
-    const valuesGo = hasValues(p) && ((p.at ?? -Infinity) + PENDING_MS <= now || pendingSettled(id, p, states[id]));
+    const gripGoes = p.grip === true && (p.gripAt ?? -Infinity) + GRIP_MS <= now;
+    const gripped = p.grip === true && !gripGoes;
+    const valuesGo = hasValues(p) && ((!gripped && (p.at ?? -Infinity) + PENDING_MS <= now) || pendingSettled(id, p, states[id]));
     const heldGoes = p.held === true && (p.heldAt ?? -Infinity) + PENDING_MS <= now;
-    if (!valuesGo && !heldGoes) continue;
-    out = withEntry(out, id, entryOf(valuesGo ? undefined : p, p.at, p.held && !heldGoes ? p.heldAt : undefined));
+    if (!valuesGo && !heldGoes && !gripGoes) continue;
+    out = withEntry(out, id, entryOf(valuesGo ? undefined : p, p.at, p.held && !heldGoes ? p.heldAt : undefined, gripped ? p.gripAt : undefined));
   }
   return out;
 }
 
 /** When the host's one timer should next run `pendingSettle`: the earliest
- *  time a value or a held look runs out; undefined when nothing is pending. */
+ *  time a value, a held look or a grip runs out; undefined when nothing is
+ *  pending. A gripped entry's values wait for its release. */
 export function pendingNextExpiry(map: PendingMap): number | undefined {
   let t: number | undefined;
+  const take = (v: number | undefined): void => { if (v !== undefined && (t === undefined || v < t)) t = v; };
   for (const id of Object.keys(map)) {
     const p = map[id];
     if (!p) continue;
-    for (const at of [hasValues(p) ? p.at : undefined, p.held ? p.heldAt : undefined]) {
-      if (at !== undefined && (t === undefined || at + PENDING_MS < t)) t = at + PENDING_MS;
-    }
+    if (hasValues(p) && !p.grip && p.at !== undefined) take(p.at + PENDING_MS);
+    if (p.held && p.heldAt !== undefined) take(p.heldAt + PENDING_MS);
+    if (p.grip && p.gripAt !== undefined) take(p.gripAt + GRIP_MS);
   }
   return t;
 }

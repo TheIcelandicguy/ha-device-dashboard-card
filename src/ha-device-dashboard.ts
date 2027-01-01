@@ -59,7 +59,7 @@ import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type Owne
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
   type PendingMap, type PendingValues,
 } from './designer/press';
 import { applyViewFilter, applyCardFilter, emptiedBy, missesNoRoom, pickActiveView } from './view-filter';
@@ -3777,6 +3777,11 @@ export class HADeviceDashboard extends LitElement {
       if (held && this.inert) return;
       this._setPending(pendingHold(this._designPending, entityId, held, Date.now()));
     },
+    // A brightness slider held keeps what it shows; letting go is never blocked.
+    grip: (entityId, on) => {
+      if (on && this.inert) return;
+      this._setPending(pendingGrip(this._designPending, entityId, on, Date.now()));
+    },
     // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
@@ -3818,7 +3823,7 @@ export class HADeviceDashboard extends LitElement {
     hue: (entityId, hue, send) => {
       if (this.inert) return;
       const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
-      const data = hueData(hue, st);
+      const data = hueData(hue, st, this._designPending[entityId]?.saturation);
       this._ask(entityId, { on: true, hue, saturation: data.hs_color[1] });
       if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },

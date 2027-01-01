@@ -184,9 +184,9 @@ export function readingOrder(design: TileDesign | undefined): string[] {
 
 /** The outline of a canvas design: Tile, then its parts in reading order, each
  *  container's inside as the outline has always shown it. */
-export function canvasOutline(design: TileDesign | undefined, names?: EntityNames): OutlineRow[] {
+export function canvasOutline(design: TileDesign | undefined, names?: EntityNames, page?: string): OutlineRow[] {
   if (!isCanvas(design)) return [];
-  const out: OutlineRow[] = [{ path: ROOT, depth: 0, label: rootName(design), container: true }];
+  const out: OutlineRow[] = [{ path: ROOT, depth: 0, label: rootName(design, page), container: true }];
   const walk = (node: DesignNode, path: string, depth: number): void => {
     out.push({ path, depth, label: nodeLabel(node, names), container: isContainer(node) });
     if (isContainer(node)) (node.children ?? []).forEach((c, i) => walk(c, `${path}.children.${i}`, depth + 1));

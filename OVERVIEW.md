@@ -1475,14 +1475,15 @@ for a screen — the 4" Wall Display (464 × 404), the same under Home Assistant
 header (464 × 348) or Custom, each side a whole number of px from 200 to 4000,
 clamped, with text that is not a number refused and said — and a start: *Room*
 (the panel's name as a title, and from the room picked — one of Home
-Assistant's rooms, by name — its first temperature, humidity and power sensors
-and up to four of its lights as buttons, dimming when the light dims; what the
-room has none of is left out, and with no room picked the title stands alone)
-or *Blank*. The Room start reads fixed entities; the designer never writes
-`blanks`. A panel stored with no usable screen is drawn on 464 × 404
+Assistant's rooms, by name — a design of blanks: a title, the temperature,
+humidity and total power, the lights as a repeating block of dimming buttons and
+the heating as one of heat buttons; and a first use named for the panel, its
+blanks filled from that room by `roomFill` in `src/designer-ui/panel-blanks.ts`,
+with heating found by name in any room offered rather than filled) or *Blank*.
+A panel stored with no usable screen is drawn on 464 × 404
 (`screenOf`), and its Panel settings say so until a screen is picked. The pure side is
 `src/designer-ui/panel-model.ts` (`PANEL_SCREENS`, `screenSide`,
-`starterPanel`, `roomPicks`, `panelCardConfig` / `panelYaml` over `toYaml`,
+`starterPanel`, `panelCardConfig` / `panelYaml` over `toYaml`,
 `screenChangeLosers` / `withScreen`, `panelPicks` / `panelPaletteItems`,
 `panelEntityPart`, `PANEL_SIZE`). Panels are kept apart from tile designs:
 `createPanelStore` is `createUserStore` under its own key,
@@ -1490,7 +1491,21 @@ or *Blank*. The Room start reads fixed entities; the designer never writes
 `kind: 'panel'`, the name and a `uses` this code never reads, carried through
 every save as it was — as is any other key an entry holds. An entry there whose
 design is not a panel is not listed and is left where it is. The two keys are
-judged apart: one that cannot be read makes only its own designs "unread". The list has a *My panels* section (Open, Duplicate,
+judged apart: one that cannot be read makes only its own designs "unread".
+Once uses are edited they are written as `uses` (`usesOut`: each `{ name, fill }`
+with any other key it was stored with, then a stored entry that is not one, or a
+`uses` that is not a list, kept as it was). `roomFill` leaves out what
+`offerable` refuses (hidden, disabled, config or diagnostic, unavailable), and a
+text blank is never a list. A panel's uses ride in the shell's undo history
+with its design (a `WeakMap` from each design object to its uses), so a fill edit
+is an edit like any other. The workbench's top line has **Shown as**, the use
+whose fill the workbench and Preview draw (`panelBenchConfig(design, fill)`),
+with New use (Empty or from a room by `roomFill`), Rename and Delete; the
+blanks and that use's fill are edited in `src/designer-ui/blanks-panel.ts`
+(`hdd-dz-blanks`), a block after Settings and on a phone a Blanks tab. Parts
+has a Repeating block over a list blank, and a part's Reads on a panel picks an
+entity, a blank, each item of its list, a total of a sensor list, or a new blank.
+Use on a display picks the use whose YAML it shows. The list has a *My panels* section (Open, Duplicate,
 Delete); a panel is never published and has no row under *On this dashboard*.
 A design with `panel` gets no `own_only` (`withOwnOnly` hands it back).
 
@@ -1511,8 +1526,18 @@ and the settings for Button, Slider, Stepper and Value come from
 no Publish, Use on or Show on dashboard on a panel; in Publish's place, **Use on
 a display** shows the panel card's config (`panelYaml` of the design as it is
 now, unsaved changes said) to copy and paste on the display's dashboard — the
-clipboard, or on plain http the selected text and `execCommand('copy')`. Pages and blanks are edited
-in YAML and kept through every edit; the workbench draws the main page.
+clipboard, or on plain http the selected text and `execCommand('copy')`. Blanks, uses and pages
+are edited in the designer. A page strip under Shown as (Main, the pages, + Page)
+turns the workbench to a page: the shell hands the workbench `pageView(design,
+page)` (`panel-blanks.ts`; the page's root swapped with the main one) and turns
+each edit back the same way, so every canvas edit works on a page unchanged,
+and the uses ride along. A page's Title and Remove page head its settings; a
+button's Opens (`opensPatch`) makes it turn to a page or go Back, and More box
+(where `fillsBox`) adds a corner box opening one. Preview follows the page and
+has its own strip, which sets the panel card's public `page`: an inert card
+holds that page, and an edit keeps the page shown while the design has it; a
+card never given one, a display, is unchanged, and every turn says
+`hdd-panel-page`.
 
 ### Needs attention
 

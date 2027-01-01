@@ -138,7 +138,9 @@ import {
   ICON_WHY, PANEL_HEADING, PANEL_SCREENS, SCREEN_MISSING, buttonReadsPatch, digitsPatch, iconNamePatch, lookOffered, screenChoiceOf, screenSide, screenText,
   sliderReadsPatch, sliderSets,
 } from './panel-model';
-import type { PanelScreen } from '../types';
+import type { PanelScreen, TileDesign } from '../types';
+import { ITEM_BLANK } from '../designer/validate';
+import { KIND_WORDS, blankLabel, columnsPatch, fillsBox, goChoices, moreChoices, opensPatch, pageTitle, readsBlankChoices, readsKinds, readsPatch } from './panel-blanks';
 import {
   INFO_AS_CHOICES, INFO_NAMES_DEFAULT, infoAlertPatch, infoAsPatch, infoHasNumber, infoNamesPatch, infoRoomChoices, infoRoomPatch,
   infoShowsChoices, infoShowsPatch, infoTakesArea, infoTakesList, infoTakesUnit, isInfo,
@@ -220,6 +222,12 @@ export class HddDzSettings extends LitElement {
    *  drawn on, and the settings say so (`SCREEN_MISSING`). */
   @property({ type: Boolean }) screenMissing = false;
   @property({ type: Number }) rows = 0;
+  /** A panel's design (its blanks), and the list blank the part repeats inside. */
+  @property({ attribute: false }) design?: TileDesign;
+  @property({ attribute: false }) listOf?: string;
+  /** A panel's page these settings are on (`''` the main one): what a button's
+   *  Opens and More box offer, and the page settings with nothing selected. */
+  @property({ attribute: false }) page = '';
   /** Home Assistant's states, on a panel: what a slider's Sets and a button's
    *  Dim on hold and Cycle speeds offer for its entity. */
   @property({ attribute: false }) states?: Record<string, { state: string; attributes: Record<string, unknown> } | undefined>;
@@ -230,6 +238,10 @@ export class HddDzSettings extends LitElement {
   @state() private _screenWhy = '';
   /** Why the Icon typed was refused. */
   @state() private _iconWhy = '';
+  /** Why an Opens picked was refused. */
+  @state() private _opensWhy = '';
+  /** Why Remove page was refused. */
+  @state() private _pageWhy = '';
 
   /** Custom is open for these keys (also shown whenever the colour is custom). */
   @state() private _custom: ReadonlySet<ColourKey> = new Set();
@@ -237,7 +249,8 @@ export class HddDzSettings extends LitElement {
   @state() private _colourError: Partial<Record<ColourKey, string>> = {};
 
   protected willUpdate(changed: PropertyValues): void {
-    if (changed.has('path')) { this._custom = new Set(); this._iconWhy = ''; this._screenWhy = ''; }
+    if (changed.has('path')) { this._custom = new Set(); this._iconWhy = ''; this._screenWhy = ''; this._opensWhy = ''; }
+    if (changed.has('page')) this._pageWhy = '';
     if (changed.has('path') || changed.has('node') || changed.has('tile')) this._colourError = {};
   }
 
@@ -313,9 +326,11 @@ export class HddDzSettings extends LitElement {
    *  kept, by name when it is the device's own, else by id). A choice is one
    *  `{ entity }` patch, so one undo step. */
   private _readsSelect(n: DesignNode, patch: (entity: string) => Partial<DesignNode> = entity => ({ entity })): TemplateResult {
+    // Under a panel's Reads (which says how) this one names the entity.
+    const word = this.panel ? 'Entity' : 'Reads';
     const note = readsNote(n, this.inEach);
     return html`
-      ${this._select('dz-set-entity', 'Reads', n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names })
+      ${this._select('dz-set-entity', word, n.entity, readsChoices(this.sensors ?? [], n.entity ?? '', { numeric: n.type === 'bar', own: this.own, names: this.names })
         .map(o => ({ ...o, title: o.value })),
         v => { if (v && v !== n.entity) this._patch(patch(v)); }, false)}
       ${note ? html`<p class="note reads-each">${note}</p>` : nothing}`;
@@ -332,7 +347,77 @@ export class HddDzSettings extends LitElement {
       v => this._patch(channelPatch(v ?? '')), false);
   }
 
+  /** A panel part's Reads: what it reads, as one select — This entity… (or
+   *  Own text on a Text or Label), Each item of a list it repeats inside, a
+   *  blank of a kind it reads, a value's Total of a list, New blank… — and,
+   *  under it, `fixed` for an entity (or the Text field). Each pick is one
+   *  patch; New blank… asks the workbench (`hdd-dz-new-blank`), which adds
+   *  the blank and reads it in one edit. A pick refused is set back, and one
+   *  taken shows (the select's value bound with `live`, as Opens is: a select
+   *  once picked from no longer follows its options' `selected`). */
+  private _panelReads(n: DesignNode, fixed: () => TemplateResult | typeof nothing): TemplateResult {
+    const d = this.design;
+    const texty = n.type === 'text' || n.type === 'badge';
+    const choices = d ? readsBlankChoices(d, n, this.listOf) : [];
+    const kinds = readsKinds(n);
+    const cur = n.blank === ITEM_BLANK ? `item:${this.listOf ?? ''}` : n.blank !== undefined ? `blank:${n.blank}`
+      : n.sum !== undefined ? `sum:${n.sum}` : texty ? 'own' : n.entity !== undefined ? 'entity' : '';
+    const known = cur === 'own' || cur === 'entity' || choices.some(c => `${c.kind}:${c.name}` === cur);
+    const label = (): string => (n.name ?? (texty ? n.text : undefined) ?? (n.entity ? this.names?.get(n.entity) : undefined) ?? KIND_WORDS[kinds[0]] ?? 'Blank').trim().slice(0, 60);
+    const pick = (sel: HTMLSelectElement): void => {
+      const v = sel.value;
+      sel.value = cur;
+      if (v === cur) return;
+      if (v === 'new') {
+        if (!kinds.length) return;
+        this.dispatchEvent(new CustomEvent('hdd-dz-new-blank', { detail: { path: this.path, kind: kinds[0], label: label() }, bubbles: true, composed: true }));
+        return;
+      }
+      if (v === 'own') { this._patch(readsPatch(n, { text: n.text ?? (n.type === 'badge' ? 'Label' : 'Text') })); return; }
+      if (v === 'entity') {
+        const first = this.sensors[0]?.entityId;
+        if (first) this._patch(readsPatch(n, { entity: first }));
+        return;
+      }
+      const [how, name] = [v.slice(0, v.indexOf(':')), v.slice(v.indexOf(':') + 1)];
+      if (how === 'item') this._patch(readsPatch(n, { blank: ITEM_BLANK }));
+      else if (how === 'blank') this._patch(readsPatch(n, { blank: name }));
+      else if (how === 'sum') this._patch(readsPatch(n, { sum: name }));
+    };
+    const blankNote = n.blank !== undefined && d && n.blank !== ITEM_BLANK && !(d.blanks && Object.prototype.hasOwnProperty.call(d.blanks, n.blank));
+    return html`
+      <div class="field">
+        <label for="dz-set-reads-how">Reads</label>
+        <select id="dz-set-reads-how" data-value=${cur} .value=${live(cur)} @change=${(e: Event) => pick(e.target as HTMLSelectElement)}>
+          ${known ? nothing : html`<option value=${cur} selected>${n.blank ?? n.sum ?? 'Nothing'}</option>`}
+          ${texty ? html`<option value="own" ?selected=${cur === 'own'}>Own text</option>`
+            : html`<option value="entity" ?selected=${cur === 'entity'} ?disabled=${!this.sensors.length && cur !== 'entity'}>This entity…</option>`}
+          ${choices.map(c => html`<option value=${`${c.kind}:${c.name}`} ?selected=${`${c.kind}:${c.name}` === cur}>${c.kind === 'blank' ? `A blank: ${c.label}` : c.label}</option>`)}
+          ${kinds.length ? html`<option value="new">New blank…</option>` : nothing}
+        </select>
+      </div>
+      ${blankNote ? html`<p class="note warn">The blank ${n.blank} is not declared.</p>` : nothing}
+      ${cur === 'entity' || cur === 'own' ? fixed() : nothing}`;
+  }
+
+  /** The note under a part reading a blank: which one, and that a use fills it. */
+  private _blankNote(n: DesignNode): TemplateResult | typeof nothing {
+    if (n.blank === undefined && n.sum === undefined) return nothing;
+    const d = this.design;
+    const what = n.blank === ITEM_BLANK ? `each item of ${d && this.listOf ? blankLabel(d, this.listOf) : 'its list'}`
+      : n.sum !== undefined ? `the total of ${d ? blankLabel(d, n.sum) : n.sum}` : d ? blankLabel(d, n.blank!) : n.blank!;
+    return html`<p class="note blank-reads">Reads ${what}. A use fills it (Shown as, above the panel).</p>`;
+  }
+
   private _textBody(n: DesignNode): TemplateResult {
+    if (this.panel) {
+      return html`${this._panelReads(n, () => html`
+        <div class="field">
+          <label for="dz-set-text">Text</label>
+          <input id="dz-set-text" type="text" autocomplete="off" .value=${live(n.text ?? '')}
+            @change=${(e: Event) => this._patch({ text: (e.target as HTMLInputElement).value })}>
+        </div>`)}${this._blankNote(n)}${this._size(n)}`;
+    }
     // Bound to a role or an entity (YAML only): read-only, and Size patches only
     // `style`, so the binding is kept.
     const bound = textBindingNote(n);
@@ -408,7 +493,7 @@ export class HddDzSettings extends LitElement {
   private _valueBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
     if (n.info !== undefined) return this._infoBody(n);
     return html`
-      ${this._roleSelect(n, valueRoles(roles, n.role))}
+      ${this.panel ? html`${this._panelReads(n, () => this._readsSelect(n, entity => readsPatch(n, { entity })))}${this._blankNote(n)}` : this._roleSelect(n, valueRoles(roles, n.role))}
       ${this.panel ? html`
         <div class="field">
           <label for="dz-set-digits">Decimals <span class="hint">0–2</span></label>
@@ -431,10 +516,19 @@ export class HddDzSettings extends LitElement {
 
   private _sliderBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
     // A free tile's or a panel's slider: an entity and what it sets (`of`).
+    if (this.panel && n.entity === undefined && n.role === undefined) {
+      return html`${this._panelReads(n, () => nothing)}${this._blankNote(n)}
+        <div class="field">
+          <label for="dz-set-slider-name">Name</label>
+          <input id="dz-set-slider-name" type="text" autocomplete="off" placeholder="No caption" .value=${live(n.name ?? '')}
+            @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value.trim(); if ((v || undefined) !== n.name) this._patch({ name: v || undefined }); }}>
+        </div>`;
+    }
     if (n.entity !== undefined && n.role === undefined && (this.panel || n.of !== undefined)) {
       const sets = sliderSets(n.entity, this.states as never, typeof n.of === 'string' ? n.of : undefined);
+      const reads = (): TemplateResult => this._readsSelect(n, entity => sliderReadsPatch(entity, this.states as never, typeof n.of === 'string' ? n.of : undefined));
       return html`
-        ${this._readsSelect(n, entity => sliderReadsPatch(entity, this.states as never, typeof n.of === 'string' ? n.of : undefined))}
+        ${this.panel ? this._panelReads(n, reads) : reads()}
         ${this._select('dz-set-of', 'Sets', typeof n.of === 'string' ? n.of : undefined, sets,
           v => { if (v && v !== n.of) this._patch({ of: v }); }, false)}
         <div class="field">
@@ -460,14 +554,69 @@ export class HddDzSettings extends LitElement {
         v => { const p = shapePatch(v ?? ''); if (p.shape !== n.shape) this._patch(p); }, false)}`;
   }
 
-  /** A panel's Button: Reads, Name, Icon, Dim on hold (a light), Look and, on
-   *  a fan, Cycle speeds. Each change is one patch. */
+  /** A panel's Button: Reads, Name, Icon, Dim on hold (a light), Look, on a
+   *  fan Cycle speeds, Opens (`opensPatch`) and, where the button fills its
+   *  box (`fillsBox`), More box. A button that opens a page (`go`) has Name,
+   *  Icon and Opens alone. Each change is one patch. */
   private _buttonBody(n: DesignNode): TemplateResult {
-    const d = typeof n.entity === 'string' ? n.entity.split('.')[0] : '';
+    const d = typeof n.entity === 'string' ? n.entity.split('.')[0] : this._blankKind(n) === 'light' ? 'light' : '';
+    // A button that turns the page has Name, Icon and Opens alone.
+    if (n.go !== undefined) return html`${this._buttonNameIcon(n)}${this._opens(n)}`;
     return html`
-      ${n.entity !== undefined ? this._readsSelect(n, entity => buttonReadsPatch(n, entity))
-        : n.go !== undefined ? html`<p class="note">Turns to ${n.go === 'back' ? 'the main page' : `the page ${n.go}`}. Edit it in YAML.</p>`
-        : html`<p class="note">Reads a blank, <span class="id">${n.blank ?? ''}</span>, that the display fills in. Edit it in YAML.</p>`}
+      ${this._panelReads(n, () => this._readsSelect(n, entity => buttonReadsPatch(n, entity)))}${this._blankNote(n)}
+      ${this._buttonNameIcon(n)}
+      ${d === 'light' ? html`
+        <div class="field check">
+          <label for="dz-set-dim">Dim on hold</label>
+          <input id="dz-set-dim" type="checkbox" .checked=${live(n.dim === true)}
+            @change=${(e: Event) => this._patch({ dim: (e.target as HTMLInputElement).checked || undefined })}>
+        </div>` : nothing}
+      ${lookOffered(n) ? this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
+        v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false) : nothing}
+      ${d === 'fan' ? html`
+        <div class="field check">
+          <label for="dz-set-cycle">Cycle speeds</label>
+          <input id="dz-set-cycle" type="checkbox" .checked=${live(n.cycle === true)}
+            @change=${(e: Event) => this._patch({ cycle: (e.target as HTMLInputElement).checked || undefined })}>
+        </div>` : nothing}
+      ${this._opens(n)}
+      ${this.design && fillsBox(this.design, this.path) ? this._pagePick('dz-set-more', 'More box', n.more ?? '', moreChoices(this.design, this.page),
+        v => { if ((v || undefined) !== n.more) this._patch({ more: v || undefined }); }) : nothing}`;
+  }
+
+  /** A select over a panel's pages that a refused pick sets back (`live`), and
+   *  that shows a value it does not offer (from YAML) as it is. */
+  private _pagePick(id: string, label: string, value: string, options: ReadonlyArray<{ value: string; label: string }>,
+    onPick: (v: string) => void, describedBy?: string): TemplateResult {
+    const known = options.some(o => o.value === value);
+    return html`
+      <div class="field">
+        <label for=${id}>${label}</label>
+        <select id=${id} data-value=${value} .value=${live(value)} aria-describedby=${describedBy ?? nothing}
+          @change=${(e: Event) => { const sel = e.target as HTMLSelectElement; const v = sel.value; sel.value = value; onPick(v); }}>
+          ${known ? nothing : html`<option value=${value}>${value === 'back' ? 'Back' : value}</option>`}
+          ${options.map(o => html`<option value=${o.value} ?selected=${o.value === value}>${o.label}</option>`)}
+        </select>
+      </div>`;
+  }
+
+  /** A panel button's Opens: Nothing, another page or Back (`opensPatch`); a
+   *  refusal (Nothing with nothing to press) is said under it. */
+  private _opens(n: DesignNode): TemplateResult {
+    const choices = this.design ? goChoices(this.design, this.page) : [{ value: '', label: 'Nothing' }];
+    return html`
+      ${this._pagePick('dz-set-opens', 'Opens', n.go ?? '', choices, v => {
+        const r = opensPatch(n, v, this.sensors[0]?.entityId);
+        this._opensWhy = '';
+        if (!r.ok) { void this.updateComplete.then(() => { this._opensWhy = r.reason; }); return; }
+        if (Object.keys(r.patch).length) this._patch(r.patch);
+      }, 'dz-set-opens-why')}
+      <p class="note warn opens-why" id="dz-set-opens-why" role="status">${this._opensWhy}</p>`;
+  }
+
+  /** A panel button's Name and Icon. */
+  private _buttonNameIcon(n: DesignNode): TemplateResult {
+    return html`
       <div class="field">
         <label for="dz-set-name">Name</label>
         <input id="dz-set-name" type="text" autocomplete="off" placeholder="The entity's own" .value=${live(n.name ?? '')}
@@ -486,27 +635,19 @@ export class HddDzSettings extends LitElement {
             if (r.patch.icon !== n.icon) this._patch(r.patch);
           }}>
       </div>
-      <p class="note warn icon-why" id="dz-set-icon-why" role="status" ?hidden=${!this._iconWhy}>${this._iconWhy || ICON_WHY}</p>
-      ${d === 'light' ? html`
-        <div class="field check">
-          <label for="dz-set-dim">Dim on hold</label>
-          <input id="dz-set-dim" type="checkbox" .checked=${live(n.dim === true)}
-            @change=${(e: Event) => this._patch({ dim: (e.target as HTMLInputElement).checked || undefined })}>
-        </div>` : nothing}
-      ${lookOffered(n) ? this._select('dz-set-look', 'Look', n.look ?? 'normal', [{ value: 'normal', label: 'Normal' }, { value: 'heat', label: 'Heating' }],
-        v => { const look = v === 'heat' ? 'heat' : undefined; if (look !== n.look) this._patch({ look }); }, false) : nothing}
-      ${d === 'fan' ? html`
-        <div class="field check">
-          <label for="dz-set-cycle">Cycle speeds</label>
-          <input id="dz-set-cycle" type="checkbox" .checked=${live(n.cycle === true)}
-            @change=${(e: Event) => this._patch({ cycle: (e.target as HTMLInputElement).checked || undefined })}>
-        </div>` : nothing}`;
+      <p class="note warn icon-why" id="dz-set-icon-why" role="status" ?hidden=${!this._iconWhy}>${this._iconWhy || ICON_WHY}</p>`;
   }
 
   /** A panel's Stepper: Reads, over the thermostats. */
   private _stepperBody(n: DesignNode): TemplateResult {
-    return n.entity !== undefined ? this._readsSelect(n)
-      : html`<p class="note">Reads a blank, <span class="id">${n.blank ?? ''}</span>, that the display fills in. Edit it in YAML.</p>`;
+    return html`${this._panelReads(n, () => this._readsSelect(n))}${this._blankNote(n)}`;
+  }
+
+  /** The kind of the blank a part reads (an item: its list's). */
+  private _blankKind(n: DesignNode): string | undefined {
+    const b = this.design?.blanks;
+    const name = n.blank === ITEM_BLANK ? this.listOf : n.blank;
+    return b && name && Object.prototype.hasOwnProperty.call(b, name) ? b[name].kind : undefined;
   }
 
   /** A new screen from the Panel settings: sent, and when refused the reason
@@ -519,6 +660,32 @@ export class HddDzSettings extends LitElement {
     const why = ev.defaultPrevented ? detail.reason ?? '' : note;
     if (why) void this.updateComplete.then(() => { this._screenWhy = why; });
     return !ev.defaultPrevented;
+  }
+
+  /** A page's own settings, above the Panel's: Title (`hdd-dz-page-title
+   *  { title }`) and Remove page (`hdd-dz-page-remove`, cancelable: refused
+   *  while a button opens the page, the reason said under it). */
+  private _pageSettings(): TemplateResult {
+    const d = this.design;
+    const title = d ? pageTitle(d, this.page) : this.page;
+    const raw = d?.pages?.[this.page]?.title;
+    return html`
+      <form class="settings page-settings" aria-label="Settings for the page" @submit=${(e: Event) => e.preventDefault()}>
+        <h4>Page · ${title}</h4>
+        <div class="field">
+          <label for="dz-set-page-title">Title</label>
+          <input id="dz-set-page-title" type="text" autocomplete="off" maxlength="60" placeholder=${this.page} .value=${live(typeof raw === 'string' ? raw : '')}
+            @change=${(e: Event) => this.dispatchEvent(new CustomEvent('hdd-dz-page-title', { detail: { title: (e.target as HTMLInputElement).value }, bubbles: true, composed: true }))}>
+        </div>
+        <button type="button" class="remove-page" aria-describedby="dz-set-page-why" @click=${() => {
+          const detail: { reason?: string } = {};
+          const ev = new CustomEvent('hdd-dz-page-remove', { detail, bubbles: true, composed: true, cancelable: true });
+          this.dispatchEvent(ev);
+          this._pageWhy = '';
+          if (ev.defaultPrevented && detail.reason) { const why = detail.reason; void this.updateComplete.then(() => { this._pageWhy = why; }); }
+        }}>Remove page</button>
+        <p class="note warn page-why" id="dz-set-page-why" role="status">${this._pageWhy}</p>
+      </form>`;
   }
 
   /** The Panel settings: Background, Padding and Screen. */
@@ -542,6 +709,7 @@ export class HddDzSettings extends LitElement {
       </div>`;
     const f = TILE_FIELDS.find(x => x.key === 'padding')!;
     return html`
+      ${this.page ? this._pageSettings() : nothing}
       <form class="settings tile-settings panel-settings" aria-label="Settings for the panel" @submit=${(e: Event) => e.preventDefault()}>
         <h4>${PANEL_HEADING}</h4>
         <div class="field">
@@ -663,6 +831,16 @@ export class HddDzSettings extends LitElement {
   private _badgeBody(n: DesignNode, roles: AvailableRoles): TemplateResult {
     // A house info item (from YAML): the same settings as a value reading one.
     if (n.info !== undefined && n.entity === undefined) return this._infoBody(n);
+    if (this.panel) {
+      return html`${this._panelReads(n, () => n.entity !== undefined
+        ? html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>`
+        : html`
+        <div class="field">
+          <label for="dz-set-text">Text</label>
+          <input id="dz-set-text" type="text" autocomplete="off" .value=${live(n.text ?? '')}
+            @change=${(e: Event) => this._patch({ text: (e.target as HTMLInputElement).value })}>
+        </div>`)}${this._blankNote(n)}${this._size(n)}`;
+    }
     // A fixed entity is YAML's: the note, and Size, which patches only `style`.
     if (n.entity !== undefined) {
       return html`<p class="note">Reads a fixed entity, <span class="id">${n.entity}</span>. Edit it in YAML.</p>${this._size(n)}`;
@@ -783,6 +961,7 @@ export class HddDzSettings extends LitElement {
   }
 
   private _containerBody(n: DesignNode): TemplateResult {
+    if (n.type === 'each' && this.panel && n.of !== 'channels') return this._repeatBody(n);
     const gap = n.style?.gap;
     const dir = directionOf(n);
     return html`
@@ -805,6 +984,20 @@ export class HddDzSettings extends LitElement {
       ${this._select('dz-set-justify', 'Justify', n.style?.justify,
         JUSTIFIES.map(j => ({ value: j, label: j === 'between' ? 'Space between' : placeWord(j) })),
         v => this._style('justify', v as DesignStyle['justify']))}`;
+  }
+
+  /** A panel's Repeating block: Repeats (its list blanks) and Columns (1–6,
+   *  empty: the panel picks). */
+  private _repeatBody(n: DesignNode): TemplateResult {
+    const d = this.design;
+    const lists = d?.blanks ? Object.entries(d.blanks).filter(([, b]) => b?.list === true) : [];
+    const of = typeof n.of === 'string' ? n.of : '';
+    return html`
+      ${this._select('dz-set-repeats', 'Repeats', of, [
+        ...(lists.some(([k]) => k === of) ? [] : [{ value: of, label: of || 'Nothing' }]),
+        ...lists.map(([k]) => ({ value: k, label: blankLabel(d!, k) }))], v => { if (v && v !== of) this._patch({ of: v }); }, false)}
+      ${this._bound(n, 'columns', 'Columns', 'The panel picks', (_k, raw) => columnsPatch(raw) ?? {}, { min: 1, max: 6 })}
+      <p class="note each-layout">One part for each item of the list, in an even grid. A use fills the list.</p>`;
   }
 
   protected render(): TemplateResult {

@@ -1951,9 +1951,13 @@ heating, shows a line saying so instead.
 The tile designer (the editor's Design tab, ◇ Design tiles) makes panels too.
 Choose **New design**, then **Panel** under *A tile for*, a screen (the 4" Wall
 Display, 464 × 404 px; the same under Home Assistant's header, 464 × 348; or
-Custom) and a start: *Room* (pick one of your rooms: a title, the room's
-temperature, humidity and power readings and up to four of its lights as
-buttons; what the room has none of is left out) or *Blank*.
+Custom) and a start: *Room* or *Blank*. Room lays out a title, the temperature,
+humidity and total power, the lights as a block of dimming buttons and the
+heating as a block of heat buttons — each a *blank*, filled in by a *use* — and
+makes a first use from one of your rooms: its name, its readings, its lights and
+the power sensors on their devices. A wall display's own relay, a WLED main light
+and a camera's light are never picked. Heating is found by name (hiti, heat,
+floor) in any room and offered, not filled.
 
 The workbench draws the panel as the display will, at the screen's own pixels,
 scaled down when the window is narrower (the scale is shown beside the size;
@@ -1973,8 +1977,30 @@ are off until ticked.
 Panels are kept in a list of their own, *My panels*. A panel is not published to
 the dashboard you are editing: **Use on a display** shows its card config as
 YAML, with a Copy button. Paste it as the only card of a view of type Panel on
-the display's dashboard; unsaved changes are included in what it shows. Blanks
-and pages are written in YAML for now, and the designer keeps them as they are.
+the display's dashboard; unsaved changes are included in what it shows. With
+uses it asks which, and says "For Stofa." before the paste line. A panel can have
+pages: the strip under the panel (Main, each page, **+ Page**) shows one, and
+everything placed while it shows goes on that page. With nothing selected a
+page's settings start with its Title and Remove page. A button's **Opens**
+setting turns it into a button that opens a page or goes Back, and **More
+box** puts a small box in a button's corner that opens a page while the button
+itself still switches its light. Preview has the same strip, and with Live
+controls on its buttons turn the pages as the display will.
+
+A *blank* is a gap in the design that a *use* fills: one panel design can serve
+Stofa, Eldhús and Herbergi, each a use. **Shown as**, above the panel, picks the
+use the workbench and Preview draw; **New use…** makes one, empty or filled from
+a room, and Rename and Delete change the one shown. The **Blanks** block, under
+Settings (on a phone, the Blanks tab), has the shown use's **Fill** — an entity
+for each blank, a text for a text blank, and a list's items with their order,
+names and icons — and the blanks themselves: each one's label, kind, List and
+name, Remove and **Add a blank**. A change a part would not survive (a kind it
+cannot read, a blank it reads removed) is refused and the reason said. A part's
+**Reads** chooses an entity, a blank, each item of the list it repeats in, the
+total of a sensor list, or **New blank…**, which makes a blank for it. Parts has
+a **Repeating block**: one part for each item of a list blank, in an even grid.
+Every change, a fill included, is one undo step and saved with the panel;
+Duplicate copies the uses.
 
 ## Visual editor
 

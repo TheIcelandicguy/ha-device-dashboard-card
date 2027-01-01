@@ -60,7 +60,11 @@
  *
  * A panel is drawn on the panel card (`hdd-room-panel`, `PANEL_TAG`) at its
  * screen's pixels, scaled down to fit the pane (a CSS transform), with Live
- * controls as for any design; no pins, no narrow tile.
+ * controls as for any design; no pins, no narrow tile. A panel with pages has
+ * a page strip (Main and each page): the page pressed is set on the card
+ * (its `page`, which an inert card holds), it follows the workbench's page,
+ * and with Live controls on a go button or a More box turns the card itself,
+ * which the strip follows (`hdd-panel-page`).
  *
  * May import pure modules only; never the card, the editor, tiles or the detail
  * sheet.
@@ -80,6 +84,7 @@ import { NARROW_TILE, isCanvas, tooSmallLines } from './canvas-model';
 import { resolveRoles } from '../designer/roles';
 import { PANEL_TAG, cardDefined, closeDetailSheet, newCardSync, syncCard } from './card-host';
 import { isPanel, panelBenchConfig, panelScale, scaleText, screenOf, screenText } from './panel-model';
+import { pageNames, pageTitle } from './panel-blanks';
 import { controlStyles, previewStyles } from './styles';
 
 type Config = HADeviceDashboardConfig;
@@ -95,8 +100,17 @@ export class HddDzPreview extends LitElement {
   @property({ attribute: false }) config?: Config;
   @property({ attribute: false }) profiles: DeviceProfile[] = [];
   @property({ attribute: false }) designId?: string;
+  /** A panel's chosen use's fill, which the panel card draws with. */
+  @property({ attribute: false }) fill?: Readonly<Record<string, unknown>>;
   /** False while the phone layout shows another tab. */
   @property({ attribute: false }) shown = true;
+  /** A panel: the page the workbench is on, which the preview follows. */
+  @property({ attribute: false }) page = '';
+  /** A panel: the page the preview card shows (its page strip's, or what a
+   *  press on the card turned it to with Live controls on). */
+  @state() private _page = '';
+  /** Panel cards already listened to for their page turns. */
+  private _pageHeard = new WeakSet<Element>();
 
   @state() private _pinned: string[] = [];
   @state() private _live = false;
@@ -142,6 +156,9 @@ export class HddDzPreview extends LitElement {
       this._seenDesignId = this.designId;
     }
     if (changed.has('shown') && !this.shown && this._live) this._setLive(false);
+    // A panel's page: the workbench's when it turns; the main one when the page goes.
+    if (changed.has('page')) this._page = this.page;
+    if (this._page && !(isPanel(this.design) && pageNames(this.design!).includes(this._page))) this._page = '';
     if (isFree(this.design)) {
       // A free tile belongs to no device: no device to show, pin or tie it to.
       this._kindDevices = []; this._shown = []; this._pinned = []; this._tieLine = ''; this._missing = [];
@@ -231,7 +248,7 @@ export class HddDzPreview extends LitElement {
     const ids = this._shown.map(d => d.device_id);
     const free = isFree(design);
     const drawing = isPanel(design)
-      ? syncCard(host, this._cs, () => panelBenchConfig(design!), { key: [design], hass: this.hass, tag: PANEL_TAG })
+      ? syncCard(host, this._cs, () => panelBenchConfig(design!, this.fill), { key: [design, this.fill], hass: this.hass, tag: PANEL_TAG })
       : free
       ? syncCard(host, this._cs, () => previewConfigFree(this.config, design!, { narrow: false }),
         { key: [design, this.config, 'free'], hass: this.hass })
@@ -239,6 +256,16 @@ export class HddDzPreview extends LitElement {
         { key: [design, this.config, ids.join('\n')], hass: this.hass });
     // The card exists by now (syncCard creates it before it first waits).
     if (this._cs.card) this._cs.card.inert = !this._live;
+    // A panel card shows the strip's page (`page`, held while it is inert; an
+    // edit keeps it while Live controls is on), and says when a press turned
+    // it, so the strip follows. Set on a card's first sight too, the main page
+    // included, so the card knows from the start it is the designer's copy.
+    const pc = this._cs.card as (HTMLElement & { page?: string }) | undefined;
+    if (pc && isPanel(design) && pc.localName === PANEL_TAG) {
+      const fresh = !this._pageHeard.has(pc);
+      if (fresh) { pc.addEventListener('hdd-panel-page', this._onCardPage); this._pageHeard.add(pc); }
+      if (fresh || pc.page !== this._page) pc.page = this._page;
+    }
     const drawn = await drawing;
     if (!drawn || free) return;
     this._readMissing();
@@ -259,6 +286,11 @@ export class HddDzPreview extends LitElement {
   }
 
   // ── controls ────────────────────────────────────────────────────────────
+
+  private _onCardPage = (e: Event): void => {
+    const p = (e as CustomEvent<{ page?: string }>).detail?.page;
+    if (typeof p === 'string' && p !== this._page) this._page = p;
+  };
 
   private _setLive(on: boolean): void {
     this._live = on;
@@ -406,12 +438,26 @@ export class HddDzPreview extends LitElement {
         ${!cardDefined(PANEL_TAG) ? html`<p class="note warn prev-empty">The card is not loaded on this page, so the preview cannot be shown.</p>`
           : html`
             <p class="note prev-panel-cap" id="dz-prev-panel-h">As a display shows it: ${screenText(screen)}${s < 1 ? `, shown at ${scaleText(s)}` : ''}.</p>
+            ${this._renderPages()}
             <div class="prev-panel-frame" style="width:${screen.width * s}px;height:${screen.height * s}px">
               <div class="prev-host ${this._live ? 'live' : ''}" role="group" aria-labelledby="dz-prev-panel-h"
                 style="width:${screen.width}px;height:${screen.height}px;transform:scale(${s})"></div>
             </div>`}
         ${status ? html`<p class="note prev-fit">${status}</p>` : nothing}
       </section>`;
+  }
+
+  /** A panel with pages: Main and each page by title; the one pressed is
+   *  what the preview card shows. */
+  private _renderPages(): TemplateResult | typeof nothing {
+    const d = this.design!;
+    const names = pageNames(d);
+    if (!names.length) return nothing;
+    return html`
+      <div class="page-strip prev-pages" role="group" aria-label="Pages in Preview">
+        ${['', ...names].map(p => html`<button type="button" class="page-btn" data-page=${p} aria-pressed=${p === this._page ? 'true' : 'false'}
+          @click=${() => { this._page = p; }}>${p ? pageTitle(d, p) : 'Main'}</button>`)}
+      </div>`;
   }
 
   /** A free design: the draft as Special tiles draws it, then at 150 px. */
