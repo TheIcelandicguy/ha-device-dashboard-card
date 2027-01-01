@@ -1447,8 +1447,13 @@ and switches come from **Add from a device** at the end of Parts: search for any
 device in Home Assistant (the ones this card does not show included, and *Not on
 a device* for helpers), choose it, and tap or drag its readings and switches onto
 the tile. **Add with name** puts each one's name beside it, and **Include device
-name** starts that name with the device's ("Veðurstöð Hiti"). In YAML they are
-written by `entity`, as below.
+name** starts that name with the device's ("Veðurstöð Hiti"). A chosen device
+also lists its **Buttons** (a light, switch, helper, fan, scene, thermostat or
+script to press; a light that dims also dims on hold), **Sliders** (one per
+thing a light or fan can set — brightness, warm–cool, colour, saturation, white,
+a fan's speed) and **Thermostats** (a stepper with − and +). Select one to set
+its name, icon, look, a light's effect, a fan's cycling through its speeds, or
+what a slider sets. In YAML they are written by `entity`, as below.
 
 ```yaml
 special_tiles:

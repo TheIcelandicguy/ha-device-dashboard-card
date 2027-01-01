@@ -5,6 +5,24 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Buttons, sliders and a thermostat on free tiles
+
+On a free tile, Add from a device lists a device's **Buttons** (lights,
+switches, helpers, fans, scenes, thermostats and scripts), **Sliders** (one per
+thing a light or fan can set: "Loftljós · Brightness", "Loftljós · Colour",
+warm–cool, saturation, white, a fan's speed) and **Thermostats** after its
+Readings and Switches; Not on a device lists scenes, scripts and helpers the
+same way. Each adds by tap, drag, a layout slot, into a Row or Column, and on a
+free canvas (a button 4 × 3 cells, a slider 12 × 2, a stepper 12 × 3). A light
+that dims gets a button that dims on hold. Add with name names a slider. On
+the dashboard they act as a panel's do: a tap, a hold-and-drag, a slider, the
+stepper's − and +, and a device with `confirm_off` asks before a button turns it
+off. Settings: a button's Reads, Name, Icon, Dim on hold, Look, Effect, Cycle
+speeds and a script's data (shown, edited in YAML); a slider's Reads, Sets and,
+for brightness, Min and Max; a stepper's Reads. A change the design cannot take
+is set back with the reason. A stepper and buttons in a row now fit a free tile
+as narrow as 150 px.
+
 ### Edit a panel on its display
 
 The room panel card has its own editor in Home Assistant's edit dialog, in

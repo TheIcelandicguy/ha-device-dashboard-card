@@ -11,6 +11,40 @@ difference.
 
 ---
 
+## Unreleased — the tile designer: buttons, sliders and a stepper on a free tile
+
+`npm run check:designer -- --free-only --free-shot <name{v}.png>` at 1280 × 800
+and on a 412 × 915 phone (fake `hass`, invented names). The first pair is the
+same picture before and after: a new free rows tile, *Úti yfirlit*, with the
+weather station chosen in Add from a device. The befores are the bundle before
+the change. The other afters are the `-controls` pictures, on a fleet with a
+colour light, a warm–cool light, a fan of three speeds and a thermostat
+(`fakeFleet`'s `extra` 'controls'), which has no before of its own; a before is
+repeated beside them.
+
+**What to look at:**
+
+- **A device chosen.** Before: **Readings** and **Switches**. After: the same,
+  then **Buttons** (the heater's switch again, as a button), and for a light
+  **Sliders** — one per thing it can set, "Loftljós · Brightness", "Loftljós ·
+  Colour" — and for a thermostat **Thermostats**. The boxes and Add several…
+  are unchanged.
+- **A tile of controls and a button's settings.** A dimming button, a
+  brightness and a warm–cool slider, a thermostat's stepper, a scene's button,
+  the fan's button and, in a Row, its speed slider; the outline names each by
+  what it presses ("Loftljós button"). Settings on the button: Reads, Name,
+  Icon, Dim on hold, Look and Effect.
+- **On a phone.** The new groups two to a line, each part 40 px tall.
+
+| Before | After |
+|---|---|
+| ![Before: a chosen device's Readings and Switches](images/editor/unreleased-free-controls-device-before.png) | ![After: the same device, with Buttons after Switches](images/editor/unreleased-free-controls-device-after.png) |
+| ![Before: a chosen device's Readings and Switches](images/editor/unreleased-free-controls-device-before.png) | ![After: a light's Switches, Buttons and Sliders](images/editor/unreleased-free-controls-light-after.png) |
+| ![Before: a chosen device's Readings and Switches](images/editor/unreleased-free-controls-device-before.png) | ![After: a free tile of buttons, sliders and a stepper, a button's settings open](images/editor/unreleased-free-controls-settings-after.png) |
+| ![Before: on a phone, the device list](images/editor/unreleased-free-controls-phone-before.png) | ![After: on a phone, a light's Buttons and Sliders two to a line](images/editor/unreleased-free-controls-light-phone-after.png) |
+
+---
+
 ## Unreleased — the panel card's own editor, and the designer on one display
 
 There was no editor before: Home Assistant showed the panel card's config as a
