@@ -59,7 +59,7 @@ import { expandDesign, expandFree, shouldFallBack, skippedBeforeRoles, type Owne
 import { renderDesign, renderDesignError, type DesignActions } from './designer/render';
 import { tileLook } from './designer/tile-look';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingDrop, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle, speedCall, whiteData,
   type PendingMap, type PendingValues,
 } from './designer/press';
 import { clickIsGhost } from './designer/gestures';
@@ -185,8 +185,10 @@ export class HADeviceDashboard extends LitElement {
    *  device's tile in its own room. Unset when opened from anywhere else. */
   private _detailAreaKey: string | undefined;
   /** A turn-off waiting on the `confirm_off` prompt: the entity to switch and
-   *  the device name to put in the question. Null when nothing is pending. */
-  @state() private _confirmOff: { entityId: string; name: string; apply?: () => void } | null = null;
+   *  the device name to put in the question; `apply` the call its button makes
+   *  (else the toggle), `cancel` what Cancel undoes (a free tile's control put
+   *  back). Null when nothing is pending. */
+  @state() private _confirmOff: { entityId: string; name: string; apply?: () => void; cancel?: () => void } | null = null;
   @state() private _detailHistoryRange: DetailHistoryRange = 24;
   @state() private _activeViewId: string | null = null;
   /** One-time notice: delegatable devices exist but native controls are off. */
@@ -1729,7 +1731,14 @@ export class HADeviceDashboard extends LitElement {
   private _renderConfirmOff(): TemplateResult | typeof nothing {
     const pending = this._confirmOff;
     if (!pending) return nothing;
-    const close = () => { this._confirmOff = null; };
+    // A press that opened the prompt on its release is followed by its
+    // finger's click, which lands here: not a choice (`clickIsGhost`).
+    const close = (e: MouseEvent) => {
+      if (clickIsGhost(e)) return;
+      const p = this._confirmOff;
+      this._confirmOff = null;
+      p?.cancel?.();
+    };
     return html`
       <div class="cf-backdrop" @click=${close}>
         <div class="cf-box" role="alertdialog" aria-modal="true" aria-label=${t('confirm.aria')}
@@ -1738,7 +1747,8 @@ export class HADeviceDashboard extends LitElement {
           <div class="cf-sub">${t('confirm.body')}</div>
           <div class="cf-actions">
             <button class="cf-cancel" @click=${close}>${t('action.cancel')}</button>
-            <button class="cf-go" @click=${async () => {
+            <button class="cf-go" @click=${async (e: MouseEvent) => {
+              if (clickIsGhost(e)) return;
               const p = pending;
               this._confirmOff = null;
               if (p.apply) { if (!this.inert) p.apply(); return; }
@@ -3762,16 +3772,8 @@ export class HADeviceDashboard extends LitElement {
         if (call.on !== undefined) this._ask(entityId, { on: call.on });
         void this._call(call.domain, call.service, call.data);
       };
-      // confirm_off guards a free tile's button as it guards the device's own
-      // toggle: the device the entity is on, by discovery or by the registry.
-      const device = call.on === false ? this._deviceOwning(entityId) : undefined;
-      const reg = this.hass as any;
-      const deviceId: string | undefined = device?.device_id ?? (call.on === false ? reg.entities?.[entityId]?.device_id : undefined);
-      if (deviceId && this._config.device_styles?.[deviceId]?.confirm_off) {
-        const name = device?.name ?? reg.devices?.[deviceId]?.name_by_user ?? reg.devices?.[deviceId]?.name ?? entityId;
-        this._confirmOff = { entityId, name: String(name), apply: go };
-        return;
-      }
+      // confirm_off guards a free tile's button as it guards the device's own toggle.
+      if (call.on === false && this._askOff(entityId, go)) return;
       go();
     },
     hold: (entityId, held) => {
@@ -3783,11 +3785,15 @@ export class HADeviceDashboard extends LitElement {
       if (on && this.inert) return;
       this._setPending(pendingGrip(this._designPending, entityId, on, Date.now()));
     },
-    // A brightness below 1 (a slider with `min: 0` at its bottom) is the light off.
+    // A brightness below 1 (a slider with `min: 0` at its bottom) is the light
+    // off, and asks first on a device with confirm_off; Cancel puts it back.
     dim: (entityId, pct, send) => {
       if (this.inert) return;
       this._ask(entityId, pct >= 1 ? { on: true, brightness: pct } : { on: false });
-      if (send) void this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: pct });
+      if (!send) return;
+      const call = () => { void this._call('light', 'turn_on', { entity_id: entityId, brightness_pct: pct }); };
+      if (pct < 1 && this._askOff(entityId, call, () => this._dropPending(entityId))) return;
+      call();
     },
     kelvin: (entityId, kelvin, send) => {
       if (this.inert) return;
@@ -3804,8 +3810,13 @@ export class HADeviceDashboard extends LitElement {
       const st = overlayPending(this.hass.states as unknown as States, this._designPending)[entityId];
       const c = cycleCall(entityId, st);
       if (!c) return;
-      this._ask(entityId, c.pending);
-      void this._call(c.domain, c.service, c.data);
+      const run = () => {
+        this._ask(entityId, c.pending);
+        void this._call(c.domain, c.service, c.data);
+      };
+      // From the top speed the next step is off: asked first with confirm_off.
+      if (c.service === 'turn_off' && this._askOff(entityId, run)) return;
+      run();
     },
     // Pages are a panel's: a tile on the dashboard has none to turn to.
     go: () => {},
@@ -3842,10 +3853,20 @@ export class HADeviceDashboard extends LitElement {
       this._ask(entityId, { on: true, white });
       if (send) void this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
-    speed: (entityId, percentage, send) => {
+    // A speed strip at 0 is the fan off: with confirm_off asked only when it is
+    // let go there (mid-drag the 0 is not sent), and Cancel puts it back.
+    speed: (entityId, percentage, send, final) => {
       if (this.inert) return;
       this._ask(entityId, { percentage });
-      if (send) { const c = speedCall(entityId, percentage); void this._call(c.domain, c.service, c.data); }
+      if (!send) return;
+      const c = speedCall(entityId, percentage);
+      const call = () => { void this._call(c.domain, c.service, c.data); };
+      if (percentage === 0 && this._offGuard(entityId) !== undefined) {
+        if (!final) return false;
+        this._askOff(entityId, call, () => this._dropPending(entityId));
+        return;
+      }
+      call();
     },
     toggle: (entityId) => {
       const st = this.hass?.states[entityId];
@@ -3859,7 +3880,10 @@ export class HADeviceDashboard extends LitElement {
       }
       // The validator only lets a toggle name these domains; if another arrives, do nothing.
       if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) return;
-      void this._toggle(entityId, st.state === 'on', tap, this._deviceOwning(entityId));
+      if (this.inert) return;
+      // Turning off asks first on a device with confirm_off, by discovery or the registry.
+      if (st.state === 'on' && this._askOff(entityId, () => { void this._applyToggle(entityId, true); })) return;
+      void this._applyToggle(entityId, st.state === 'on');
     },
     setValue: (role, entityId, value) => {
       if (role === 'brightness') void this._setBrightness(entityId, value);
@@ -3876,6 +3900,33 @@ export class HADeviceDashboard extends LitElement {
       else fireEvent(this as any, 'hass-more-info' as any, { entityId } as any);
     },
   };
+
+  /** The device name to ask with before turning `entityId` off, when its
+   *  device has `confirm_off`: the discovered device the entity is on first,
+   *  else the registry's. Undefined when nothing asks. The one test for every
+   *  free tile control that can turn something off. */
+  private _offGuard(entityId: string): string | undefined {
+    const device = this._deviceOwning(entityId);
+    const reg = this.hass as any;
+    const deviceId: string | undefined = device?.device_id ?? reg?.entities?.[entityId]?.device_id;
+    if (!deviceId || !this._config.device_styles?.[deviceId]?.confirm_off) return undefined;
+    return String(device?.name ?? reg?.devices?.[deviceId]?.name_by_user ?? reg?.devices?.[deviceId]?.name ?? entityId);
+  }
+
+  /** Open the confirm_off prompt for a call that turns `entityId` off, when it
+   *  asks (`_offGuard`): `apply` runs on its button, `cancel` on Cancel. False
+   *  when nothing asks, and the caller goes ahead. */
+  private _askOff(entityId: string, apply: () => void, cancel?: () => void): boolean {
+    const name = this._offGuard(entityId);
+    if (name === undefined) return false;
+    this._confirmOff = { entityId, name, apply, ...(cancel ? { cancel } : {}) };
+    return true;
+  }
+
+  /** What was asked for `entityId` dropped: it is drawn as Home Assistant has it. */
+  private _dropPending(entityId: string): void {
+    this._setPending(pendingDrop(this._designPending, entityId));
+  }
 
   /** What a press asked for, laid over the states (`pendingAsk`). */
   private _ask(entityId: string, values: PendingValues): void {

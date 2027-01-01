@@ -2186,6 +2186,8 @@ async function runOn(b, port) {
     await click(pa, await centre(pa, RELAY));
     const asked = await J(pa, `({ calls: window.__calls.filter(c => c.kind === 'service').length, box: !!window.__card.shadowRoot.querySelector('.cf-box'),
       title: window.__card.shadowRoot.querySelector('.cf-title')?.textContent ?? null })`);
+    // A deliberate press on the prompt comes after the opening press's own click could.
+    await sleep(700);
     if (asked.box) await click(pa, await J(pa, `window.__center(window.__card.shadowRoot.querySelector('.cf-go'))`));
     const confirmed = await J(pa, `window.__card.updateComplete.then(() => ({ calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data]),
       box: !!window.__card.shadowRoot.querySelector('.cf-box'), word: window.__btn('${RELAY}').word }))`);

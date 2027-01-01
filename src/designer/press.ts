@@ -577,6 +577,15 @@ export function pendingGrip(map: PendingMap, entityId: string, on: boolean, now:
   return withEntry(map, entityId, entryOf(cur, now, cur.held ? cur.heldAt : undefined));
 }
 
+/** A call Home Assistant refused: the values asked for the entity go at once,
+ *  so it is drawn as it is; a held look and a grip stay (the finger is still
+ *  there). The same map when nothing was pending. */
+export function pendingDrop(map: PendingMap, entityId: string): PendingMap {
+  const cur = map[entityId];
+  if (!cur || !hasValues(cur)) return map;
+  return withEntry(map, entityId, entryOf(undefined, undefined, cur.held ? cur.heldAt : undefined, cur.grip ? cur.gripAt : undefined));
+}
+
 /** What is left at `now` over these states: values Home Assistant has answered
  *  (`pendingSettled`) or asked for `PENDING_MS` ago or more go — not by time
  *  while a slider holds them (`grip`); a held look goes `PENDING_MS` after it

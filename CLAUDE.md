@@ -1250,7 +1250,10 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     the state: on / off, brightness within 1, kelvin nearer than half a stop,
     the setpoint; a held look never), and the host's bookkeeping as pure
     functions: `pendingAsk(map, id, values, now)` (the values replace the last,
-    a held look and a grip kept; the same map when equal), `pendingHold`,
+    a held look and a grip kept; the same map when equal), `pendingHold` (held
+    again while held counts from then, so a resting finger keeps the look),
+    `pendingDrop(map, id)` (a refused call: the values go, a held look and a
+    grip stay; the same map when none),
     `pendingGrip(map, id, on, now)` (held, the values stay however long the
     thumb rests; let go, they count as asked then), `pendingSettle(
     map, states, now)` (values answered or `PENDING_MS` old dropped — not by time
