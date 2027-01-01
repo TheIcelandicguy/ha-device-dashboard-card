@@ -10315,11 +10315,11 @@ try {
       typ.design.root.children.map(c => [c.type, key(c), c.at]), [
         ['row', null, at(1, 1, 12, 3)], ['each', 'lights', at(1, 4, 12, 8)], ['each', 'scenes_1', at(1, 12, 12, 5)], ['slider', 'light.stofa_loft', at(1, 17, 12, 4)],
         ['button', 'heating_1', at(1, 21, 12, 5)], ['stepper', 'heating_2', at(1, 26, 12, 5)]]);
-    eq('…the header: the title growing on the left, so the readings sit at the right, as #89 drew them — temperature with one decimal and a degree sign, humidity with none, watts teal and larger',
+    eq('…the header: the title growing on the left, so the readings sit at the right, as #89 drew them — temperature with one decimal and a degree sign, humidity with none and a per cent sign, watts teal and larger',
       typ.design.root.children[0], { type: 'row', style: { gap: 12 }, at: at(1, 1, 12, 3), children: [
         { type: 'text', blank: 'title', style: { weight: 'medium', size: 'l', grow: 1 } },
         { type: 'value', blank: 'temperature', digits: 1, unit: '°', style: { color: '#b4bcc4', size: 'm' } },
-        { type: 'value', blank: 'humidity', digits: 0, style: { color: '#b4bcc4', size: 'm' } },
+        { type: 'value', blank: 'humidity', digits: 0, unit: '%', style: { color: '#b4bcc4', size: 'm' } },
         { type: 'value', sum: 'power', style: { color: '#38d9c0', size: 'xl' } }] });
     eq('…the parts: the lights dim, a scene row as many columns as scenes, a switch heats, a climate steps', [
       typ.design.root.children[1].children, typ.design.root.children[2].columns, typ.design.root.children[2].children, typ.design.root.children[3].of,
@@ -11357,6 +11357,62 @@ try {
     // A list past what the display draws.
     eq('listNote: nothing up to 40 items; past it, how many the display draws', [pe.listNote(40), pe.listNote(41), pe.listNote(0)],
       ['', 'The display draws the first 40 of these 41.', '']);
+  }
+
+  console.log('\nacting and the format: text lists, toggles filled wrong, thermostat readings, brightness bounds, error words, page openers');
+  {
+    const rpx = req(join(process.cwd(), OUT, 'room-panel-logic.js'));
+    const pbx = req(join(process.cwd(), OUT, 'designer-ui', 'panel-blanks.js'));
+    const at = (x, y, w, h) => ({ x, y, w, h });
+    const flat = (n) => (n ? [n, ...(n.children ?? []).flatMap(flat)] : []);
+    const P = (children, blanks) => dc.compileDesign({ name: 'P', panel: true, screen: { width: 464, height: 404 }, blanks, root: { type: 'canvas', children } });
+    const S = {
+      'switch.stofa_a': { state: 'on', attributes: {} }, 'scene.stofa_kvold': { state: 'scening', attributes: {} },
+      'climate.stofa_ofn': { state: 'heat', attributes: { current_temperature: 19.5, temperature: 21 } },
+      'climate.stofa_nytt': { state: 'heat', attributes: { temperature: 21 } },
+      'sensor.stofa_raki': { state: '45.2', attributes: { device_class: 'humidity' } },
+    };
+    const tl = P([{ type: 'each', of: 'ord', at: at(1, 1, 12, 4), children: [{ type: 'text', blank: 'item' }] }, { type: 'text', blank: 'tala', at: at(1, 5, 6, 1) }],
+      { ord: { kind: 'text', list: true }, tala: { kind: 'text' } });
+    const tlx = xp.expandFree(tl, S, { fill: { ord: ['Morgunn', 7, '', null, Number.NaN, { entity: 'light.x' }, 'Kvöld'], tala: 21 } });
+    eq('a text list blank: each item a word (a string, or a finite number as its text), drawn by the each\'s text on item; a number on a text blank is its text', [
+      tl.ok, flat(tlx.root).filter(n => n.type === 'text').map(n => n.text),
+      flat(xp.expandFree(tl, S, { fill: { ord: 'Einn', tala: Number.POSITIVE_INFINITY } }).root).filter(n => n.type === 'text').map(n => n.text),
+    ], [true, ['Morgunn', '7', 'Kvöld', '21'], ['Einn']]);
+    const tg = P([{ type: 'toggle', blank: 'r', at: at(1, 1, 3, 2) }, { type: 'toggle', blank: 's', at: at(4, 1, 3, 2) }], { r: { kind: 'switch' }, s: { kind: 'switch' } });
+    eq('a toggle whose blank is filled with what a toggle cannot switch (a scene) draws nothing; one filled with a switch draws', [
+      tg.ok, flat(xp.expandFree(tg, S, { fill: { r: 'scene.stofa_kvold', s: 'switch.stofa_a' } }).root).filter(n => n.type === 'toggle').map(n => n.entityId),
+    ], [true, ['switch.stofa_a']]);
+    const th = P([{ type: 'value', blank: 't', digits: 1, unit: '°', at: at(1, 1, 4, 1) }, { type: 'value', entity: 'climate.stofa_nytt', digits: 1, at: at(5, 1, 4, 1) }], { t: { kind: 'sensor' } });
+    eq('a value with digits on a thermostat reads the room\'s temperature, never its mode; with none, nothing is drawn', [
+      th.ok, flat(xp.expandFree(th, S, { fill: { t: 'climate.stofa_ofn' } }).root).filter(n => n.type === 'value').map(n => n.reading.text),
+    ], [true, ['19.5°']]);
+    const lg = rpx.legacyToDesign({ title: 'Stofa', temperature: 'climate.stofa_ofn', humidity: 'sensor.stofa_raki' });
+    eq('an old config\'s header: a thermostat as the temperature reads 19.5°; humidity with no unit reads 45%', [
+      flat(xp.expandFree(dc.compileDesign(lg.design), S, { fill: lg.fill }).root).filter(n => n.type === 'value').map(n => n.reading.text),
+    ], [['19.5°', '45%']]);
+    const bs = (extra, free = true) => {
+      const r = dv.validateDesign(free ? { free: true, root: { type: 'column', children: [{ type: 'slider', of: 'brightness', entity: 'light.stofa_loft', ...extra }] } }
+        : { root: { type: 'column', children: [{ type: 'slider', role: 'brightness', ...extra }] } });
+      return r.ok ? true : r.errors.map(e => e.message);
+    };
+    eq('a brightness slider\'s min and max are 0–100 (of: brightness and role: brightness); inside, valid', [
+      bs({ min: -5 }), bs({ max: 150 }), bs({ min: 0, max: 100 }), bs({ min: 10, max: 90 }), bs({ min: 120, max: 130 }, false), bs({ min: 0 }, false),
+    ], [['min (-5) must be from 0 to 100 on a brightness slider'], ['max (150) must be from 0 to 100 on a brightness slider'], true, true,
+      ['min (120) must be from 0 to 100 on a brightness slider', 'max (130) must be from 0 to 100 on a brightness slider'], true]);
+    eq('readableError: the designer\'s words where it has them, else the message with every path said as "another part"; designErrorLine as before', [
+      um.readableError('shares a cell with root.children[0]; two parts on a canvas cannot overlap'),
+      um.readableError('shares a cell with pages.vifta.root.children[2]; two parts on a canvas cannot overlap'),
+      um.readableError('each cannot be nested inside another each'), um.readableError('unknown type "bogus"'), um.readableError("a page's root must be a canvas: the whole screen"),
+      um.designErrorLine([{ message: 'each cannot be nested inside another each' }]),
+    ], ['shares a cell with another part; two parts on a canvas cannot overlap', 'shares a cell with another part; two parts on a canvas cannot overlap',
+      'A Per channel block cannot go inside another Per channel block.', 'unknown type "bogus"', "a page's root must be a canvas: the whole screen",
+      'The design has an error, so the card draws its error tile: A Per channel block cannot go inside another Per channel block.']);
+    const USES = [{ name: 'a', fill: { lights: [{ entity: 'light.a', more: 'p' }, 'light.b'], h: { entity: 'switch.x', more: 'p' } } }, { name: 'b', fill: { lights: { entity: 'light.c', more: 'q' } } }];
+    eq('fillOpeners: the uses\' fill items that open a page; pageRemovedText says how many lose their More box', [
+      pbx.fillOpeners(USES, 'p'), pbx.fillOpeners(USES, 'q'), pbx.fillOpeners(USES, 'r'), pbx.fillOpeners([], 'p'),
+      pbx.pageRemovedText('Vifta', 0), pbx.pageRemovedText('Vifta', 1), pbx.pageRemovedText('Vifta', 2),
+    ], [2, 1, 0, 0, 'Vifta page removed', 'Vifta page removed; 1 item in the uses opened it and loses its More box', 'Vifta page removed; 2 items in the uses opened it and lose their More box']);
   }
 } finally {
   rmSync(OUT, { recursive: true, force: true });

@@ -1064,7 +1064,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     adds its list's power readings in watts (kW × 1000, an entity once; nothing
     when none is a number): one decimal under 10, else whole, `unit` or W;
     `digits` fixes the decimals of any number a value shows (its unit then in
-    the text). On a panel (`compiled.panel`): `opts.fill` (`PanelFill`, a blank
+    the text); on a thermostat it reads `current_temperature`, never the mode,
+    and draws nothing without one. On a panel (`compiled.panel`): `opts.fill` (`PanelFill`, a blank
     name to a `FillValue`: an entity id, `{ entity, name?, icon? }`, or for a
     list a list of them — one item alone is a list of one; a text blank's fill
     is its words, a finite number as its text, and a text list's items are such
@@ -1823,11 +1824,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   toggle only on a `TOGGLE_ENTITY_DOMAINS` entity, the white over the pending
   colour; pending kept with
   `pendingAsk` / `pendingHold` / `pendingSettle` and one timer at
-  `pendingNextExpiry`, settled on each new `hass`, cleared on disconnect and by
+  `pendingNextExpiry`, settled on each new `hass` and when it is attached again
+  (a value asked while off the page then gets its expiry), cleared on disconnect and by
   a `MutationObserver` when it turns `inert`. `shouldUpdate` redraws for any
   change but `hass`, a new language, or a change to an entity `watchedIds`
   names. The box is `panelHeight(config.height, innerHeight, top)`, measured on
-  resize, orientation change, a frame and 600 ms after it is attached; the
+  resize, orientation change, a frame and 600 ms after it is attached, and by a
+  `ResizeObserver` on its parent and the `visualViewport`'s resize (no polling); the
   design's `tile.background` and `padding` (4 px when unset) go on it, with
   #89's palette as `--sc-*` variables. `getStubConfig(hass)` is `stubConfig`,
   the card picker entry is `pickerEntry(tag)`, and the element is defined under
@@ -1853,7 +1856,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `{ error: 'none' }`), `legacyToDesign(config)` → `{ design, fill }` (never
   throws, always valid: the header as one `row` part 3 rows high — the title
   blank growing (`size: l`), so the readings sit at the right: temperature
-  `digits: 1` `unit: '°'` and humidity `digits: 0`, grey `#b4bcc4` at `size: m`,
+  `digits: 1` `unit: '°'` and humidity `digits: 0` `unit: '%'`, grey `#b4bcc4` at `size: m`,
   and the watts, teal `#38d9c0` at `size: xl`, a `sum` over a `power` list blank
   of every row's `power` (a list too), once each —, the lights an `each` over a
   `lights` list blank of dimming buttons in `panelColumns` columns, per light a

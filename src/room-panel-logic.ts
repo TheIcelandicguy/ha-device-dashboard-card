@@ -214,7 +214,8 @@ function build(config: unknown): { design: TileDesign; fill: PanelFill } {
   }
   if (isId(humidity)) {
     blanks.humidity = { kind: 'sensor', label: 'Humidity' }; fill.humidity = humidity;
-    head.push({ type: 'value', blank: 'humidity', digits: 0, style: { color: READING_COLOR, size: 'm' } } as DesignNode);
+    // `%` written: a humidity sensor with no unit still reads "45%".
+    head.push({ type: 'value', blank: 'humidity', digits: 0, unit: '%', style: { color: READING_COLOR, size: 'm' } } as DesignNode);
   }
   if (power.length) {
     blanks.power = { kind: 'sensor', list: true, label: 'Power meters' }; fill.power = power;

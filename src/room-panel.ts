@@ -91,6 +91,10 @@ export class HddRoomPanel extends LitElement {
   private _labelCache?: { lang: string; labels: RoleLabels };
   private _frame: number | null = null;
   private _settle: number | null = null;
+  /** The box measured again when what holds the card changes size (the view's
+   *  padding settling, a header shown) or the visible viewport does (a
+   *  keyboard, a browser's toolbar): no polling. */
+  private _resize: ResizeObserver | null = null;
   private _idle: number | null = null;
   /** On the designer's copies, the page to show: the one `page` asked for,
    *  then whichever a press or the idle timer turned to. Undefined until `page`
@@ -195,6 +199,15 @@ export class HddRoomPanel extends LitElement {
     // The view settles its own padding and header after the card is attached.
     this._frame = requestAnimationFrame(() => { this._frame = null; this._measure(); });
     this._settle = window.setTimeout(() => { this._settle = null; this._measure(); }, 600);
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resize ??= new ResizeObserver(() => this._measure());
+      if (this.parentElement) this._resize.observe(this.parentElement, { box: 'border-box' });
+    }
+    window.visualViewport?.addEventListener('resize', this._measure);
+    // A value asked while off the page gets its expiry now (no timer ran then).
+    if (Object.keys(this._pending).length) {
+      this._setPending(pendingSettle(this._pending, (this.hass?.states ?? {}) as unknown as States, Date.now()));
+    }
     // Turned inert (a preview, say): nothing it asked for is kept.
     if (typeof MutationObserver !== 'undefined') {
       // The designer's copy: inert holds its page (no idle timer), and turning
@@ -215,6 +228,8 @@ export class HddRoomPanel extends LitElement {
     if (this._page && !this._held) this._turn('');
     if (this._frame != null) { cancelAnimationFrame(this._frame); this._frame = null; }
     if (this._settle != null) { clearTimeout(this._settle); this._settle = null; }
+    this._resize?.disconnect();
+    window.visualViewport?.removeEventListener('resize', this._measure);
     this._clearPending();
   }
 

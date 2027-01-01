@@ -724,6 +724,14 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     text = words ?? node.text ?? reading?.text;
     if (text === undefined) return;
   }
+  // A value's decimals (`digits`, a panel's) on a thermostat read the room's
+  // temperature (`current_temperature`), never its mode; none, nothing drawn.
+  if (node.digits !== undefined && node.type === 'value' && entityId?.startsWith('climate.') && reading?.available) {
+    const now: unknown = ctx.states[entityId]?.attributes?.current_temperature;
+    const n = typeof now === 'number' ? now : typeof now === 'string' && now.trim() ? Number(now) : NaN;
+    if (!Number.isFinite(n)) return;
+    reading = { text: String(n), value: n, available: true };
+  }
   // A value's decimals (`digits`, a panel's): the unit written with them here.
   let split: DrawNode['split'];
   if (node.digits !== undefined && node.type === 'value' && reading?.available && reading.value !== undefined) {
