@@ -710,7 +710,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   Publish, Use on or Show on dashboard), Parts, the cells over the screen's 10
   rows and the dots on them, a tap and a drag, a stepper let go on the last row
   fitted up to end on it (rows 8 to 10) and a second one over it refused, the
-  warm–cool slider tapped in fitted 4 × 2 into the free top right corner, arrows
+  warm–cool slider tapped in fitted 8 × 2 at column 5, row 4, arrows
   and Shift+arrows stopping at the bottom ("That is past the bottom of the
   panel."), a corner dragged below it, a second Bar tapped in beside a 4 × 4
   button under a full-width bar at column 5, row 2, 8 wide (`--fit-shot <png>`
