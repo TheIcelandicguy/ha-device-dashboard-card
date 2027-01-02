@@ -63,6 +63,25 @@
  *                            info in Parts at 1280×800 ({v} '-info'), a tile of
  *                            house info items with one selected ({v}
  *                            '-info-settings') and on a phone ({v} '-info-phone')
+ *   npm run check:designer -- --sensors-only | --controls-only | --views-only |
+ *                            --safety-only | --editor-only | --panel-only |
+ *                            --fields-only | --pages-only | --panel-editor-only
+ *                            only that section: a device's own sensors, a free
+ *                            tile's buttons, sliders and stepper (inside the
+ *                            free tiles' section), the Views tab's Special
+ *                            tiles switch, work that must not be lost, the
+ *                            editor's Design row, the panels, the panels' fields
+ *                            under pushes, the panels' pages (the last two inside
+ *                            the panels'), the panel card's own editor
+ *   npm run check:designer -- --sensors-shot / --twins-shot / --sensor-rows-shot /
+ *                            --useon-shot / --own-shot / --controls-shot /
+ *                            --views-shot / --safety-shot / --editor-shot /
+ *                            --panel-shot / --panel-editor-shot <name{v}.png>
+ *                            also save that section's pictures; what each saves
+ *                            is next to its option below (and in CLAUDE.md)
+ *   npm run check:designer -- --designer <file> | --card <file>
+ *                            serve that file in place of the built designer or
+ *                            card bundle
  *   npm run check:designer -- --no-pixels
  *                            skip only the key-rectangle comparisons against
  *                            `DESKTOP_RECTS` (1280, 900 and 720 px), which
@@ -4662,7 +4681,17 @@ const PE_MOUNT = (config, { width = 560, picker = false, noHass = false } = {}) 
   const ed = customElements.get('hdd-room-panel').getConfigElement();
   ${noHass ? '' : 'ed.hass = hass;'}
   ed.setConfig(${JSON.stringify(config)});
-  ed.addEventListener('config-changed', (e) => window.__pcfg.push(JSON.parse(JSON.stringify(e.detail.config))));
+  // As Home Assistant's edit dialog does: every config-changed comes back
+  // through setConfig, frozen, a moment later. Any config-changed while that
+  // runs is counted in __echoes: the round trip must send none.
+  window.__echoes = 0; let echoing = false;
+  const freeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const v of Object.values(o)) freeze(v); } return o; };
+  ed.addEventListener('config-changed', (e) => {
+    if (echoing) { window.__echoes++; return; }
+    window.__pcfg.push(JSON.parse(JSON.stringify(e.detail.config)));
+    const back = freeze(JSON.parse(JSON.stringify(e.detail.config)));
+    setTimeout(async () => { echoing = true; try { ed.setConfig(back); await ed.updateComplete; } finally { echoing = false; } }, 0);
+  });
   // How often the editor draws, and any picker event that gets out of it.
   window.__renders = 0; const draw = ed.render; ed.render = function () { window.__renders++; return draw.call(this); };
   window.__escaped = 0; box.addEventListener('value-changed', () => { window.__escaped++; });
@@ -4786,6 +4815,8 @@ async function panelEditor() {
   await peChange(p, '#hdd-height', '');
   c = await peLast(p);
   check('…emptied: automatic, the key removed in one config-changed', (await peEvents(p)) === 10 && !('height' in c));
+  check('each config-changed handed back through setConfig (frozen, as Home Assistant does) sends no second one, and the editor shows what it was given',
+    (await p.evaluate('window.__echoes')) === 0 && (await p.evaluate(`${PER}.querySelector('#hdd-height').value`)) === '', String(await p.evaluate('window.__echoes')));
   check('no service call and no page error while editing the fill', (await p.evaluate('window.__calls.length')) === 0 && p.errors.length === 0, JSON.stringify(p.errors));
   await p.close();
 
@@ -5090,6 +5121,9 @@ async function panelEditorDesigner() {
   await click(p, R, 'header .apply');
   c = await peLast(p);
   check('…Redo, Apply: one config-changed with the fill edited', (await peEvents(p)) === 3 && c.fill.title === 'Stofa ný' && c.design.name === 'Stofa fjögur', JSON.stringify(c?.fill));
+  await sleep(100);
+  check('…each Apply handed back through setConfig (frozen) sends no second config-changed, and the designer stays as it was',
+    (await p.evaluate('window.__echoes')) === 0 && (await peEvents(p)) === 3 && (await p.evaluate(`${WB}.uses[0].fill.title`)) === 'Stofa ný', String(await p.evaluate('window.__echoes')));
 
   // The editor removed with unapplied work.
   await peRename(p, 'Stofa fimm');

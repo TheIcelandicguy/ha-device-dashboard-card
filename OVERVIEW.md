@@ -732,7 +732,9 @@ scripts/fixtures/       Real device rows for detection tests, plus the expected
                         results. Data, not code — regenerate with
                         `npm run fixtures:harvest` rather than hand-editing,
                         except the `why` notes, which are the part a machine
-                        cannot recreate.
+                        cannot recreate. Also the designs baselines, and
+                        room-panel-first.js, the first room panel's bundle
+                        that check:designs compares the panel's taps with.
 docs/                   README, card-reference.json, shelly-reference/, tools/.
 dist/ha-device-dashboard.js   Built bundle (committed).
 dist/ha-device-dashboard-designer.js   The tile designer, loaded on demand (committed).

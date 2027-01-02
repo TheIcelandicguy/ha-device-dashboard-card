@@ -293,9 +293,20 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `channels.ts` or anything a design draws. `--no-pixels` compares the baseline's
   markup (and which parts there are) but not the part sizes, which depend on the
   machine's fonts, and says so on that line. CI runs `-- off --no-pixels
-  --reference <file>` (the file from `git show origin/master:dist/…`, written to
-  the runner's temp dir) and `-- on --no-pixels`, with `CHROME` set to the
-  runner's `google-chrome`.
+  --reference <file>` (on a pull request the file from `git show
+  FETCH_HEAD:dist/…` after fetching `master`, on a push to `master` from
+  `HEAD~1`, the checkout two commits deep, so a push is not compared with
+  itself; written to the runner's temp dir) and `-- on --no-pixels --room-next
+  .tmp-room/ddc-room-panel-next.js` after `npm run build:room:local` with
+  `ROOM_TAG` set to `hdd-room-panel-next`, with `CHROME` set to the runner's `google-chrome`. The
+  panel's "same calls as #89" check reads #89's bundle from
+  `scripts/fixtures/room-panel-first.js` (55e9927's card bundle, one example
+  entity id in its help text replaced: it named a real computer; committed
+  `-text`, about 1 MB), else `git show 55e9927:…`; with `CI` set, that bundle or
+  the `--room-next` file missing is a FAIL, not a NOTE. `--acting-only` runs the
+  acting section alone, its touch checks at full speed and with the CPU slowed
+  six times (`Emulation.setCPUThrottlingRate`). `--pages-shot` also saves
+  `panel-named-sliders.png`.
 - `npm run check:designer` — the tile designer end to end in headless Chrome,
   same rules as `check:designs` (fake `hass`, service spy, invented Icelandic
   names, nothing reaches HA or `Z:`). Mounts the editor, opens the designer by
@@ -2021,7 +2032,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   sensor-card can never disagree about when chips move into the name row).
 - `scripts/fixtures/` — real device rows for detection tests, plus the expected
   results. Data, not code; regenerate rather than hand-edit, except for the `why`
-  notes, which are the part a machine cannot recreate.
+  notes, which are the part a machine cannot recreate. Also
+  `designs-on-baseline.json` and `designs-before-panels.json`, and
+  `room-panel-first.js`, #89's card bundle for `check:designs -- on` — never
+  rebuilt. `check:docs`' id and host scan skips the fixtures; its host scan
+  reads that bundle too.
 - `src/palette.ts` — the theme picker's 🎲 / ✨ rolls: a random preset, or a
   palette generated from a random hue with WCAG floors enforced per colour. Pure
   (no DOM/hass), tested by `npm run test:palette`.

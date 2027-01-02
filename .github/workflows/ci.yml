@@ -20,7 +20,11 @@ jobs:
       # --disable-dev-shm-usage: a sandboxed Chrome commonly aborts on the runner.
       CHROME_NO_SANDBOX: '1'
     steps:
+      # On a push to master the off-state comparison needs the commit before
+      # it, so that run fetches two commits; a pull request needs one.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 2 || 1 }}
 
       - uses: actions/setup-node@v7
         with:
@@ -68,21 +72,38 @@ jobs:
           "$chrome" --version
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
 
-      # The off-state half compares against master's bundle. The checkout is
-      # shallow, so fetch master and write its bundle outside the repo.
+      # The off-state half compares against master's bundle: on a pull request
+      # master as it is now, on a push to master the commit before the push's
+      # (master itself would be the bundle under test, and could not differ).
+      # The checkout is shallow, so the bundle is read from git and written
+      # outside the repo.
       - name: master's bundle, for the off-state comparison
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          git fetch --no-tags --depth=1 origin master
-          # FETCH_HEAD is what was just fetched, whether or not a remote-tracking
-          # ref for master exists in this checkout.
-          git show FETCH_HEAD:dist/ha-device-dashboard.js > "$RUNNER_TEMP/master-card.js"
+          if [ "$EVENT" = push ]; then
+            git show HEAD~1:dist/ha-device-dashboard.js > "$RUNNER_TEMP/master-card.js"
+          else
+            git fetch --no-tags --depth=1 origin master
+            # FETCH_HEAD is what was just fetched, whether or not a remote-tracking
+            # ref for master exists in this checkout.
+            git show FETCH_HEAD:dist/ha-device-dashboard.js > "$RUNNER_TEMP/master-card.js"
+          fi
           wc -c "$RUNNER_TEMP/master-card.js"
 
       - name: Designs, off (no designs draws exactly as master)
         run: npm run check:designs -- off --no-pixels --reference "$RUNNER_TEMP/master-card.js"
 
+      # The panel card alone under another tag, which the on-state half loads
+      # beside the card's own panel (ROOM_TAG). Nothing is deployed.
+      - name: The panel under another tag
+        run: ROOM_TAG=hdd-room-panel-next npm run build:room:local
+
+      # With CI set, the comparison with the first panel bundle
+      # (scripts/fixtures/room-panel-first.js) and the --room-next page fail
+      # when they cannot run, instead of printing a note.
       - name: Designs, on
-        run: npm run check:designs -- on --no-pixels
+        run: npm run check:designs -- on --no-pixels --room-next .tmp-room/ddc-room-panel-next.js
 
       - name: Designer, end to end
         run: npm run check:designer -- --no-pixels

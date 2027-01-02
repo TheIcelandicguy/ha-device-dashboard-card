@@ -451,6 +451,16 @@ for (const file of ['README.md', 'OVERVIEW.md']) {
       note(f, 'names a real computer — use an invented one, e.g. sensor.bordtolva_cpu_load');
     }
   }
+  // The first room panel's bundle, kept as a fixture: a built file, so only the
+  // host name is looked for (its fonts' base64 is full of hex-like runs). The
+  // bundle as first built named a real computer in its help text.
+  const FIRST_PANEL = 'scripts/fixtures/room-panel-first.js';
+  if (existsSync(FIRST_PANEL)) {
+    const words = new Set(read(FIRST_PANEL).toLowerCase().match(/[a-z0-9]{4,}/g) ?? []);
+    if ([...words].some((w) => HOST_HASHES.includes(createHash('sha256').update(w).digest('hex')))) {
+      note(FIRST_PANEL, 'names a real computer — replace it with an invented one, e.g. sensor.bordtolva_cpu_load');
+    }
+  }
 }
 
 if (problems.length) {

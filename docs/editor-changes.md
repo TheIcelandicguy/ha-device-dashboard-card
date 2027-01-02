@@ -77,7 +77,7 @@ YAML box. So these are *after* pictures only, from `check:designer`'s test page
 dialog): `npm run check:designer -- --panel-editor-only --panel-editor-shot
 <name{v}.png>`, the editor alone at 1280 × 800 and on a 412 px phone.
 
-![The design body: Stofa · 464 × 404, Design panel, Fill with Room name, Temperature, the Lights list (Name, Icon, Up, Down, Remove, Add) and Heating, "Not used by this design" with gamalt and Remove, then Language and Height](images/editor/v1.8.0-panel-editor-design.png)
+![The design body: Stofa · 464 × 404, Design panel, Fill with Room name, Temperature, the Lights list (Name, Icon, Up, Down, Remove, Add) and Heating, "Not used by this design" with gamalt and Remove, then Language and Height](images/editor/unreleased-panel-editor-design.png)
 
 **What to look at:** the panel's name and screen, **Design panel**, then
 **Fill** — a field per blank in the design's order, labelled by the blank's
@@ -89,9 +89,9 @@ text field listing the entities that fit; in Home Assistant it is the picker.
 
 | The earlier room settings | No design | An invalid design |
 |---|---|---|
-| ![The legacy body: a paragraph saying the display keeps working, and Convert to a design](images/editor/v1.8.0-panel-editor-legacy.png) | ![No design: "This panel has no design yet.", Design panel and the line under it](images/editor/v1.8.0-panel-editor-empty.png) | ![An invalid design: its name, its first error in red, Design panel](images/editor/v1.8.0-panel-editor-invalid.png) |
+| ![The legacy body: a paragraph saying the display keeps working, and Convert to a design](images/editor/unreleased-panel-editor-legacy.png) | ![No design: "This panel has no design yet.", Design panel and the line under it](images/editor/unreleased-panel-editor-empty.png) | ![An invalid design: its name, its first error in red, Design panel](images/editor/unreleased-panel-editor-invalid.png) |
 
-![The design body on a 412 px phone: every field and button 40 px high, Name and Icon each on a line of their own](images/editor/v1.8.0-panel-editor-phone.png)
+![The design body on a 412 px phone: every field and button 40 px high, Name and Icon each on a line of their own](images/editor/unreleased-panel-editor-phone.png)
 
 **Not used by this design says what keeps it.** The designer's Apply used to
 drop these keys while the editor said only its Remove did; now Apply keeps
@@ -99,7 +99,7 @@ them, and a line under the keys says so. Same run, same 1280 × 800 page.
 
 | Before | After |
 |---|---|
-| ![Before: Not used by this design with gamalt and Remove, nothing more](images/editor/v1.8.0-panel-editor-strays-before.png) | ![After: the same, with "The display reads none of these. They stay, through Apply in the designer too, until Remove takes them out." between the keys and Remove](images/editor/v1.8.0-panel-editor-design.png) |
+| ![Before: Not used by this design with gamalt and Remove, nothing more](images/editor/unreleased-panel-editor-strays-before.png) | ![After: the same, with "The display reads none of these. They stay, through Apply in the designer too, until Remove takes them out." between the keys and Remove](images/editor/unreleased-panel-editor-design.png) |
 
 **What to look at:** the one grey line under *gamalt*; nothing else moves but
 what is below it. The phone picture above has the line too.
@@ -111,8 +111,8 @@ panel opened from *My panels* (`--panel-only --panel-shot`, `''` and
 
 | Before | After |
 |---|---|
-| ![Before: the panel edit bar with ← Designs, the name, the id, Undo, Redo, Use on a display, Save and Close; Shown as a select](images/editor/v1.8.0-panel-editor-bar-before.png) | ![After: the bar with the name, Undo, Redo, Save a copy to My panels, Apply and Close; Shown as This display, as text](images/editor/v1.8.0-panel-editor-bar-after.png) |
-| ![Before: the panel on a phone, ← Designs, the name and Save on the first line](images/editor/v1.8.0-panel-editor-bar-phone-before.png) | ![After: the name and Apply on the first line, Save a copy to My panels, Undo, Redo and Close on the second](images/editor/v1.8.0-panel-editor-bar-phone-after.png) |
+| ![Before: the panel edit bar with ← Designs, the name, the id, Undo, Redo, Use on a display, Save and Close; Shown as a select](images/editor/unreleased-panel-editor-bar-before.png) | ![After: the bar with the name, Undo, Redo, Save a copy to My panels, Apply and Close; Shown as This display, as text](images/editor/unreleased-panel-editor-bar-after.png) |
+| ![Before: the panel on a phone, ← Designs, the name and Save on the first line](images/editor/unreleased-panel-editor-bar-phone-before.png) | ![After: the name and Apply on the first line, Save a copy to My panels, Undo, Redo and Close on the second](images/editor/unreleased-panel-editor-bar-phone-after.png) |
 
 **What to look at:** no **← Designs**, no id and no **Use on a display**:
 **Apply** stands where Save does, and **Save a copy to My panels** before it.
@@ -123,7 +123,7 @@ with only Panel (`-new`):
 
 | Close with changes not applied | No design: New panel |
 |---|---|
-| ![Apply your changes? with Apply, Discard and Cancel](images/editor/v1.8.0-panel-editor-prompt.png) | ![New panel for this display: Name, only Panel under A tile for, the screen and the start, no ← Designs](images/editor/v1.8.0-panel-editor-new.png) |
+| ![Apply your changes? with Apply, Discard and Cancel](images/editor/unreleased-panel-editor-prompt.png) | ![New panel for this display: Name, only Panel under A tile for, the screen and the start, no ← Designs](images/editor/unreleased-panel-editor-new.png) |
 
 ---
 
@@ -137,8 +137,8 @@ and after it.
 
 | Before | After |
 |---|---|
-| ![Before: the panel workbench, "This panel has 1 more page. Edit it in YAML for now." under it, the button's settings without Opens or More box](images/editor/v1.8.0-panel-pages-before.png) | ![After: a page strip (Main, Vifta, + Page) under Shown as, Opens and More box in the button's settings, Preview's own strip of Main and Vifta, and no YAML line](images/editor/v1.8.0-panel-pages-after.png) |
-| ![Before: the panel on a phone](images/editor/v1.8.0-panel-pages-phone-before.png) | ![After: the panel on a phone, the page strip under Shown as in 40 px buttons](images/editor/v1.8.0-panel-pages-phone-after.png) |
+| ![Before: the panel workbench, "This panel has 1 more page. Edit it in YAML for now." under it, the button's settings without Opens or More box](images/editor/unreleased-panel-pages-before.png) | ![After: a page strip (Main, Vifta, + Page) under Shown as, Opens and More box in the button's settings, Preview's own strip of Main and Vifta, and no YAML line](images/editor/unreleased-panel-pages-after.png) |
+| ![Before: the panel on a phone](images/editor/unreleased-panel-pages-phone-before.png) | ![After: the panel on a phone, the page strip under Shown as in 40 px buttons](images/editor/unreleased-panel-pages-phone-after.png) |
 
 **What to look at:** the **page strip** under Shown as — Main, each page by its
 title, **+ Page** — where "This panel has 1 more page. Edit it in YAML for now."
@@ -149,7 +149,7 @@ follows the workbench's page. Nothing else moved.
 A page shown, nothing selected (`-pages-page`): the page's own settings, Title
 and Remove page, above the Panel settings.
 
-![The Vifta page on the workbench: the strip with Vifta pressed, Page · Vifta with Title and Remove page above the Panel settings, Preview on Vifta too](images/editor/v1.8.0-panel-pages-page.png)
+![The Vifta page on the workbench: the strip with Vifta pressed, Page · Vifta with Title and Remove page above the Panel settings, Preview on Vifta too](images/editor/unreleased-panel-pages-page.png)
 
 ---
 
@@ -162,8 +162,8 @@ a panel at 1280 × 800 with its button selected (`''`) and the same panel on a
 
 | Before | After |
 |---|---|
-| ![Before: the panel workbench, the button's settings with Reads](images/editor/v1.8.0-panel-blanks-before.png) | ![After: Shown as above the panel, Repeating block in Parts, Reads then Entity in Settings, and Fill and Blanks under Settings](images/editor/v1.8.0-panel-blanks-after.png) |
-| ![Before: the panel on a phone, four tabs](images/editor/v1.8.0-panel-blanks-phone-before.png) | ![After: the panel on a phone, Shown as above it and a fifth tab, Blanks](images/editor/v1.8.0-panel-blanks-phone-after.png) |
+| ![Before: the panel workbench, the button's settings with Reads](images/editor/unreleased-panel-blanks-before.png) | ![After: Shown as above the panel, Repeating block in Parts, Reads then Entity in Settings, and Fill and Blanks under Settings](images/editor/unreleased-panel-blanks-after.png) |
+| ![Before: the panel on a phone, four tabs](images/editor/unreleased-panel-blanks-phone-before.png) | ![After: the panel on a phone, Shown as above it and a fifth tab, Blanks](images/editor/unreleased-panel-blanks-phone-after.png) |
 
 **What to look at:** **Shown as** above the panel, the use whose fill it draws,
 with Rename and Delete once there is one (here none: No use). Parts ends with
@@ -177,12 +177,12 @@ tab (`-blanks-phone`) and Use on a display's use picker (`-display-uses`):
 
 | Blanks | Fill |
 |---|---|
-| ![The Blanks block: a row per blank with its label, kind, List, name and Remove, and Add a blank](images/editor/v1.8.0-panel-blanks-rows.png) | ![The Fill for Eldhús: the room name, and the lights list with each item's entity, name, icon, Up, Down and Remove, and Add](images/editor/v1.8.0-panel-blanks-fill.png) |
-| ![On a phone: the Blanks tab, the Fill in 40 px controls](images/editor/v1.8.0-panel-blanks-tab-phone.png) | ![Use on a display: Use, a picker of the uses, the YAML for Gangur, "For Gangur. Paste it…"](images/editor/v1.8.0-panel-blanks-display.png) |
+| ![The Blanks block: a row per blank with its label, kind, List, name and Remove, and Add a blank](images/editor/unreleased-panel-blanks-rows.png) | ![The Fill for Eldhús: the room name, and the lights list with each item's entity, name, icon, Up, Down and Remove, and Add](images/editor/unreleased-panel-blanks-fill.png) |
+| ![On a phone: the Blanks tab, the Fill in 40 px controls](images/editor/unreleased-panel-blanks-tab-phone.png) | ![Use on a display: Use, a picker of the uses, the YAML for Gangur, "For Gangur. Paste it…"](images/editor/unreleased-panel-blanks-display.png) |
 
 ---
 
-## v1.8.0 — the tile designer: New design makes a panel
+## Unreleased — the tile designer: New design makes a panel
 
 `check:designer`'s test page (fake `hass`, invented Icelandic names), New design
 at 1280 × 800. Before: Free tile chosen, the name *Stofa yfirlit*. After: from
@@ -191,7 +191,7 @@ at 1280 × 800. Before: Free tile chosen, the name *Stofa yfirlit*. After: from
 
 | Before | After |
 |---|---|
-| ![Before: A tile for offers Devices or Free tile; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-before.png) | ![After: A tile for offers Devices, Free tile or Panel, each with its line under it; Free tile chosen, Rows or Canvas](images/editor/v1.8.0-new-design-panel-after.png) |
+| ![Before: A tile for offers Devices or Free tile; Free tile chosen, Rows or Canvas](images/editor/unreleased-new-design-panel-before.png) | ![After: A tile for offers Devices, Free tile or Panel, each with its line under it; Free tile chosen, Rows or Canvas](images/editor/unreleased-new-design-panel-after.png) |
 
 **What to look at:** *A tile for* has a third choice, **Panel**. Each choice
 now stands on its own line with its description under it (Devices' was part of
@@ -1013,8 +1013,8 @@ broken *draft*, and `design: compact` at card level):
 
 | Before | After |
 |---|---|
-| ![Global scope before](images/editor/v1.8.0-design-row-global-before.png) | ![Global scope with the Design row](images/editor/v1.8.0-design-row-global-after.png) |
-| ![Device scope before](images/editor/v1.8.0-design-row-device-before.png) | ![Device scope with the Design row](images/editor/v1.8.0-design-row-device-after.png) |
+| ![Global scope before](images/editor/unreleased-design-row-global-before.png) | ![Global scope with the Design row](images/editor/unreleased-design-row-global-after.png) |
+| ![Device scope before](images/editor/unreleased-design-row-device-before.png) | ![Device scope with the Design row](images/editor/unreleased-design-row-device-after.png) |
 
 ---
 

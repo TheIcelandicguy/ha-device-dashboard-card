@@ -25,7 +25,18 @@
  *                        464 × 404 ({v} -464x404) and 464 × 348 (-464x348), and
  *                        each of the six shapes ({v} -a-404 … -f-348), dpr 2
  *   --room-next <file>   the panel file built under another tag (ROOM_TAG,
- *                        `npm run build:room:local`), loaded beside the card
+ *                        `npm run build:room:local`), loaded beside the card;
+ *                        CI builds it and passes it
+ *   --acting-only        only the section on how the cards act (touch, at full
+ *                        speed and with the CPU slowed six times; strips,
+ *                        confirm_off, refused calls)
+ *   --pages-shot <dir>   save the pages panel's main page, its fan page and the
+ *                        named sliders (pages-main.png, pages-more.png,
+ *                        panel-named-sliders.png) there
+ *
+ * #89's own bundle, for the panel's "same calls" comparison, is read from
+ * `scripts/fixtures/room-panel-first.js` (else `git show 55e9927:…`). With `CI`
+ * set, a missing bundle or a missing --room-next file is a FAIL.
  *   CHROME=<path>        Chrome's path, when it is not in the default place
  *   CHROME_NO_SANDBOX=1  add --no-sandbox --disable-dev-shm-usage (CI on Linux)
  *
@@ -94,15 +105,26 @@ const RUN_OFF = !ACTING_ONLY && (!modes.length || modes.includes('off'));
 const RUN_ON = !ACTING_ONLY && (!modes.length || modes.includes('on'));
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
+/** #89's card bundle (55e9927), byte for byte but one example entity id in
+ *  the editor's help text, which named a real computer. */
+const FIRST_PANEL_FILE = join('scripts', 'fixtures', 'room-panel-first.js');
+/** Under CI (`CI` set, as GitHub Actions sets it) a comparison this check
+ *  cannot make is a failure, not a note. */
+const IN_CI = !!process.env.CI;
+
 const bundles = {
   branch: readFileSync(opt('--bundle') ?? join('dist', 'ha-device-dashboard.js')),
   reference: RUN_OFF
     ? (opt('--reference') ? readFileSync(opt('--reference'))
       : execFileSync('git', ['show', 'master:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20 }))
     : Buffer.from(''),
-  // The room panel as #89 shipped it, for the "same calls" comparison; absent
-  // from a clone without that history, which then says so and skips it.
-  original: (() => { try { return execFileSync('git', ['show', '55e9927:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } })(),
+  // The room panel as #89 shipped it, for the "same calls" comparison: the
+  // committed copy (`FIRST_PANEL_FILE`), else `git show 55e9927:…` from this
+  // clone's history; with neither it says so and skips — a FAIL under CI.
+  original: (() => {
+    if (existsSync(FIRST_PANEL_FILE)) return readFileSync(FIRST_PANEL_FILE);
+    try { return execFileSync('git', ['show', '55e9927:dist/ha-device-dashboard.js'], { maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
+  })(),
   // `--room-next <file>`: the stand-alone panel built under another tag
   // (`ROOM_TAG=hdd-room-panel-next npm run build:room:local`), loaded beside the card.
   next: opt('--room-next') ? readFileSync(opt('--room-next')) : null,
@@ -2508,6 +2530,8 @@ async function runOn(b, port) {
       // Inert: nothing calls, nothing kept.
       await clear(p);
       await click(p, await J(p, `window.__center(window.__cell('${LIGHTS}', 2))`));
+      // What the press asked for is pending before the card turns inert, or "dropped" would prove nothing.
+      const pendingBefore = await J(p, `Object.keys(window.__card._pending)`);
       await p.evaluate(`(window.__card.inert = true, 1)`);
       await sleep(100);
       const pendingGone = await J(p, `Object.keys(window.__card._pending).length`);
@@ -2516,7 +2540,8 @@ async function runOn(b, port) {
         window.__cell('${LIGHTS}', 0).click(); window.__cell('${SCENES}', 0).click();
         window.__part('${OFN}').querySelectorAll('button')[1].click(); return 1; })()`);
       await sleep(300);
-      check('…turned inert, what a press asked for is dropped, and scripted presses call nothing', pendingGone === 0 && (await svc(p)).length === 0, JSON.stringify({ pendingGone, calls: await svc(p) }));
+      check('…turned inert, what a press asked for (one light, pending before) is dropped, and scripted presses call nothing',
+        pendingBefore.length === 1 && pendingGone === 0 && (await svc(p)).length === 0, JSON.stringify({ pendingBefore, pendingGone, calls: await svc(p) }));
       await p.close();
     }
 
@@ -2654,7 +2679,8 @@ async function runOn(b, port) {
       await p.close();
       check('ROOM_TAG: the stand-alone file built as hdd-room-panel-next defines that element beside the card\'s hdd-room-panel on one page; both draw; the card picker lists both',
         two.distinct && two.both.every(n => n > 5) && JSON.stringify([...two.types].sort()) === JSON.stringify(['hdd-room-panel', 'hdd-room-panel-next']), JSON.stringify(two));
-    } else console.log('  NOTE: no --room-next file, so the panel under another tag was not loaded');
+    } else if (IN_CI) check('ROOM_TAG: the stand-alone file built under another tag is given (--room-next); CI builds it', false, 'no --room-next file');
+    else console.log('  NOTE: no --room-next file, so the panel under another tag was not loaded');
 
     // The same presses as #89 itself makes them: #89's own bundle on the same config.
     if (bundles.original) {
@@ -2677,7 +2703,8 @@ async function runOn(b, port) {
       }
       check('…and the same taps make the same calls as #89\'s own bundle (55e9927): two lights, two scenes, the heating switch, the thermostat\'s + and −',
         JSON.stringify(calls.original) === JSON.stringify(calls.branch) && calls.branch.every(c => c.length === 1), JSON.stringify(calls));
-    } else console.log('  NOTE: #89\'s bundle (55e9927) is not in this clone, so the calls were not compared with it');
+    } else if (IN_CI) check('…#89\'s own bundle is here to compare the calls with (' + FIRST_PANEL_FILE + ', or 55e9927 in the history)', false, 'missing');
+    else console.log('  NOTE: #89\'s bundle (55e9927) is not in this clone, so the calls were not compared with it');
 
     // Errors, in words, never a blank screen or a throw.
     {
@@ -3202,6 +3229,66 @@ async function runOn(b, port) {
       await sleep(200);
       check('…an inert panel\'s cycle button calls nothing', (await svc(pc)).length === 0, JSON.stringify(await svc(pc)));
       await pc.close();
+
+      // A series of presses with Home Assistant answering late and out of order
+      // (each answer arriving after the next press was asked): what shows ends
+      // at the last thing asked for, and nothing is left pending once it is answered.
+      const SER = { type: 'custom:hdd-room-panel', design: { name: 'Röð', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
+        { type: 'button', entity: 'fan.eldhus_hetta', cycle: true, at: at(1, 1, 4, 4) },
+        { type: 'stepper', entity: 'climate.stofa_ofn', at: at(5, 1, 8, 4) },
+      ] } } };
+      const pr2 = await panelPage(SER, { fleet: '/fake-pages.json' });
+      const fanWord = () => J(pr2, `window.__part('root.children.0').querySelector('.dz-btn-word')?.textContent ?? null`);
+      const setVal = () => J(pr2, `window.__part('root.children.1').querySelector('.dz-step-val')?.textContent ?? null`);
+      const fanAt = await J(pr2, `window.__center(window.__part('root.children.0'))`);
+      const plusAt = await J(pr2, `window.__center(window.__part('root.children.1').querySelectorAll('button')[1])`);
+      const serFan = (pct) => pr2.evaluate(`window.__push({ 'fan.eldhus_hetta': { state: 'on', attributes: { percentage: ${pct} } } })`);
+      const serSet = (t) => pr2.evaluate(`window.__push({ 'climate.stofa_ofn': { attributes: { temperature: ${t} } } })`);
+      const series = {};
+      await click(pr2, fanAt); await click(pr2, fanAt);
+      await serFan(33);
+      series.fanStale1 = await fanWord();
+      await click(pr2, fanAt);
+      await serFan(66);
+      series.fanStale2 = await fanWord();
+      await serFan(100);
+      series.fanDone = [await fanWord(), await J(pr2, `window.__card._pending['fan.eldhus_hetta'] ?? null`)];
+      await click(pr2, plusAt); await click(pr2, plusAt);
+      await serSet(21.5);
+      series.setStale1 = await setVal();
+      await click(pr2, plusAt);
+      await serSet(22);
+      series.setStale2 = await setVal();
+      await serSet(22.5);
+      series.setDone = [await setVal(), await J(pr2, `window.__card._pending['climate.stofa_ofn'] ?? null`)];
+      series.calls = await svc(pr2);
+      await pr2.close();
+      check('…presses answered late and out of order: a cycle button pressed to Mid then High shows Mid, then High, over the answers for Low and Mid; a thermostat\'s + three times shows 22.0°, then 22.5°, over the answers for 21.5 and 22; each ends with nothing pending',
+        series.fanStale1 === 'Mid' && series.fanStale2 === 'High' && JSON.stringify(series.fanDone) === JSON.stringify(['High', null])
+        && series.setStale1 === '22.0°' && series.setStale2 === '22.5°' && JSON.stringify(series.setDone) === JSON.stringify(['22.5°', null])
+        && JSON.stringify(series.calls) === JSON.stringify([
+          ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 33 }], ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 66 }],
+          ['fan', 'set_percentage', { entity_id: 'fan.eldhus_hetta', percentage: 100 }],
+          ['climate', 'set_temperature', { entity_id: 'climate.stofa_ofn', temperature: 21.5 }], ['climate', 'set_temperature', { entity_id: 'climate.stofa_ofn', temperature: 22 }],
+          ['climate', 'set_temperature', { entity_id: 'climate.stofa_ofn', temperature: 22.5 }]]), JSON.stringify(series));
+
+      // A fill entity Home Assistant does not have yet when the panel is drawn,
+      // then added by a push: the button goes from offline to pressable.
+      const LATE = { type: 'custom:hdd-room-panel', fill: { ljos: 'light.eldhus_seinn' }, design: { name: 'Seinn', panel: true, screen: { width: 464, height: 404 },
+        blanks: { ljos: { kind: 'light' } }, root: { type: 'canvas', children: [{ type: 'button', blank: 'ljos', at: at(1, 1, 6, 4) }] } } };
+      const pl = await panelPage(LATE, { fleet: '/fake-pages.json' });
+      const lateBtn = () => J(pl, `(() => { const b = window.__part('root.children.0'); return b ? { off: b.classList.contains('dz-unavailable'), disabled: b.disabled, word: b.querySelector('.dz-btn-word')?.textContent ?? null } : null; })()`);
+      const lateBefore = await lateBtn();
+      await click(pl, await J(pl, `window.__center(window.__part('root.children.0'))`));
+      const lateCallsBefore = await svc(pl);
+      await pl.evaluate(`window.__push({ 'light.eldhus_seinn': { state: 'off', attributes: { friendly_name: 'Eldhús seinn', supported_color_modes: ['onoff'] } } })`);
+      const lateAfter = await lateBtn();
+      await click(pl, await J(pl, `window.__center(window.__part('root.children.0'))`));
+      const lateCalls = await svc(pl);
+      await pl.close();
+      check('…a fill entity missing when the panel is drawn: offline and pressing nothing; once a push brings it, pressable, and a tap turns it on once',
+        lateBefore?.off === true && lateBefore.disabled === true && lateCallsBefore.length === 0 && lateAfter?.off === false && lateAfter.disabled === false
+        && JSON.stringify(lateCalls) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'light.eldhus_seinn' }]]), JSON.stringify({ lateBefore, lateCallsBefore, lateAfter, lateCalls }));
 
       // #89's config: a light's more: and pages:.
       const OLD = { type: 'custom:hdd-room-panel', title: 'Eldhús', temperature: 'sensor.stofa_hiti',
