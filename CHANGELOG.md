@@ -9,7 +9,9 @@ Marketplace installs from them.
 
 - A tap that turns a panel's page (the More box, Back) no longer also presses
   the button the new page has under the finger; the same holds for a tap that
-  opens the "turn off?" prompt on the dashboard.
+  opens the "turn off?" prompt on the dashboard. Only that press's own click
+  is held back: a tap on the prompt's Cancel or Turn off acts however soon it
+  comes, also on a slow phone.
 - A thermostat's − and + act on the finger's release, so a slow press on a
   phone works; a quick tap steps once.
 - A speed, colour, warm–cool, saturation or white strip sends a value again

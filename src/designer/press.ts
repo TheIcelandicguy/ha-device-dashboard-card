@@ -35,15 +35,20 @@ export const DIM_SIDEWAYS_RATIO = 2;
 /** A slider held (pointer down, no `change` yet) keeps its pending value this
  *  long at most: a safety net for a release the page never saw. */
 export const GRIP_MS = 60000;
-/** A pointer click this soon after a press acted on its release is that
- *  press's own click landing on what is drawn there now (a page turned, a
- *  prompt opened), and is dropped; a keyboard or scripted click never is. */
-export const GHOST_CLICK_MS = 600;
+/** How long the mark of a press that acted on its release is kept, at most,
+ *  for its click. Only an upper bound for forgetting it: the rule is
+ *  `ghostClick`'s, and a click that never comes (Android sends none after a
+ *  long touch) is forgotten at the next press anyway. */
+export const GHOST_CLICK_MS = 1000;
 
-/** Whether a click is the ghost of a press that acted at `lastAct`: a pointer
- *  click (`detail` not 0) within `GHOST_CLICK_MS` of it. */
-export function ghostClick(detail: number, now: number, lastAct: number): boolean {
-  return detail !== 0 && now - lastAct >= 0 && now - lastAct < GHOST_CLICK_MS;
+/** Whether a click is the ghost of a press that acted on its release at
+ *  `lastAct`: that press's own click, landing on what is drawn there now (a
+ *  page turned, a prompt opened). It is the first pointer click (`detail` not
+ *  0) after the release with no pointer pressed since (`pressedSince`), within
+ *  `GHOST_CLICK_MS`; a click after a new press is a person's tap, however soon,
+ *  and a keyboard or scripted click never is a ghost. */
+export function ghostClick(detail: number, now: number, lastAct: number, pressedSince: boolean): boolean {
+  return detail !== 0 && !pressedSince && now - lastAct >= 0 && now - lastAct < GHOST_CLICK_MS;
 }
 
 type StateLike = { state: string; attributes: Record<string, any> };
