@@ -9987,9 +9987,10 @@ try {
         [ov['light.r'].attributes.rgb_color, ov['light.r'].attributes.rgbw_color, ov['light.ww'].attributes.rgbww_color, pr.whiteData(ov['light.r'], 40),
           ovw['light.r'].attributes.rgbw_color, RGBW['light.r'].attributes.rgbw_color, pr.hsToRgb(0, 100), pr.hsToRgb(60, 50), pr.hsToRgb(300, 0)],
         [[0, 255, 0], [0, 255, 0, 50], [0, 0, 255, 10, 20], { rgbw_color: [0, 255, 0, 102] }, [0, 255, 0, 102], [255, 0, 0, 50], [255, 0, 0], [255, 255, 128], [255, 255, 255]]);
-      eq('ghostClick: a pointer click within GHOST_CLICK_MS of a release that acted is its ghost; a keyboard or scripted click (detail 0) never; nothing acted yet, never',
-        [pr.GHOST_CLICK_MS, pr.ghostClick(1, 1500, 1000), pr.ghostClick(1, 1599, 1000), pr.ghostClick(1, 1600, 1000), pr.ghostClick(0, 1100, 1000), pr.ghostClick(1, 5, -Infinity)],
-        [600, true, true, false, false, false]);
+      eq('ghostClick: the first pointer click after a release that acted, with no pointer pressed since, is its ghost — however late it comes (800 ms), up to GHOST_CLICK_MS, when the mark is forgotten; a click after a new press is a person\'s tap, however soon (50 ms); a keyboard or scripted click (detail 0) never; nothing acted yet, never',
+        [pr.GHOST_CLICK_MS, pr.ghostClick(1, 1500, 1000, false), pr.ghostClick(1, 1800, 1000, false), pr.ghostClick(1, 1999, 1000, false), pr.ghostClick(1, 2000, 1000, false),
+          pr.ghostClick(1, 1050, 1000, true), pr.ghostClick(0, 1100, 1000, false), pr.ghostClick(1, 5, -Infinity, false)],
+        [1000, true, true, true, false, false, false, false]);
     }
     // ── The warm–cool slider's stops: multiples of 50 inside the light's range, its ends reachable ──
     eq('kelvinStops: the range\'s ends and every multiple of 50 between; kelvinStopIndex the nearest', [

@@ -1202,10 +1202,12 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   - `press.ts` — the timing and the numbers of a press, pure, no imports, tested
     by `npm run test:card`: `HOLD_MS` 400, `SLOP_PX` 14, `SEND_MS` 200,
     `PENDING_MS` 4000, `KELVIN_STEP` 50, `DIM_KEY_STEP` 10, `SETPOINT_STEP` 0.5,
-    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000, `GHOST_CLICK_MS` 600;
-    `ghostClick(detail, now, lastAct)` (a pointer click within `GHOST_CLICK_MS`
-    of a release that acted is that press's own, landing on what is drawn there
-    now; `detail` 0 never is);
+    `DIM_SIDEWAYS_RATIO` 2, `GRIP_MS` 60000, `GHOST_CLICK_MS` 1000;
+    `ghostClick(detail, now, lastAct, pressedSince)` (the first pointer click
+    after a release that acted, with no pointer pressed since, is that press's
+    own, landing on what is drawn there now — however late it comes, up to
+    `GHOST_CLICK_MS`, which only bounds how long the mark is kept; a click after
+    a new press is a person's tap, however soon; `detail` 0 never is);
     the press machine (`pressBegin`, `pressHold(press, now, axis, rtl)` — the
     hold fixes the drag's axis —, `pressMove` — the hold decided from where
     the press was before the move, so a late timer still dims —, `pressEnd`:
@@ -1290,11 +1292,15 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     focus (`forgetSent`); a cancelled press sends its last dim; the held look
     asked again every `PENDING_MS / 2` while the finger rests. The stepper's −
     and + press as buttons do (on the release, the click after it not again).
-    A press that acted on its release marks the time (`lastAct`), and a pointer
-    click on any design button within `GHOST_CLICK_MS` of it is dropped
-    (`clickIsGhost`, which the main card's `confirm_off` prompt asks too): a
-    page turned or a prompt opened under the finger is not pressed by that
-    finger's click. A press counts only while its element is on the page
+    A press that acted on its release leaves a mark, and two capturing
+    listeners on the document while it is kept: a `pointerdown` notes a new
+    press, and the first pointer click after the release is judged by
+    `ghostClick` and lets the mark go. That one click, if it is the press's own,
+    is dropped by every design button (`clickIsGhost`, which the main card's
+    `confirm_off` prompt asks too): a page turned or a prompt opened under the
+    finger is not pressed by that finger's click, while a person's tap on the
+    prompt, 50 ms after it shows, acts. `check:designs`' touch checks run at
+    full speed and with the CPU slowed six times (`THROTTLES`). A press counts only while its element is on the page
     and holds the pointer: the hold timer firing for one that does not ends it,
     and a stale press never blocks the next.
   - `tile-look.ts` — `tileLook(tile, columns)`: a design's `tile` block as the tile

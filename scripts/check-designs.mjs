@@ -2186,8 +2186,8 @@ async function runOn(b, port) {
     await click(pa, await centre(pa, RELAY));
     const asked = await J(pa, `({ calls: window.__calls.filter(c => c.kind === 'service').length, box: !!window.__card.shadowRoot.querySelector('.cf-box'),
       title: window.__card.shadowRoot.querySelector('.cf-title')?.textContent ?? null })`);
-    // A deliberate press on the prompt comes after the opening press's own click could.
-    await sleep(700);
+    // A deliberate press on the prompt: a new press, so it acts however soon.
+    await sleep(100);
     if (asked.box) await click(pa, await J(pa, `window.__center(window.__card.shadowRoot.querySelector('.cf-go'))`));
     const confirmed = await J(pa, `window.__card.updateComplete.then(() => ({ calls: window.__calls.filter(c => c.kind === 'service').map(c => [c.domain, c.service, c.data]),
       box: !!window.__card.shadowRoot.querySelector('.cf-box'), word: window.__btn('${RELAY}').word }))`);
@@ -3585,6 +3585,9 @@ const ACT_PANEL_MOUNT = (config, fleetUrl) => `(async () => {
   window.__center = (el) => { const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   return 1; })()`;
 
+/** The CPU slow-downs the touch checks run at (`Emulation.setCPUThrottlingRate`). */
+const THROTTLES = [1, 6];
+
 async function runActing(b, port) {
   let fails = 0;
   const check = (name, cond, detail = '') => {
@@ -3606,21 +3609,25 @@ async function runActing(b, port) {
   /** A finger's quick tap, as a wall display's touch screen sends it. */
   const tapAt = async (p, xy) => { await touch(p, 'touchStart', [xy]); await sleep(60); await touch(p, 'touchEnd', []); await sleep(500); };
   const centre = (p, path) => J(p, `window.__center(window.__part(${JSON.stringify(path)}))`);
-  const panel = async (config, { fleet = '/fake-pages.json', w = 464, h = 404, touchOn = false } = {}) => {
+  /** `throttle` slows the page's CPU that many times (CDP), as a slow phone or
+   *  CI's runner is: the touch checks run at 1 and at 6. */
+  const panel = async (config, { fleet = '/fake-pages.json', w = 464, h = 404, touchOn = false, throttle = 1 } = {}) => {
     const p = await b.page();
     await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
     await p.S('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 2, mobile: false });
     if (touchOn) await p.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    if (throttle > 1) await p.S('Emulation.setCPUThrottlingRate', { rate: throttle });
     await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=branch` });
     await sleep(800);
     await p.evaluate(ACT_PANEL_MOUNT(config, fleet));
     return p;
   };
-  const card = async (config, fleet, { touchOn = false } = {}) => {
+  const card = async (config, fleet, { touchOn = false, throttle = 1 } = {}) => {
     const p = await b.page();
     await p.S('Page.addScriptToEvaluateOnNewDocument', { source: INIT });
     await p.S('Emulation.setDeviceMetricsOverride', { width: 1200, height: 1400, deviceScaleFactor: 1, mobile: false });
     if (touchOn) await p.S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    if (throttle > 1) await p.S('Emulation.setCPUThrottlingRate', { rate: throttle });
     await p.S('Page.navigate', { url: `http://127.0.0.1:${port}/?b=branch` });
     await sleep(800);
     await p.evaluate(MOUNT(fleet, config));
@@ -3635,8 +3642,10 @@ async function runActing(b, port) {
 
   // A page turn by a finger: the More box and the page's Back button each sit
   // over a button of the page the turn shows. The tap turns the page and
-  // presses nothing; a deliberate tap a moment later still presses.
-  {
+  // presses nothing; a deliberate tap a moment later still presses. Each touch
+  // check runs at full speed and with the CPU slowed six times.
+  for (const throttle of THROTTLES) {
+    const sx = throttle > 1 ? ` (CPU ×${throttle})` : '';
     const D = { name: 'Eldhús', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
       { type: 'button', entity: 'light.eldhus_loft', more: 'p2', at: at(1, 1, 12, 5) },
       { type: 'button', entity: 'light.eldhus_lampi', at: at(1, 6, 12, 5) },
@@ -3644,7 +3653,7 @@ async function runActing(b, port) {
       { type: 'button', entity: 'script.eldhus_kaffi', at: at(1, 1, 12, 5) },
       { type: 'button', go: 'back', at: at(1, 6, 12, 5) },
     ] } } } };
-    const p = await panel({ type: ROOM, design: D }, { touchOn: true });
+    const p = await panel({ type: ROOM, design: D }, { touchOn: true, throttle });
     const box = await J(p, `window.__center(window.__part('root.children.0').parentElement.querySelector('.dz-more'))`);
     await tapAt(p, box);
     const turned = { page: await page(p), calls: await svc(p) };
@@ -3660,13 +3669,13 @@ async function runActing(b, port) {
     await clear(p);
     await tapAt(p, await centre(p, 'root.children.1'));
     const meant2 = await svc(p);
-    check('Touch: a finger\'s tap on the More box turns the page and presses nothing on the new page under the finger (a script there)',
+    check('Touch: a finger\'s tap on the More box turns the page and presses nothing on the new page under the finger (a script there)' + sx,
       turned.page === 'p2' && turned.calls.length === 0, JSON.stringify(turned));
-    check('…a deliberate tap on that script a moment later runs it once',
+    check('…a deliberate tap on that script a moment later runs it once' + sx,
       JSON.stringify(meant) === JSON.stringify([['script', 'turn_on', { entity_id: 'script.eldhus_kaffi' }]]), JSON.stringify(meant));
-    check('…a tap on Back turns back and presses nothing on the main page under the finger (a light there)',
+    check('…a tap on Back turns back and presses nothing on the main page under the finger (a light there)' + sx,
       back.page === '' && back.calls.length === 0, JSON.stringify(back));
-    check('…a deliberate tap on that light a moment later switches it once',
+    check('…a deliberate tap on that light a moment later switches it once' + sx,
       JSON.stringify(meant2) === JSON.stringify([['homeassistant', 'turn_on', { entity_id: 'light.eldhus_lampi' }]]), JSON.stringify(meant2));
     await p.close();
   }
@@ -3674,11 +3683,12 @@ async function runActing(b, port) {
   // The stepper's − and + act on the finger's release, as a button does: a slow
   // press with no click after it (Android sends none) steps once; a quick tap
   // steps once, not twice.
-  {
+  for (const throttle of THROTTLES) {
+    const sx = throttle > 1 ? ` (CPU ×${throttle})` : '';
     const D = { name: 'Ofn', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [
       { type: 'stepper', entity: 'climate.stofa_ofn', at: at(1, 1, 12, 4) },
     ] } };
-    const p = await panel({ type: ROOM, design: D }, { touchOn: true });
+    const p = await panel({ type: ROOM, design: D }, { touchOn: true, throttle });
     const plus = `window.__part('root.children.0').querySelectorAll('button')[1]`;
     await p.evaluate(`(async () => { const b = ${plus}; const c = window.__center(b);
       const ev = (t) => b.dispatchEvent(new PointerEvent(t, { pointerId: 43, pointerType: 'touch', isPrimary: true, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true, composed: true }));
@@ -3689,9 +3699,9 @@ async function runActing(b, port) {
     await clear(p);
     await tapAt(p, await J(p, `window.__center(${plus})`));
     const quick = await svc(p);
-    check('Stepper: a 900 ms touch press on + with no click after it raises the setpoint once (21.5)',
+    check('Stepper: a 900 ms touch press on + with no click after it raises the setpoint once (21.5)' + sx,
       JSON.stringify(slow) === JSON.stringify([['climate', 'set_temperature', { entity_id: 'climate.stofa_ofn', temperature: 21.5 }]]), JSON.stringify(slow));
-    check('…a quick tap on + by touch raises it once more (22), not twice',
+    check('…a quick tap on + by touch raises it once more (22), not twice' + sx,
       JSON.stringify(quick) === JSON.stringify([['climate', 'set_temperature', { entity_id: 'climate.stofa_ofn', temperature: 22 }]]), JSON.stringify(quick));
     await p.close();
   }
@@ -3866,16 +3876,51 @@ async function runActing(b, port) {
     await p.close();
   }
   // The same tile by touch: a tap on the relay's button opens the prompt, and
-  // the finger's click after it presses neither the prompt's buttons nor its backdrop.
-  {
-    const p = await card(K_CONFIG, '/fake-act3.json', { touchOn: true });
+  // the finger's click after it presses neither the prompt's buttons nor its
+  // backdrop — even when that click comes late, the page busy — while a person's
+  // tap on the prompt, however soon after it opens, acts.
+  for (const throttle of THROTTLES) {
+    const sx = throttle > 1 ? ` (CPU ×${throttle})` : '';
+    const p = await card(K_CONFIG, '/fake-act3.json', { touchOn: true, throttle });
+    const at2 = (sel) => J(p, `(() => { const e = window.__card.shadowRoot.querySelector(${JSON.stringify(sel)}); return e ? window.__center(e) : null; })()`);
+    /** A finger's tap, then as soon as the prompt shows and 50 ms more. */
+    const tapThenPrompt = async (xy) => {
+      await touch(p, 'touchStart', [xy]); await sleep(60); await touch(p, 'touchEnd', []);
+      for (let i = 0; i < 100 && !(await J(p, `window.__prompt()`)); i++) await sleep(10);
+      await sleep(50);
+    };
     await tapAt(p, await centre(p, 'root.children.7'));
     const t = { prompt: await J(p, `window.__prompt()`), calls: await svc(p) };
-    const cancelAt = await J(p, `(() => { const e = window.__card.shadowRoot.querySelector('.cf-cancel'); return e ? window.__center(e) : null; })()`);
+    const cancelAt = await at2('.cf-cancel');
     if (cancelAt) await tapAt(p, cancelAt);
     const c = { cancel: !!cancelAt, prompt: await J(p, `window.__prompt()`), calls: await svc(p) };
-    check('Touch: a finger\'s tap that opens the confirm_off prompt leaves it open and calls nothing; Cancel tapped then closes it, nothing called',
+    check('Touch: a finger\'s tap that opens the confirm_off prompt leaves it open and calls nothing; Cancel tapped then closes it, nothing called' + sx,
       t.prompt && t.calls.length === 0 && c.cancel && !c.prompt && c.calls.length === 0, JSON.stringify({ t, c }));
+    await sleep(400);
+    await clear(p);
+    // Cancel, then Turn off, each tapped 50 ms after the prompt shows.
+    await tapThenPrompt(await centre(p, 'root.children.7'));
+    const quickCancelAt = await at2('.cf-cancel');
+    if (quickCancelAt) await tapAt(p, quickCancelAt);
+    const qc = { cancel: !!quickCancelAt, prompt: await J(p, `window.__prompt()`), calls: await svc(p) };
+    await sleep(400);
+    await tapThenPrompt(await centre(p, 'root.children.7'));
+    const goAt = await at2('.cf-go');
+    if (goAt) await tapAt(p, goAt);
+    const qg = { go: !!goAt, prompt: await J(p, `window.__prompt()`), calls: await svc(p) };
+    check('Touch: Cancel tapped 50 ms after the prompt shows closes it, nothing called; Turn off tapped 50 ms after it shows makes the one call' + sx,
+      qc.cancel && !qc.prompt && qc.calls.length === 0
+      && qg.go && !qg.prompt && JSON.stringify(qg.calls) === JSON.stringify([['homeassistant', 'turn_off', { entity_id: 'switch.eldhus_relay_switch_0' }]]), JSON.stringify({ qc, qg }));
+    await p.evaluate(`window.__push({ 'switch.eldhus_relay_switch_0': { state: 'on' } })`);
+    await sleep(4300);
+    await clear(p);
+    // The page held busy 800 ms between the release and its click: that click is still the finger's.
+    await p.evaluate(`(document.addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < 800) { /* busy */ } }, { once: true }), 1)`);
+    await tapAt(p, await centre(p, 'root.children.7'));
+    await sleep(300);
+    const busy = { prompt: await J(p, `window.__prompt()`), calls: await svc(p) };
+    check('Touch: with the page busy 800 ms between the release and its click, the click still leaves the prompt open, nothing called' + sx,
+      busy.prompt && busy.calls.length === 0, JSON.stringify(busy));
     await p.close();
   }
 

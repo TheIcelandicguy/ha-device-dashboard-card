@@ -13,9 +13,11 @@
  * A press that was held to dim or wandered past the slop is no tap.
  * A press that acts on its release may change what is under the finger (a
  * page turned, a prompt opened); the click the browser sends after it then
- * lands on that, so a pointer click on any design button within
- * `GHOST_CLICK_MS` of such a release is dropped (`ghostClick`). The host's own
- * prompt asks the same (`clickIsGhost`). A dimming button (`dim: true` on a dimmable light)
+ * lands on that. That click — the first pointer click after such a release,
+ * with no pointer pressed since — is marked as it passes the document
+ * (`ghostClick`; the mark is forgotten after `GHOST_CLICK_MS`) and dropped by
+ * any design button; the host's own prompt asks the same (`clickIsGhost`). A
+ * person's next tap starts with a new press, so it always acts, however soon. A dimming button (`dim: true` on a dimmable light)
  * held `HOLD_MS` then dragged up or down sets brightness through
  * `actions.dim`; the held look comes and goes through `actions.hold`. When the
  * hold fires, a button that fills a canvas box or a list cell and is at least
@@ -71,13 +73,41 @@ const rates = new WeakMap<Element, Rate>();
 
 const now = () => Date.now();
 
-/** When a pointer press last acted on its release, on any design button. */
-let lastAct = -Infinity;
+/** When a pointer press last acted on its release, on any design button, and
+ *  whether a pointer has been pressed since; `null` once its click has passed. */
+let mark: { at: number; pressed: boolean; doc: Document } | null = null;
+/** The clicks judged to be the ghost of such a press. */
+const ghosts = new WeakSet<Event>();
+
+/** On the document, capturing, while a mark is kept: a new press is noted, and
+ *  the first pointer click after the release is judged (and the mark let go)
+ *  before any element sees it. */
+function onDocDown(): void { if (mark) mark.pressed = true; }
+function onDocClick(e: Event): void {
+  const m = mark;
+  const me = e as MouseEvent;
+  if (!m || me.detail === 0) return;
+  if (ghostClick(me.detail, now(), m.at, m.pressed)) ghosts.add(e);
+  unmark();
+}
+function unmark(): void {
+  if (!mark) return;
+  mark.doc.removeEventListener('pointerdown', onDocDown, true);
+  mark.doc.removeEventListener('click', onDocClick, true);
+  mark = null;
+}
+function markAct(el: Element): void {
+  unmark();
+  const doc = el.ownerDocument;
+  mark = { at: now(), pressed: false, doc };
+  doc.addEventListener('pointerdown', onDocDown, true);
+  doc.addEventListener('click', onDocClick, true);
+}
 
 /** Whether this click is the ghost of a pointer press that just acted on its
  *  release (`ghostClick`): a host's prompt opened by that press drops it. */
 export function clickIsGhost(e: MouseEvent): boolean {
-  return ghostClick(e.detail, now(), lastAct);
+  return ghosts.has(e);
 }
 
 function finish(el: Element, l: Live): void {
@@ -207,7 +237,7 @@ export function buttonUp(e: PointerEvent): void {
   if (r.send !== undefined) l.a.dim(l.info.entityId, r.send, true);
   finish(el, l);
   if (r.tap) {
-    lastAct = now();
+    markAct(el);
     if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId);
   }
 }
