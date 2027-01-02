@@ -442,7 +442,14 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   channel-bound value dragged into a Per channel block losing `channel` and `at`,
   and on a phone (touch) a held drag from Parts onto the tile, a finger moving the
   selected part, and a finger on a part that is not selected dragging that part
-  (as on any design), not the selected one. The canvas resize sections after it
+  (as on any design), not the selected one. Then a new part fitted to the free
+  space, on a bar across row 1 over a 4 × 4 icon: a Label tapped in at column 5,
+  row 2 (never under the icon), a Brightness bar (12 × 2) tapped in 8 × 2 beside
+  the icon and said "Brightness bar added at column 5, row 2, 8 wide.", one
+  dragged from Parts over column 7, row 3 showing an amber 8 × 2 marker and
+  landing in it, that bar moved onto the icon keeping its size (red, refused), a
+  new bar over the icon itself red, and on a phone the touch tap landing where
+  the mouse's did. The canvas resize sections after it
   check the four corner handles (their press areas as `handleHitBox` gives them,
   12 px drawn on the corner; 28 px on a phone), with the starter's name selected
   a press on the switch's centre selecting the switch, each corner by mouse with
@@ -465,7 +472,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   chosen (`-new`) and a canvas design at 1280×800 (`''`) and on a phone
   (`-phone`); `--resize-shot <name{v}.png>` that design with its switch selected
   at 1280×800 (`''`) and on a phone (`-phone`), and the phone's Preview tab
-  (`-preview`). The last section, a device's own sensors, adds a universal-mode
+  (`-preview`). `--canvas-only` runs the canvas sections alone. The last section, a device's own sensors, adds a universal-mode
   PC (Borðtölva: eleven sensors and a binary_sensor, one unavailable, two
   diagnostic) and a server with 45 readings, and checks Parts' "This device's
   sensors" (primary before diagnostic, by name; two with one name told apart by
@@ -577,7 +584,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   device's readings in Reads (one edit, one undo); an invalid free design (listed Free tile, the part named,
   its error tile as `special:0`, fixed by Remove part) and a hand-written Text
   showing the device name (Shows says so, `freeTextNote`, Own text fixes it); a
-  free canvas's tap and drag; on a phone a start, a tap add and the tabs; zero
+  free canvas's tap and drag (a Row tapped in fitted 4 × 4 beside the parts,
+  said "Row added at column 9, row 2, 4 wide."); on a phone a start, a tap add and the tabs; zero
   service calls. Then placing one: Show on dashboard's panel by keyboard (Enter,
   its Publish, the first-publish toast, focus on the box, Space to tick and
   untick, Tab to Done), the editor's `special_tiles` after each tick, no rung
@@ -647,8 +655,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   thermostat's lists, Not on a device's scene and script; each added by Enter
   with its JSON, said and named ("Loftljós button added to the tile", "Loftljós
   brightness slider"), a slider named with Add with name and Include device
-  name, a drag, a Row selected, a layout slot, a free canvas (4 × 3, 12 × 3,
-  12 × 4, no advice; the stepper made 3 high "Herbergi ofn stepper is N px
+  name, a drag, a Row selected, a layout slot, a free canvas (a button 4 × 3,
+  a slider fitted 8 × 3 beside it, a stepper 12 × 4, no advice; the stepper made 3 high "Herbergi ofn stepper is N px
   high", N its − and + as Preview draws them); Settings (a Name typed while six
   state pushes arrive kept with focus, Settings drawing nothing for them, Enter
   one edit; a Name past 60 refused and set back, `maxlength` 60; the button's
@@ -700,9 +708,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   byte through an edit and Save; the workbench's `hdd-room-panel` (inert, its
   config, scaled and the scale said, 100 % scrolling, no picker, Show layout,
   Publish, Use on or Show on dashboard), Parts, the cells over the screen's 10
-  rows and the dots on them, a tap and a drag, a stepper refused on the last row
-  ("That is past the bottom of the panel."), arrows and Shift+arrows stopping at
-  the bottom, a corner dragged below it, each part's settings (a button's Name,
+  rows and the dots on them, a tap and a drag, a stepper let go on the last row
+  fitted up to end on it (rows 8 to 10) and a second one over it refused, the
+  warm–cool slider tapped in fitted 4 × 2 into the free top right corner, arrows
+  and Shift+arrows stopping at the bottom ("That is past the bottom of the
+  panel."), a corner dragged below it, a second Bar tapped in beside a 4 × 4
+  button under a full-width bar at column 5, row 2, 8 wide (`--fit-shot <png>`
+  saves it), each part's settings (a button's Name,
   a refused Icon, Dim on hold, Look, Reads to a fan and Cycle speeds; a value's
   Decimals and Unit; a slider's Sets and its Reads following them, its Name drawn
   as the caption and cleared when emptied), the Panel settings (a smaller Screen
@@ -1768,7 +1780,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   its 1 px border, and named by its entity through `NarrowTile.names`), `cellAt(rect, point)`, `boxOf`, `fits(design, at, except?)`
   (`TAKEN` "Another part is there.", `PAST_EDGE` "That is past the edge of the
   tile."), `firstFree` (row by row; `FULL` "No free place that size. Make room or
-  resize a part."), `placePart`, `placeSensorParts` ("Add several…" onto the
+  resize a part."), a new part fitted to the free space: `MIN_SIZE` (the least
+  a kind is placed at on its own — text 3×1, value, Label and switch 2×1, icon
+  1×1, bar 3×1, button 2×2, stepper 6×2, a container 3×2, a slider 4 wide at its
+  default height; `minSizeOf(node, design)`, never above `sizeOf`), `fitFree(design,
+  size, min, except?)` (a tap: at the default height each width from the default
+  down to the least at its `firstFree`, the highest row winning, then the
+  widest, so the default wins whenever it fits as high; only when no width fits
+  does the height go down; none is `FULL` — a bar 12 wide goes into the 8 cells
+  beside a 4 × 4 button rather than onto the row under it), `fitAt(design, cell,
+  size, min)` (a drag from Parts: `dropPlace`'s place when free, else the
+  largest box, every width at the default height then each lower height, that
+  holds the pointer's cell, is inside the canvas and free — its top row on the
+  pointer's and its column nearest the centred one first; none, and the marker
+  is red with `fits`' reason for `dropPlace`'s place) and `fittedText` ("Bar
+  added at column 5, row 2, 8 wide." — said only when the size is not the
+  default; a default-size add says `addedText`), `placePart`, `placeSensorParts` ("Add several…" onto the
   canvas itself: per sensor a Label at the text size, 8 × 1, and its value,
   4 × 1, a row each, the rows together at the first free 12-wide block; refused
   with how many fit by rows or the node cap, or `FULL`; given a `row` — a drag
@@ -1832,7 +1859,11 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   design on a second inert card too (`.prev-narrow-host`, `benchConfig` on the
   first shown device, never live), its host width corrected until the card's
   `.tile` measures 150 px; a Row / Column design has none. A tap adds into a selected Row, Column, Grid or Per channel
-  block (or after a selected part in one), else at `firstFree`. Out on a fresh
+  block (or after a selected part in one), else at `fitFree` (the Repeating
+  block, "Add several…" and a sensor with its name keep their own places); a
+  part dragged from Parts takes `fitAt`'s shape (a sensor with its name keeps
+  its 12 × 1 marker), and a part moved, from the canvas or out of a container,
+  keeps its size. Out on a fresh
   container's placeholder says `PLACEHOLDER_STAYS`, as on any design.
   `missingFor` walks a canvas's children (a canvas is not in `CONTAINERS`, which
   drives drop boxes and the outline). Settings hides Size and Grow on canvas parts.

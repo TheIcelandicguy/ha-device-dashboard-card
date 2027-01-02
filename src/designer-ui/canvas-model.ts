@@ -188,6 +188,89 @@ export function firstFree(design: TileDesign, w: number, h: number, except?: str
   return undefined;
 }
 
+/** The least size a part of a kind is given when it is fitted into the free
+ *  space on its own (`fitFree`, `fitAt`): text 3 × 1, a value, Label or switch
+ *  2 × 1, an icon 1 × 1, a bar 3 × 1, a button 2 × 2, a stepper 6 × 2, a
+ *  container 3 × 2; a slider 4 wide and as high as its default (`minSizeOf`).
+ *  A person can still make a part smaller by hand. */
+export const MIN_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h?: number }>>> = {
+  text: { w: 3, h: 1 }, value: { w: 2, h: 1 }, badge: { w: 2, h: 1 }, toggle: { w: 2, h: 1 }, icon: { w: 1, h: 1 },
+  bar: { w: 3, h: 1 }, slider: { w: 4 }, button: { w: 2, h: 2 }, stepper: { w: 6, h: 2 },
+  row: { w: 3, h: 2 }, column: { w: 3, h: 2 }, grid: { w: 3, h: 2 }, each: { w: 3, h: 2 },
+};
+
+/** The least size `node` is fitted at on `design`'s canvas: `MIN_SIZE`, never
+ *  bigger than its size there (`sizeOf`); a slider keeps that height, and a
+ *  kind with no least size is not made smaller. */
+export function minSizeOf(node: DesignNode | undefined, design?: TileDesign): { w: number; h: number } {
+  const size = sizeOf(node, design);
+  const m = MIN_SIZE[node?.type as DesignNodeType];
+  if (!m) return size;
+  return { w: Math.min(m.w, size.w), h: Math.min(m.h ?? size.h, size.h) };
+}
+
+/**
+ * Where a part added without a pointer fits best, `size` its default and `min`
+ * its least size (`minSizeOf`). At the default height, each width from the
+ * default down to the least is tried at its first free place (`firstFree`);
+ * the one on the highest row wins, on one row the widest, so the default wins
+ * whenever it fits as high as a narrower one — a bar 12 wide goes into an 8
+ * cell gap beside a button rather than onto a new row under it. Only when no
+ * width fits at that height is each lower height tried in turn, down to the
+ * least. Undefined when nothing fits (the caller says `FULL`); `except` as in
+ * `fits`.
+ */
+export function fitFree(design: TileDesign, size: { w: number; h: number }, min: { w: number; h: number }, except?: string): At | undefined {
+  const lw = Math.max(1, Math.min(min.w, size.w)), lh = Math.max(1, Math.min(min.h, size.h));
+  for (let h = size.h; h >= lh; h--) {
+    let best: At | undefined;
+    for (let w = size.w; w >= lw; w--) {
+      const at = firstFree(design, w, h, except);
+      if (at && (!best || at.y < best.y)) best = at;
+    }
+    if (best) return best;
+  }
+  return undefined;
+}
+
+/**
+ * Where a part dragged from Parts over `cell` lands (`size` its default, `min`
+ * its least): the place `dropPlace` gives when it is free; else the largest
+ * box from the default down to the least — every width at the default height
+ * first, then each lower height — that holds the pointer's cell, is inside the
+ * canvas and is free. Of the places a box can take around the cell, the one
+ * with its top row on the pointer's (as `dropPlace`) and its column nearest
+ * the centred one is tried first. Undefined when not even the least size fits
+ * there; the marker is then refused with `fits`' reason for `dropPlace`'s place.
+ */
+export function fitAt(design: TileDesign, cell: { x: number; y: number }, size: { w: number; h: number }, min: { w: number; h: number }): At | undefined {
+  const first = dropPlace(cell, size);
+  if (fits(design, first).ok) return first;
+  const lw = Math.max(1, Math.min(min.w, size.w)), lh = Math.max(1, Math.min(min.h, size.h));
+  for (let h = size.h; h >= lh; h--) {
+    for (let w = size.w; w >= lw; w--) {
+      const centred = cell.x - Math.floor(w / 2);
+      const xs: number[] = [];
+      for (let x = Math.max(1, cell.x - w + 1); x <= Math.min(cell.x, CANVAS_COLUMNS - w + 1); x++) xs.push(x);
+      xs.sort((a, b) => Math.abs(a - centred) - Math.abs(b - centred) || a - b);
+      for (let y = cell.y; y >= Math.max(1, cell.y - h + 1); y--) {
+        for (const x of xs) {
+          const at = { x, y, w, h };
+          if (fits(design, at).ok) return at;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/** What an add says when the part was fitted at a size other than its
+ *  default: "Bar added at column 5, row 2, 8 wide." (and / or "1 high"). */
+export function fittedText(name: string, at: At, size: { w: number; h: number }): string {
+  const what = [at.w !== size.w ? `${at.w} wide` : '', at.h !== size.h ? `${at.h} high` : ''].filter(Boolean).join(', ');
+  return `${name} added at column ${at.x}, row ${at.y}${what ? `, ${what}` : ''}.`;
+}
+
 /** The canvas parts' paths in reading order: by row, then column, then the
  *  design's own order. A path keeps the design's index. */
 export function readingOrder(design: TileDesign | undefined): string[] {

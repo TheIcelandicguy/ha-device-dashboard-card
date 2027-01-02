@@ -916,6 +916,23 @@ to a design**, which draws the same panel.
 - An invalid panel's error tile names no path into the design.
 - Removing a page in the designer says how many items in the uses opened it.
 
+### A new part on a canvas fits the space there is
+
+On a canvas (a device's canvas design, a free tile's canvas, a panel) a part
+tapped in from Parts used to take its full size wherever that first fitted, so a
+bar 12 wide always went onto a new row under everything, even with a gap beside
+a button. Now it fits the best free gap: at its own height, the widest that sits
+on the highest free row, so a bar under a full-width bar and beside a 4 × 4
+button goes beside the button, 8 wide. Its own size still wins whenever it fits
+as high. A part is never made smaller than its kind's least size (a bar 3 wide,
+a value 2, a button 2 × 2…); only when nothing fits at its height does it get
+lower. Dragged from Parts, the drop marker takes the shape that fits under the
+pointer, and the part lands in it; the marker is red only when not even the
+least size fits there. An add at a size other than the default says where and
+how big: "Bar added at column 5, row 2, 8 wide." A part moved on the canvas
+keeps its size, and Row / Column designs are unchanged. Resize the part by its
+corners afterwards as before.
+
 ### Fixed
 
 - **Reset look turned the firmware spread back on.** `show_firmware_summary` is

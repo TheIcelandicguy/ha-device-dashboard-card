@@ -40,6 +40,13 @@
  *                            also save New design with Canvas chosen ({v}
  *                            '-new'), and a canvas design on the workbench at
  *                            1280×800 ({v} '') and on a phone ({v} '-phone')
+ *   npm run check:designer -- --canvas-only
+ *                            only the canvas sections (place, move, fit to the
+ *                            free space, the outline, Column / Row, resizing)
+ *   npm run check:designer -- --panel-only --fit-shot <png>
+ *                            also save a panel with a bar on row 1, a 4 × 4
+ *                            button under it and a second bar tapped in beside
+ *                            the button, at 1280×800
  *   npm run check:designer -- --resize-shot <name{v}.png>
  *                            also save that canvas design with its switch
  *                            selected at 1280×800 ({v} '') and on a phone
@@ -173,6 +180,8 @@ const LIST_SHOT = opt('--list-shot');
 const LAYOUT_SHOT = opt('--layout-shot');
 const SHEET_SHOT = opt('--sheet-shot');
 const CANVAS_SHOT = opt('--canvas-shot');
+/** `--fit-shot <png>`: a panel with a bar on row 1, a button 4 × 4 under it and a second bar tapped in beside the button, at 1280×800. */
+const FIT_SHOT = opt('--fit-shot');
 const RESIZE_SHOT = opt('--resize-shot');
 const SAFE_SHOT = opt('--safe-shot');
 const SENSORS_SHOT = opt('--sensors-shot');
@@ -185,6 +194,8 @@ const FREE_SHOT = opt('--free-shot');
 const CONTROLS_SHOT = opt('--controls-shot');
 /** Run only the device-sensors section (for a quick look, or against another designer bundle). */
 const SENSORS_ONLY = args.includes('--sensors-only');
+/** Only the canvas sections (`--canvas-only`): place, move, fit, the outline, Column / Row and resizing. */
+const CANVAS_ONLY = args.includes('--canvas-only');
 /** Only the free tiles' section (`--free-only`), as `--sensors-only` is for the sensors'. */
 const FREE_ONLY = args.includes('--free-only') || args.includes('--controls-only');
 /** Only a free tile's buttons, sliders and stepper (`--controls-only`), part of the free tiles' section. */
@@ -1273,6 +1284,11 @@ async function freeTiles() {
   await cv.evaluate(settle);
   const cd = (await design(cv)).root.children.map(c => `${c.type}@${c.at.y}`);
   check('…a Text dragged onto row 3 is placed there', cd.join() === 'text@1,badge@1,text@3', JSON.stringify(cd));
+  await cv.clickAt(await centre(cv, `${WR}.querySelector('.part[data-part="row"]')`)); await cv.evaluate(settle);
+  const crow = (await design(cv)).root.children[3];
+  check('…a Row (6 × 4) tapped in is fitted into the free columns beside them: column 9, row 2, 4 wide, and said so',
+    crow?.type === 'row' && JSON.stringify(crow.at) === '{"x":9,"y":2,"w":4,"h":4}' && (await text(cv, WR, '.refusal')) === 'Row added at column 9, row 2, 4 wide.',
+    JSON.stringify({ crow, why: await text(cv, WR, '.refusal') }));
   await stillFree(cv, 'canvas adds');
   const cvc = await benchCard(cv);
   check('…one free tile on the card', cvc && cvc.tiles === 1 && cvc.ids.join() === 'special:0', JSON.stringify(cvc));
@@ -2161,8 +2177,9 @@ async function freeControls() {
   await choose(cv, 'hofn');
   await pressKey(cv, `.from-thermostats .part[data-part="stepper:${OFN}"]`);
   const ct = await last(cv);
-  check('on a free canvas: a button placed 4 × 3, a slider 12 × 3, a stepper 12 × 4, each at the first free place',
-    cb.type === 'button' && cb.at?.w === 4 && cb.at?.h === 3 && cs.type === 'slider' && cs.at?.w === 12 && cs.at?.h === 3 && ct.type === 'stepper' && ct.at?.w === 12 && ct.at?.h === 4,
+  check('on a free canvas: a button placed 4 × 3 beside the name; a slider (12 × 3) fitted 8 × 3 into the columns left of the button, at its height; a stepper 12 × 4 under them',
+    cb.type === 'button' && JSON.stringify(cb.at) === '{"x":9,"y":1,"w":4,"h":3}' && cs.type === 'slider' && JSON.stringify(cs.at) === '{"x":1,"y":2,"w":8,"h":3}'
+    && ct.type === 'stepper' && JSON.stringify(ct.at) === '{"x":1,"y":5,"w":12,"h":4}',
     JSON.stringify([cb, cs, ct]));
   const small = await cv.evaluate(`[...${PR}.querySelectorAll('.prev-small')].map(n => n.textContent.replace(/\\s+/g, ' ').trim())`);
   check('…under Preview\'s 150 px tile, no advice: each new part is big enough to press', JSON.stringify(small) === '[]', JSON.stringify(small));
@@ -3370,18 +3387,25 @@ async function panelBench() {
     smid = await w.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused') } : null; })()`);
   } });
   await w.evaluate(settle);
-  check('Stepper (12 × 3) let go on the last row: refused, red, "That is past the bottom of the panel.", no edit',
-    !!smid?.refused && JSON.stringify(await design(w)) === keepA && (await refusal(w)) === 'That is past the bottom of the panel.', JSON.stringify({ smid, why: await refusal(w) }));
-  await w.drag(await centre(w, `${WR}.querySelector('[data-part="stepper"]')`), cellXY(g, 6, 8), { steps: 10 }); await w.evaluate(settle);
   d = await design(w);
-  check('…on row 8 it fits: rows 8 to 10', kid(d, 2)?.type === 'stepper' && JSON.stringify(kid(d, 2).at) === '{"x":1,"y":8,"w":12,"h":3}', JSON.stringify(kid(d, 2)));
+  check('Stepper (12 × 3) let go on the last row: it takes the place that holds that row and ends on it, rows 8 to 10, the marker amber',
+    !!smid && !smid.refused && kid(d, 2)?.type === 'stepper' && JSON.stringify(kid(d, 2).at) === '{"x":1,"y":8,"w":12,"h":3}' && JSON.stringify(d) !== keepA, JSON.stringify({ smid, n: kid(d, 2) }));
+  const keepS = JSON.stringify(d);
+  let smid2 = null;
+  await w.drag(await centre(w, `${WR}.querySelector('[data-part="stepper"]')`), cellXY(g, 6, 8), { steps: 10, beforeRelease: async () => {
+    await w.evaluate(settle);
+    smid2 = await w.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused') } : null; })()`);
+  } });
+  await w.evaluate(settle);
+  check('…a second one let go over it: nothing fits there, red, "Another part is there.", no edit',
+    !!smid2?.refused && JSON.stringify(await design(w)) === keepS && (await refusal(w)) === 'Another part is there.', JSON.stringify({ smid2, why: await refusal(w) }));
   // A slider, tapped in on the first free rows, set, and removed again.
   await w.clickAt(await centre(w, `${WR}.querySelector('[data-part="slider-warm"]')`)); await w.evaluate(settle);
   const slider = () => design(w).then(x => kid(x, 3));
   const sets = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-of option')].map(o => o.value)`);
   const sreads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
-  check('Warm–cool slider tapped in: 12 × 2 on rows 5 and 6; Reads only the light with a warm–cool scale, Sets offering brightness and colour temperature',
-    (await slider())?.of === 'color_temp' && JSON.stringify((await slider()).at) === '{"x":1,"y":5,"w":12,"h":2}' && sets.includes('brightness') && sets.includes('color_temp')
+  check('Warm–cool slider tapped in: fitted 4 × 2 into the free corner at column 9, row 1 (higher than 12 × 2 on rows 5 and 6); Reads only the light with a warm–cool scale, Sets offering brightness and colour temperature',
+    (await slider())?.of === 'color_temp' && JSON.stringify((await slider()).at) === '{"x":9,"y":1,"w":4,"h":2}' && sets.includes('brightness') && sets.includes('color_temp')
     && JSON.stringify(sreads) === JSON.stringify(['light.stofa_lampi']), JSON.stringify({ n: await slider(), sets, sreads }));
   await setInput(w, SET, '#dz-set-of', 'brightness', 'change');
   const breads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
@@ -3429,6 +3453,39 @@ async function panelBench() {
   if (se) await w.drag({ x: se.x, y: se.y }, { x: se.x, y: g.y + g.h + 3 * g.ch }, { steps: 10 });
   await w.evaluate(settle);
   check('a corner dragged below the screen stops at the last row', JSON.stringify(kid(await design(w), 0).at) === '{"x":1,"y":1,"w":4,"h":10}', JSON.stringify({ se, at: kid(await design(w), 0).at }));
+
+  section('panels: a new part fits the free space — a bar tapped in beside a button under a full-width bar');
+  {
+    const fw = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+    await forgetStored(fw);
+    await openDesigner(fw);
+    await click(fw, R, '.new-design');
+    await setInput(fw, R, '#dz-new-name', 'Bil veggur');
+    await click(fw, R, 'input[name="dz-for"][value="panel"]');
+    await click(fw, R, 'input[name="dz-panel-start"][value="blank"]');
+    await click(fw, R, '.create'); await sleep(300); await fw.evaluate(settle);
+    const tap = async (part) => { await fw.clickAt(await centre(fw, `${WR}.querySelector('[data-part="${part}"]')`)); await fw.evaluate(settle); };
+    await tap('bar'); await tap('button');
+    let fd = await design(fw);
+    check('(a Bar tapped in takes row 1, 12 × 1; a Button under it, 4 × 4 at column 1, row 2)',
+      JSON.stringify(kid(fd, 0)?.at) === '{"x":1,"y":1,"w":12,"h":1}' && JSON.stringify(kid(fd, 1)?.at) === '{"x":1,"y":2,"w":4,"h":4}', JSON.stringify(fd.root.children));
+    await tap('bar');
+    fd = await design(fw);
+    const why = await refusal(fw);
+    check('a second Bar tapped in: beside the button at column 5, row 2, 8 wide — not on row 6 — and said so',
+      kid(fd, 2)?.type === 'bar' && JSON.stringify(kid(fd, 2).at) === '{"x":5,"y":2,"w":8,"h":1}' && / added at column 5, row 2, 8 wide\.$/.test(why ?? ''),
+      JSON.stringify({ at: kid(fd, 2)?.at, why }));
+    if (FIT_SHOT) {
+      await sleep(300); await fw.evaluate(settle); await fw.mouse.move(2, 790, false);
+      await fw.evaluate(`${D}._toast = undefined`); await sleep(150);
+      await fw.shot(FIT_SHOT); console.log(`(fitted bar screenshot saved to ${FIT_SHOT})`);
+    }
+    await tap('value');
+    fd = await design(fw);
+    check('…a Value (4 × 2) tapped in after it fits whole under that bar: column 5, row 3', JSON.stringify(kid(fd, 3)?.at) === '{"x":5,"y":3,"w":4,"h":2}', JSON.stringify(kid(fd, 3)));
+    check('no service call, and no uncaught exception', (await actuations(fw)).length === 0 && fw.errors.length === 0, JSON.stringify(fw.errors));
+    await fw.close();
+  }
 
   section('panels: each part\'s settings');
   const node = async (i) => kid(await design(w), i);
@@ -5313,6 +5370,7 @@ const browser = await launch();
 try {
   if (EDITOR_ONLY) { await editorDesignRow(); } else if (PANEL_EDITOR_ONLY) { await panelEditor(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (FIELDS_ONLY) { await panelFields(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelFields(); await panelOdd(); await panelPages(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
+  if (!CANVAS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
   for (const [mode, want] of [['missing', /^The designer could not be loaded \(.+\)\. Reinstall or update the card, then hard-refresh\.$/],
@@ -8683,6 +8741,7 @@ try {
   await sa.close();
   }
 
+  }
   // ── a canvas design: New design → Canvas, place, move, the outline, Column / Row ──
   {
   section('canvas (1280 × 800): New design offers Canvas; its starter on the tile; no Show layout');
@@ -9010,8 +9069,80 @@ try {
   check('no service call, and no uncaught exception', (await actuations(cp)).length === 0 && cp.errors.length === 0, JSON.stringify(cp.errors));
   await cp.close();
 
+  section('canvas: a new part fits the free space — a tap and a drag beside a 4 × 4 under a full-width bar; a move keeps its size');
+  {
+    /** A bar across row 1 and a 4 × 4 icon under it at column 1: columns 5 to 12 free beside the icon. */
+    const BIL = { name: 'Bil á striga', applies_to: ['dimmer'], root: { type: 'canvas', children: [
+      { type: 'bar', role: 'brightness', at: { x: 1, y: 1, w: 12, h: 1 } }, { type: 'icon', role: 'state', at: { x: 1, y: 2, w: 4, h: 4 } }] } };
+    const fitCfg = { ...cvCfg, designs: { ...cvCfg.designs, bil_a_striga: BIL } };
+    const fp = await newPage('dist', fitCfg);
+    await openDesigner(fp);
+    await click(fp, R, '.dash .row[data-id="bil_a_striga"] .open'); await sleep(300); await fp.evaluate(settle);
+    const tapPart = async (pg, part) => { await pg.clickAt(await centre(pg, `${WR}.querySelector('.part[data-part="${part}"]')`)); await pg.evaluate(settle); };
+    await tapPart(fp, 'badge');
+    let fd = await design(fp);
+    check('a Label tapped in: 4 × 1 at column 5, row 2, beside the 4 × 4 — never under it at column 1, row 6; said as any add',
+      atOf(fd, 2) === JSON.stringify({ x: 5, y: 2, w: 4, h: 1 }) && (await refusal(fp)) === 'Label added to the tile', JSON.stringify({ at: atOf(fd, 2), why: await refusal(fp) }));
+    await click(fp, R, '.undo'); await fp.evaluate(settle);
+    const fSteps = await undoSteps(fp);
+    await tapPart(fp, 'bar-brightness');
+    fd = await design(fp);
+    check('a Brightness bar (12 × 2) tapped in: fitted into the gap beside the 4 × 4, column 5, row 2, 8 wide — not on row 6; one undo step',
+      atOf(fd, 2) === JSON.stringify({ x: 5, y: 2, w: 8, h: 2 }) && fd.root.children[2].type === 'bar' && (await undoSteps(fp)) === fSteps + 1, atOf(fd, 2));
+    check('…said with its place and width: "Brightness bar added at column 5, row 2, 8 wide."',
+      (await refusal(fp)) === 'Brightness bar added at column 5, row 2, 8 wide.', await refusal(fp));
+    await click(fp, R, '.undo'); await fp.evaluate(settle);
+    let fg = await grid(fp);
+    let fmid = null;
+    await fp.drag(await centre(fp, `${WR}.querySelector('[data-part="bar-brightness"]')`), cellXY(fg, 7, 3), { steps: 10, beforeRelease: async () => {
+      await fp.evaluate(settle);
+      fmid = await fp.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); if (!m) return null; const b = m.getBoundingClientRect();
+        return { x: b.x, y: b.y, w: b.width, h: b.height, refused: m.classList.contains('refused') }; })()`);
+    } });
+    await fp.evaluate(settle);
+    check('a Brightness bar dragged from Parts over column 7, row 3: the marker takes the shape that fits there — 8 × 2 from column 5, amber',
+      !!fmid && !fmid.refused && Math.abs(fmid.x - (fg.x + 4 * fg.cell)) <= 1 && Math.abs(fmid.y - (fg.y + 2 * fg.cell)) <= 1
+      && Math.abs(fmid.w - 8 * fg.cell) <= 1 && Math.abs(fmid.h - 2 * fg.cell) <= 1, JSON.stringify({ fmid, fg }));
+    fd = await design(fp);
+    check('…dropped there: column 5, row 3, 8 × 2, and said so', atOf(fd, 2) === JSON.stringify({ x: 5, y: 3, w: 8, h: 2 })
+      && (await refusal(fp)) === 'Brightness bar added at column 5, row 3, 8 wide.', JSON.stringify({ at: atOf(fd, 2), why: await refusal(fp) }));
+    const keepF = JSON.stringify(fd);
+    fg = await grid(fp);
+    let mmid = null;
+    await fp.drag(cellXY(fg, 5, 3), cellXY(fg, 3, 3), { steps: 8, beforeRelease: async () => {
+      await fp.evaluate(settle);
+      mmid = await fp.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); if (!m) return null; const b = m.getBoundingClientRect();
+        return { w: b.width, refused: m.classList.contains('refused') }; })()`);
+    } });
+    await fp.evaluate(settle);
+    check('that bar moved by drag onto the 4 × 4 keeps its size: the marker 8 wide and red, the drop refused with "Another part is there.", no edit',
+      !!mmid && mmid.refused && Math.abs(mmid.w - 8 * fg.cell) <= 1 && JSON.stringify(await design(fp)) === keepF && (await refusal(fp)) === 'Another part is there.',
+      JSON.stringify({ mmid, why: await refusal(fp) }));
+    let rmid2 = null;
+    await fp.drag(await centre(fp, `${WR}.querySelector('[data-part="bar-brightness"]')`), cellXY(fg, 2, 3), { steps: 10, beforeRelease: async () => {
+      await fp.evaluate(settle);
+      rmid2 = await fp.evaluate(`(() => { const m = ${WR}.querySelector('.marker.cells'); return m ? { refused: m.classList.contains('refused') } : null; })()`);
+    } });
+    await fp.evaluate(settle);
+    check('a new bar dragged over the 4 × 4 itself: nothing fits there, so the marker is red and the drop says why, no edit',
+      !!rmid2?.refused && JSON.stringify(await design(fp)) === keepF && (await refusal(fp)) === 'Another part is there.', JSON.stringify({ rmid2, why: await refusal(fp) }));
+    check('no service call, and no uncaught exception', (await actuations(fp)).length === 0 && fp.errors.length === 0, JSON.stringify(fp.errors));
+    await fp.close();
+    const fph = await newPage('dist', fitCfg, [412, 915]);
+    await fph.phone();
+    await openDesigner(fph);
+    await click(fph, R, '.dash .row[data-id="bil_a_striga"] .open'); await sleep(400); await fph.evaluate(settle);
+    await chooseTab(fph, 'parts');
+    await fph.touch.tap(await centre(fph, `${WR}.querySelector('.part[data-part="bar-brightness"]')`)); await fph.evaluate(settle);
+    const fpd = await design(fph);
+    check('phone (412 × 915, touch): the Brightness bar tapped in lands in the same place, column 5, row 2, 8 wide',
+      atOf(fpd, 2) === JSON.stringify({ x: 5, y: 2, w: 8, h: 2 }), JSON.stringify(fpd.root.children));
+    check('…no service call, and no uncaught exception', (await actuations(fph)).length === 0 && fph.errors.length === 0, JSON.stringify(fph.errors));
+    await fph.close();
+  }
+
   section('canvas resize (1280 × 800): the corner handles, by mouse');
-  const LITID = { name: 'Lítið á striga', applies_to: ['dimmer'], root: { type: 'canvas', children: [
+  const LITID ={ name: 'Lítið á striga', applies_to: ['dimmer'], root: { type: 'canvas', children: [
     { type: 'text', source: 'name', at: { x: 1, y: 1, w: 7, h: 1 } }, { type: 'toggle', role: 'state', at: { x: 8, y: 1, w: 3, h: 2 } }] } };
   const rzCfg = { ...cvCfg, designs: { ...cvCfg.designs, litid_a_striga: LITID } };
   const rs = await newPage('dist', rzCfg);
@@ -9454,7 +9585,7 @@ try {
   }
 
   // ── a device's own sensors: a PC whose readings have no role ──
-  if (!FREE_ONLY && !VIEWS_ONLY) {
+  if (!FREE_ONLY && !VIEWS_ONLY && !CANVAS_ONLY) {
   /** The node at a path such as `root.children.0.children.1`. */
   const nodeAtPath = (d, path) => path.split('.').slice(1).reduce((n, k) => (k === 'children' ? n : n?.children?.[Number(k)]), d.root);
   /** A design for the PC holding one of its sensors, as YAML gives it. */
@@ -10866,11 +10997,11 @@ try {
   }
 
   if (CONTROLS_ONLY) await freeControls();
-  else if (!SENSORS_ONLY && !VIEWS_ONLY) await freeTiles();
-  if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelFields(); await panelOdd(); await panelPages(); await panelEditor(); }
+  else if (!SENSORS_ONLY && !VIEWS_ONLY && !CANVAS_ONLY) await freeTiles();
+  if (!SENSORS_ONLY && !FREE_ONLY && !CANVAS_ONLY) await viewsSwitch();
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY && !CANVAS_ONLY) await workSafety();
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY && !CANVAS_ONLY) await editorDesignRow();
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY && !CANVAS_ONLY) { await panels(); await panelBlanks(); await panelFields(); await panelOdd(); await panelPages(); await panelEditor(); }
   }
 } finally {
   browser.close();

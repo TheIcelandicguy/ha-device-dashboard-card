@@ -7934,6 +7934,54 @@ try {
     eq('…dragged past the right edge it ends flush with it', cm.dropPlace({ x: 12, y: 4 }, { w: 4, h: 1 }, { dx: 0, dy: 0 }), at(9, 4, 4, 1));
     eq('…and past the left edge, at column 1', cm.dropPlace({ x: 1, y: 4 }, { w: 4, h: 1 }, { dx: 3, dy: 0 }), at(1, 4, 4, 1));
     eq('…never above row 1', cm.dropPlace({ x: 3, y: 1 }, { w: 2, h: 2 }, { dx: 0, dy: 1 }), at(3, 1, 2, 2));
+    // a new part fits the free space: fitFree (a tap) and fitAt (a drag from Parts)
+    {
+      const bar1 = { type: 'bar', role: 'power', at: at(1, 1, 12, 1) };
+      const box44 = { type: 'text', text: 'Hnappur', at: at(1, 2, 4, 4) };
+      const ex = cv([bar1, box44]);
+      const wall = (children) => ({ name: 'Veggur', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children } });
+      eq('MIN_SIZE: text 3×1, value and Label 2×1, switch 2×1, icon 1×1, bar 3×1, button 2×2, stepper 6×2, containers 3×2; a slider 4 wide',
+        ['text', 'value', 'badge', 'toggle', 'icon', 'bar', 'button', 'stepper', 'row', 'column', 'grid', 'each', 'slider'].map(t => [t, cm.MIN_SIZE[t].w, cm.MIN_SIZE[t].h ?? null]),
+        [['text', 3, 1], ['value', 2, 1], ['badge', 2, 1], ['toggle', 2, 1], ['icon', 1, 1], ['bar', 3, 1], ['button', 2, 2], ['stepper', 6, 2],
+          ['row', 3, 2], ['column', 3, 2], ['grid', 3, 2], ['each', 3, 2], ['slider', 4, null]]);
+      eq('minSizeOf: a slider keeps its default height (device 2, free tile 3, panel 2); a bar 3 × 1; never bigger than the default',
+        [cm.minSizeOf({ type: 'slider', role: 'brightness' }, cv([])), cm.minSizeOf({ type: 'slider', of: 'brightness', entity: 'light.stofa_loft' }, { ...cv([]), free: true }),
+          cm.minSizeOf({ type: 'slider', of: 'brightness', entity: 'light.stofa_loft' }, wall([])), cm.minSizeOf({ type: 'bar', role: 'power' }, wall([])),
+          cm.minSizeOf({ type: 'icon', role: 'state' }, cv([])), cm.minSizeOf({ type: 'text', text: 'x', at: at(1, 1, 2, 1) }, cv([])), cm.minSizeOf({ type: 'spacer' }, cv([]))],
+        [{ w: 4, h: 2 }, { w: 4, h: 3 }, { w: 4, h: 2 }, { w: 3, h: 1 }, { w: 1, h: 1 }, { w: 2, h: 1 }, { w: 4, h: 1 }]);
+      eq('today: a Label 4 × 1 tapped in beside a 4 × 4 under a full-width bar goes to column 5, row 2', cm.firstFree(ex, 4, 1), at(5, 2, 4, 1));
+      eq('fitFree: the same Label, at its own size', cm.fitFree(ex, { w: 4, h: 1 }, { w: 2, h: 1 }), at(5, 2, 4, 1));
+      eq('…a bar 12 × 1 goes beside the 4 × 4 at column 5, row 2, 8 wide — not on row 6', cm.fitFree(ex, { w: 12, h: 1 }, { w: 3, h: 1 }), at(5, 2, 8, 1));
+      eq('…a value 4 × 2 fits there at its own size', cm.fitFree(ex, { w: 4, h: 2 }, { w: 2, h: 1 }), at(5, 2, 4, 2));
+      eq('…the default size wins when it fits as high as a narrower one', cm.fitFree(cv([nameAt(1, 1, 8, 1)]), { w: 4, h: 1 }, { w: 2, h: 1 }), at(9, 1, 4, 1));
+      eq('…a narrower one on a higher row wins over the default lower down: a bar 12 × 2 beside an 8-wide name, 4 wide',
+        cm.fitFree(cv([nameAt(1, 1, 8, 1)]), { w: 12, h: 2 }, { w: 3, h: 1 }), at(9, 1, 4, 2));
+      eq('…a gap narrower than the least width is passed over: a bar beside a 10-wide name goes on row 2 at full width',
+        cm.fitFree(cv([nameAt(1, 1, 10, 1)]), { w: 12, h: 1 }, { w: 3, h: 1 }), at(1, 2, 12, 1));
+      eq('…with no room at its height anywhere, it goes lower: a panel\'s last row takes a value 4 × 2 one high',
+        cm.fitFree(wall([{ type: 'text', text: 'A', at: at(1, 1, 12, 9) }]), { w: 4, h: 2 }, { w: 2, h: 1 }), at(1, 10, 4, 1));
+      ok('…a full canvas has none (the caller says FULL)', cm.fitFree(cv([nameAt(1, 1, 12, 48)]), { w: 4, h: 1 }, { w: 2, h: 1 }) === undefined);
+      ok('…nor a full panel', cm.fitFree(wall([{ type: 'text', text: 'A', at: at(1, 1, 12, 10) }]), { w: 4, h: 2 }, { w: 2, h: 1 }) === undefined);
+      eq('…except the part named, whose cells count as free', cm.fitFree(cv([nameAt(1, 1, 12, 48)]), { w: 12, h: 2 }, { w: 3, h: 1 }, 'root.children.0'), at(1, 1, 12, 2));
+      eq('…a least size bigger than the default is the default', cm.fitFree(ex, { w: 4, h: 1 }, { w: 6, h: 3 }), at(5, 2, 4, 1));
+
+      eq('fitAt: where dropPlace fits, that place', cm.fitAt(cv([]), { x: 6, y: 3 }, { w: 4, h: 1 }, { w: 2, h: 1 }), at(4, 3, 4, 1));
+      eq('…a bar over column 7, row 3 beside the 4 × 4: the widest box holding the pointer\'s cell, 8 wide from column 5',
+        cm.fitAt(ex, { x: 7, y: 3 }, { w: 12, h: 1 }, { w: 3, h: 1 }), at(5, 3, 8, 1));
+      eq('…a value 4 × 2 over column 12, row 5 where it fits whole: kept inside the columns', cm.fitAt(ex, { x: 12, y: 5 }, { w: 4, h: 2 }, { w: 2, h: 1 }), at(9, 5, 4, 2));
+      eq('…a value 4 × 2 over the 2 free cells between two parts: 2 wide, between them',
+        cm.fitAt(cv([nameAt(1, 1, 5, 2), nameAt(8, 1, 5, 2)]), { x: 6, y: 1 }, { w: 4, h: 2 }, { w: 2, h: 1 }), at(6, 1, 2, 2));
+      eq('…width first, then height: over a panel\'s last free row a value 4 × 2 is 4 × 1',
+        cm.fitAt(wall([{ type: 'text', text: 'A', at: at(1, 1, 12, 9) }]), { x: 3, y: 10 }, { w: 4, h: 2 }, { w: 2, h: 1 }), at(1, 10, 4, 1));
+      ok('…over a part: none (the marker is red with fits\' reason)', cm.fitAt(ex, { x: 2, y: 3 }, { w: 12, h: 1 }, { w: 3, h: 1 }) === undefined);
+      ok('…a gap narrower than the least width: none',
+        cm.fitAt(cv([nameAt(1, 1, 5, 1), nameAt(7, 1, 6, 1)]), { x: 6, y: 1 }, { w: 4, h: 1 }, { w: 2, h: 1 }) === undefined);
+      ok('…past a panel\'s last row: none', cm.fitAt(wall([]), { x: 1, y: 11 }, { w: 4, h: 1 }, { w: 2, h: 1 }) === undefined);
+
+      eq('fittedText: what a fitted add says, naming what changed', [
+        cm.fittedText('Bar', at(5, 2, 8, 1), { w: 12, h: 1 }), cm.fittedText('Value', at(1, 10, 4, 1), { w: 4, h: 2 }), cm.fittedText('Power bar', at(9, 1, 4, 1), { w: 12, h: 2 }),
+      ], ['Bar added at column 5, row 2, 8 wide.', 'Value added at column 1, row 10, 1 high.', 'Power bar added at column 9, row 1, 4 wide, 1 high.']);
+    }
     eq('grabOffset: the pressed cell counted from the part\'s top left', cm.grabOffset(at(3, 2, 4, 2), { x: 5, y: 3 }), { dx: 2, dy: 1 });
     eq('…kept inside the part', cm.grabOffset(at(3, 2, 4, 2), { x: 12, y: 1 }), { dx: 3, dy: 0 });
 
