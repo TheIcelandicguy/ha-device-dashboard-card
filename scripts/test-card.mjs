@@ -11415,6 +11415,73 @@ try {
       pbx.pageRemovedText('Vifta', 0), pbx.pageRemovedText('Vifta', 1), pbx.pageRemovedText('Vifta', 2),
     ], [2, 1, 0, 0, 'Vifta page removed', 'Vifta page removed; 1 item in the uses opened it and loses its More box', 'Vifta page removed; 2 items in the uses opened it and lose their More box']);
   }
+
+  // ── the designer keeps what it cannot read, and counts what the card counts ──
+  console.log('\ndesigner — unknown records, copies, data and the node cap over pages');
+  {
+    // compiledFor: a data value set to undefined is absent, as JSON has it.
+    dc.clearCompileCache();
+    const btn = (data) => ({ free: true, root: { type: 'column', children: [{ type: 'button', entity: 'script.stofa_kvold', data }] } });
+    const withU = dc.compiledFor(btn({ hours: 1, x: undefined }));
+    const plain = dc.compiledFor(btn({ hours: 1 }));
+    dc.clearCompileCache();
+    const plainFirst = dc.compiledFor(btn({ hours: 1 }));
+    const withUAfter = dc.compiledFor(btn({ hours: 1, x: undefined }));
+    eq('a script button\'s data value set to undefined counts as absent: valid, whichever of the two equal-JSON designs is compiled first',
+      [withU.ok, plain.ok, plainFirst.ok, withUAfter.ok, dv.validateDesign(btn({ hours: 1, x: undefined })).ok], [true, true, true, true, true]);
+    eq('…nine values with one undefined: eight counted, valid', dv.validateDesign(btn(Object.fromEntries([...'abcdefgh'].map(k => [k, 1]).concat([['i', undefined]])))).ok, true);
+
+    // The node cap over a panel's pages: "Add several…" counts what the validator counts.
+    const pcv = (n) => ({ type: 'canvas', children: Array.from({ length: n }, (_, i) => ({ type: 'text', text: 'x', at: { x: 1, y: (i % 10) + 1, w: 1, h: 1 } })) });
+    const paged = { name: 'Veggur', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [] },
+      pages: { a: { root: pcv(0) }, b: { root: { type: 'canvas', children: Array.from({ length: 190 }, () => ({ type: 'text', text: 'x', at: { x: 1, y: 1, w: 1, h: 1 } })) } } } };
+    // (page b's parts overlap, so it is not valid: only the count matters here)
+    eq('sensorRowsRoom counts every page\'s parts: 193 nodes leave room for 2 rows, not 66', upl.sensorRowsRoom(paged, 45), 2);
+    const room = { name: 'Veggur', panel: true, screen: { width: 464, height: 1856 }, root: { type: 'canvas', children: [] },
+      pages: { vifta: { root: { type: 'canvas', children: Array.from({ length: 190 }, (_, i) => ({ type: 'text', text: 'x', at: { x: (i % 12) + 1, y: Math.floor(i / 12) + 1, w: 1, h: 1 } })) } } } };
+    eq('…a panel with a page of 190 parts is valid', dv.validateDesign(room).ok, true);
+    const many = Array.from({ length: 10 }, (_, i) => ({ entityId: `sensor.stofa_${i}`, label: `Mælir ${i}` }));
+    const r = cm.placeSensorParts(room, many);
+    eq('placeSensorParts on its main page: refused in its own words, saying how many fit (192 nodes with the page\'s)', [r.ok, r.reason], [false, upl.sensorRowsRefusal(4)]);
+    const pb2 = req(join(process.cwd(), OUT, 'designer-ui', 'panel-blanks.js'));
+    const rv = cm.placeSensorParts(pb2.pageView({ ...room, root: { type: 'canvas', children: [] }, pages: { vifta: { root: { type: 'canvas', children: [] } }, main: room.pages.vifta } }, 'vifta'), many);
+    eq('…on a page\'s view the main root and the other pages are counted too', [rv.ok, rv.reason], [false, upl.sensorRowsRefusal(3)]);
+
+    // The panel store never writes over, or removes, a record it does not list.
+    const mem = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)) }; };
+    const acct = () => { const m = new Map(); return { m, callWS: async (msg) => {
+      if (msg.type === 'frontend/get_user_data') return { value: m.has(msg.key) ? JSON.parse(JSON.stringify(m.get(msg.key))) : null };
+      if (msg.type === 'frontend/set_user_data') { m.set(msg.key, JSON.parse(JSON.stringify(msg.value))); return null; }
+      throw new Error('unknown'); } }; };
+    const wall = { name: 'Veggur', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children: [] } };
+    const odd = { id: 'veggur', kind: 'gluggi', design: { root: { type: 'column', children: [] } }, updated: '2026-12-01T00:00:00Z', annad: 1 };
+    {
+      const h = acct(), s = mem();
+      const panels = ust.createPanelStore(h, s);
+      h.m.set(ust.PANELS_STORAGE_KEY, { version: 1, designs: [odd] });
+      const sv = await panels.save({ id: 'veggur', design: wall, updated: '2026-12-31T00:00:00Z', kind: 'panel', name: 'Veggur' });
+      eq('save under the id of a record the panel store does not list: nothing written, answered as a refused create', [sv, h.m.get(ust.PANELS_STORAGE_KEY).designs],
+        [{ taken: ['veggur'], accountRead: true }, [odd]]);
+      s.setItem(ust.PANELS_STORAGE_KEY, JSON.stringify({ version: 1, designs: [{ id: 'veggur', design: wall, updated: '2026-12-30T00:00:00Z', kind: 'panel', name: 'Veggur' }] }));
+      eq('…listed from this browser, the account\'s unknown record under the id: the list shows this browser\'s', (await panels.list()).map(p => p.id), ['veggur']);
+      eq('…Delete removes the browser\'s record it listed and leaves the account\'s', [await panels.remove('veggur'), h.m.get(ust.PANELS_STORAGE_KEY).designs, JSON.parse(s.getItem(ust.PANELS_STORAGE_KEY)).designs],
+        [{ gone: true }, [odd], []]);
+      h.m.set(ust.PANELS_STORAGE_KEY, { version: 1, designs: [odd, { id: 'stofa', design: wall, updated: '2026-12-30T00:00:00Z', kind: 'panel', name: 'Stofa' }] });
+      eq('…a save of a listed panel keeps the unknown record beside it', [await panels.save({ id: 'stofa', design: { ...wall, name: 'Stofa 2' }, updated: '2026-12-31T00:00:00Z', kind: 'panel', name: 'Stofa 2' }),
+        h.m.get(ust.PANELS_STORAGE_KEY).designs.map(d => [d.id, d.kind])], [{ where: 'account' }, [['veggur', 'gluggi'], ['stofa', 'panel']]]);
+    }
+    {
+      const h = acct(), s = mem();
+      const designs = ust.createUserStore(h, s);
+      eq('the designs\' store saves as before', await designs.save({ id: 'ljos', design: { root: { type: 'text', text: 'a' } }, updated: '2026-12-30T10:00:00Z' }), { where: 'account' });
+    }
+    // Duplicate: every key but the id and the name, deep-copied.
+    const rec = { id: 'veggur', design: wall, updated: '2026-12-30T00:00:00Z', kind: 'panel', name: 'Veggur', uses: [{ name: 'Eldhús', fill: { lights: ['light.eldhus_loft'] } }], fill: { title: 'Eldhús' }, updatedBy: 'annar' };
+    const cp = ust.panelRecordCopy(rec, 'veggur_copy', 'Veggur (copy)', '2026-12-31T00:00:00Z');
+    eq('panelRecordCopy: its own id, name, design name and time; every other stored key kept', cp, { id: 'veggur_copy', design: { ...wall, name: 'Veggur (copy)' }, updated: '2026-12-31T00:00:00Z', kind: 'panel', name: 'Veggur (copy)',
+      uses: rec.uses, fill: { title: 'Eldhús' }, updatedBy: 'annar' });
+    ok('…deep copies: nothing shared with the record', cp.uses !== rec.uses && cp.uses[0].fill !== rec.uses[0].fill && cp.fill !== rec.fill && cp.design.root !== rec.design.root);
+  }
 } finally {
   rmSync(OUT, { recursive: true, force: true });
 }

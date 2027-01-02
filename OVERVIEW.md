@@ -628,6 +628,11 @@ src/
                         cache and the designer's fleet cache both use, so they
                         rebuild on the same state arrivals. Pure; both bundles
                         import it.
+  typed.ts              typed() — the Lit directive text and number fields of
+                        the designer's Settings and Blanks panel and of the
+                        panel card's editor bind with: a field with focus is
+                        written only when its bound value itself changed, so a
+                        state push never wipes typing. Lit only; both bundles.
   channels.ts           deviceChannels() — a device's switchable / dimmable /
                         driven channels in one fixed order (rank, then
                         registry order — never the entity id), each with its
@@ -1500,7 +1505,7 @@ off, and Dim on hold clears the effect (`effectPatch` / `dimPatch`), each one
 edit and said in the status line (`detail.say`). A patch the validator refuses
 is told back (`detail.refused`) and the control set back; Name fields take at
 most 60 characters. A text or number field is bound through `typed` (in
-`settings-panel.ts`), which never writes the field while it has focus unless
+`src/typed.ts`, shared with the Blanks panel and the panel card's editor), which never writes the field while it has focus unless
 the design's value itself changed, and Settings does not redraw for a new
 `states` that changes none of what it shows, so a state push cannot wipe what
 is being typed. Two small rules scoped to
@@ -1583,7 +1588,9 @@ A panel stored with no usable screen is drawn on 464 × 404
 `ha_device_dashboard_panels`, with every rule the same, and its entries carry
 `kind: 'panel'`, the name and a `uses` this code never reads, carried through
 every save as it was — as is any other key an entry holds. An entry there whose
-design is not a panel is not listed and is left where it is. The two keys are
+design is not a panel is not listed and is left where it is: a save under its
+id takes a fresh id, and Delete removes only the record it listed. Duplicate
+copies every stored key but the id and name. The two keys are
 judged apart: one that cannot be read makes only its own designs "unread".
 Once uses are edited they are written as `uses` (`usesOut`: each `{ name, fill }`
 with any other key it was stored with, then a stored entry that is not one, or a

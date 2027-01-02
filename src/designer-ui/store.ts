@@ -105,6 +105,22 @@ export function panelRecordExtras(p: PrivateDesign | Record<string, unknown> | u
   return out;
 }
 
+/** A stored panel's copy under `id`, named `name`: its design and every key
+ *  it was stored with (`panelRecordExtras`: its uses and any key another
+ *  version wrote) deep-copied, with a new `updated`; its id and name its own. */
+export function panelRecordCopy(p: PrivateDesign, id: string, name: string, updated: string): PrivateDesign {
+  const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+  const design = { ...clone(p.design), name };
+  const out: PrivateDesign = { id, design, updated, kind: 'panel', name };
+  for (const [k, v] of Object.entries(panelRecordExtras(p))) {
+    if (v === undefined) continue;
+    let copy: unknown;
+    try { copy = clone(v); } catch { continue; }
+    Object.defineProperty(out, k, { value: copy, enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
+
 /** How many earlier signatures a record keeps. */
 export const MAX_PUBLISHED_BEFORE = 8;
 
@@ -148,7 +164,11 @@ export interface DesignStore {
   /** `list`, and whether the account was read for it: when it was not, the list
    *  is this browser's alone, and the account may hold designs it lacks. */
   listAll(): Promise<{ designs: PrivateDesign[]; accountRead: boolean }>;
-  save(d: PrivateDesign): Promise<{ where: 'account' | 'browser' }>;
+  /** Write `d` over the design stored under its id. In the panel store a
+   *  record under that id it does not list (another version's, a hand edit) is
+   *  never written over: it writes nothing and answers as a refused `create`
+   *  does, with every id held, so the caller stores it under a fresh one. */
+  save(d: PrivateDesign): Promise<CreateResult>;
   /** `save`, only when neither place holds a design under `d.id` yet; else it
    *  writes nothing and answers with every id the two places hold, read just
    *  now (an account that could not be read gives none, and `accountRead`
@@ -248,9 +268,9 @@ function mergeInto(into: Map<string, PrivateDesign>, raw: unknown[], panel: bool
 
 const entryId = (r: unknown): unknown => (isPlainObject(r) ? r.id : undefined);
 
-/** `raw` with any entry for `entry.id` replaced by `entry`; the rest as they were. */
-function withEntry(raw: unknown[], entry: PrivateDesign): unknown[] {
-  return [...raw.filter(r => entryId(r) !== entry.id), entry];
+/** `raw` with the entries `mine` says are `entry`'s replaced by `entry`; the rest as they were. */
+function withEntry(raw: unknown[], entry: PrivateDesign, mine: (r: unknown, id: string) => boolean): unknown[] {
+  return [...raw.filter(r => !mine(r, entry.id)), entry];
 }
 
 const envelope = (designs: unknown[]) => ({ version: DESIGNS_STORE_VERSION, designs });
@@ -263,6 +283,12 @@ export function createPanelStore(hass: Hass, storage: BrowserStorage): DesignSto
 export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key?: string; panel?: boolean } = {}): DesignStore {
   const key = opts.key ?? DESIGNS_STORAGE_KEY;
   const panel = opts.panel === true;
+  /** An entry this store lists under `id`: in the panel store only a record
+   *  read as a panel, so one it does not recognise is never written over or
+   *  removed by an id match. */
+  const mine = (r: unknown, id: string): boolean => entryId(r) === id && (!panel || privateDesignFrom(r, true) !== undefined);
+  /** An entry under `id` this store does not list (the panel store only). */
+  const unlisted = (r: unknown, id: string): boolean => panel && entryId(r) === id && privateDesignFrom(r, true) === undefined;
 
   /** One operation at a time, in call order. A failed one does not stop the next. */
   let chain: Promise<unknown> = Promise.resolve();
@@ -313,8 +339,8 @@ export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key
    *  is not where anything was listed from, so it counts as not holding it. */
   function dropFromBrowser(id: string): boolean {
     const br = readBrowser();
-    if (br.kind !== 'ok' || !br.raw.some(r => entryId(r) === id)) return true;
-    return writeBrowser(br.raw.filter(r => entryId(r) !== id));
+    if (br.kind !== 'ok' || !br.raw.some(r => mine(r, id))) return true;
+    return writeBrowser(br.raw.filter(r => !mine(r, id)));
   }
 
   const listAll = () => run(async () => {
@@ -336,14 +362,14 @@ export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key
 
   /** Write `entry` to the account (read as `acc`), else to this browser. */
   async function put(entry: PrivateDesign, acc: Read): Promise<{ where: 'account' | 'browser' }> {
-    if (acc.kind === 'ok' && await writeAccount(withEntry(acc.raw, entry))) {
+    if (acc.kind === 'ok' && await writeAccount(withEntry(acc.raw, entry, mine))) {
       // The account now holds the newest copy; an older one in this browser
       // would only shadow it on another clock.
       dropFromBrowser(entry.id);
       return { where: 'account' };
     }
     const br = readBrowser();
-    if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry))) return { where: 'browser' };
+    if (br.kind === 'ok' && writeBrowser(withEntry(br.raw, entry, mine))) return { where: 'browser' };
     throw new Error('The design could not be saved: Home Assistant refused it, and this browser could not keep it either.');
   }
 
@@ -351,9 +377,17 @@ export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key
     listAll,
     list: () => listAll().then(r => r.designs),
 
-    save: (d) => run(async () => {
+    save: (d) => run(async (): Promise<CreateResult> => {
       const entry = entryOf(d);
-      return put(entry, await readAccount());
+      const acc = await readAccount();
+      if (panel) {
+        const br = readBrowser();
+        const raw = [...(acc.kind === 'ok' ? acc.raw : []), ...(br.kind === 'ok' ? br.raw : [])];
+        if (raw.some(r => unlisted(r, entry.id))) {
+          return { taken: [...new Set(raw.map(entryId).filter((id): id is string => typeof id === 'string'))], accountRead: acc.kind !== 'failed' };
+        }
+      }
+      return put(entry, acc);
     }),
 
     create: (d) => run(async (): Promise<CreateResult> => {
@@ -372,9 +406,9 @@ export function createUserStore(hass: Hass, storage: BrowserStorage, opts: { key
       // Unreadable: the account may hold it, and a delete cannot be confirmed.
       // Leave this browser's copy too, so the design and its row stay together.
       if (acc.kind === 'failed') return { gone: false, where: 'account' };
-      if (acc.kind === 'ok' && acc.raw.some(r => entryId(r) === id)) {
+      if (acc.kind === 'ok' && acc.raw.some(r => mine(r, id))) {
         // Refused: the same, for the same reason.
-        if (!(await writeAccount(acc.raw.filter(r => entryId(r) !== id)))) return { gone: false, where: 'account' };
+        if (!(await writeAccount(acc.raw.filter(r => !mine(r, id))))) return { gone: false, where: 'account' };
       }
       return dropFromBrowser(id) ? { gone: true } : { gone: false, where: 'browser' };
     }),

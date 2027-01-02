@@ -795,7 +795,22 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   presses during a held load (`?v=held`, `releaseHeld()`) opening one designer,
   and a load ending after the editor was removed opening none; a designer that
   cannot be loaded (the line, the editor still editing) and one that failed
-  once opening on the next press.
+  once opening on the next press; Close putting focus on the Design panel
+  button drawn for the design, never the page; and a text blank, a reading, a
+  list item's Name and Icon and Height typed in halves while Home Assistant
+  adds entities and replaces the registry (the text and focus kept, nothing
+  sent).
+  Then, in the panel sections (`--fields-only` alone): every Blanks field and
+  the design's name typed the same way (the design and uses unchanged), five
+  pushes changing only a light's state drawing the Blanks panel none of them, a
+  Settings select refused (a capture listener on the workbench's shadow root
+  marking `detail.refused`) showing the part's value and the design unchanged,
+  Dim on hold on a button with an effect refused and unticked; on a fleet of
+  300 devices and 300 lights (`extra` 'panelbig') NOTE lines with the update
+  time per push (per element) and per render of a drag; and at 412 × 915,
+  360 × 800 and 915 × 412 the whole panel inside the sticky block with the
+  block not scrolling, and on its side with the panels hidden a larger panel
+  (`--panel-shot` saves `-phone-<w>x<h>`).
   `--panel-editor-shot <name{v}.png>` saves the four bodies at 1280×800
   (`-design`, `-legacy`, `-empty`, `-invalid`), the design body at 412 px
   (`-phone`), the designer on a display's panel (`-designer`), its leave
@@ -953,8 +968,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
     0–100, and
     `own_only: true` on a device design needs a part with an `entity`. Lists are
     capped: `MAX_DESIGN_STATES` 50, `MAX_WHEN_IS` 20, `MAX_APPLIES_TO` (the number
-    of profiles). A key set to `undefined` counts as absent, so it cannot split
-    the verdict between an object and its JSON in `compiledFor`'s cache.
+    of profiles). A key set to `undefined` counts as absent (a script button's
+    `data` values too), so it cannot split the verdict between an object and
+    its JSON in `compiledFor`'s cache.
     On a free design (and a panel) a `button` (`entity`, `dim`, `look: heat`, an
     `icon` that matches `ICON_NAME` and at most 64 long, a `name` of at most
     `MAX_LABEL_LENGTH` 60), a `stepper` (a `climate.*` entity) and a `slider`
@@ -1515,7 +1531,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   blank kind is filled from: a heating blank a switch, thermostat, boolean or
   light; a scene a scene or script; a text nothing), `kindEntities(states,
   kind)` (those entities by name) and `heatingOffers(hass)`.
-- `src/designer-ui/blanks-panel.ts` — `hdd-dz-blanks`, a panel's **Fill** and
+- `src/typed.ts` — `typed(value)`, the directive every text and number field of
+  Settings, the Blanks panel and the panel card's editor is bound with: it never
+  writes a field that has focus unless the bound value itself changed, so a
+  state push cannot wipe what is being typed. Imports Lit only, so the card
+  bundle (the panel card's editor) takes it without `src/designer-ui/`.
+- `src/designer-ui/blanks-panel.ts` — `hdd-dz-blanks` (its fields bound with
+  `typed`; `shouldUpdate` draws for a new `hass` only when the entity lists it
+  shows — `kindEntitiesMemo` / `heatingOffersMemo` in `panel-blanks.ts`, kept
+  while the entities' ids and names are — changed; a refused entity, icon,
+  label or name is set back), a panel's **Fill** and
   **Blanks**, a third block in the workbench's side column after Settings (on
   the phone layout the Blanks tab, after Settings: `PANEL_TABS` / `tabsFor`
   in `phone-tabs.ts`; a tile design keeps its four). Fill is for the use
@@ -1552,13 +1577,16 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `PANEL_SIZE` (a Value 4 × 2). Panels are stored by `createPanelStore`
   (`store.ts`): `createUserStore` under `PANELS_STORAGE_KEY`, entries with `kind:
   'panel'` whose design has `panel: true` (any other entry there is left where it
-  is and not listed), the name, and `uses` and every other key the entry was
+  is and not listed, and never written over or removed by an id match: a save
+  under its id answers as a refused `create` does and the designer saves under
+  a fresh id (`_saveOver`), Delete removes only the record it listed), the name, and `uses` and every other key the entry was
   stored with (`panelRecordExtras`, never `__proto__`, `constructor` or
   `prototype`) carried untouched through a save — `uses` too, unless the
   uses were edited: then `usesOut` (the uses, each with the keys it was stored
   with, and after them any stored entry that is not one, or a `uses` that is
   not a list, kept as it was; the designer shows no use for it until one is
-  made). A designer bundle older than this one drops `uses` on Duplicate; listed under *My panels*
+  made). Duplicate is `panelRecordCopy`: every key but the id and name,
+  deep-copied (a designer bundle older than this one drops them); listed under *My panels*
   (Open, Duplicate, Delete), never published. The two keys are read and judged
   apart: a panel key that cannot be read makes only panels "account unread"
   (`_panelAccountRead`). Every save picks its store from the kind open when it
@@ -1610,8 +1638,13 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   card is the card bundle's, never imported) with `panelBenchConfig(design, fill?)` (`{ type,
   design, fill, height }`: the shown use's fill through `cleanFill`, else
   `{}`), inert, at the screen's pixels inside a
-  `.panel-frame` sized to `panelScale` (the room's width, and on a phone at most
-  40 % of the window's height less 96 px, at least 120 px; floored to a
+  `.panel-frame` sized to `panelScale` (the room's width, and on a phone the
+  height left in the sticky block, `_panelRoom`: its `max-height` — with the
+  panels collapsed its own height — less its content's height (first line's top
+  to last line's foot, and its padding) less the frame's, at least
+  `PANEL_MIN_ROOM` 48 px; the lines above — size and 100 %, Shown as, the pages
+  and the breadcrumb — are one `.panel-lines` wrapper, `display: contents` when
+  wide and wrapping lines on a phone; floored to a
   hundredth, never under 0.01, so a 4000 px screen stays in a phone's column): a CSS `transform: scale()` from the top
   left, so `designRects()` (device id `panel`) gives the scaled rectangles and
   hit-testing is unchanged. The scale is said ("· shown at 92 %", `scaleText`),
@@ -1921,7 +1954,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `MAX_FILL_ITEMS`, "The display draws the first 40 of these 41.") and
   `isEntityId` (`ENTITY_ID`).
 - `src/room-panel-editor.ts` — `hdd-room-panel-editor` (the card's tag and
-  `-editor` under a `ROOM_TAG` build), what the panel card's
+  `-editor` under a `ROOM_TAG` build; its text fields bound with `typed`, and
+  the designer's close puts focus on the Design panel button drawn now when the
+  one that opened it has gone), what the panel card's
   `getConfigElement()` returns: Home Assistant's edit dialog shows it in place
   of YAML. Defined by the card's bundle beside the card, behind its own define
   guard. `setConfig` never throws; each edit is one of the pure functions above
@@ -2312,7 +2347,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   adds or reorders views; a view whose only key was its `design` becomes `{}`
   when that design goes — and its `disconnectedCallback` closes an open overlay,
   only a connected one: `onClose` drops the editor's reference, and an `open()`
-  that throws is said under the button like a load failure.
+  that throws is said under the button like a load failure. An editor that
+  left the page while the designer loaded opens none (`isConnected`, asked
+  after the load, as the panel card's editor does).
   That `close()` never asks, and does nothing once the designer has closed
   itself (`_closeNow` marks its own close — Discard included — so the editor
   going away later cannot bring discarded edits back). A dialog `close` event
@@ -2320,7 +2357,9 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `cancel` it can refuse: a phone's back pressed twice with no user action
   between; Escape never gets there, the designer cancels it at keydown) runs the
   same save before closing. `_save` is one at a time: a second caller gets the
-  running save, the leave prompt's buttons are disabled while it runs, and the
+  running save, the leave prompt's buttons are disabled while it runs and
+  Escape (or a `cancel`) does nothing then; `_leaveThen` goes on only while the
+  prompt it answered is the open one and nothing is unsaved; and the
   forced-close save waits for it and decides again from the state after it, so
   what it wrote is not written twice. Unsaved changes to the open design are saved, best
   effort, as a private design only (`forcedCloseCopy` in `shell-model.ts`; never
@@ -2759,7 +2798,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   `_addWhere` makes the edit), the block selected, said as
   `sensorsAddedText(n, containerName(…))` ("2 sensors added to Row"). Refused
   in the dialog, nothing added: past the node cap (`sensorRowsRoom(design, n)`,
-  a block 1 + 3n nodes against `MAX_DESIGN_NODES`; `sensorRowsRefusal(fits)`:
+  a block 1 + 3n nodes against `MAX_DESIGN_NODES`, counted as the validator
+  counts: a panel's pages too, and in a page's view the main root; `sensorRowsRefusal(fits)`:
   "Only 12 more sensors fit in this design." / "Only 1 more sensor fits…" / "No
   more sensors fit…"), or the validator's reason (in `UI_REASONS`' words). A
   canvas design saved with a block on the canvas itself (from before parts) is
@@ -2815,7 +2855,8 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   or stepper (`_freeButtonBody`; the states passed for these types only) has
   none of a panel's Opens, More box or blanks; a patch the validator refuses is
   told back on the event (`detail.refused`) and its control set back
-  (`_patchOr`, `_check`). Rules under `.tile--free` in `src/styles/designer.ts`
+  (`_patchOr`, `_check`; any other refused patch draws Settings again,
+  `_drawAgain`, so every select shows the part's value). Rules under `.tile--free` in `src/styles/designer.ts`
   lay a stepper in a box out as a grid and let buttons in a row share it, so a
   rows tile fits at 150 px; nothing else matches them; nothing found is "No device matches.". A caption is
   `captionText` (the device's name only when both boxes are ticked, also for Add

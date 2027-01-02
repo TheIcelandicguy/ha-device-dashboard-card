@@ -188,6 +188,8 @@ const EDITOR_SHOT = opt('--editor-shot');
  *  (`-blanks-phone`); and pages: a button with a More box selected (`-pages`), a page with its settings (`-pages-page`) and the
  *  phone (`-pages-phone`). */
 const PANEL_ONLY = args.includes('--panel-only');
+/** Only the panels' fields under pushes, refused controls, push cost and phone fit (`--fields-only`), a part of `--panel-only`. */
+const FIELDS_ONLY = args.includes('--fields-only');
 /** Only the panels' pages (`--pages-only`), a part of `--panel-only`. */
 const PAGES_ONLY = args.includes('--pages-only');
 const PANEL_SHOT = opt('--panel-shot');
@@ -400,7 +402,7 @@ function fakeFleet(fan = false, pc = false, extra = '') {
   }
   // `extra` 'panel' (a panel's parts): a thermostat, a light with a colour
   // temperature, a fan with speeds, a scene and a script on no device.
-  if (extra === 'panel') {
+  if (extra === 'panel' || extra === 'panelbig') {
     devices.ofn = { id: 'ofn', name: 'Stofa ofn', manufacturer: 'Heimasmíð', model: 'Ofn', area_id: 'stofa', identifiers: [['zha', 'ofn']] };
     devices.lampi = { id: 'lampi', name: 'Stofa lampi', manufacturer: 'Heimasmíð', model: 'Lampi', area_id: 'stofa', identifiers: [['zha', 'lampi']] };
     const put = (id, device, s) => { s.entity_id = id; states[id] = s; entities[id] = { entity_id: id, device_id: device ?? null, platform: device ? 'zha' : id.split('.')[0] }; };
@@ -411,13 +413,18 @@ function fakeFleet(fan = false, pc = false, extra = '') {
     put('scene.stofa_kvold', undefined, st('unknown', { friendly_name: 'Kvöld í stofu' }));
     put('script.stofa_vifta_timi', undefined, st('off', { friendly_name: 'Vifta í klukkutíma' }));
   }
-  if (extra === 'big') {
+  if (extra === 'big' || extra === 'panelbig') {
     for (let i = 1; i <= 300; i++) {
       const n = String(i).padStart(3, '0');
       devices[`t${n}`] = { id: `t${n}`, name: `Tæki ${n}`, manufacturer: 'Heimasmíð', model: 'T', area_id: i % 3 ? 'stofa' : null, identifiers: [['zha', `t${n}`]] };
       const id = `sensor.taeki_${n}_hiti`;
       states[id] = { ...st(String(i % 30), { friendly_name: `Tæki ${n} Hiti`, unit_of_measurement: '°C' }), entity_id: id };
       entities[id] = { entity_id: id, device_id: `t${n}`, platform: 'zha' };
+      if (extra === 'panelbig') {
+        const lid = `light.taeki_${n}`;
+        states[lid] = { ...st(i % 2 ? 'on' : 'off', { friendly_name: `Tæki ${n} Ljós`, brightness: 100, supported_color_modes: ['brightness'], color_mode: 'brightness' }), entity_id: lid };
+        entities[lid] = { entity_id: lid, device_id: `t${n}`, platform: 'zha' };
+      }
     }
     devices.stor = { id: 'stor', name: 'Stórtæki með mjög langt nafn sem nær yfir alla línuna', manufacturer: 'Heimasmíð', model: 'S', area_id: 'geymsla', identifiers: [['zha', 'stor']] };
     for (let i = 1; i <= 60; i++) {
@@ -1789,6 +1796,34 @@ async function typeDuringPushes(pg, sel, first, rest, key) {
   if (key === 'Enter') await pg.key('Enter', 'Enter', 13);
   await sleep(150); await pg.evaluate(settle);
 }
+/** Type into a field inside `root` (an expression for a shadow root) in two
+ *  goes, with Home Assistant pushing after each: three new `states` with an
+ *  entity added each time (so whatever lists entities draws again), then a new
+ *  `entities` object. `hassOf` is the expression of the element given each new
+ *  hass. What the field held between and at the end, and whether it kept focus;
+ *  the field is then set back to what it held, with no change sent. */
+async function typeUnderPushes(pg, root, sel, first, rest, hassOf) {
+  const field = `${root}.querySelector(${JSON.stringify(sel)})`;
+  const was = await pg.evaluate(`(() => { const i = ${field}; if (!i) return null; window.__was = i.value; i.focus(); i.select?.(); return i.value; })()`);
+  if (was === null) return { missing: sel };
+  const push = async (n) => {
+    for (let k = 0; k < 3; k++) {
+      await pg.evaluate(`(() => { const h = ${hassOf}.hass; const id = 'sensor.hdd_push_' + ${n} + '_' + ${k};
+        const n = { ...h, states: { ...h.states, [id]: { entity_id: id, state: '${n * 10 + k}', attributes: { friendly_name: 'Ýtt ' + ${n * 10 + k} } } } };
+        window.__hass = n; ${hassOf}.hass = n; return 1; })()`);
+      await sleep(60); await pg.evaluate(settle);
+    }
+    await pg.evaluate(`(() => { const h = ${hassOf}.hass; const n = { ...h, entities: { ...h.entities } }; window.__hass = n; ${hassOf}.hass = n; return 1; })()`);
+    await sleep(60); await pg.evaluate(settle);
+  };
+  await pg.S('Input.insertText', { text: first }); await push(1);
+  const mid = await pg.evaluate(`${field}?.value`);
+  await pg.S('Input.insertText', { text: rest }); await push(2);
+  const out = await pg.evaluate(`(() => { const i = ${field}; const a = i.getRootNode().activeElement; return { end: i.value, focused: a === i }; })()`);
+  await pg.evaluate(`(() => { const i = ${field}; i.value = window.__was; return 1; })()`);
+  return { mid, ...out };
+}
+
 const readTyped = (pg) => pg.evaluate(`({ mid: window.__mid, end: window.__end, focused: window.__focused, renders: window.__renders, edits: window.__edits })`);
 
 /** A free tile's buttons, sliders and thermostat stepper, from a device. */
@@ -3007,6 +3042,41 @@ async function workSafety() {
     await p.close();
   }
 
+  section('the leave prompt while its Save runs, and an editor gone before the designer loaded');
+  {
+    const sf = await newPage('dist');
+    const named = (n) => sf.evaluate(`(window.__userData.ha_device_dashboard_designs?.designs ?? []).filter(d => d.design.name === ${JSON.stringify(n)}).map(d => d.id)`);
+    const release = () => sf.evaluate('(() => { window.__hold = false; const n = window.__held.length; window.__held.splice(0).forEach(f => f()); return n; })()');
+    await openDesigner(sf);
+    await click(sf, R, '.new-design');
+    await setInput(sf, R, '#dz-new-name', 'Beðið');
+    await click(sf, R, '.pill[data-kind="relay"]');
+    await click(sf, R, '.create');
+    await sleep(300); await sf.evaluate(settle);
+    await click(sf, R, '.close');
+    await sf.evaluate('(() => { window.__hold = true; return 1; })()');
+    await sf.evaluate(`(() => { ${R}.querySelector('.prompt .save').click(); return 1; })()`);
+    await sleep(200); await sf.evaluate(settle);
+    await sf.key('Escape', 'Escape', 27); await sleep(150); await sf.evaluate(settle);
+    const esc = await sf.evaluate(`({ prompt: !!${R}.querySelector('.prompt'), open: !!${D}, inert: !!${R}.querySelector('.frame > .frame[inert]') })`);
+    check('Escape while the prompt\'s Save runs: the prompt stays, the designer behind it still inert', esc.prompt && esc.open && esc.inert, JSON.stringify(esc));
+    await release();
+    await sleep(400); await sf.evaluate(settle);
+    check('…once the save ends, the design is stored once and the designer closes as asked',
+      (await named('Beðið')).length === 1 && !(await sf.evaluate(`!!${D}`)), JSON.stringify(await named('Beðið')));
+    check('no uncaught exception on the page', sf.errors.length === 0, JSON.stringify(sf.errors));
+    await sf.close();
+    // Design tiles pressed, then the editor taken off the page before the designer arrived.
+    const gone = await newPage('held');
+    await gone.evaluate(`(() => { window.__ed.shadowRoot.querySelector('.dsn-tiles button').click(); return 1; })()`);
+    await sleep(300);
+    await gone.evaluate('(window.__ed.remove(), 1)');
+    releaseHeld();
+    await sleep(1500);
+    check('a designer load that ends after the editor left the page opens no designer', (await gone.evaluate(`document.querySelectorAll('hdd-designer').length`)) === 0);
+    await gone.close();
+  }
+
   section('saved setups and palettes in this browser: a bad entry is skipped, never the menu');
   {
     const p = await newPage('dist', CONFIG);
@@ -4129,6 +4199,126 @@ const ODD_STORE = { version: 1, designs: [
   { id: 'ord', name: 'Orð', kind: 'panel', design: PANEL_TEXTS, updated: T, uses: [{ name: 'Stofa', fill: { heiti: 'Stofa', ord: ['a', 'b'] }, skjar: 'veggur-stofa' }] },
   { id: 'skrytid', name: 'Skrýtið', kind: 'panel', design: { ...PANEL_TEXTS, name: 'Skrýtið' }, updated: T, uses: { gamalt: true } }] };
 
+/** Typing in the Blanks panel while Home Assistant pushes; Settings' controls
+ *  set back when a change is refused; the work each push costs on a panel; and
+ *  a panel on a phone fitting its sticky block. */
+async function panelFields() {
+  section('panels: typing in the Blanks panel while Home Assistant pushes');
+  const w = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panel');
+  await forgetStored(w);
+  const effectYaml = { ...PANEL_YAML, root: { ...PANEL_YAML.root, children: PANEL_YAML.root.children.map((c, i) => (i === 2 ? { ...c, effect: 'Regnbogi' } : c)) } };
+  await w.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify({ version: 1, designs: [{ ...PB_STORE.designs[0], design: effectYaml }] })}; return 1; })()`);
+  await openDesigner(w);
+  await click(w, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(300); await w.evaluate(settle);
+  await selectTo(w, BL, '#dz-blank-add-kind', 'sensor');
+  await click(w, BL, '.blank-add-btn');
+  const single = await w.evaluate(`[...${BL}.querySelectorAll('.blank-row')].map(r => r.dataset.blank).find(n => n !== 'title' && n !== 'lights') ?? null`);
+  const before = JSON.stringify(await design(w)), usesBefore = JSON.stringify(await usesNow(w));
+  const item = '.fill-blank[data-blank="lights"] .fill-item[data-index="0"]';
+  for (const [sel, first, rest] of [['.blank-row[data-blank="title"] .blank-label', 'Heit', 'i'], ['.blank-row[data-blank="title"] .blank-name', 'heit', 'i'],
+    ['#dz-fill-title', 'Eld', 'hús'], [`#dz-fill-${single}`, 'sensor.stofa', '_hiti'], [`${item} .fill-entity`, 'light.stofa', '_lampi'],
+    [`${item} .fill-name`, 'Loft', 'ljós'], [`${item} .fill-icon`, 'mdi:', 'lamp']]) {
+    const t = await typeUnderPushes(w, BL, sel, first, rest, D);
+    check(`the Blanks panel, ${sel} typed while Home Assistant adds entities and replaces the registry: the text kept, focus kept`,
+      t.mid === first && t.end === first + rest && t.focused, JSON.stringify(t));
+  }
+  const nm = await typeUnderPushes(w, R, '.name-input', 'Eldhús', ' veggur', D);
+  check('…the design\'s name typed while Home Assistant pushes: the text kept', nm.mid === 'Eldhús' && nm.end === 'Eldhús veggur' && nm.focused, JSON.stringify(nm));
+  await w.evaluate(`(${R}.querySelector('.undo').focus(), 1)`); await w.evaluate(settle);
+  check('…nothing edited by the typing: the design and the uses as they were', JSON.stringify(await design(w)) === before && JSON.stringify(await usesNow(w)) === usesBefore);
+  // A push that changes no entity's id or name draws the Blanks panel no more.
+  const drawn = await w.evaluate(`(async () => { const b = ${WR}.querySelector('hdd-dz-blanks'); let n = 0; const o = Object.getPrototypeOf(b).render;
+    b.render = function () { n++; return o.call(this); };
+    const h = window.__hass; const id = Object.keys(h.states).find(k => k.startsWith('light.'));
+    for (let i = 0; i < 5; i++) { const x = { ...window.__hass, states: { ...window.__hass.states, [id]: { ...h.states[id], state: i % 2 ? 'on' : 'off', last_updated: String(i) } } }; window.__hass = x; ${D}.hass = x;
+      await new Promise(r => setTimeout(r, 40)); await b.updateComplete; }
+    delete b.render; return n; })()`);
+  check('five pushes that change only a light\'s state: the Blanks panel draws none of them', drawn === 0, String(drawn));
+
+  section('panels: a refused change sets its control back');
+  // The workbench refuses: a listener in the capture phase on the workbench's
+  // shadow root marks every patch refused, so its own listener never sees it.
+  const refuseAll = `(() => { window.__refuseP = (e) => { e.stopPropagation(); e.detail.refused = 'no'; };
+    ${WR}.addEventListener('hdd-dz-patch', window.__refuseP, true); return 1; })()`;
+  const refuseOff = `(() => { ${WR}.removeEventListener('hdd-dz-patch', window.__refuseP, true); return 1; })()`;
+  await pickPath(w, 'root.children.0');
+  const sizeSel = await w.evaluate(`(() => { const s = ${SET}.querySelector('select[data-value]'); return s ? { id: s.id, value: s.value, other: [...s.options].map(o => o.value).find(v => v !== s.value) } : null; })()`);
+  await w.evaluate(refuseAll);
+  if (sizeSel) await selectTo(w, SET, `#${sizeSel.id}`, sizeSel.other);
+  const sizeNow = sizeSel ? await w.evaluate(`${SET}.querySelector('#${sizeSel.id}').value`) : null;
+  const sizeDesign = JSON.stringify(await design(w));
+  check('a select in Settings whose change is refused shows what the part still has', !!sizeSel && sizeNow === sizeSel.value && sizeDesign === before, JSON.stringify({ sizeSel, sizeNow }));
+  await w.evaluate(refuseOff);
+  // The button with an effect: Dim on hold refused by the validator, the box set back.
+  await pickPath(w, 'root.children.2');
+  const dimBox = await w.evaluate(`!!${SET}.querySelector('#dz-set-dim')`);
+  if (dimBox) await w.evaluate(`(() => { const b = ${SET}.querySelector('#dz-set-dim'); b.click(); return 1; })()`);
+  await w.evaluate(settle);
+  const dimNow = await w.evaluate(`({ checked: ${SET}.querySelector('#dz-set-dim')?.checked ?? null, dim: ${WB}.design.root.children[2].dim ?? null })`);
+  check('Dim on hold on a button with an effect: refused by the validator, the box unticked again, the design unchanged',
+    dimBox && dimNow.checked === false && dimNow.dim === null, JSON.stringify({ dimBox, ...dimNow }));
+  await w.close();
+
+  section('panels: the work a push costs');
+  const big = await newPage('dist', CONFIG, [1280, 800], false, 'module', 'off', false, 'panelbig');
+  await forgetStored(big);
+  await big.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PB_STORE)}; return 1; })()`);
+  await openDesigner(big);
+  await click(big, R, '.panels .row[data-id="eldhus_veggur"] .open'); await sleep(300); await big.evaluate(settle);
+  await pickPath(big, 'root.children.2');
+  const TIMED = `[${WB}, ${WR}.querySelector('hdd-dz-blanks'), ${WR}.querySelector('hdd-dz-settings'), ${PV}]`;
+  const timing = await big.evaluate(`(async () => { const els = ${TIMED}.filter(Boolean); let ms = 0;
+    const each = new Map();
+    const undo = els.map(el => { const upd = Object.getPrototypeOf(el).update; el.update = function (c) { const t = performance.now(); try { return upd.call(this, c); } finally { const d = performance.now() - t; ms += d; each.set(el.localName, (each.get(el.localName) ?? 0) + d); } }; return () => { delete el.update; }; });
+    const h = window.__hass; const ids = Object.keys(h.states).filter(k => k.startsWith('sensor.taeki_'));
+    const N = 20;
+    for (let i = 0; i < N; i++) { const id = ids[i % ids.length]; const x = { ...window.__hass, states: { ...window.__hass.states, [id]: { ...window.__hass.states[id], state: String(100 + i) } } };
+      window.__hass = x; ${D}.hass = x; await new Promise(r => setTimeout(r, 30)); for (const el of els) await el.updateComplete; }
+    undo.forEach(f => f()); return { perPush: ms / N, each: [...each].map(([k, v]) => k + ' ' + (v / N).toFixed(2)).join(', ') }; })()`);
+  console.log(`NOTE panel designer, 300 devices and 300 lights: ${timing.perPush.toFixed(2)} ms of workbench, Blanks, Settings and Preview update per state push (${timing.each})`);
+  const tile = await centre(big, `${WR}.querySelector('.tile-wrap .panel-frame')`);
+  const part = await centre(big, `${WR}.querySelector('.palette .part')`);
+  const dragMs = await (async () => {
+    await big.evaluate(`(() => { const el = ${WB}; window.__dms = 0; window.__dn = 0; const upd = Object.getPrototypeOf(el).update;
+      el.update = function (c) { const t = performance.now(); try { return upd.call(this, c); } finally { window.__dms += performance.now() - t; window.__dn++; } }; return 1; })()`);
+    await big.drag(part, { x: tile.x, y: tile.y }, { steps: 30, beforeRelease: () => big.key('Escape', 'Escape', 27) });
+    return big.evaluate(`(() => { delete ${WB}.update; return { per: window.__dms / Math.max(1, window.__dn), n: window.__dn }; })()`);
+  })();
+  console.log(`NOTE …a drag over the panel: ${dragMs.per.toFixed(2)} ms of workbench update per render, ${dragMs.n} renders`);
+  check('no uncaught exception on the page', big.errors.length === 0, JSON.stringify(big.errors));
+  await big.close();
+
+  section('panels: on a phone the whole panel shows in the sticky block');
+  for (const [pw, ph] of [[412, 915], [360, 800], [915, 412]]) {
+    const q = await newPage('dist', CONFIG, [pw, ph], false, 'module', 'off', false, 'panel');
+    await forgetStored(q);
+    await q.phone();
+    await q.evaluate(`(() => { window.__userData[${JSON.stringify(PANEL_KEY)}] = ${JSON.stringify(PANEL_STORE)}; return 1; })()`);
+    await openDesigner(q);
+    await click(q, R, '.panels .row[data-id="eldhus_veggur"] .open');
+    await q.evaluate(HIDE_EDITOR);
+    await sleep(400); await q.evaluate(settle);
+    const FIT = `(() => { const s = ${WR}.querySelector('.stage'); const f = ${WR}.querySelector('.panel-frame'); if (!s || !f) return null;
+      const sr = s.getBoundingClientRect(), fr = f.getBoundingClientRect();
+      return { narrow: ${WB}.narrow, block: [Math.round(sr.top), Math.round(sr.bottom)], frame: [Math.round(fr.top), Math.round(fr.bottom), Math.round(fr.width)], scrolls: s.scrollHeight > s.clientHeight + 1,
+        sh: [s.scrollHeight, s.clientHeight, [...s.children].map(c => c.className.split(' ')[0] + ':' + Math.round(c.getBoundingClientRect().height)).join(' ')],
+        scale: ${WR}.querySelector('.panel-scale')?.textContent ?? null }; })()`;
+    const fit = await q.evaluate(FIT);
+    check(`at ${pw} × ${ph}: the panel inside the sticky block, top to bottom, and the block does not scroll`,
+      !!fit && fit.narrow && fit.frame[0] >= fit.block[0] && fit.frame[1] <= fit.block[1] + 1 && !fit.scrolls, JSON.stringify(fit));
+    if (PANEL_SHOT) await q.shot(PANEL_SHOT.replace('{v}', `-phone-${pw}x${ph}`));
+    // The panels hidden under the handle: the block fills the height above the
+    // tab strip, and the panel takes that room.
+    if (pw > ph) {
+      await click(q, WR, '.sheet-handle'); await sleep(300); await q.evaluate(settle);
+      const low = await q.evaluate(FIT);
+      check(`…at ${pw} × ${ph} with the panels hidden: the panel drawn larger, still inside the block, nothing scrolling`,
+        !!low && !!fit && parseInt(low.scale, 10) > parseInt(fit.scale, 10) && low.frame[0] >= low.block[0] && low.frame[1] <= low.block[1] + 1 && !low.scrolls, JSON.stringify(low));
+    }
+    await q.close();
+  }
+}
+
 async function panelOdd() {
   section('panels: a text list written in YAML, odd stored uses, a low screen');
   const panelsOf = (pg) => pg.evaluate(`JSON.stringify(window.__userData[${JSON.stringify(PANEL_KEY)}] ?? null)`).then(JSON.parse);
@@ -4761,6 +4951,19 @@ async function panelEditor() {
     await r.close();
   }
 
+  // ── typing while Home Assistant pushes: what is typed stays ──
+  {
+    const { p: q } = await pePage({ ...PE_CFG, fill: { ...PE_CFG.fill, lights: [{ entity: 'light.stofa_loftljos_light_0', name: 'Loft', icon: 'mdi:lamp' }] } });
+    for (const [sel, first, rest] of [['#hdd-b-title', 'Stof', 'an'], ['#hdd-b-temperature', 'sensor.sto', 'fa_hiti'],
+      ['[data-blank="lights"] li[data-i="0"] .iname', 'Loft', 'ljós'], ['[data-blank="lights"] li[data-i="0"] .iicon', 'mdi:', 'lamp'], ['#hdd-height', '3', '50']]) {
+      const t = await typeUnderPushes(q, PER, sel, first, rest, PE);
+      check(`the panel card's editor, ${sel} typed while Home Assistant adds entities and replaces the registry: the text kept, focus kept`,
+        t.mid === first && t.end === first + rest && t.focused, JSON.stringify(t));
+    }
+    check('…nothing sent while typing', (await q.evaluate('window.__pcfg.length')) === 0, String(await q.evaluate('window.__pcfg.length')));
+    await q.close();
+  }
+
   // ── Home Assistant's pushes ──
   {
     const { p: q } = await pePage(PE_CFG);
@@ -4939,6 +5142,9 @@ async function panelEditorDesigner() {
       (await q.evaluate('window.__pcfg.length')) === 1 && qc.design?.panel === true && qc.design.name === 'Baðherbergi' && JSON.stringify(qc.fill) === '{"title":"Bað"}'
       && (await q.evaluate(`${PER}.querySelector('.stray-keys')?.textContent`)) === 'title'
       && (await q.evaluate(`${PER}.querySelector('.ed').className`)).includes('state-design'), JSON.stringify(qc).slice(0, 300));
+    await click(q, R, 'header .close'); await sleep(300);
+    const back = await q.evaluate(`(() => { const a = ${DEEP}; return { cls: a?.className ?? null, inEditor: !!a && ${PER}.contains(a), body: document.activeElement === document.body }; })()`);
+    check('…Close: the designer gone, focus on the Design panel button drawn for the design, never on the page', !(await q.evaluate(`!!${D}`)) && /design-panel/.test(back.cls ?? '') && back.inEditor && !back.body, JSON.stringify(back));
     await q.close();
   }
 
@@ -5071,7 +5277,7 @@ async function panelEditorDesigner() {
 
 const browser = await launch();
 try {
-  if (EDITOR_ONLY) { await editorDesignRow(); } else if (PANEL_EDITOR_ONLY) { await panelEditor(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); } else {
+  if (EDITOR_ONLY) { await editorDesignRow(); } else if (PANEL_EDITOR_ONLY) { await panelEditor(); } else if (SAFETY_ONLY) { await workSafety(); } else if (PAGES_ONLY) { await panelPages(); } else if (FIELDS_ONLY) { await panelFields(); } else if (PANEL_ONLY) { await panels(); await panelBlanks(); await panelFields(); await panelOdd(); await panelPages(); } else {
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) {
   // ── the Design tiles button ──
   section('Design tiles: a missing designer file, and one from another release');
@@ -10630,7 +10836,7 @@ try {
   if (!SENSORS_ONLY && !FREE_ONLY) await viewsSwitch();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await workSafety();
   if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) await editorDesignRow();
-  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelOdd(); await panelPages(); await panelEditor(); }
+  if (!SENSORS_ONLY && !FREE_ONLY && !VIEWS_ONLY) { await panels(); await panelBlanks(); await panelFields(); await panelOdd(); await panelPages(); await panelEditor(); }
   }
 } finally {
   browser.close();

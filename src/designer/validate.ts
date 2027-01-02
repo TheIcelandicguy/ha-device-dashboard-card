@@ -577,7 +577,9 @@ export function validateDesign(raw: unknown):
           const kind = b !== undefined ? kindOf(b) : undefined;
           if (kind && kind !== 'scene') err(`${path}.blank`, `a button with data runs a script; ${b!.slice(0, 40)} is a ${kind} blank`);
         }
-        const keys = Object.keys(d);
+        // A value set to `undefined` is absent, as JSON (and the compile
+        // cache's key) has it.
+        const keys = Object.keys(d).filter(k => (d as Record<string, unknown>)[k] !== undefined);
         if (keys.length > MAX_SCRIPT_DATA) err(`${path}.data`, `data holds at most ${MAX_SCRIPT_DATA} values`);
         for (const k of keys.slice(0, MAX_SCRIPT_DATA)) {
           if (k === '__proto__' || k === 'constructor' || k === 'prototype') { err(`${path}.data`, `a value in data cannot be called ${k}: that name is reserved`); continue; }

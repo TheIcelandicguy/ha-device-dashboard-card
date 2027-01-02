@@ -245,10 +245,19 @@ export function placePart(design: TileDesign, node: DesignNode, at: At): EditRes
   return finish(withParts(design, kids), child(kids.length - 1), design);
 }
 
-/** Every node of a design, the root included, as the validator counts them. */
+/** Every node of a design, the root included, as the validator counts them:
+ *  each page's root and its parts too (`pages`, a panel's; in a page's view
+ *  the main root waits there). */
 function nodeCount(design: TileDesign): number {
   let n = 0;
   const stack: unknown[] = design.root ? [design.root] : [];
+  const pages = design.pages;
+  if (pages && typeof pages === 'object') {
+    for (const k of Object.keys(pages)) {
+      const pg = (pages as Record<string, { root?: unknown } | undefined>)[k];
+      if (pg && typeof pg === 'object' && pg.root) stack.push(pg.root);
+    }
+  }
   while (stack.length) {
     const node = stack.pop() as DesignNode | undefined;
     n++;

@@ -32,6 +32,36 @@ Marketplace installs from them.
 - An invalid panel's error tile names no path into the design.
 - Removing a page in the designer says how many items in the uses opened it.
 
+### The designer keeps what it is given
+
+- A panel record the designer does not recognise (another version's, a hand
+  edit) is never written over or deleted by sharing an id with one it lists: a
+  save goes under a fresh id. Duplicate copies every key a panel was stored
+  with.
+- Escape while the leave prompt's Save runs does nothing; the designer closes
+  only once that save has stored everything.
+- The main editor opens no designer when it left the page while the designer
+  was still loading.
+- "Add several…" on a panel with pages counts the pages' parts towards the
+  200-part cap, so it says how many still fit instead of the validator's words.
+- A script button's `data` value set to `undefined` counts as absent, as
+  everywhere else in a design.
+- Typing in the designer's Blanks panel and in the panel card's own editor is
+  kept while Home Assistant pushes new states or a new registry, as in
+  Settings; the Blanks panel draws nothing for a push that changes none of what
+  it shows.
+- A select or box in Settings whose change is refused shows what the part
+  still has, Dim on hold included.
+- Closing the designer opened from the panel card's editor puts focus back on
+  its Design panel button.
+- On a phone a panel is scaled for the height really left in the sticky block,
+  so the whole panel shows and the block does not scroll; its lines above it
+  share wrapping lines, and with the panels hidden under the handle it takes
+  the height above the tab strip.
+- A state push costs the panel designer less (about 1.5 ms in place of 3 ms on
+  300 devices): lists are kept while the entities' ids and names are, and a
+  design is validated once, not on every render of a drag.
+
 ### Buttons, sliders and a thermostat on free tiles
 
 On a free tile, Add from a device lists a device's **Buttons** (lights,

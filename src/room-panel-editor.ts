@@ -37,6 +37,7 @@
  */
 import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { typed } from './typed';
 import { ICON_NAME } from './designer/validate';
 import { CARD_FILE, cardUrl, loadDesigner } from './designer-loader';
 import {
@@ -183,7 +184,13 @@ export class HddRoomPanelEditor extends LitElement {
           this._emit(withDesign(this._config, d, fill));
           return true;
         },
-        onClose: () => { if (this._designer === el) this._designer = undefined; },
+        onClose: () => {
+          if (this._designer === el) this._designer = undefined;
+          // The button that opened it is gone when Apply changed which body
+          // this editor draws (no design → a design): focus goes to the one
+          // drawn now, never to the page.
+          if (!button.isConnected) void this.updateComplete.then(() => { if (this.isConnected) this.renderRoot.querySelector<HTMLElement>('.design-panel')?.focus(); });
+        },
       });
       this._designer = el;
       this._loadWhy = '';
@@ -341,7 +348,7 @@ export class HddRoomPanelEditor extends LitElement {
     if (r.list) return this._list(r, picker, why, whyId);
     let field: TemplateResult;
     if (r.kind === 'text') {
-      field = html`<input id=${id} type="text" autocomplete="off" .value=${live(r.value)}
+      field = html`<input id=${id} type="text" autocomplete="off" .value=${typed(r.value)}
         @change=${(e: Event) => this._emit(setBlank(this._config, r.name, (e.target as HTMLInputElement).value))}>`;
     } else if (picker) {
       field = html`<ha-entity-picker id=${id} .hass=${this.hass} .value=${live(r.value)} .includeDomains=${pickerDomains(r.kind)} .label=${r.label}
@@ -350,7 +357,7 @@ export class HddRoomPanelEditor extends LitElement {
           this._setEntity(r, String(e.detail?.value ?? ''), e.currentTarget as HTMLElement & { value?: string });
         }}></ha-entity-picker>`;
     } else {
-      field = html`<input id=${id} type="text" autocomplete="off" spellcheck="false" list="hdd-dl-${r.kind}" .value=${live(r.value)}
+      field = html`<input id=${id} type="text" autocomplete="off" spellcheck="false" list="hdd-dl-${r.kind}" .value=${typed(r.value)}
         aria-describedby=${whyId} placeholder=${`${kindDomains(r.kind)[0] ?? 'light'}.…`}
         @change=${(e: Event) => this._setEntity(r, (e.target as HTMLInputElement).value, e.target as HTMLInputElement)}>`;
     }
@@ -375,13 +382,13 @@ export class HddRoomPanelEditor extends LitElement {
           return html`
           <li class="item" data-i=${String(i)}>
             ${it.odd ? html`<span class="ent note odd">Item ${i + 1} is not ${r.kind === 'text' ? 'words' : 'an entity'}: the display leaves it out.</span>`
-            : r.kind === 'text' ? html`<label class="sub words">Words <input class="iword" type="text" autocomplete="off" .value=${live(it.text ?? '')}
+            : r.kind === 'text' ? html`<label class="sub words">Words <input class="iword" type="text" autocomplete="off" .value=${typed(it.text ?? '')}
                 @change=${(e: Event) => this._emit(setItemText(this._config, r.name, i, (e.target as HTMLInputElement).value))}></label>`
             : html`
             <span class="ent"><span class="ent-name">${this._nameOf(it.entity)}</span> <code>${it.entity}</code></span>
-            <label class="sub">Name <input class="iname" type="text" autocomplete="off" .value=${live(it.name ?? '')} placeholder=${this._nameOf(it.entity)}
+            <label class="sub">Name <input class="iname" type="text" autocomplete="off" .value=${typed(it.name ?? '')} placeholder=${this._nameOf(it.entity)}
               @change=${(e: Event) => this._emit(setItemName(this._config, r.name, i, (e.target as HTMLInputElement).value))}></label>
-            <label class="sub">Icon <input class="iicon" type="text" autocomplete="off" spellcheck="false" .value=${live(it.icon ?? '')} placeholder="mdi:…"
+            <label class="sub">Icon <input class="iicon" type="text" autocomplete="off" spellcheck="false" .value=${typed(it.icon ?? '')} placeholder="mdi:…"
               aria-describedby=${whyId} @change=${(e: Event) => this._icon(r, i, (e.target as HTMLInputElement).value, e.target as HTMLInputElement)}></label>`}
             <span class="acts">
               <button type="button" class="up" aria-label="Move ${who} up" aria-disabled=${i === 0 ? 'true' : nothing} @click=${() => this._move(r, i, -1)}>Up</button>
@@ -430,7 +437,7 @@ export class HddRoomPanelEditor extends LitElement {
         <div class="blank">
           <label for="hdd-height">Height</label>
           <input id="hdd-height" type="text" inputmode="numeric" autocomplete="off" placeholder="Automatic" aria-describedby="hdd-why-height"
-            .value=${live(heightShown(h))} @change=${(e: Event) => this._height(e.target as HTMLInputElement)}>
+            .value=${typed(heightShown(h))} @change=${(e: Event) => this._height(e.target as HTMLInputElement)}>
           <p class="note why" id="hdd-why-height" role="status">${this._why.height ?? 'Pixels; empty fills the window.'}</p>
         </div>
       </section>`;
