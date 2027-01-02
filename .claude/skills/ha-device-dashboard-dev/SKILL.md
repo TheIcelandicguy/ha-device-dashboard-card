@@ -296,8 +296,13 @@ only when `isCanvas(design)`, so Row / Column designs take the old paths):
 New design's third start `starterCanvas(roles)` (palette.ts); `DEFAULT_SIZE` per
 kind (text 8×1, value / Label 4×1, switch 3×2, slider / bar 12×2, icon 2×2,
 containers 6×4); `cellAt`, `fits` ("Another part is there." / "That is past the
-edge of the tile."), `firstFree` (a tap; full: "No free place that size. Make room
-or resize a part."), `placePart`, `movePartTo` (same place = same design, no undo
+edge of the tile."), `firstFree`, `fitFree` (a tap: the part fitted to the free
+space — the widest from its default down to `MIN_SIZE` / `minSizeOf` on the
+highest free row, the default winning when it fits as high, lower only when no
+width fits; full: "No free place that size. Make room or resize a part."),
+`fitAt` (a drag from Parts: `dropPlace`'s place when free, else the largest shape
+holding the pointer's cell; none: a red marker), `fittedText` ("Bar added at
+column 5, row 2, 8 wide."; a moved part keeps its size), `placePart`, `movePartTo` (same place = same design, no undo
 step), `readingOrder` / `canvasOutline`, `canvasMoveButtons` (one cell each way),
 `movedToText`, `atNumberPatch` (Settings' Column / Row, sent as cancelable
 `hdd-dz-place`), `dropPlace` (a palette part centred on the pointer's column, a

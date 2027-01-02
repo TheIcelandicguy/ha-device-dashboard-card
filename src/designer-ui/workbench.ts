@@ -151,7 +151,7 @@ import {
 import {
   CORNERS, FULL, boxOf, canvasDelete, canvasMove, canvasMoveButtons, canvasOutline, canvasPartMove, canvasRemoveButton, cellAt, cornerCell, dropPlace,
   firstFree, fits, grabOffset, isCanvas, movePartTo, movedToText, onCanvas, placePart, readingOrder, resizeBy, resizeFrom, resizePart, placeSensorParts, sizeOf, sizedText,
-  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox, pairSize, canvasRowLimit,
+  HANDLE_HIT, HANDLE_HIT_COARSE, handleHitBox, pairSize, canvasRowLimit, fitAt, fitFree, fittedText, minSizeOf,
   type At, type CanvasDir, type CanvasMoveButton, type Corner,
 } from './canvas-model';
 import {
@@ -1122,7 +1122,19 @@ export class HddDzWorkbench extends LitElement {
   private _addFromPalette(item: PaletteItem): void {
     if (!this.design) return;
     if (item.named && this._canvas && !this._canvasContainerPlace()) { this._placeNamed(item.named); return; }
-    this._addWhere(item.node, this._whereToAdd(() => sizeOf(item.node, this.design)), this._sayFor(item));
+    const size = sizeOf(item.node, this.design);
+    this._addWhere(item.node, this._whereToAdd(() => size, () => minSizeOf(item.node, this.design)), this._fitted(size, this._sayFor(item)));
+  }
+
+  /** The words for an add that may have been fitted (`fitFree`, `fitAt`): a part
+   *  placed on the canvas at a size other than `size`, its default, says where
+   *  and how big ("Bar added at column 5, row 2, 8 wide."); otherwise `say`. */
+  private _fitted(size: { w: number; h: number }, say: (design: TileDesign, path: string | undefined) => string): (design: TileDesign, path: string | undefined) => string {
+    return (d, p) => {
+      const node = p !== undefined && onCanvas(d, p) ? nodeAt(d, p) : undefined;
+      const at = node?.at;
+      return at && (at.w !== size.w || at.h !== size.h) ? fittedText(nodeLabel(node, this._namesFor(d)), at, size) : say(d, p);
+    };
   }
 
   /** The words for an add from Parts: a sensor with its name is said by its
@@ -1160,16 +1172,17 @@ export class HddDzWorkbench extends LitElement {
   /** Where a part added without a pointer goes (a palette tap or Enter, and the
    *  block "Add several…" makes). On a canvas design: into a selected Row,
    *  Column, Grid or Per channel block, or after a selected part inside one, as
-   *  on any design; else the first free place of `size()` on the canvas, in
-   *  reading order (none: `FULL`). On any other design: the chosen slot (let go when it no longer
-   *  holds), else `_addTarget`. */
-  private _whereToAdd(size: () => { w: number; h: number }): AddPlace {
+   *  on any design; else on the canvas the first free place of `size()`, in
+   *  reading order, or with `min()` (a part from Parts) the best fit between the
+   *  two (`fitFree`); none: `FULL`. On any other design: the chosen slot (let go
+   *  when it no longer holds), else `_addTarget`. */
+  private _whereToAdd(size: () => { w: number; h: number }, min?: () => { w: number; h: number }): AddPlace {
     const d = this.design!;
     if (this._canvas) {
       const inside = this._canvasContainerPlace();
       if (inside) return inside;
-      const { w, h } = size();
-      const at = firstFree(d, w, h);
+      const s = size();
+      const at = min ? fitFree(d, s, min()) : firstFree(d, s.w, s.h);
       return at ? { at } : { refused: FULL };
     }
     // A chosen slot takes it over the usual place; one that refuses it says why.
@@ -1204,9 +1217,10 @@ export class HddDzWorkbench extends LitElement {
     this._addWhere(node, { parent, index }, this._sayFor(item));
   }
 
-  /** A palette part placed on the canvas at `at` (`_addWhere`). */
+  /** A palette part placed on the canvas at `at` (`_addWhere`), said with its
+   *  place and size when the drag fitted it smaller (`_fitted`). */
   private _placeAt(node: DesignNode, at: At): void {
-    this._addWhere(node, { at });
+    this._addWhere(node, { at }, this._fitted(sizeOf(node, this.design), this._added));
   }
 
   // ── several sensors at once ─────────────────────────────────────────────
@@ -1587,8 +1601,10 @@ export class HddDzWorkbench extends LitElement {
    * container as on any design (`dropTarget`). Elsewhere on the tile — or in the
    * room under it, which is new rows — at the cells under the pointer
    * (`dropPlace`): a palette part at its kind's size centred on the pointer's
-   * column, a moved part at its own size, held where it was picked up, either
-   * kept inside the 12 columns. `reason` is why that place is refused
+   * column — or, where that is not free, the largest shape down to its least
+   * size that holds the pointer's cell and is (`fitAt`) —, a moved part at its
+   * own size, held where it was picked up, either kept inside the 12 columns.
+   * `reason` is why that place is refused
    * (`fits`; for a part leaving a container, `movePartTo`, since the container
    * it empties frees its cells). Outside the tile, null.
    */
@@ -1609,7 +1625,11 @@ export class HddDzWorkbench extends LitElement {
     // A sensor with its name lands as two parts across one row: 12 × 1 (a
     // switch's pair 12 × 2, the switch at its own height).
     const size = d.kind === 'new' && d.item?.named ? pairSize(d.item.named.kind) : sizeOf(node, design);
-    const at = dropPlace(cellAt(root, { x, y }, this._rows), size, d.kind === 'move' && node.at ? d.grab : undefined);
+    const cell = cellAt(root, { x, y }, this._rows);
+    // A new part (not a sensor with its name) takes the shape that fits there;
+    // a moved part keeps its size.
+    const fitted = d.kind === 'new' && !d.item?.named ? fitAt(design, cell, size, minSizeOf(node, design)) : undefined;
+    const at = fitted ?? dropPlace(cell, size, d.kind === 'move' && node.at ? d.grab : undefined);
     let reason: string | undefined;
     if (d.kind === 'move' && d.from && !onCanvas(design, d.from)) {
       const r = movePartTo(design, d.from, at);

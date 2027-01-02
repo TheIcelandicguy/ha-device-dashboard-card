@@ -1231,7 +1231,12 @@ switched on only by `isCanvas(design)` — a Row / Column design goes through th
 same code as before. `DEFAULT_SIZE` is each kind's size when placed (text one
 cell high); `cellAt(rect, point)` turns a pointer into a cell; `fits` answers
 "Another part is there." or "That is past the edge of the tile.";
-`firstFree` scans row by row for a tap; `placePart` and `movePartTo` are the two
+`firstFree` scans row by row; a new part is fitted to the free space — `fitFree`
+for a tap (the widest from its default down to `MIN_SIZE` on the highest free
+row, the default winning whenever it fits as high, lower only when nothing fits
+at its height) and `fitAt` for a drag from Parts (`dropPlace`'s place when free,
+else the largest shape holding the pointer's cell), said by `fittedText` when the
+size is not the default; a moved part keeps its size. `placePart` and `movePartTo` are the two
 edits (a move to the same place returns the same design, so it is no undo
 step), and `canvasMove` / `canvasDelete` / `canvasPartMove` handle what crosses
 between the canvas and a container on it. The workbench computes each placed
