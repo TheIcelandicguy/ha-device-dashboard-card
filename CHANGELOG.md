@@ -5,621 +5,76 @@ Marketplace installs from them.
 
 ## Unreleased
 
-### Panels and free tiles act as a finger expects
+### Designed tiles
 
-- A tap that turns a panel's page (the More box, Back) no longer also presses
-  the button the new page has under the finger; the same holds for a tap that
-  opens the "turn off?" prompt on the dashboard. Only that press's own click
-  is held back: a tap on the prompt's Cancel or Turn off acts however soon it
-  comes, also on a slow phone.
-- A thermostat's − and + act on the finger's release, so a slow press on a
-  phone works; a quick tap steps once.
-- A speed, colour, warm–cool, saturation or white strip sends a value again
-  when it is chosen again after the light or fan was changed elsewhere.
-- `confirm_off` now guards every free tile control that turns something off:
-  a toggle, a fan's cycle button stepping to off, and a brightness slider or a
-  speed strip let go at 0 — also for a device the card does not discover.
-  Cancel puts the control back.
-- A white strip used just after the colour strip keeps the new colour.
-- A call Home Assistant refuses shows the real state again at once.
-- A dimming button keeps its held look for as long as the finger rests on it.
-- On a panel, a toggle only switches what a toggle can, and one filled with
-  anything else is not drawn; a text list's items are words (numbers too).
-- A brightness slider's `min` and `max` must be from 0 to 100.
-- An old panel config: a thermostat as `temperature:` shows the room's
-  temperature, not its mode, and humidity without a unit shows `%`; the box
-  follows its parent's size without a window resize.
-- An invalid panel's error tile names no path into the design.
-- Removing a page in the designer says how many items in the uses opened it.
+A design is your own layout for a tile: a small tree of rows, columns, text,
+values, toggles and sliders, bound to what a device has (its power, its state,
+its battery) rather than to one device's entities, so one design can draw a
+whole fleet. Write designs under `designs:` in the card's YAML, each with an id,
+and pick one with `design: <id>` on the card, a view, a room
+(`area_styles`), a device type (`profile_styles`) or a single device
+(`device_styles`). It follows the same order as the other tile settings — the
+device wins over its type, then its room, then the view, then the card — and
+`design: none` stops the lookup, undoing a design set further up.
 
-### The designer keeps what it is given
+Any of those places can hold a **list** of designs instead of one —
+`design: [light_slider, power_rows]` — and each tile draws the first design
+that fits it. A design that does not fit a device — one listed for other device
+types, or one that finds nothing on the device to show — is skipped, and the
+tile takes the next design in line, or its normal tile when none is left; so
+does an id that is not under `designs`. A design with a mistake in it draws its
+errors in place of the tile, so it cannot fail silently — on the device types
+it is for, when its `applies_to` is itself correct. Designs are written in YAML
+or built in the designer (below); the editor's Design tab has a **Design**
+picker for every layer, shows what the chosen design applies to or what is
+wrong with it, and lists broken or missing designs among its conflict warnings.
 
-- A panel record the designer does not recognise (another version's, a hand
-  edit) is never written over or deleted by sharing an id with one it lists: a
-  save goes under a fresh id. Duplicate copies every key a panel was stored
-  with.
-- Escape while the leave prompt's Save runs does nothing; the designer closes
-  only once that save has stored everything.
-- The main editor opens no designer when it left the page while the designer
-  was still loading.
-- "Add several…" on a panel with pages counts the pages' parts towards the
-  200-part cap, so it says how many still fit instead of the validator's words.
-- A script button's `data` value set to `undefined` counts as absent, as
-  everywhere else in a design.
-- Typing in the designer's Blanks panel and in the panel card's own editor is
-  kept while Home Assistant pushes new states or a new registry, as in
-  Settings; the Blanks panel draws nothing for a push that changes none of what
-  it shows.
-- A select or box in Settings whose change is refused shows what the part
-  still has, Dim on hold included.
-- Closing the designer opened from the panel card's editor puts focus back on
-  its Design panel button.
-- On a phone a panel is scaled for the height really left in the sticky block,
-  so the whole panel shows and the block does not scroll; its lines above it
-  share wrapping lines, and with the panels hidden under the handle it takes
-  the height above the tab strip.
-- A state push costs the panel designer less (about 1.5 ms in place of 3 ms on
-  300 devices): lists are kept while the entities' ids and names are, and a
-  design is validated once, not on every render of a drag.
+More of what a design does:
 
-### Buttons, sliders and a thermostat on free tiles
-
-On a free tile, Add from a device lists a device's **Buttons** (lights,
-switches, helpers, fans, scenes, thermostats and scripts), **Sliders** (one per
-thing a light or fan can set: "Loftljós · Brightness", "Loftljós · Colour",
-warm–cool, saturation, white, a fan's speed) and **Thermostats** after its
-Readings and Switches; Not on a device lists scenes, scripts and helpers the
-same way. Each adds by tap, drag, a layout slot, into a Row or Column, and on a
-free canvas (a button 4 × 3 cells, a slider 12 × 3, a stepper 12 × 4). A light
-that dims gets a button that dims on hold. Add with name names a slider. On
-the dashboard they act as a panel's do: a tap, a hold-and-drag, a slider, the
-stepper's − and +, and a device with `confirm_off` asks before a button turns it
-off. Settings: a button's Reads, Name, Icon, Dim on hold, Look, Effect, Cycle
-speeds and a script's data (shown, edited in YAML); a slider's Reads, Sets and,
-for brightness, Min and Max; a stepper's Reads. A change the design cannot take
-is set back with the reason; a Reads change takes what the new entity cannot
-have off in the same edit (a slider's Min and Max, a button's effect or Dim on
-hold), and an effect and Dim on hold turn each other off, said in the status
-line. What is typed in a field stays while Home Assistant's states change.
-Names are at most 60 characters. A stepper and buttons in a row now fit a free
-tile as narrow as 150 px, a stepper keeps its width in a Column aligned start,
-centre or end, and a button's name in a Row may take two lines.
-
-### Edit a panel on its display
-
-The room panel card has its own editor in Home Assistant's edit dialog, in
-place of YAML. It shows the panel's name and screen and a field for each blank
-— Home Assistant's entity picker, or a text field listing the entities that
-fit —, a list's items with names, icons and order, fill keys the design no
-longer uses (with one Remove), the language and the height. Every edit is one
-change to the card's config; a typed or picked name that is not an entity id,
-or an entity of a kind the blank does not take (a reading among the lights), is
-refused with the reason and the field set back. A height of "350px" shows as
-350; a list past the 40 items a display draws says so. **Design panel** opens the designer on this display's panel
-alone: one use, *This display*, **Apply** in place of Save (the design and its
-fill written back into the card, fill keys the design does not use kept until
-the editor's Remove), **Save a copy to My panels**, and no Publish. Changes not
-applied are asked about on Close, and kept in My panels as an unsaved copy if
-the editor goes away. Pressing Design panel twice while the designer loads
-opens one; the designer follows Home Assistant's updates while it is open. The
-stand-alone panel file shows a line in place of Design panel: the designer
-comes with the card's own bundle. A panel card with no design opens
-the designer on a new panel. Displays on the earlier room settings keep
-working; their editor offers **Convert to a design**, which draws the same
-panel.
-
-### Sliders on panels and free tiles
-
-A brightness slider held still keeps what it shows however long the thumb rests,
-and sends one call when it is let go; by arrow keys it sends at most every
-200 ms, the last value always. A light that is off says the off word on a named
-brightness slider ("Birta Off"), not "1 %". The colour slider keeps a
-saturation just set, 0 included, rather than jumping to 100. The saturation
-slider of a light showing white or a colour temperature reads 0, and its first
-move starts from the colour strip's start (hue 0) rather than tinting the light
-with its white point's orange. A drag let go where the last one ended, a
-touch that is cancelled, and a release whose `change` comes late each still
-send the value let go at, once.
-
-### Design a panel in the tile designer
-
-New design has a third kind, **Panel**: one screen for the room panel card on a
-wall display. Pick the 4" Wall Display (464 × 404), the same under Home
-Assistant's header (464 × 348) or a Custom size, then start from *Room* or
-*Blank*. Room lays out a title, the temperature, humidity and total power, the
-lights and the heating as blanks, with a first use filled from the room you
-pick: its name, readings, lights and the power sensors on their devices (never a
-wall display's own relay, a WLED main light or a camera's light, and nothing
-hidden, disabled, a config or diagnostic entity, or unavailable; a light group
-stays while its hidden members go). Heating found by name in any room is offered
-rather than filled, by the same rule. A short screen still gets a valid Room
-start: the lights get at least one row. A text blank cannot be a list; removing a
-blank takes its fill from every use in the same step; a use's keys the designer
-does not know, and stored uses it cannot read, are kept as they were. With Live
-controls on, an edit keeps the Preview on the page it shows, and on a page the
-outline and breadcrumb name it "Page · <title>". Panels are kept in a list of their own, *My panels*, with
-Open, Duplicate and Delete, under their own key in your Home Assistant user data
-(or this browser), apart from your tile designs.
-
-The workbench draws the panel as the display will, at the screen's own pixels,
-scaled down to fit (the scale is shown, and a 100 % switch draws it full size
-and scrolls). Parts are placed on the panel's cells, which end at the bottom of
-the screen. Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and
-a Warm–cool slider and a Stepper, and *Add from a device* turns a light into a
-button (one that dims also dims on hold), a thermostat into a stepper and a
-scene or script into a button. Each part has its settings (a button's name,
-icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
-slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
-Background and Padding, where a smaller screen is refused while a part would
-fall off it. Preview shows the panel with Live controls. A panel's pages are
-edited there too: a page strip (Main, the pages, + Page) shows one, a page's
-Title and Remove page head its settings, a button's Opens makes it open a page
-or go Back and More box adds a corner box that opens one, and Preview follows
-with its own strip. The panel card has a `page` property for this, which a
-display never sets: its pages turn and return exactly as before.
-
-Blanks and uses are edited in the designer. **Shown as**, above the panel, picks
-the use the workbench and Preview draw, makes a new one (empty or from a room),
-renames or deletes it. The **Blanks** block after Settings (a Blanks tab on a
-phone) fills the shown use — an entity per blank, a text, a list's items in
-order with a name and icon each, heating offered unticked — and edits the
-blanks: label, kind, List, name, Remove, Add a blank, a change a part would not
-survive refused with its reason. A part's Reads picks an entity, a blank, each
-item of its list, a sensor list's total or a new blank, and Parts has a
-Repeating block over a list. Each change is one undo step; Save keeps the uses
-and Duplicate copies them. Use on a display asks which use and gives its YAML.
-
-A panel is put on a display with **Use on a display**, where Publish stands for
-a tile design: the panel card's config as YAML, as the design is now (unsaved
-changes included, and said), with a Copy button that works on plain-http Home
-Assistant too. Paste it as the only card of a view of type Panel. A design with
-an error says so there, in the designer's words, above the YAML.
-
-A panel saved without a screen opens on the 4" Wall Display's size and asks for
-its screen, rather than failing to draw. Keys a later version writes beside a
-panel are kept when this one saves it, an entry there that is not a panel is
-left alone, and a panel key that cannot be read no longer makes your tile
-designs act as if your account could not be read.
-
-### Named sliders, a saturation slider, and brightness that stays on
-
-A slider on a panel or a free tile can have a `name`. The slider is named by
-it, and a small caption at the top of its box shows the name and the value as
-it moves: "Birta 40 %", "Litur 355°", "Hlýtt 3000 K", or a three-speed fan's
-Low / Mid / High. The caption moves to the other end of the box while the
-thumb is in the first third, so the two never meet, and it says what the thumb
-shows (a light that is off reads its lowest value, a level above `max` reads
-`max`). A press on the caption moves the slider. A vertical or thick slider
-draws no caption, and a name of only spaces is no name. While a brightness
-slider is dragged its value is shown at once and sent when let go, and a state
-change during or after the drag redraws the panel as it should. The designer's
-slider settings have a Name field.
-
-`of: saturation` is a new slider for a light with colour, from white to the
-light's colour, and the colour slider now keeps the light's saturation instead
-of always sending full saturation (it still sends full when the light has
-none, or is showing white: in a colour-temperature, white, brightness-only or
-on/off mode), so the two can be used together. A saturation pulled to 0 keeps
-the hue it had while the light answers. Saturation is offered in the
-designer's slider Sets.
-
-A brightness slider on a panel or a free tile now starts at 1 %, so pulling it
-to the bottom leaves the light on at its dimmest instead of turning it off
-(`min: 0` keeps the old behaviour; a `max` of 1 or less keeps 0 too). Hold-and-drag dimming on a button also
-stops at 1 %; a tap still turns the light off. Device designs' brightness
-sliders are unchanged.
-
-### Pages on a room panel, and the controls they are for
-
-A room panel's design can have `pages`: more screens of the same panel. A
-button with `more: <page>` gets a More box in its top corner (44 px, or about a
-third of a smaller tile's shorter side) that opens the page, while the tile
-itself still toggles and dims; a button with `go: <page>` or `go: back` turns
-pages. The main page comes back after a minute with no touch, when the config
-changes and when the card is shown again. A panel set up before panel designs
-takes `pages:` and a light's `more:` too. New controls for those pages, and
-for free tiles: a script button (with `data`, the script is started with those
-values as its variables, so one script can serve a 1 hour and a 4 hour button),
-a light effect button, a fan cycle button (Off → Low → Mid → High → Off on a fan
-of three speeds, at 33, 66 and 100 %; Off ↔ On on a fan with no speeds), and
-sliders for a light's colour, its white channel and a fan's
-speed.
-
-### A wide dimming button dims left to right
-
-A dimming button (`dim: true`) on a canvas that is at least twice as wide as it
-is high — a lone light across a wall panel, or the four light tiles of a panel
-set up before panel designs — is now held and dragged left
-to right (right to left on a right-to-left page), and its brightness fill grows
-from the left to match. Up and down had too little room on such a button. A
-square or tall button still dims up and down, arrow keys work on either shape,
-and once the hold has fired a sideways drag neither scrolls the page nor reaches
-a swipe handler on it.
-
-### A room panel for small wall displays
-
-A second card in the bundle, `custom:hdd-room-panel`: one room on one small
-screen, such as a 4" Shelly Wall Display, filling the screen and never
-scrolling. It draws a panel design (`design:` with `panel: true`): one screen
-laid out once on 12 columns, with blanks each display fills in for its own room
-(`fill:` — the room's name, its sensors, its lights, scenes and heating), drawn
-by the same engine as tile designs, so a tap toggles, a dimmable light dims by
-press, hold and drag, a scene runs, a light's warm–cool slider and a
-thermostat's − and + work as on a free tile. A config without a design — `title`,
-`temperature`, `humidity`, `lights` (with `scenes` and `color_temp: true`) and
-`heating` — still draws and presses as before: it is turned into a panel design
-when the card loads, the same parts in the same order at the same text sizes,
-smaller rather than cut when they do not fit; the README's "Room panel" lists
-what looks different. `ROOM_TAG` builds the panel file under another card type,
-to try it beside the one a display runs. YAML only for now.
-
-### Buttons, a warm–cool slider and a stepper on a free tile
-
-A free tile can now hold big `button`s (a light, switch, input_boolean, fan,
-scene or climate: a tap turns it on or off, a scene on; `dim: true` on a
-dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
-the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
-color_temp`, in steps of 50 K over the light's own range) and a thermostat's
-`stepper` (− and + by its own step). They are real buttons: Enter and Space
-press them and arrow keys dim, step and slide; a press acts when the finger or
-mouse lets go, so a slow press works on a touch screen too, and a swipe still
-does nothing. A button that would turn off
-something on a device with `confirm_off` asks first. What a press asked for shows at
-once and stays for 4 s or until Home Assistant reports it. YAML only for now;
-see "Buttons, a warm–cool slider and a stepper on a free tile" in the README. A
-free tile without them draws as before.
-
-### House info on a free tile
-
-A value or a Label on a free tile can show a fact about the house instead of an
-entity, with `info:` — lights on, switches on, covers and openings open, locks
-unlocked, smoke / water / gas alarms, the power the house draws, devices
-offline, the Needs attention count, low batteries and the lowest one, updates,
-the number of devices, people at home, Home Assistant's version, the clock and
-the date (`lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`). Each is counted as the rest of the
-dashboard counts it — the Lights chip's `light_labels` and `light_entities`,
-Needs attention's items, muting, `attention_battery` and `include_beta_updates`
-— over the card's devices after its card-wide filters. `area:` narrows a device
-item to one room (`''` for the devices with no room), `show: list` prints the
-names with `max` before "+N" (an empty list says None, in Icelandic Ekkert), and
-`alert: true` draws the number amber while it is not zero and teal at zero. The
-validator refuses `info` on a device design, on any other part, beside an
-`entity`, or unknown, and `area`, `show` and `alert` without it. The tile
-redraws within 2 s of any change, and a clock or a date as each minute turns
-(the next tick set from the clock every time, so one late tick does not make
-the rest late) and at once when the card comes back on the page. A clock follows
-the user's Home Assistant time format, `system` included, which reads the
-browser's own 12- or 24-hour setting. A card whose free tiles show none of these
-draws and updates exactly as before. There
-is no energy-today item: today's energy needs a statistics fetch the card makes
-only for tiles.
-
-In the tile designer, a free tile's Parts has **House info** between Show and
-Add from a device: every item, under **House** and **System**, added by tap,
-drag, a layout slot or onto a canvas (4 × 1) like any part, with **Add with
-name** adding the item's name beside it. The items that mean something needs
-looking at — doors and windows open, locks unlocked, alerts, devices offline,
-Needs attention, low batteries, updates — come with Highlight on. Settings on
-such a part: **Shows** (the item), **Room** (Whole house, a room, No room),
-**As** (Number or List), **Names shown** and **Highlight when not zero**, each
-one undo step; the outline and the announcements name it by its item ("Lights
-on in Stofa value"). The workbench and Preview draw the real numbers: their
-cards now keep the dashboard's devices and card-wide filters for house info,
-while still showing only the one free tile.
-
-A `unit` goes only on a count shown as a number (the items with names, and
-`devices`): not with `show: list`, nor on `power_now` and `lowest_battery`,
-which print their own unit, nor on `ha_version`, `clock` and `date`, which are
-text and take no `alert` either. The validator names the reason, and the
-designer shows Unit only where it applies (and on a part that already has one,
-so it can be cleared); switching a part to List or to another item drops a unit
-it can no longer have in the same edit.
-
-### Tile designs are checked more closely
-
-- A key on a node type that does not read it is an error that names it — `row
-  has no entity`, `value has no min`, `toggle has no unit` — like a misspelt key.
-- An `entity` must be a whole entity id (`sensor.stofa_hiti`).
-- A bar's or slider's `min` given alone must be below 100, and a `max` given
-  alone above 0, the default other end (a climate slider's come from its
-  thermostat).
-- `own_only: true` needs a part that reads an entity. The designer drops it in
-  the edit that removes the last such part.
-- Lists have limits: 50 `states`, 20 words in one `when.is`, and an
-  `applies_to` no longer than the list of device types.
-- A design whose roles are named only in `states` draws on every device it is
-  picked for, as a design of text does; its states apply where the role exists.
-- The Conflicts panel names a `special_tiles` that is not a list, an entry
-  written as a bare id (with how to write it: `- design: <id>`) or without
-  `design`, and a card with views where none shows Special tiles. It does not
-  judge ids after a rung's `none`, nor call the card-wide design unused when a
-  view lists it before its `none`.
-- The editor's Design row stays while its scope sets a `design`, even with no
-  designs left, so a dangling one can be seen and undone. Its hint points to ◇
-  Design tiles and the dashboard's code editor. A later open of the designer
-  that works clears an earlier "could not be opened" line.
-
-### Special tiles: free tiles that belong to no device
-
-A design can now be a **free tile** (`free: true`): a tile of its own, not a
-device's, mixing readings and switches from anywhere in Home Assistant — a
-device the card does not discover, or a helper on no device. `special_tiles`
-lists free designs by id, in order, and the card draws them in a **Special
-tiles** section after Favourites and before the rooms (Icelandic *Sérflísar*;
-`special_tiles_title` sets another heading). Its grid takes the view's or the
-card's columns and gap, and a design's `span` works there. A free design may
-hold containers, spaces, own text, and values, bars, switches and Labels with a
-fixed `entity`; the validator refuses, by name and path, anything that reads a
-device (a role, a channel, a text's `source`, a slider, an icon, a Per channel
-block, `states`, `applies_to`, `own_only`). A free tile has no tap, long-press
-or focus of its own and never dims as offline; its switches go through the
-card's usual action, so an inert designer preview calls nothing. Its readings
-redraw on a state push even when no discovered device has changed — a sensor
-within the usual 2 s window, anything else at once. With views, the section
-shows only in a view with `show_special: true`, as `show_favourites` does, and
-never in a glance view. The editor's Views tab has the switch, **Show Special
-tiles section**, under Show Favourites section on each view card; it is offered
-when the card has special tiles, or the view already sets the key, so it can
-always be turned off; a view that filters every device out, or a card with no
-devices, still draws it. A missing id, or one naming a design that is not free,
-draws nothing; an invalid free design draws its error tile there, naming no
-device; the same id may be listed twice. A free design named at a device, type,
-room, view or card `design` is skipped on every device tile, valid or not, so
-neither it nor its errors show there. The editor's Design picker leaves free
-designs out, and its Conflicts panel names a missing or non-free id in
-`special_tiles` and a rung that picks a free design. The editor's Reset look
-keeps `special_tiles` and `special_tiles_title`. A card without
-`special_tiles` draws exactly as before.
-
-### A free tile can be started in the tile designer
-
-**New design** first asks what the tile is for: devices, as before, or a **Free
-tile** ("A tile of its own, tied to no device. It shows in Special tiles."),
-which asks for no kinds and starts from Rows or a Canvas holding its name. The
-workbench draws it on the card's own Special tiles section — the one tile, no
-device tile, whatever devices are discovered — with "A free tile belongs to no
-device." in place of the device picker. Parts offers Row, Column, Grid, Space
-(not on a canvas), **Text** and Label, then Add from a device (below); drag and drop, layout slots, the outline's buttons,
-Direction, the Tile settings, the colour picker and undo / redo work as on any
-design, and every edit keeps it a valid free design. A Text shows its own text
-only. Save, Open, Delete and a forced
-close work as for any design; the lists mark it **Free tile** where a device
-design names its kinds. A hand-written free design that reads a
-device opens with that part named: "Power value reads a device, and a free tile
-belongs to none. Remove it to fix this." A free design's error tile now carries
-its `data-d`, as a drawn one does.
-
-### A free tile takes readings and switches from any device
-
-On a free tile, Parts ends with **Add from a device**: a search ("Find a
-device") over every device Home Assistant has — including ones the card itself
-does not show, by its mode, deny-lists or scope — each with its room after the
-name, and **Not on a device** last for helpers and other entities on no device.
-Choose one (by mouse, touch, or the arrow keys and Enter; "← All devices" goes
-back) and its **Readings** (sensors and binary sensors) and **Switches** (lights,
-switches, fans, input booleans, valves) are parts: tap, drag, a layout slot, or a
-place on a canvas, as a device's own sensors are. Only entities with a current
-state are offered; a device with none says "Nothing on this device can be added
-to a tile.", and a search that finds nothing "No device matches.". **Add with
-name** adds a reading or switch with its name as a Text beside it (on a canvas,
-the name 8 × 1 and the reading 4 × 1, or the switch at its own size, on one row),
-and the new **Include device name** box (off by default, remembered in this
-browser; available once Add with name is ticked) puts the device's name before
-it ("Veðurstöð Hiti"). **Add several…** adds a device's readings as rows at once.
-In Settings, a reading's or switch's **Reads** lists the other readings or
-switches of the same device. The chosen device and the search stay while you
-edit and start again for another design. On a device design, captions stay
-Labels, exactly as before.
-
-### A free tile can be placed on the dashboard from the designer
-
-On a free design, Publish, Update published copy and Unpublish work as for any
-design, and the edit bar has **Show on dashboard** where a device design has Use
-on. Until the tile is published it says "Publish this tile to show it on the
-dashboard." with a Publish button; after the first publish ("Published. Tick Show
-in Special tiles to put it on the dashboard.") it holds one box, **Show in
-Special tiles**: ticked, the design's id is added once at the end of
-`special_tiles`; unticked, every entry naming it is removed (an id written twice
-by hand included), and an emptied list is removed rather than left empty. On a
-card with views, none of which has `show_special: true`, it says that Special
-tiles then shows only in a view that turns it on, and names the Views tab's
-switch. Unpublishing a free design, from
-the bar or from "On this dashboard", takes it out of `special_tiles` in the same
-change, and its prompt says whether it is in Special tiles. The lists say where a
-free tile is used: "In Special tiles" or "Not shown". A free design never gets a
-Use on choice, and a device design never Show on dashboard. **Preview** draws a
-free tile as Special tiles shows it ("As it shows in Special tiles.") and on a
-150 px tile ("On a 150 px tile."), with Live controls for the first one only; a
-free canvas gets the hard-to-press advice under its narrow tile. A hand-written
-Text showing the device's name on a free design reads so in Settings, with why,
-and choosing Own text fixes it. A workbench that is handed a free design and then
-a device design again keeps the device picked before; opening a design from the
-lists still starts a new workbench, so a pick does not carry over there.
-
-### One sensor can come with its name
-
-In the tile designer, Parts' **This device's sensors** has an **Add with name**
-checkbox on the line of **Add several…** (alone when the device has one sensor).
-It starts ticked, and this browser remembers the choice. Unticked, a sensor
-adds its reading alone. Ticked, a sensor tapped, dragged or added at a layout slot comes as one Row of a
-Label with its name and the reading — the row Add several… makes for each
-sensor — wherever a single part goes, a Per channel block and a container on a
-canvas included. Onto a canvas itself it is the two parts Add several… places
-there: the caption 8 × 1 at column 1 and the reading 4 × 1 at column 9, on the
-first free full-width row by a tap, or by a drag on the row under the pointer,
-behind a 12 × 1 marker that turns red, and adds nothing, where any of those
-cells is taken. One edit, one undo step, said as "CPU load added to Row";
-`own_only` and the tied notes follow as for any sensor. The box is remembered in
-this browser, like Show layout. Add several… ignores it.
-
-### A design tied to one device draws on that device only
-
-A design reading one device's own sensors could be used on a room or a type
-through **Use on**, and then every tile there drew that device's readings under
-its own name: a printer, a bridge and a remote each showing a PC's disks. A
-design now has an optional `own_only`. When it is `true` other devices skip the
-design, as one whose `applies_to` leaves the type out is skipped — the next
-design in the lookup is tried, else the normal tile. A device skips it when an
-`entity` the design names is, by the entity registry, on another device, or when
-it holds none of them; an entity on a device merged into it counts as its own,
-hidden ones count, a deleted one counts neither way, and a borrowed
-`extra_sensors` reading does not count. So the owner keeps the design when it
-hides or deletes one of its sensors (that part shows its state, or `—`), and a
-design whose entities are all gone is skipped everywhere. Absent, nothing
-changes. The designer sets an absent key to `true` in the same edit that leaves
-every fixed entity with one owner on this card (a sensor added, Add several…, a
-Reads change), removes `true` only when no fixed entity is left, and leaves it
-alone otherwise (an owner not on this card, entities of two devices). The Tile
-settings (nothing selected) show **Only on <device>** for a design with a fixed
-entity: ticked is `true`, "Other devices skip this design."; unticked writes
-`own_only: false`, "Every tile this design is on shows these readings.", which
-the designer never changes afterwards — that is how a design meant to show one
-entity everywhere is kept that way, and Preview then picks devices as for any
-design. A design saved before this opens as it was, not unsaved; its next edit,
-Save or Publish writes the key (a Save that fails leaves it as it was), and Use on
-adds "Other devices skip this design." under its tied sentence once the published
-copy has it. Publishing a copy whose only difference from the dashboard's is the
-key is not a second design. The workbench still draws the draft on whichever
-device is chosen. The editor's Conflicts list names a device that picks such a
-design while its entities are on another device, and the checkbox that changes
-it. A dashboard still running an older cached copy of the card shows the error
-tile for a design carrying `own_only` until the page is reloaded, as with any
-new key.
-
-### Several sensors on a canvas are separate parts
-
-**Add several…** on a canvas design put one Column of rows in a box a fixed
-number of cells high, while the rows inside were drawn at their own size, about
-25 px each; a cell is a twelfth of the tile's width, so on a narrow tile the box
-was shorter than its rows and cut the last ones (12 of 16 on a 150 px tile).
-Added onto the canvas itself, each sensor is now two parts on one row: a Label
-with its name, 8 cells wide at column 1, and its reading, 4 cells wide at
-column 9. They are sized by their own cells, so the list scales with the tile:
-16 sensors take 16 rows on any width, and on a tile 280 px wide or more every
-caption and reading is inside its own box. On a 150 px tile a cell is about 10 px and the text is at its 10 px floor,
-so the box trims a caption's pill border and the value's line spacing (up to
-3.8 and 1.8 px) without one row drawing over the next. A name longer than its 8
-cells ends in an ellipsis. The rows start where 12 free cells across have room
-for all of them, so the list stays together; more than the free rows (or the
-200-part limit, two parts a sensor) can hold is refused with how many fit, and
-no free row at all with "No free place that size…". The first caption is
-selected after Add; it is still one edit and one undo step. Into a Row, Column,
-Grid or Per channel block, and on every Row / Column design, Add is the Column
-of rows as before, and a canvas design saved with such a block is left as it
-is.
-
-### Several of a device's sensors at once, as rows
-
-A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no
-caption. When **This device's sensors** lists two or more, it starts with
-**Add several…**: a dialog with the same sensors, a tick box each, Select all,
-Clear and a count ("5 selected"). **Add** puts one Column holding a Row per
-ticked sensor — a Label with the sensor's name and its reading — where a single
-part would go: the chosen slot, the selected container, after the selected
-part, else the end of the tile (on the canvas itself, separate parts: see
-above). It is one edit and one undo step, said as "3 sensors
-added to the tile", and every row is ordinary parts afterwards: rename the
-Label, give the value a unit, move or remove a row. A block that would pass the
-200-part limit is refused in the dialog with how many still fit ("Only 12 more
-sensors fit in this design."); nothing is added. Adding into a part already nested ten deep says
-"That is too many levels of rows and columns inside each other.", for a single
-part too. Space ticks, Enter on Add
-adds, Escape closes the dialog without reaching the designer. On a phone it is
-the screen's width with 40 px rows.
-
-### The designer offers a device's own sensors
-
-A device whose readings have no role — a PC's CPU load, memory use, disk — had
-nothing to add in the tile designer. Parts now ends with **This device's
-sensors**: the sensors and binary sensors of the device on the workbench that
-have a reading and that no part above already covers (a relay's power and
-energy are not listed twice), named as they are under the device, the
-diagnostic ones last. Each adds the reading alone, a `value` with that
-`entity`, by a tap, a drag, a slot or onto a canvas (4 × 1), like any value; a
-caption is a Label beside it. Two sensors with one name are told apart by
-what differs in their object ids, short — "Hiti (a)" and "Hiti (b)", or a
-hash-tailed id's last six characters, "vEthernet (Default Switch) (…d2f4a8)" —
-in Parts, in Reads, in the outline and the breadcrumb, in the Settings heading
-and in what an edit says; the whole entity id shows on hover. A long outline
-row is cut on one line, keeping the part that tells twins apart in view, and a
-long name with no space wraps rather than widen Parts. A screen reader hears an outline row
-or crumb by its name alone: the entity id is hover text only. A sensor and a
-binary sensor sharing an object id add their domain ("Tengt (sensor)"), after
-what differs when others of the same name are beside them ("Tengt (tengt,
-sensor)"); the others keep their short names.
-**Reads** in its settings swaps it for another of the device's sensors (a
-fixed-entity bar has it too, offering only readings that are numbers), and
-keeps showing the entity it reads — by its name when it is the device's own,
-even while it is unavailable; by its id only when it was removed or is another
-device's — so it can be swapped. The
-outline and what an edit says name it by its reading: "CPU load value added to
-Row".
-
-Any part with a fixed `entity` — a sensor, or a switch written in YAML — reads
-that one device wherever the tile is, so such a design fits that device only,
-and the designer says so: "This design reads Borðtölva's own sensors, so it
-fits that device only." ("…own entities…" when one is not a sensor) under the
-tile and above **Use on**'s choices, where that device comes first (nothing
-else is taken away). It opens on that device, and the preview draws it there
-alone, with Pin a device shown as unavailable and why; when that device is not
-of the design's kinds, the preview says the design does not apply to it. A
-design reading two or more devices names them ("…reads sensors of Borðtölva and
-Netþjónn…") and is previewed as any other; one whose entity no device on this
-card holds is said so in the preview too, and two or more such entities are not
-said to be one device's, since they may be of two. On any other device the line under
-the tile names the parts that read another device's entities — the card draws
-them there too, with that device's reading. The card itself is unchanged; its
-? Help describes the sensor parts.
-
-### A design can be a canvas
-
-A design's root can now be a `canvas`: the tile as 12 columns of square cells,
-each part placed with `at: { x, y, w, h }` (column, row, width and height, in
-cells). The cells grow with the tile, so a layout keeps its proportions from a
-narrow wall-panel tile to a wide desktop one, and each part fills its box — text
-at about 60 % of the box's height (never under 10 px), an icon the box's smaller
-side, a switch as tall as its box (or as wide, when the box is narrower than the
-switch), a bar and a slider as long as theirs. A part a
-device cannot draw leaves its cells empty and the tile keeps its height. A row,
-column, grid or Per channel block placed on a canvas is one box, laid out inside
-as before. Two parts sharing a cell, a part past the edge, `at` off a canvas or a
-canvas below the root is an error that names the path. Designs without a canvas
-draw exactly as before.
-
-The designer makes them: New design has a third start, **Canvas** — the name, a
-switch beside it, a brightness slider under them for lights that dim and a power
-reading under that for devices that measure it. The workbench draws the cells as
-dots over the tile, with room under the last row to drop onto a new one. A part
-dragged from the list lands at its usual size, centred on the column under the
-pointer and kept inside the 12 columns. A tap puts it at the first free place —
-or, with a Row, Column, Grid or Per channel block (or a part in one) selected,
-into that block — and a full canvas says "No free place that size. Make room or
-resize a part." An amber box shows the cells a dragged part will take and turns
-red where it cannot go ("Another part is there.", or "That is past the edge of
-the tile." below the last row). Drag a part to move it (against an edge it stops
-there), or use the outline's four buttons (one cell left, right, up or down)
-or **Column** and **Row** in its settings; a part dropped on a Row, Column, Grid
-or Per channel block on the canvas goes inside it. The outline lists the parts in
-reading order. On a canvas there is no Space part and no Show layout.
-
-The selected part has a handle on each corner: drag one to resize the part in
-whole cells, the opposite corner staying put, down to one cell. Dragged over
-another part the outline stays at the last size that fits, and letting go keeps
-that size; dragged there and back, nothing changes and nothing is added to undo.
-A handle reaches into the part by at most a quarter of its width and height, so
-the middle of even a one-cell part moves it, and a press on a neighbour selects
-the neighbour. On a phone the handles take a 28 px touch. Escape, an undo, or
-choosing another part mid-resize leaves the part as it was. With the tile or the
-part's outline row focused, an arrow key moves the part a cell and Shift with an
-arrow makes it a cell wider, narrower, higher or lower; its settings have
-**Width** and **Height** beside Column and Row. Each is one undo step and is
-said ("Name is now 6 wide, 2 high"). Preview draws a canvas design on one more
-tile, 150 px wide, as a wall panel shows it, and under it names up to three
-switches or sliders drawn under 24 px high there ("On a tile this narrow, Switch
-is 16 px high: hard to press."). It measures the control as drawn — a switch
-keeps its shape, so a wide, low box gives a switch only as high as the box
-allows — and a Per channel block shares its height among the device's channels.
-It is advice, not a refusal.
+- **Checks on a design.** A misspelt key is an error that names it; so
+  are a toggle or slider that drives nothing, a slider on a fixed entity, a
+  `min` that is not below `max`, and a toggle on a fixed entity it cannot
+  switch. An empty `applies_to` means every type.
+- **Readings agree with the rest of the card.** Channels follow the order Home
+  Assistant registered the entities, so channel 1 is the tile's usual on/off even
+  after a rename. `update` skips beta firmware unless `include_beta_updates`,
+  and `battery` is the lowest battery — what Needs attention reports. A climate
+  slider uses the thermostat's own range and step. On / Off / Online / Offline /
+  Up to date follow the dashboard's language, and a valve reads Open / Closed.
+- **Colour and controls.** A state's colour reaches a bar's fill, an on toggle
+  and a slider. Controls are named after their entity for screen readers, have
+  a larger touch target for wall panels, and the error tile names the device.
+  A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
+  fills its row instead of keeping the browser's default width.
+- **Custom colours, weight and value icons.** `color` and `background` take a
+  hex colour — `"#38d9c0"`, `"#abc"`, or `"#38d9c080"` with alpha — as well as
+  the theme tokens; anything else (`red`, `rgb(…)`) is an error that names the
+  key. `weight: normal | medium | bold` sets the font weight, and a `value`
+  bound to a role can set `icon: true` to draw that role's icon before the
+  number. A colour cannot hide the focus ring or an offline tile's dimming.
+- **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
+  round power button, filled when on) or `shape: pill` (the On / Off word, in the
+  dashboard's language); `switch`, or no shape, draws a switch.
+  An `input` toggle shaped `button` or `pill` is momentary and never shows as on. A
+  `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
+  to match, upright too. Both keep the focus ring, the disabled look and the
+  40 px touch target; a shape on anything but a toggle, or a thickness on anything
+  but a slider, is an error that names it.
+- **The tile's own look, and wide tiles.** A design's `tile` block sets that
+  tile's `background` and `accent` (a toggle, bar or slider inside follows the
+  accent), `radius`, `padding` and `min_height`, over the theme, for the tiles
+  that draw the design only. `span: 2` to `4` makes the tile that many grid cells
+  wide — never more than the room's columns, at most 2 on a card 600 px wide or
+  less, 1 at 380 px, and not in Favourites. Tiles keep their order, so a row can
+  end with a gap. Tapping, long-press, the focus ring and an offline tile's
+  dimming stay the card's. `docs/examples/design-wide-tile.yaml` uses all of it.
+- **A Label in a grid** keeps its text's width instead of stretching across
+  its cell.
+- **The Conflicts panel** flags a type or device that picks a design whose
+  `applies_to` leaves it out, a missing id inside a list (that id only), a
+  card-wide design every view stops before with `none`, and a design called
+  `none`, which can never be picked. The Design row shows a list set at a layer
+  read-only; the picker writes one id.
 
 ### The tile designer
 
@@ -847,76 +302,619 @@ cannot collide with another card loaded the same way.
   rules and starting from a built-in tile. Write those in YAML; the designer keeps
   them when it opens such a design.
 
-### Designed tiles
+### A design can be a canvas
 
-A design is your own layout for a tile: a small tree of rows, columns, text,
-values, toggles and sliders, bound to what a device has (its power, its state,
-its battery) rather than to one device's entities, so one design can draw a
-whole fleet. Write designs under `designs:` in the card's YAML, each with an id,
-and pick one with `design: <id>` on the card, a view, a room
-(`area_styles`), a device type (`profile_styles`) or a single device
-(`device_styles`). It follows the same order as the other tile settings — the
-device wins over its type, then its room, then the view, then the card — and
-`design: none` stops the lookup, undoing a design set further up.
+A design's root can be a `canvas`: the tile as 12 columns of square cells,
+each part placed with `at: { x, y, w, h }` (column, row, width and height, in
+cells). The cells grow with the tile, so a layout keeps its proportions from a
+narrow wall-panel tile to a wide desktop one, and each part fills its box — text
+at about 60 % of the box's height (never under 10 px), an icon the box's smaller
+side, a switch as tall as its box (or as wide, when the box is narrower than the
+switch), a bar and a slider as long as theirs. A part a
+device cannot draw leaves its cells empty and the tile keeps its height. A row,
+column, grid or Per channel block placed on a canvas is one box, laid out inside
+as before. Two parts sharing a cell, a part past the edge, `at` off a canvas or a
+canvas below the root is an error that names the path. Designs without a canvas
+draw exactly as before.
 
-Any of those places can hold a **list** of designs instead of one —
-`design: [light_slider, power_rows]` — and each tile draws the first design
-that fits it. A design that does not fit a device — one listed for other device
-types, or one that finds nothing on the device to show — is skipped, and the
-tile takes the next design in line, or its normal tile when none is left; so
-does an id that is not under `designs`. A design with a mistake in it draws its
-errors in place of the tile, so it cannot fail silently — on the device types
-it is for, when its `applies_to` is itself correct. Designs are written in YAML
-or built in the designer (above); the editor's Design tab has a **Design**
-picker for every layer, shows what the chosen design applies to or what is
-wrong with it, and lists broken or missing designs among its conflict warnings.
+The designer makes them: New design has a third start, **Canvas** — the name, a
+switch beside it, a brightness slider under them for lights that dim and a power
+reading under that for devices that measure it. The workbench draws the cells as
+dots over the tile, with room under the last row to drop onto a new one. A part
+dragged from the list lands at its usual size, centred on the column under the
+pointer and kept inside the 12 columns. A tap puts it at the first free place —
+or, with a Row, Column, Grid or Per channel block (or a part in one) selected,
+into that block — and a full canvas says "No free place that size. Make room or
+resize a part." An amber box shows the cells a dragged part will take and turns
+red where it cannot go ("Another part is there.", or "That is past the edge of
+the tile." below the last row). Drag a part to move it (against an edge it stops
+there), or use the outline's four buttons (one cell left, right, up or down)
+or **Column** and **Row** in its settings; a part dropped on a Row, Column, Grid
+or Per channel block on the canvas goes inside it. The outline lists the parts in
+reading order. On a canvas there is no Space part and no Show layout.
 
-More of what a design does:
+The selected part has a handle on each corner: drag one to resize the part in
+whole cells, the opposite corner staying put, down to one cell. Dragged over
+another part the outline stays at the last size that fits, and letting go keeps
+that size; dragged there and back, nothing changes and nothing is added to undo.
+A handle reaches into the part by at most a quarter of its width and height, so
+the middle of even a one-cell part moves it, and a press on a neighbour selects
+the neighbour. On a phone the handles take a 28 px touch. Escape, an undo, or
+choosing another part mid-resize leaves the part as it was. With the tile or the
+part's outline row focused, an arrow key moves the part a cell and Shift with an
+arrow makes it a cell wider, narrower, higher or lower; its settings have
+**Width** and **Height** beside Column and Row. Each is one undo step and is
+said ("Name is now 6 wide, 2 high"). Preview draws a canvas design on one more
+tile, 150 px wide, as a wall panel shows it, and under it names up to three
+switches or sliders drawn under 24 px high there ("On a tile this narrow, Switch
+is 16 px high: hard to press."). It measures the control as drawn — a switch
+keeps its shape, so a wide, low box gives a switch only as high as the box
+allows — and a Per channel block shares its height among the device's channels.
+It is advice, not a refusal.
 
-- **Checks on a design.** A misspelt key is an error that names it; so
-  are a toggle or slider that drives nothing, a slider on a fixed entity, a
-  `min` that is not below `max`, and a toggle on a fixed entity it cannot
-  switch. An empty `applies_to` means every type.
-- **Readings agree with the rest of the card.** Channels follow the order Home
-  Assistant registered the entities, so channel 1 is the tile's usual on/off even
-  after a rename. `update` skips beta firmware unless `include_beta_updates`,
-  and `battery` is the lowest battery — what Needs attention reports. A climate
-  slider uses the thermostat's own range and step. On / Off / Online / Offline /
-  Up to date follow the dashboard's language, and a valve reads Open / Closed.
-- **Colour and controls.** A state's colour reaches a bar's fill, an on toggle
-  and a slider. Controls are named after their entity for screen readers, have
-  a larger touch target for wall panels, and the error tile names the device.
-  A control's `grow` reaches the line it sits in, so a slider given `grow: 1`
-  fills its row instead of keeping the browser's default width.
-- **Custom colours, weight and value icons.** `color` and `background` take a
-  hex colour — `"#38d9c0"`, `"#abc"`, or `"#38d9c080"` with alpha — as well as
-  the theme tokens; anything else (`red`, `rgb(…)`) is an error that names the
-  key. `weight: normal | medium | bold` sets the font weight, and a `value`
-  bound to a role can set `icon: true` to draw that role's icon before the
-  number. A colour cannot hide the focus ring or an offline tile's dimming.
-- **Toggle shapes and slider thickness.** A `toggle` takes `shape: button` (a
-  round power button, filled when on) or `shape: pill` (the On / Off word, in the
-  dashboard's language); `switch`, or no shape, draws a switch.
-  An `input` toggle shaped `button` or `pill` is momentary and never shows as on. A
-  `slider` takes `thickness: s | m | l` — a track 4, 8 or 14 px thick with a thumb
-  to match, upright too. Both keep the focus ring, the disabled look and the
-  40 px touch target; a shape on anything but a toggle, or a thickness on anything
-  but a slider, is an error that names it.
-- **The tile's own look, and wide tiles.** A design's `tile` block sets that
-  tile's `background` and `accent` (a toggle, bar or slider inside follows the
-  accent), `radius`, `padding` and `min_height`, over the theme, for the tiles
-  that draw the design only. `span: 2` to `4` makes the tile that many grid cells
-  wide — never more than the room's columns, at most 2 on a card 600 px wide or
-  less, 1 at 380 px, and not in Favourites. Tiles keep their order, so a row can
-  end with a gap. Tapping, long-press, the focus ring and an offline tile's
-  dimming stay the card's. `docs/examples/design-wide-tile.yaml` uses all of it.
-- **A Label in a grid** keeps its text's width instead of stretching across
-  its cell.
-- **The Conflicts panel** flags a type or device that picks a design whose
-  `applies_to` leaves it out, a missing id inside a list (that id only), a
-  card-wide design every view stops before with `none`, and a design called
-  `none`, which can never be picked. The Design row shows a list set at a layer
-  read-only; the picker writes one id.
+### The designer offers a device's own sensors
+
+A device whose readings have no role — a PC's CPU load, memory use, disk — had
+nothing to add in the tile designer. Parts ends with **This device's
+sensors**: the sensors and binary sensors of the device on the workbench that
+have a reading and that no part above already covers (a relay's power and
+energy are not listed twice), named as they are under the device, the
+diagnostic ones last. Each adds the reading alone, a `value` with that
+`entity`, by a tap, a drag, a slot or onto a canvas (4 × 1), like any value; a
+caption is a Label beside it. Two sensors with one name are told apart by
+what differs in their object ids, short — "Hiti (a)" and "Hiti (b)", or a
+hash-tailed id's last six characters, "vEthernet (Default Switch) (…d2f4a8)" —
+in Parts, in Reads, in the outline and the breadcrumb, in the Settings heading
+and in what an edit says; the whole entity id shows on hover. A long outline
+row is cut on one line, keeping the part that tells twins apart in view, and a
+long name with no space wraps rather than widen Parts. A screen reader hears an outline row
+or crumb by its name alone: the entity id is hover text only. A sensor and a
+binary sensor sharing an object id add their domain ("Tengt (sensor)"), after
+what differs when others of the same name are beside them ("Tengt (tengt,
+sensor)"); the others keep their short names.
+**Reads** in its settings swaps it for another of the device's sensors (a
+fixed-entity bar has it too, offering only readings that are numbers), and
+keeps showing the entity it reads — by its name when it is the device's own,
+even while it is unavailable; by its id only when it was removed or is another
+device's — so it can be swapped. The
+outline and what an edit says name it by its reading: "CPU load value added to
+Row".
+
+Any part with a fixed `entity` — a sensor, or a switch written in YAML — reads
+that one device wherever the tile is, so such a design fits that device only,
+and the designer says so: "This design reads Borðtölva's own sensors, so it
+fits that device only." ("…own entities…" when one is not a sensor) under the
+tile and above **Use on**'s choices, where that device comes first (nothing
+else is taken away). It opens on that device, and the preview draws it there
+alone, with Pin a device shown as unavailable and why; when that device is not
+of the design's kinds, the preview says the design does not apply to it. A
+design reading two or more devices names them ("…reads sensors of Borðtölva and
+Netþjónn…") and is previewed as any other; one whose entity no device on this
+card holds is said so in the preview too, and two or more such entities are not
+said to be one device's, since they may be of two. On any other device the line under
+the tile names the parts that read another device's entities — the card draws
+them there too, with that device's reading. The card itself is unchanged; its
+? Help describes the sensor parts.
+
+### Several of a device's sensors at once, as rows
+
+A PC with sixteen disk sensors meant sixteen taps and sixteen numbers with no
+caption. When **This device's sensors** lists two or more, it starts with
+**Add several…**: a dialog with the same sensors, a tick box each, Select all,
+Clear and a count ("5 selected"). **Add** puts one Column holding a Row per
+ticked sensor — a Label with the sensor's name and its reading — where a single
+part would go: the chosen slot, the selected container, after the selected
+part, else the end of the tile (on the canvas itself, separate parts: see
+below). It is one edit and one undo step, said as "3 sensors
+added to the tile", and every row is ordinary parts afterwards: rename the
+Label, give the value a unit, move or remove a row. A block that would pass the
+200-part limit is refused in the dialog with how many still fit ("Only 12 more
+sensors fit in this design."); nothing is added. Adding into a part already nested ten deep says
+"That is too many levels of rows and columns inside each other.", for a single
+part too. Space ticks, Enter on Add
+adds, Escape closes the dialog without reaching the designer. On a phone it is
+the screen's width with 40 px rows.
+
+### Several sensors on a canvas are separate parts
+
+**Add several…** onto a canvas itself makes each sensor two parts on one row: a Label
+with its name, 8 cells wide at column 1, and its reading, 4 cells wide at
+column 9. They are sized by their own cells, so the list scales with the tile:
+16 sensors take 16 rows on any width, and on a tile 280 px wide or more every
+caption and reading is inside its own box. On a 150 px tile a cell is about 10 px and the text is at its 10 px floor,
+so the box trims a caption's pill border and the value's line spacing (up to
+3.8 and 1.8 px) without one row drawing over the next. A name longer than its 8
+cells ends in an ellipsis. The rows start where 12 free cells across have room
+for all of them, so the list stays together; more than the free rows (or the
+200-part limit, two parts a sensor) can hold is refused with how many fit, and
+no free row at all with "No free place that size…". The first caption is
+selected after Add; it is still one edit and one undo step. Into a Row, Column,
+Grid or Per channel block, and on every Row / Column design, Add is the Column
+of rows as before, and a canvas design saved with such a block is left as it
+is.
+
+### One sensor can come with its name
+
+In the tile designer, Parts' **This device's sensors** has an **Add with name**
+checkbox on the line of **Add several…** (alone when the device has one sensor).
+It starts ticked, and this browser remembers the choice. Unticked, a sensor
+adds its reading alone. Ticked, a sensor tapped, dragged or added at a layout slot comes as one Row of a
+Label with its name and the reading — the row Add several… makes for each
+sensor — wherever a single part goes, a Per channel block and a container on a
+canvas included. Onto a canvas itself it is the two parts Add several… places
+there: the caption 8 × 1 at column 1 and the reading 4 × 1 at column 9, on the
+first free full-width row by a tap, or by a drag on the row under the pointer,
+behind a 12 × 1 marker that turns red, and adds nothing, where any of those
+cells is taken. One edit, one undo step, said as "CPU load added to Row";
+`own_only` and the tied notes follow as for any sensor. The box is remembered in
+this browser, like Show layout. Add several… ignores it.
+
+### A design tied to one device draws on that device only
+
+A design reading one device's own sensors, used on a room or a type through
+**Use on**, would draw that device's readings on every tile there under the
+tile's own name: a printer, a bridge and a remote each showing a PC's disks. A
+design has an optional `own_only`. When it is `true` other devices skip the
+design, as one whose `applies_to` leaves the type out is skipped — the next
+design in the lookup is tried, else the normal tile. A device skips it when an
+`entity` the design names is, by the entity registry, on another device, or when
+it holds none of them; an entity on a device merged into it counts as its own,
+hidden ones count, a deleted one counts neither way, and a borrowed
+`extra_sensors` reading does not count. So the owner keeps the design when it
+hides or deletes one of its sensors (that part shows its state, or `—`), and a
+design whose entities are all gone is skipped everywhere. Absent, nothing
+changes. The designer sets an absent key to `true` in the same edit that leaves
+every fixed entity with one owner on this card (a sensor added, Add several…, a
+Reads change), removes `true` only when no fixed entity is left, and leaves it
+alone otherwise (an owner not on this card, entities of two devices). The Tile
+settings (nothing selected) show **Only on <device>** for a design with a fixed
+entity: ticked is `true`, "Other devices skip this design."; unticked writes
+`own_only: false`, "Every tile this design is on shows these readings.", which
+the designer never changes afterwards — that is how a design meant to show one
+entity everywhere is kept that way, and Preview then picks devices as for any
+design. A design saved before this opens as it was, not unsaved; its next edit,
+Save or Publish writes the key (a Save that fails leaves it as it was), and Use on
+adds "Other devices skip this design." under its tied sentence once the published
+copy has it. Publishing a copy whose only difference from the dashboard's is the
+key is not a second design. The workbench still draws the draft on whichever
+device is chosen. The editor's Conflicts list names a device that picks such a
+design while its entities are on another device, and the checkbox that changes
+it. A dashboard still running an older cached copy of the card shows the error
+tile for a design carrying `own_only` until the page is reloaded, as with any
+new key.
+
+### Tile designs are checked more closely
+
+- A key on a node type that does not read it is an error that names it — `row
+  has no entity`, `value has no min`, `toggle has no unit` — like a misspelt key.
+- An `entity` must be a whole entity id (`sensor.stofa_hiti`).
+- A bar's or slider's `min` given alone must be below 100, and a `max` given
+  alone above 0, the default other end (a climate slider's come from its
+  thermostat).
+- `own_only: true` needs a part that reads an entity. The designer drops it in
+  the edit that removes the last such part.
+- Lists have limits: 50 `states`, 20 words in one `when.is`, and an
+  `applies_to` no longer than the list of device types.
+- A design whose roles are named only in `states` draws on every device it is
+  picked for, as a design of text does; its states apply where the role exists.
+- The Conflicts panel names a `special_tiles` that is not a list, an entry
+  written as a bare id (with how to write it: `- design: <id>`) or without
+  `design`, and a card with views where none shows Special tiles. It does not
+  judge ids after a rung's `none`, nor call the card-wide design unused when a
+  view lists it before its `none`.
+- The editor's Design row stays while its scope sets a `design`, even with no
+  designs left, so a dangling one can be seen and undone. Its hint points to ◇
+  Design tiles and the dashboard's code editor. A later open of the designer
+  that works clears an earlier "could not be opened" line.
+
+### Special tiles: free tiles that belong to no device
+
+A design can be a **free tile** (`free: true`): a tile of its own, not a
+device's, mixing readings and switches from anywhere in Home Assistant — a
+device the card does not discover, or a helper on no device. `special_tiles`
+lists free designs by id, in order, and the card draws them in a **Special
+tiles** section after Favourites and before the rooms (Icelandic *Sérflísar*;
+`special_tiles_title` sets another heading). Its grid takes the view's or the
+card's columns and gap, and a design's `span` works there. A free design may
+hold containers, spaces, own text, and values, bars, switches and Labels with a
+fixed `entity`; the validator refuses, by name and path, anything that reads a
+device (a role, a channel, a text's `source`, a slider, an icon, a Per channel
+block, `states`, `applies_to`, `own_only`). A free tile has no tap, long-press
+or focus of its own and never dims as offline; its switches go through the
+card's usual action, so an inert designer preview calls nothing. Its readings
+redraw on a state push even when no discovered device has changed — a sensor
+within the usual 2 s window, anything else at once. With views, the section
+shows only in a view with `show_special: true`, as `show_favourites` does, and
+never in a glance view. The editor's Views tab has the switch, **Show Special
+tiles section**, under Show Favourites section on each view card; it is offered
+when the card has special tiles, or the view already sets the key, so it can
+always be turned off; a view that filters every device out, or a card with no
+devices, still draws it. A missing id, or one naming a design that is not free,
+draws nothing; an invalid free design draws its error tile there, naming no
+device; the same id may be listed twice. A free design named at a device, type,
+room, view or card `design` is skipped on every device tile, valid or not, so
+neither it nor its errors show there. The editor's Design picker leaves free
+designs out, and its Conflicts panel names a missing or non-free id in
+`special_tiles` and a rung that picks a free design. The editor's Reset look
+keeps `special_tiles` and `special_tiles_title`. A card without
+`special_tiles` draws exactly as before.
+
+### A free tile can be started in the tile designer
+
+**New design** first asks what the tile is for: devices, as before, or a **Free
+tile** ("A tile of its own, tied to no device. It shows in Special tiles."),
+which asks for no kinds and starts from Rows or a Canvas holding its name. The
+workbench draws it on the card's own Special tiles section — the one tile, no
+device tile, whatever devices are discovered — with "A free tile belongs to no
+device." in place of the device picker. Parts offers Row, Column, Grid, Space
+(not on a canvas), **Text** and Label, then Add from a device (below); drag and drop, layout slots, the outline's buttons,
+Direction, the Tile settings, the colour picker and undo / redo work as on any
+design, and every edit keeps it a valid free design. A Text shows its own text
+only. Save, Open, Delete and a forced
+close work as for any design; the lists mark it **Free tile** where a device
+design names its kinds. A hand-written free design that reads a
+device opens with that part named: "Power value reads a device, and a free tile
+belongs to none. Remove it to fix this." A free design's error tile carries
+its `data-d`, as a drawn one does.
+
+### A free tile takes readings and switches from any device
+
+On a free tile, Parts ends with **Add from a device**: a search ("Find a
+device") over every device Home Assistant has — including ones the card itself
+does not show, by its mode, deny-lists or scope — each with its room after the
+name, and **Not on a device** last for helpers and other entities on no device.
+Choose one (by mouse, touch, or the arrow keys and Enter; "← All devices" goes
+back) and its **Readings** (sensors and binary sensors) and **Switches** (lights,
+switches, fans, input booleans, valves) are parts: tap, drag, a layout slot, or a
+place on a canvas, as a device's own sensors are. Only entities with a current
+state are offered; a device with none says "Nothing on this device can be added
+to a tile.", and a search that finds nothing "No device matches.". **Add with
+name** adds a reading or switch with its name as a Text beside it (on a canvas,
+the name 8 × 1 and the reading 4 × 1, or the switch at its own size, on one row),
+and the new **Include device name** box (off by default, remembered in this
+browser; available once Add with name is ticked) puts the device's name before
+it ("Veðurstöð Hiti"). **Add several…** adds a device's readings as rows at once.
+In Settings, a reading's or switch's **Reads** lists the other readings or
+switches of the same device. The chosen device and the search stay while you
+edit and start again for another design. On a device design, captions stay
+Labels, exactly as before.
+
+### A free tile can be placed on the dashboard from the designer
+
+On a free design, Publish, Update published copy and Unpublish work as for any
+design, and the edit bar has **Show on dashboard** where a device design has Use
+on. Until the tile is published it says "Publish this tile to show it on the
+dashboard." with a Publish button; after the first publish ("Published. Tick Show
+in Special tiles to put it on the dashboard.") it holds one box, **Show in
+Special tiles**: ticked, the design's id is added once at the end of
+`special_tiles`; unticked, every entry naming it is removed (an id written twice
+by hand included), and an emptied list is removed rather than left empty. On a
+card with views, none of which has `show_special: true`, it says that Special
+tiles then shows only in a view that turns it on, and names the Views tab's
+switch. Unpublishing a free design, from
+the bar or from "On this dashboard", takes it out of `special_tiles` in the same
+change, and its prompt says whether it is in Special tiles. The lists say where a
+free tile is used: "In Special tiles" or "Not shown". A free design never gets a
+Use on choice, and a device design never Show on dashboard. **Preview** draws a
+free tile as Special tiles shows it ("As it shows in Special tiles.") and on a
+150 px tile ("On a 150 px tile."), with Live controls for the first one only; a
+free canvas gets the hard-to-press advice under its narrow tile. A hand-written
+Text showing the device's name on a free design reads so in Settings, with why,
+and choosing Own text fixes it. A workbench that is handed a free design and then
+a device design again keeps the device picked before; opening a design from the
+lists still starts a new workbench, so a pick does not carry over there.
+
+### House info on a free tile
+
+A value or a Label on a free tile can show a fact about the house instead of an
+entity, with `info:` — lights on, switches on, covers and openings open, locks
+unlocked, smoke / water / gas alarms, the power the house draws, devices
+offline, the Needs attention count, low batteries and the lowest one, updates,
+the number of devices, people at home, Home Assistant's version, the clock and
+the date (`lights_on`, `switches_on`, `covers_open`, `openings_open`, `locks_unlocked`, `alerts`, `power_now`, `offline`, `attention`, `low_battery`, `lowest_battery`, `updates`, `devices`, `people_home`, `ha_version`, `clock`, `date`). Each is counted as the rest of the
+dashboard counts it — the Lights chip's `light_labels` and `light_entities`,
+Needs attention's items, muting, `attention_battery` and `include_beta_updates`
+— over the card's devices after its card-wide filters. `area:` narrows a device
+item to one room (`''` for the devices with no room), `show: list` prints the
+names with `max` before "+N" (an empty list says None, in Icelandic Ekkert), and
+`alert: true` draws the number amber while it is not zero and teal at zero. The
+validator refuses `info` on a device design, on any other part, beside an
+`entity`, or unknown, and `area`, `show` and `alert` without it. The tile
+redraws within 2 s of any change, and a clock or a date as each minute turns
+(the next tick set from the clock every time, so one late tick does not make
+the rest late) and at once when the card comes back on the page. A clock follows
+the user's Home Assistant time format, `system` included, which reads the
+browser's own 12- or 24-hour setting. A card whose free tiles show none of these
+draws and updates exactly as before. There
+is no energy-today item: today's energy needs a statistics fetch the card makes
+only for tiles.
+
+In the tile designer, a free tile's Parts has **House info** between Show and
+Add from a device: every item, under **House** and **System**, added by tap,
+drag, a layout slot or onto a canvas (4 × 1) like any part, with **Add with
+name** adding the item's name beside it. The items that mean something needs
+looking at — doors and windows open, locks unlocked, alerts, devices offline,
+Needs attention, low batteries, updates — come with Highlight on. Settings on
+such a part: **Shows** (the item), **Room** (Whole house, a room, No room),
+**As** (Number or List), **Names shown** and **Highlight when not zero**, each
+one undo step; the outline and the announcements name it by its item ("Lights
+on in Stofa value"). The workbench and Preview draw the real numbers: their
+cards keep the dashboard's devices and card-wide filters for house info,
+while still showing only the one free tile.
+
+A `unit` goes only on a count shown as a number (the items with names, and
+`devices`): not with `show: list`, nor on `power_now` and `lowest_battery`,
+which print their own unit, nor on `ha_version`, `clock` and `date`, which are
+text and take no `alert` either. The validator names the reason, and the
+designer shows Unit only where it applies (and on a part that already has one,
+so it can be cleared); switching a part to List or to another item drops a unit
+it can no longer have in the same edit.
+
+### Buttons, a warm–cool slider and a stepper on a free tile
+
+A free tile can hold big `button`s (a light, switch, input_boolean, fan,
+scene or climate: a tap turns it on or off, a scene on; `dim: true` on a
+dimmable light dims it by press, hold and drag, and a quick swipe still scrolls
+the page; `look: heat` for heating), a light's warm–cool `slider` (`of:
+color_temp`, in steps of 50 K over the light's own range) and a thermostat's
+`stepper` (− and + by its own step). They are real buttons: Enter and Space
+press them and arrow keys dim, step and slide; a press acts when the finger or
+mouse lets go, so a slow press works on a touch screen too, and a swipe still
+does nothing. A button that would turn off
+something on a device with `confirm_off` asks first. What a press asked for shows at
+once and stays for 4 s or until Home Assistant reports it. The tile designer
+adds them (below); the README's "Buttons, a warm–cool slider and a stepper on a
+free tile" has the YAML. A free tile without them draws as before.
+
+### Buttons, sliders and a thermostat on free tiles
+
+On a free tile, Add from a device lists a device's **Buttons** (lights,
+switches, helpers, fans, scenes, thermostats and scripts), **Sliders** (one per
+thing a light or fan can set: "Loftljós · Brightness", "Loftljós · Colour",
+warm–cool, saturation, white, a fan's speed) and **Thermostats** after its
+Readings and Switches; Not on a device lists scenes, scripts and helpers the
+same way. Each adds by tap, drag, a layout slot, into a Row or Column, and on a
+free canvas (a button 4 × 3 cells, a slider 12 × 3, a stepper 12 × 4). A light
+that dims gets a button that dims on hold. Add with name names a slider. On
+the dashboard they act as a panel's do: a tap, a hold-and-drag, a slider, the
+stepper's − and +, and a device with `confirm_off` asks before a button turns it
+off. Settings: a button's Reads, Name, Icon, Dim on hold, Look, Effect, Cycle
+speeds and a script's data (shown, edited in YAML); a slider's Reads, Sets and,
+for brightness, Min and Max; a stepper's Reads. A change the design cannot take
+is set back with the reason; a Reads change takes what the new entity cannot
+have off in the same edit (a slider's Min and Max, a button's effect or Dim on
+hold), and an effect and Dim on hold turn each other off, said in the status
+line. What is typed in a field stays while Home Assistant's states change.
+Names are at most 60 characters. A stepper and buttons in a row fit a free
+tile as narrow as 150 px, a stepper keeps its width in a Column aligned start,
+centre or end, and a button's name in a Row may take two lines.
+
+### A room panel for small wall displays
+
+A second card in the bundle, `custom:hdd-room-panel`: one room on one small
+screen, such as a 4" Shelly Wall Display, filling the screen and never
+scrolling. It draws a panel design (`design:` with `panel: true`): one screen
+laid out once on 12 columns, with blanks each display fills in for its own room
+(`fill:` — the room's name, its sensors, its lights, scenes and heating), drawn
+by the same engine as tile designs, so a tap toggles, a dimmable light dims by
+press, hold and drag, a scene runs, a light's warm–cool slider and a
+thermostat's − and + work as on a free tile. A config without a design — `title`,
+`temperature`, `humidity`, `lights` (with `scenes` and `color_temp: true`) and
+`heating` — is turned into a panel design when the card loads, the parts in the
+order the config lists them, smaller rather than cut when they do not fit; the
+README's "Room panel" says how it is laid out, and what looks different for a
+display that ran an early build of the panel. The panel has its own editor in
+Home Assistant's edit dialog, and is designed in the tile designer (both
+below). `ROOM_TAG` builds the panel file under another card type, to try it
+beside the one a display runs.
+
+### A wide dimming button dims left to right
+
+A dimming button (`dim: true`) on a canvas that is at least twice as wide as it
+is high — a lone light across a wall panel, or the four light tiles of a panel
+set up with the `lights` config — is held and dragged left
+to right (right to left on a right-to-left page), and its brightness fill grows
+from the left to match: up and down would leave too little room on such a
+button. A
+square or tall button still dims up and down, arrow keys work on either shape,
+and once the hold has fired a sideways drag neither scrolls the page nor reaches
+a swipe handler on it.
+
+### Pages on a room panel, and the controls they are for
+
+A room panel's design can have `pages`: more screens of the same panel. A
+button with `more: <page>` gets a More box in its top corner (44 px, or about a
+third of a smaller tile's shorter side) that opens the page, while the tile
+itself still toggles and dims; a button with `go: <page>` or `go: back` turns
+pages. The main page comes back after a minute with no touch, when the config
+changes and when the card is shown again. The `lights` / `heating` config
+takes `pages:` and a light's `more:` too. New controls for those pages, and
+for free tiles: a script button (with `data`, the script is started with those
+values as its variables, so one script can serve a 1 hour and a 4 hour button),
+a light effect button, a fan cycle button (Off → Low → Mid → High → Off on a fan
+of three speeds, at 33, 66 and 100 %; Off ↔ On on a fan with no speeds), and
+sliders for a light's colour, its white channel and a fan's
+speed.
+
+### Named sliders, a saturation slider, and brightness that stays on
+
+A slider on a panel or a free tile can have a `name`. The slider is named by
+it, and a small caption at the top of its box shows the name and the value as
+it moves: "Birta 40 %", "Litur 355°", "Hlýtt 3000 K", or a three-speed fan's
+Low / Mid / High. The caption moves to the other end of the box while the
+thumb is in the first third, so the two never meet, and it says what the thumb
+shows (a light that is off reads its lowest value, a level above `max` reads
+`max`). A press on the caption moves the slider. A vertical or thick slider
+draws no caption, and a name of only spaces is no name. While a brightness
+slider is dragged its value is shown at once and sent when let go, and a state
+change during or after the drag redraws the panel as it should. The designer's
+slider settings have a Name field.
+
+`of: saturation` is a slider for a light with colour, from white to the
+light's colour, and the colour slider keeps the light's saturation rather
+than sending full saturation (it sends full when the light has
+none, or is showing white: in a colour-temperature, white, brightness-only or
+on/off mode), so the two can be used together. A saturation pulled to 0 keeps
+the hue it had while the light answers. Saturation is offered in the
+designer's slider Sets.
+
+A brightness slider on a panel or a free tile starts at 1 %, so pulling it
+to the bottom leaves the light on at its dimmest instead of turning it off
+(`min: 0` lets it reach 0; so does a `max` of 1 or less). Hold-and-drag dimming on a button also
+stops at 1 %; a tap still turns the light off. Device designs' brightness
+sliders are unchanged.
+
+### Sliders on panels and free tiles
+
+A brightness slider held still keeps what it shows however long the thumb
+rests; by arrow keys it sends at most every 200 ms, the last value always. A light that is off says the off word on a named
+brightness slider ("Birta Off"), not "1 %". The colour slider keeps a
+saturation just set, 0 included, rather than jumping to 100. The saturation
+slider of a light showing white or a colour temperature reads 0, and its first
+move starts from the colour strip's start (hue 0) rather than tinting the light
+with its white point's orange. A drag let go where the last one ended, a
+touch that is cancelled, and a release whose `change` comes late each still
+send the value let go at, once.
+
+### Design a panel in the tile designer
+
+New design has a third kind, **Panel**: one screen for the room panel card on a
+wall display. Pick the 4" Wall Display (464 × 404), the same under Home
+Assistant's header (464 × 348) or a Custom size, then start from *Room* or
+*Blank*. Room lays out a title, the temperature, humidity and total power, the
+lights and the heating as blanks, with a first use filled from the room you
+pick: its name, readings, lights and the power sensors on their devices (never a
+wall display's own relay, a WLED main light or a camera's light, and nothing
+hidden, disabled, a config or diagnostic entity, or unavailable; a light group
+stays while its hidden members go). Heating found by name in any room is offered
+rather than filled, by the same rule. A short screen still gets a valid Room
+start: the lights get at least one row. A text blank cannot be a list; removing a
+blank takes its fill from every use in the same step; a use's keys the designer
+does not know, and stored uses it cannot read, are kept as they were. With Live
+controls on, an edit keeps the Preview on the page it shows, and on a page the
+outline and breadcrumb name it "Page · <title>". Panels are kept in a list of their own, *My panels*, with
+Open, Duplicate and Delete, under their own key in your Home Assistant user data
+(or this browser), apart from your tile designs.
+
+The workbench draws the panel as the display will, at the screen's own pixels,
+scaled down to fit (the scale is shown, and a 100 % switch draws it full size
+and scrolls). Parts are placed on the panel's cells, which end at the bottom of
+the screen. Parts has Text, Label, Value, Bar, Button, Switch, a Brightness and
+a Warm–cool slider and a Stepper, and *Add from a device* turns a light into a
+button (one that dims also dims on hold), a thermostat into a stepper and a
+scene or script into a button. Each part has its settings (a button's name,
+icon, dim on hold, heating look and fan speeds; a value's decimals and unit; a
+slider's light or fan, listing only those that can do what it sets), and the panel's own Screen,
+Background and Padding, where a smaller screen is refused while a part would
+fall off it. Preview shows the panel with Live controls. A panel's pages are
+edited there too: a page strip (Main, the pages, + Page) shows one, a page's
+Title and Remove page head its settings, a button's Opens makes it open a page
+or go Back and More box adds a corner box that opens one, and Preview follows
+with its own strip. The panel card has a `page` property for this, which a
+display never sets: its pages turn and return on their own.
+
+Blanks and uses are edited in the designer. **Shown as**, above the panel, picks
+the use the workbench and Preview draw, makes a new one (empty or from a room),
+renames or deletes it. The **Blanks** block after Settings (a Blanks tab on a
+phone) fills the shown use — an entity per blank, a text, a list's items in
+order with a name and icon each, heating offered unticked — and edits the
+blanks: label, kind, List, name, Remove, Add a blank, a change a part would not
+survive refused with its reason. A part's Reads picks an entity, a blank, each
+item of its list, a sensor list's total or a new blank, and Parts has a
+Repeating block over a list. Each change is one undo step; Save keeps the uses
+and Duplicate copies them. Use on a display asks which use and gives its YAML.
+
+A panel is put on a display with **Use on a display**, where Publish stands for
+a tile design: the panel card's config as YAML, as the design is now (unsaved
+changes included, and said), with a Copy button that works on plain-http Home
+Assistant too. Paste it as the only card of a view of type Panel. A design with
+an error says so there, in the designer's words, above the YAML.
+
+A panel saved without a screen opens on the 4" Wall Display's size and asks for
+its screen, rather than failing to draw. Keys a later version writes beside a
+panel are kept when this one saves it, an entry there that is not a panel is
+left alone, and a panel key that cannot be read no longer makes your tile
+designs act as if your account could not be read.
+
+### Edit a panel on its display
+
+The room panel card has its own editor in Home Assistant's edit dialog, in
+place of YAML. It shows the panel's name and screen and a field for each blank
+— Home Assistant's entity picker, or a text field listing the entities that
+fit —, a list's items with names, icons and order, fill keys the design no
+longer uses (with one Remove), the language and the height. Every edit is one
+change to the card's config; a typed or picked name that is not an entity id,
+or an entity of a kind the blank does not take (a reading among the lights), is
+refused with the reason and the field set back. A height of "350px" shows as
+350; a list past the 40 items a display draws says so. **Design panel** opens the designer on this display's panel
+alone: one use, *This display*, **Apply** in place of Save (the design and its
+fill written back into the card, fill keys the design does not use kept until
+the editor's Remove), **Save a copy to My panels**, and no Publish. Changes not
+applied are asked about on Close, and kept in My panels as an unsaved copy if
+the editor goes away. Pressing Design panel twice while the designer loads
+opens one; the designer follows Home Assistant's updates while it is open. The
+stand-alone panel file shows a line in place of Design panel: the designer
+comes with the card's own bundle. A panel card with no design opens
+the designer on a new panel. A display on the `lights` / `heating`
+config (see the room panel, below) keeps working; its editor offers **Convert
+to a design**, which draws the same panel.
+
+### The designer keeps what it is given
+
+- A panel record the designer does not recognise (another version's, a hand
+  edit) is never written over or deleted by sharing an id with one it lists: a
+  save goes under a fresh id. Duplicate copies every key a panel was stored
+  with.
+- Escape while the leave prompt's Save runs does nothing; the designer closes
+  only once that save has stored everything.
+- The main editor opens no designer when it left the page while the designer
+  was still loading.
+- "Add several…" on a panel with pages counts the pages' parts towards the
+  200-part cap, so it says how many still fit instead of the validator's words.
+- A script button's `data` value set to `undefined` counts as absent, as
+  everywhere else in a design.
+- Typing in the designer's Blanks panel and in the panel card's own editor is
+  kept while Home Assistant pushes new states or a new registry, as in
+  Settings; the Blanks panel draws nothing for a push that changes none of what
+  it shows.
+- A select or box in Settings whose change is refused shows what the part
+  still has, Dim on hold included.
+- Closing the designer opened from the panel card's editor puts focus back on
+  its Design panel button.
+- On a phone a panel is scaled for the height really left in the sticky block,
+  so the whole panel shows and the block does not scroll; its lines above it
+  share wrapping lines, and with the panels hidden under the handle it takes
+  the height above the tab strip.
+- A state push costs the panel designer about 1.5 ms on 300 devices: lists
+  are kept while the entities' ids and names are, and a design is validated
+  once, not on every render of a drag.
+
+### Panels and free tiles act as a finger expects
+
+- A tap that turns a panel's page (the More box, Back) does not also press
+  the button the new page has under the finger; the same holds for a tap that
+  opens the "turn off?" prompt on the dashboard. Only that press's own click
+  is held back: a tap on the prompt's Cancel or Turn off acts however soon it
+  comes, also on a slow phone.
+- A thermostat's − and + act on the finger's release, so a slow press on a
+  phone works; a quick tap steps once.
+- A speed, colour, warm–cool, saturation or white strip sends a value again
+  when it is chosen again after the light or fan was changed elsewhere.
+- `confirm_off` guards every free tile control that turns something off:
+  a toggle, a fan's cycle button stepping to off, and a brightness slider or a
+  speed strip let go at 0 — also for a device the card does not discover.
+  Cancel puts the control back.
+- A white strip used just after the colour strip keeps the new colour.
+- A call Home Assistant refuses shows the real state again at once.
+- A dimming button keeps its held look for as long as the finger rests on it.
+- On a panel, a toggle only switches what a toggle can, and one filled with
+  anything else is not drawn; a text list's items are words (numbers too).
+- A brightness slider's `min` and `max` must be from 0 to 100.
+- The `lights` / `heating` panel config: a thermostat as `temperature:` shows the room's
+  temperature, not its mode, and humidity without a unit shows `%`; the box
+  follows its parent's size without a window resize.
+- An invalid panel's error tile names no path into the design.
+- Removing a page in the designer says how many items in the uses opened it.
 
 ### Fixed
 

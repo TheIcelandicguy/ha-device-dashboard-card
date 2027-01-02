@@ -1507,7 +1507,8 @@ designs:
 #### Buttons, a warm–cool slider and a stepper on a free tile
 
 Three parts made for a wall: big buttons, the white scale of a light and a
-thermostat's setpoint. YAML only for now.
+thermostat's setpoint. The tile designer adds them from **Add from a device**
+(above); in YAML they look like this:
 
 ```yaml
 designs:
@@ -1854,13 +1855,10 @@ fill:
   `language: is` or `en` sets the panel's own words (Home Assistant's language
   when unset).
 
-**A panel set up before panel designs still draws and presses as before.** A
-config with no `design` (or `design: null`) but `title`, `temperature`,
-`humidity`, `lights` and `heating` is turned into a panel design and its fill
-when the card loads, and draws the same parts in the same order, at the same
-text sizes, with the header, scene rows and warm–cool strip at the same heights
-on a 464 × 404 screen (shorter in proportion on a 464 × 348 one) and heating
-rows at least as tall on both:
+**A panel without a design: the `lights` / `heating` config.** A config with
+no `design` (or `design: null`) but `title`, `temperature`, `humidity`,
+`lights` and `heating` is turned into a panel design and its fill when the card
+loads, the parts in the order the config lists them:
 
 ```yaml
 type: custom:hdd-room-panel
@@ -1898,7 +1896,8 @@ or heating row of another kind (a `cover`, a `group`) is still
 drawn, with its name, greyed out as if offline, and pressing it does nothing; a
 row with no entity is left out.
 
-What looks different from the card before panel designs:
+For a display that ran an early build of the panel with this config, what
+looks different now:
 
 - The header's readings sit at the right of one line with the title, and a
   title too long for its room ends in "…" rather than pushing them off.
@@ -1922,7 +1921,7 @@ What looks different from the card before panel designs:
   right, and its brightness fill grows from the left; a squarer one still dims
   up and down.
 
-**Pages on a panel set up before panel designs.** Such a config takes `pages:`
+**Pages on the `lights` / `heating` config.** Such a config takes `pages:`
 as a panel design does, laid out on its screen of 12 columns and at least 30
 rows, and a light takes `more: <page>` for a More box on its tile. A `more`
 naming a page that is not there is left out; pages that are not valid show the
@@ -2016,8 +2015,8 @@ Apply says the display could not be reached and the changes stay unapplied.
 The stand-alone panel file (`npm run build:room`) has no designer beside it:
 its editor says Design panel comes with the card's own bundle. Closing with
 changes not applied asks Apply, Discard or Cancel. A panel card with no design
-opens the designer on a new panel for this display. A display still on the
-earlier room settings (lights and heating in YAML) keeps working as it is; its
+opens the designer on a new panel for this display. A display on the
+`lights` / `heating` config (above) keeps working as it is; its
 editor offers **Convert to a design**, which asks first and then writes the
 same panel as a design and fill.
 
