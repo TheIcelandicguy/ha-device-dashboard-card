@@ -122,7 +122,7 @@ historical (describing when a fix landed), not a stale current-version claim.
 | `src/styles/` | Lit css blocks: `main.ts`, `tiles.ts`, `detail.ts`, `designer.ts` (the `dz-` block for designed tiles) |
 | `src/translations/` | `en.ts`, `is.ts`; `src/localize.ts` holds `translate()` and `t()`. Dashboard only — the editor is English by design |
 | `scripts/` | The test, bench, harvest, guide and bump scripts (all `.mjs`) |
-| `scripts/fixtures/` | `detection-devices.json` (215 scrubbed real registry rows) + `detection-expected.json`; `designs-on-baseline.json` (what `check:designs -- on` compares every designed tile with) |
+| `scripts/fixtures/` | `detection-devices.json` (215 scrubbed real registry rows) + `detection-expected.json`; `designs-on-baseline.json` (what `check:designs -- on` compares every designed tile with); `room-panel-first.js` (the first room panel's card bundle, which `-- on` compares the panel's taps with; never rebuilt) |
 | `docs/` | README, `card-reference.json`, `GUIDE.md`, `ROADMAP.md`, `examples/` (three pasteable tile designs, tested), `tools/` (five offline designers), `shelly-reference/`, `images/` |
 | `rollup.config.mjs`, `update.ps1`, `check_docs.py`, `build_skill.py`, `hacs.json` | Build + auto-deploy, git-sync helper, CLAUDE.md and skill gate, packs this skill into a `.skill` for claude.ai, the Marketplace's metadata |
 | `.claude/skills/ha-device-dashboard-dev/SKILL.md` | This skill's source of truth; edit it here, in the PR it describes |
@@ -596,7 +596,10 @@ CI (`.github/workflows/ci.yml`) runs typecheck, lint, `npm test`,
 `check_docs.py`, build, then fails if `git diff -- dist/` is non-empty; then the
 three headless checks on the runner's Chrome (`CHROME` from `command -v
 google-chrome`) with `--no-pixels` — `check:designs -- off` against
-`origin/master`'s bundle passed as `--reference`, `-- on`, and `check:designer`.
+`master`'s bundle passed as `--reference` (on a push to `master`, the commit
+before it), `-- on` with `--room-next` (the panel built under another tag
+first), and `check:designer`. With `CI` set, a comparison `-- on` cannot make
+(the first panel bundle, the `--room-next` file) fails.
 `--no-pixels` skips only what depends on fonts (the baseline's part sizes,
 `DESKTOP_RECTS`); run without it locally. `hacs.yml` validates packaging
 monthly and per PR; `release-asset.yml` attaches `dist/ha-device-dashboard.js`

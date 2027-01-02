@@ -5,3 +5,6 @@
 # was rewriting its line endings on every checkout and showing it perpetually
 # "modified" even when the content was identical.
 dist/*.js -text
+
+# A fixed copy of an earlier bundle, compared against byte for byte.
+scripts/fixtures/room-panel-first.js -text

@@ -31,16 +31,35 @@ python check_docs.py   # CLAUDE.md against the source (standard library only)
 ```
 
 Three more checks run in headless Chrome against a fake `hass` (nothing reaches
-Home Assistant). They take a few minutes, so run them when the change is theirs:
+Home Assistant). They are slow — `-- off` about a minute, `-- on` about a
+quarter of an hour, `check:designer` about half an hour — so run them when the
+change is theirs:
 
 ```bash
 npm run check:designs -- off   # after touching the tile shell (_tileShell), channels.ts
-npm run check:designs -- on    #   or anything a design draws
-npm run check:designer         # after touching src/designer-ui/
+npm run check:designs -- on    #   or anything a design draws, src/designer/, the
+                               #   room panel (src/room-panel*.ts)
+npm run check:designer         # after touching src/designer-ui/, the designer
+                               #   loader, or the panel card's editor
+                               #   (src/room-panel-editor*.ts)
 ```
+
+Each has options that run one section alone, listed at the top of its script
+(`check:designs -- --acting-only`; `check:designer -- --panel-only`,
+`--pages-only`, `--panel-editor-only`, `--free-only`, `--controls-only`, …),
+for while you work; run the whole check before the PR.
 
 They find Chrome at its usual Windows path; set `CHROME=<path>` anywhere else.
 `-- off` compares against `master`'s bundle (`--reference <file>` to give one).
+`-- on` compares the room panel's taps with the first panel bundle's, kept as
+`scripts/fixtures/room-panel-first.js` (do not rebuild or edit it: it is that
+bundle as it was, but one example entity id in its help text), and loads the
+panel built under another tag when given one:
+
+```bash
+ROOM_TAG=hdd-room-panel-next npm run build:room:local
+npm run check:designs -- on --room-next .tmp-room/ddc-room-panel-next.js
+```
 
 A PR that changes the tile shell on purpose fails `-- off` by design, since it
 no longer draws what `master` draws. Say in the PR description what is meant to
@@ -54,7 +73,11 @@ headless checks with `--no-pixels`: the recorded part sizes
 (`scripts/fixtures/designs-on-baseline.json`) and the designer's key rectangles
 (`DESKTOP_RECTS`) depend on the machine's fonts, so they are compared only on a
 local run. Everything else in them — markup, service calls, page errors and every
-behaviour — runs in CI as well.
+behaviour — runs in CI as well: CI builds the panel under another tag and passes
+`--room-next`, and with `CI` set a comparison the check cannot make (no first
+panel bundle, no `--room-next` file) is a failure rather than a note. On a pull
+request `-- off` compares against `master`; on a push to `master`, against the
+commit before it.
 
 ## The house rules, learned the hard way
 
