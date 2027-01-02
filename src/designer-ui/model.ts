@@ -22,7 +22,10 @@
  * Pure: no DOM, no Lit, no `hass`.
  */
 import type { DesignNode, DesignTile, TileDesign } from '../types';
-import { MAX_DESIGN_DEPTH, validateDesign } from '../designer/validate';
+import { validateDesign } from '../designer/validate';
+import { UI_REASONS, uiReason } from '../designer/error-words';
+
+export { UI_REASONS, uiReason, readableError } from '../designer/error-words';
 import { namedEntities } from '../designer/compile';
 
 export type EditResult =
@@ -34,13 +37,6 @@ const CONTAINERS = new Set<string>(['row', 'column', 'grid', 'each']);
 const GONE = 'That part is no longer in the design.';
 const NOT_CONTAINER = 'Only a row, column, grid or Per channel block can hold parts.';
 const INTO_ITSELF = 'A part cannot be moved into itself.';
-
-/** Validator messages that name the format rather than the designer's parts,
- *  in the designer's words. The validator itself is not changed. */
-const UI_REASONS: Readonly<Record<string, string>> = {
-  'each cannot be nested inside another each': 'A Per channel block cannot go inside another Per channel block.',
-  [`nested deeper than ${MAX_DESIGN_DEPTH} levels`]: 'That is too many levels of rows and columns inside each other.',
-};
 
 /** The child indices a path walks from the root, or null when it is not a path. */
 function parsePath(path: string): number[] | null {
@@ -89,11 +85,6 @@ function replaceAt(design: TileDesign, indices: number[], fn: (n: DesignNode) =>
  *  item) is never shared with the design. Drops `undefined` values. */
 function copyNode(node: DesignNode): DesignNode {
   return JSON.parse(JSON.stringify(node)) as DesignNode;
-}
-
-/** A validator message in the designer's words, when it has some. */
-export function uiReason(message: string | undefined): string | undefined {
-  return message === undefined ? undefined : UI_REASONS[message];
 }
 
 /** "The design has an error" / "The design has 3 errors", and what follows. */

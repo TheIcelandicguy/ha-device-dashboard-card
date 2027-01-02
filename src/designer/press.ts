@@ -35,6 +35,21 @@ export const DIM_SIDEWAYS_RATIO = 2;
 /** A slider held (pointer down, no `change` yet) keeps its pending value this
  *  long at most: a safety net for a release the page never saw. */
 export const GRIP_MS = 60000;
+/** How long the mark of a press that acted on its release is kept, at most,
+ *  for its click. Only an upper bound for forgetting it: the rule is
+ *  `ghostClick`'s, and a click that never comes (Android sends none after a
+ *  long touch) is forgotten at the next press anyway. */
+export const GHOST_CLICK_MS = 1000;
+
+/** Whether a click is the ghost of a press that acted on its release at
+ *  `lastAct`: that press's own click, landing on what is drawn there now (a
+ *  page turned, a prompt opened). It is the first pointer click (`detail` not
+ *  0) after the release with no pointer pressed since (`pressedSince`), within
+ *  `GHOST_CLICK_MS`; a click after a new press is a person's tap, however soon,
+ *  and a keyboard or scripted click never is a ghost. */
+export function ghostClick(detail: number, now: number, lastAct: number, pressedSince: boolean): boolean {
+  return detail !== 0 && !pressedSince && now - lastAct >= 0 && now - lastAct < GHOST_CLICK_MS;
+}
 
 type StateLike = { state: string; attributes: Record<string, any> };
 type StatesLike = Readonly<Record<string, StateLike | undefined>>;
@@ -338,6 +353,18 @@ export function whiteData(st: StateLike | undefined, pct: number): { rgbw_color:
   return { rgbww_color: top === 0 ? [...rgb, W, W] : [...rgb, Math.round((cw * W) / top), Math.round((ww * W) / top)] };
 }
 
+/** A hue (degrees) and saturation (percent) at full value as `[r, g, b]`,
+ *  0–255 each. */
+export function hsToRgb(h: number, s: number): [number, number, number] {
+  const hh = (((Number.isFinite(h) ? h : 0) % 360) + 360) % 360;
+  const ss = Math.max(0, Math.min(100, Number.isFinite(s) ? s : 0)) / 100;
+  const f = (n: number): number => {
+    const k = (n + hh / 60) % 6;
+    return Math.round(255 * (1 - ss * Math.max(0, Math.min(k, 4 - k, 1))));
+  };
+  return [f(5), f(3), f(1)];
+}
+
 /** A fan's speed step, percent: its `percentage_step`, 1 when it names none. */
 export function fanStep(st: StateLike | undefined): number {
   const s = finite(st?.attributes?.percentage_step);
@@ -453,9 +480,15 @@ export function overlayPending<S extends StatesLike>(states: S, pending: Pending
       state = 'on';
       attributes.hs_color = [p.hue ?? colourHue(st), p.saturation ?? hueSat(st)];
       attributes.color_mode = 'hs';
+      // The colour as RGB too, so a white channel set before Home Assistant
+      // answers keeps the colour just asked for (`whiteData` reads these).
+      const rgb = hsToRgb(attributes.hs_color[0], attributes.hs_color[1]);
+      attributes.rgb_color = rgb;
+      if (Array.isArray(attributes.rgbw_color)) attributes.rgbw_color = [...rgb, channel(attributes.rgbw_color[3])];
+      if (Array.isArray(attributes.rgbww_color)) attributes.rgbww_color = [...rgb, channel(attributes.rgbww_color[3]), channel(attributes.rgbww_color[4])];
     }
     if (p.white !== undefined) {
-      const d = whiteData(st, p.white) as Record<string, number[]> | undefined;
+      const d = whiteData({ ...st, state, attributes }, p.white) as Record<string, number[]> | undefined;
       if (d) { state = 'on'; Object.assign(attributes, d); attributes.color_mode = whiteMode(st); }
     }
     if (p.percentage !== undefined) { state = p.percentage > 0 ? 'on' : 'off'; attributes.percentage = p.percentage; }
@@ -545,11 +578,13 @@ export function pendingAsk(map: PendingMap, entityId: string, values: PendingVal
   return withEntry(map, entityId, entryOf(values, now, cur?.held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
 }
 
-/** A dimming button's held look on (`held` true, at `now`) or off. */
+/** A dimming button's held look on (`held` true, at `now`) or off. Held again
+ *  while held, it counts from `now`: a finger resting on the button keeps it
+ *  (the press re-arms it), however long. */
 export function pendingHold(map: PendingMap, entityId: string, held: boolean, now: number): PendingMap {
   const cur = map[entityId];
   if (held === (cur?.held === true) && !held) return map;
-  if (held && cur?.held) return map;
+  if (held && cur?.held && cur.heldAt === now) return map;
   return withEntry(map, entityId, entryOf(cur, cur?.at, held ? now : undefined, cur?.grip ? cur.gripAt : undefined));
 }
 
@@ -563,6 +598,15 @@ export function pendingGrip(map: PendingMap, entityId: string, on: boolean, now:
   if (on) return cur?.grip ? map : withEntry(map, entityId, entryOf(cur, cur?.at, cur?.held ? cur.heldAt : undefined, now));
   if (!cur?.grip) return map;
   return withEntry(map, entityId, entryOf(cur, now, cur.held ? cur.heldAt : undefined));
+}
+
+/** A call Home Assistant refused: the values asked for the entity go at once,
+ *  so it is drawn as it is; a held look and a grip stay (the finger is still
+ *  there). The same map when nothing was pending. */
+export function pendingDrop(map: PendingMap, entityId: string): PendingMap {
+  const cur = map[entityId];
+  if (!cur || !hasValues(cur)) return map;
+  return withEntry(map, entityId, entryOf(undefined, undefined, cur.held ? cur.heldAt : undefined, cur.grip ? cur.gripAt : undefined));
 }
 
 /** What is left at `now` over these states: values Home Assistant has answered
@@ -675,11 +719,13 @@ export interface Throttle { sent?: number; at: number }
 
 /** One value from a key or a slider: `send` it now (the first at once, then at
  *  most every `SEND_MS`; a `final` one always, unless it was the last sent),
- *  or wait `waitMs` and send the latest then, so the last value always goes. */
+ *  or wait `waitMs` and send the latest then, so the last value always goes.
+ *  A `final` value sent is not remembered: the gesture is over, and the same
+ *  value chosen again later (the entity moved meanwhile) is sent again. */
 export function throttleStep(t: Throttle | undefined, value: number, now: number, final: boolean):
   { t: Throttle; send: boolean; waitMs?: number } {
   const at = t?.at ?? 0;
-  if (sendDue(value, t?.sent, at, now, final)) return { t: { sent: value, at: now }, send: true };
+  if (sendDue(value, t?.sent, at, now, final)) return { t: final ? { at: now } : { sent: value, at: now }, send: true };
   const base: Throttle = t ?? { at };
   return value === base.sent ? { t: base, send: false } : { t: base, send: false, waitMs: Math.max(0, SEND_MS - (now - at)) };
 }

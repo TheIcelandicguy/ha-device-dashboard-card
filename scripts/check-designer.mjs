@@ -4335,7 +4335,12 @@ async function panelPages() {
   await selectTo(w, SET, '#dz-set-opens', 'back');
   check('…its Opens back to Back', (await whole(w)).pages.vifta.root.children[0].go === 'back');
   await click(w, WR, `.page-strip .page-btn[data-page="${np}"]`);
+  // Two of the uses' light items open the page: Remove page says they lose their More box.
+  await w.evaluate(`(() => { const b = ${WB}; b.uses = [...b.uses, { name: 'Prófun', fill: { lights: [{ entity: 'light.stofa_a', more: '${np}' }, { entity: 'light.stofa_b', more: '${np}' }, 'light.stofa_c'] } }]; return 1; })()`);
+  await sleep(50);
   await click(w, SET, '.remove-page');
+  const removedSaid = await text(w, WR, '.refusal');
+  check('…Remove page says how many of the uses\' items opened it (their More boxes go)', removedSaid === 'Page 2 page removed; 2 items in the uses opened it and lose their More box', removedSaid);
   const t9 = await whole(w);
   check('…unlinked from both: removed, the main page shown', !(np in (t9.pages ?? {})) && 'vifta' in t9.pages && (await strip(w))[0] === 'Main*' && t9.root.children[2].more === undefined, JSON.stringify(await strip(w)));
   if (PANEL_SHOT) {

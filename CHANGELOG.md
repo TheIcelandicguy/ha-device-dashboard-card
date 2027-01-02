@@ -5,6 +5,33 @@ Marketplace installs from them.
 
 ## Unreleased
 
+### Panels and free tiles act as a finger expects
+
+- A tap that turns a panel's page (the More box, Back) no longer also presses
+  the button the new page has under the finger; the same holds for a tap that
+  opens the "turn off?" prompt on the dashboard. Only that press's own click
+  is held back: a tap on the prompt's Cancel or Turn off acts however soon it
+  comes, also on a slow phone.
+- A thermostat's − and + act on the finger's release, so a slow press on a
+  phone works; a quick tap steps once.
+- A speed, colour, warm–cool, saturation or white strip sends a value again
+  when it is chosen again after the light or fan was changed elsewhere.
+- `confirm_off` now guards every free tile control that turns something off:
+  a toggle, a fan's cycle button stepping to off, and a brightness slider or a
+  speed strip let go at 0 — also for a device the card does not discover.
+  Cancel puts the control back.
+- A white strip used just after the colour strip keeps the new colour.
+- A call Home Assistant refuses shows the real state again at once.
+- A dimming button keeps its held look for as long as the finger rests on it.
+- On a panel, a toggle only switches what a toggle can, and one filled with
+  anything else is not drawn; a text list's items are words (numbers too).
+- A brightness slider's `min` and `max` must be from 0 to 100.
+- An old panel config: a thermostat as `temperature:` shows the room's
+  temperature, not its mode, and humidity without a unit shows `%`; the box
+  follows its parent's size without a window resize.
+- An invalid panel's error tile names no path into the design.
+- Removing a page in the designer says how many items in the uses opened it.
+
 ### Buttons, sliders and a thermostat on free tiles
 
 On a free tile, Add from a device lists a device's **Buttons** (lights,

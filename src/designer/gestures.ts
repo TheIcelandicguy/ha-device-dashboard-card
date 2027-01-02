@@ -10,7 +10,14 @@
  * that does not dim would otherwise do nothing. The click that follows a
  * pointer press is then suppressed, so nothing acts twice; a click with no
  * pointer behind it (`detail` 0: Enter, Space, a script) is the press itself.
- * A press that was held to dim or wandered past the slop is no tap. A dimming button (`dim: true` on a dimmable light)
+ * A press that was held to dim or wandered past the slop is no tap.
+ * A press that acts on its release may change what is under the finger (a
+ * page turned, a prompt opened); the click the browser sends after it then
+ * lands on that. That click — the first pointer click after such a release,
+ * with no pointer pressed since — is marked as it passes the document
+ * (`ghostClick`; the mark is forgotten after `GHOST_CLICK_MS`) and dropped by
+ * any design button; the host's own prompt asks the same (`clickIsGhost`). A
+ * person's next tap starts with a new press, so it always acts, however soon. A dimming button (`dim: true` on a dimmable light)
  * held `HOLD_MS` then dragged up or down sets brightness through
  * `actions.dim`; the held look comes and goes through `actions.hold`. When the
  * hold fires, a button that fills a canvas box or a list cell and is at least
@@ -30,7 +37,7 @@
  */
 import type { DesignActions } from './render';
 import {
-  HOLD_MS, SEND_MS, dimAxis, dimKey, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
+  HOLD_MS, PENDING_MS, SEND_MS, dimAxis, dimKey, ghostClick, kelvinStops, pressBegin, pressEnd, pressFlush, pressHold, pressMove, throttleStep,
   type DimAxis, type Press, type Throttle,
 } from './press';
 
@@ -48,7 +55,13 @@ function shapeOf(el: HTMLElement): { axis: DimAxis; rtl: boolean } {
  *  effect button). */
 export interface ButtonInfo { entityId: string; dim: boolean; on: boolean; pct: number; act?: () => void }
 
-interface Live { pointerId: number; press: Press; info: ButtonInfo; a: DesignActions; timer?: ReturnType<typeof setTimeout>; trail?: ReturnType<typeof setTimeout> }
+interface Live {
+  pointerId: number; press: Press; info: ButtonInfo; a: DesignActions;
+  timer?: ReturnType<typeof setTimeout>; trail?: ReturnType<typeof setTimeout>;
+  /** While held: the held look asked for again every `PENDING_MS / 2`, so it
+   *  lasts as long as the finger rests. */
+  keep?: ReturnType<typeof setInterval>;
+}
 
 const live = new WeakMap<Element, Live>();
 /** A button whose next click is not a tap (the press was held or wandered). */
@@ -60,9 +73,47 @@ const rates = new WeakMap<Element, Rate>();
 
 const now = () => Date.now();
 
+/** When a pointer press last acted on its release, on any design button, and
+ *  whether a pointer has been pressed since; `null` once its click has passed. */
+let mark: { at: number; pressed: boolean; doc: Document } | null = null;
+/** The clicks judged to be the ghost of such a press. */
+const ghosts = new WeakSet<Event>();
+
+/** On the document, capturing, while a mark is kept: a new press is noted, and
+ *  the first pointer click after the release is judged (and the mark let go)
+ *  before any element sees it. */
+function onDocDown(): void { if (mark) mark.pressed = true; }
+function onDocClick(e: Event): void {
+  const m = mark;
+  const me = e as MouseEvent;
+  if (!m || me.detail === 0) return;
+  if (ghostClick(me.detail, now(), m.at, m.pressed)) ghosts.add(e);
+  unmark();
+}
+function unmark(): void {
+  if (!mark) return;
+  mark.doc.removeEventListener('pointerdown', onDocDown, true);
+  mark.doc.removeEventListener('click', onDocClick, true);
+  mark = null;
+}
+function markAct(el: Element): void {
+  unmark();
+  const doc = el.ownerDocument;
+  mark = { at: now(), pressed: false, doc };
+  doc.addEventListener('pointerdown', onDocDown, true);
+  doc.addEventListener('click', onDocClick, true);
+}
+
+/** Whether this click is the ghost of a pointer press that just acted on its
+ *  release (`ghostClick`): a host's prompt opened by that press drops it. */
+export function clickIsGhost(e: MouseEvent): boolean {
+  return ghosts.has(e);
+}
+
 function finish(el: Element, l: Live): void {
   if (l.timer !== undefined) clearTimeout(l.timer);
   if (l.trail !== undefined) clearTimeout(l.trail);
+  if (l.keep !== undefined) clearInterval(l.keep);
   live.delete(el);
   if (l.press.held) l.a.hold(l.info.entityId, false);
 }
@@ -75,25 +126,48 @@ const stillPressed = (el: Element, l: Live): boolean =>
   live.get(el) === l && el.isConnected && (el.hasPointerCapture?.(l.pointerId) ?? true);
 
 /** `send(value, true)` now or after the wait `throttleStep` says, the latest
- *  value then; `send(value, false)` (show only) in between. */
-function rated(el: Element, value: number, final: boolean, send: (v: number, now: boolean) => void): void {
+ *  value then; `send(value, false)` (show only) in between. `final` is the
+ *  gesture's end (a `change`); a send the host answers with `false` did not go
+ *  (it waits for the end: a switch-off that asks first), and is not counted. */
+type Send = (v: number, now: boolean, final: boolean) => boolean | void;
+function rated(el: Element, value: number, final: boolean, send: Send): void {
   const r = rates.get(el) ?? { latest: value };
   rates.set(el, r);
   r.latest = value;
+  const before = r.t;
   const s = throttleStep(r.t, value, now(), final);
   r.t = s.t;
   if (r.timer !== undefined) { clearTimeout(r.timer); r.timer = undefined; }
-  send(value, s.send);
+  if (send(value, s.send, final && s.send) === false && s.send) r.t = before;
   if (s.waitMs !== undefined) {
     r.timer = setTimeout(() => {
       r.timer = undefined;
       if (!el.isConnected) return;
       const v = r.latest;
-      const t = throttleStep(r.t, v, now(), true);
-      r.t = t.t;
-      if (t.send) send(v, true);
+      // The trailing send of a value resting mid-gesture: remembered, so a key
+      // still repeating is still throttled.
+      if (v === r.t?.sent) return;
+      const prev = r.t;
+      r.t = { sent: v, at: now() };
+      if (send(v, true, false) === false) r.t = prev;
     }, s.waitMs);
   }
+}
+
+/** A strip or the warm–cool slider taken up again (a pointer down on it, or
+ *  focus): what it sent last is forgotten, so the same value chosen again is
+ *  sent again — the entity may have moved since. */
+export function forgetSent(e: Event): void {
+  const el = e.currentTarget as Element | null;
+  if (!el) return;
+  // A pointer's press focuses the slider after its own input has been sent:
+  // only focus from the keyboard starts a gesture.
+  if (e.type === 'focus') {
+    try { if (!el.matches(':focus-visible')) return; } catch { return; }
+  }
+  const r = rates.get(el);
+  if (r?.timer !== undefined) return; // a trailing send still to go: it is this gesture's
+  rates.delete(el);
 }
 
 export function buttonDown(e: PointerEvent, info: ButtonInfo, a: DesignActions): void {
@@ -114,13 +188,18 @@ export function buttonDown(e: PointerEvent, info: ButtonInfo, a: DesignActions):
       const s = shapeOf(el);
       const h = pressHold(l.press, now() + 1, s.axis, s.rtl);
       l.press = h.press;
-      if (h.heldNow) held(l);
+      if (h.heldNow) held(el, l);
     }, HOLD_MS);
   }
 }
 
-function held(l: Live): void {
+function held(el: Element, l: Live): void {
   l.a.hold(l.info.entityId, true);
+  // A finger resting keeps the held look: asked again while the press lasts.
+  l.keep = setInterval(() => {
+    if (!stillPressed(el, l)) { if (live.get(el) === l) finish(el, l); else if (l.keep !== undefined) clearInterval(l.keep); return; }
+    l.a.hold(l.info.entityId, true);
+  }, PENDING_MS / 2);
   try { navigator.vibrate?.(15); } catch { /* not every browser has it */ }
 }
 
@@ -132,7 +211,7 @@ export function buttonMove(e: PointerEvent): void {
   const s = l.press.held || !l.press.dim ? undefined : shapeOf(el);
   const r = pressMove(l.press, { x: e.clientX, y: e.clientY, now: now(), height: el.clientHeight, width: el.clientWidth, ...s });
   l.press = r.press;
-  if (r.heldNow) held(l);
+  if (r.heldNow) held(el, l);
   // Held, the drag is the button's: a swipe handler on the page does not see it.
   if (l.press.held) e.stopPropagation();
   if (r.show === undefined) return;
@@ -157,7 +236,10 @@ export function buttonUp(e: PointerEvent): void {
   suppressed.add(el);
   if (r.send !== undefined) l.a.dim(l.info.entityId, r.send, true);
   finish(el, l);
-  if (r.tap) { if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId); }
+  if (r.tap) {
+    markAct(el);
+    if (l.info.act) l.info.act(); else l.a.tap(l.info.entityId);
+  }
 }
 
 /** A cancelled press (the page scrolled, the capture was lost): no click
@@ -200,6 +282,8 @@ export function buttonClick(e: MouseEvent, entityId: string, a: DesignActions, a
     suppressed.delete(el);
     if (e.detail !== 0) return;
   }
+  // Another button's release just acted, and this click is its finger's.
+  if (clickIsGhost(e)) return;
   if (act) act(); else a.tap(entityId);
 }
 
@@ -234,11 +318,11 @@ export function stripInput(e: Event, entityId: string, kind: 'hue' | 'saturation
   const i = Math.round(Number(el.value));
   if (!Number.isFinite(i)) return;
   const v = stops ? stops[Math.max(0, Math.min(stops.length - 1, i))] : Math.max(0, Math.min(kind === 'hue' ? 359 : 100, i));
-  rated(el, v, final, (x, send) => {
+  rated(el, v, final, (x, send, end) => {
     if (kind === 'hue') a.hue(entityId, x, send);
     else if (kind === 'saturation') a.saturation(entityId, x, send);
     else if (kind === 'white') a.white(entityId, x, send);
-    else a.speed(entityId, x, send);
+    else return a.speed(entityId, x, send, end);
   });
 }
 

@@ -672,6 +672,12 @@ src/
   designer/gestures.ts  The DOM listeners render.ts puts on those parts —
                         pointer, touch, click and keys — so the card and the
                         panel card share one press and write none of their own.
+                        A pointer click just after a release that acted (a page
+                        turned, a prompt opened under the finger) is dropped.
+  designer/error-words.ts A validator message as a person reads it: the
+                        designer's words where it has them, never a path. The
+                        designer's line under an invalid tile and the panel
+                        card's error tile both read it. Pure.
   designer/tile-look.ts tileLook() — a design's `tile` block as the tile's inline
                         style (background, accent, radius, padding, min-height;
                         colours through colorValue, numbers clamped again) and

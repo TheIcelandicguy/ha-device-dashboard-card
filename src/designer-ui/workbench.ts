@@ -165,7 +165,7 @@ import {
 } from './panel-model';
 import {
   KIND_WORDS, LIST_KINDS, REPEAT_SIZE, addBlank, kindEntities, addUse, blankLabel, readsPatch, removeUse, renameUse, repeatPart, roomFill, type Use,
-  addPage, pageNames, pageTitle, pageView, removePage, renamePageTitle,
+  addPage, fillOpeners, pageNames, pageRemovedText, pageTitle, pageView, removePage, renamePageTitle,
 } from './panel-blanks';
 import type { BlankKind } from '../types';
 import type { PanelScreen } from '../types';
@@ -1982,7 +1982,8 @@ export class HddDzWorkbench extends LitElement {
     const title = pageTitle(whole, this.page);
     const r = removePage(whole, this.page);
     if (!r.ok) { d.reason = r.reason; e.preventDefault(); return; }
-    if (this._commitWhole(r, '')) this._announce(`${title} page removed`);
+    const openers = fillOpeners(this.uses, this.page);
+    if (this._commitWhole(r, '')) this._announce(pageRemovedText(title, openers));
   };
 
   /** Shown as: the uses by name, New use…, and the shown use's Rename and

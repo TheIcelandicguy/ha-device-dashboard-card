@@ -38,10 +38,11 @@ import { renderDesign, colorValue, type DesignActions } from './designer/render'
 import type { RoleLabels } from './designer/roles';
 import type { States } from './channels';
 import {
-  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
+  buttonCall, cycleCall, effectCall, hueData, overlayPending, satData, pendingAsk, pendingDrop, pendingGrip, pendingHold, pendingNextExpiry, pendingSettle,
   speedCall, whiteData, type PendingMap, type PendingValues,
 } from './designer/press';
-import { TILE_NUMBERS } from './designer/validate';
+import { TILE_NUMBERS, TOGGLE_ENTITY_DOMAINS } from './designer/validate';
+import { readableError } from './designer/error-words';
 import { designerStyles } from './styles/designer';
 import {
   fillNames, goPage, panelHeight, panelSource, pickerEntry, stubConfig, watchedIds, PAGE_IDLE_MS, ROOM_TAG_DEFAULT,
@@ -90,6 +91,10 @@ export class HddRoomPanel extends LitElement {
   private _labelCache?: { lang: string; labels: RoleLabels };
   private _frame: number | null = null;
   private _settle: number | null = null;
+  /** The box measured again when what holds the card changes size (the view's
+   *  padding settling, a header shown) or the visible viewport does (a
+   *  keyboard, a browser's toolbar): no polling. */
+  private _resize: ResizeObserver | null = null;
   private _idle: number | null = null;
   /** On the designer's copies, the page to show: the one `page` asked for,
    *  then whichever a press or the idle timer turned to. Undefined until `page`
@@ -194,6 +199,15 @@ export class HddRoomPanel extends LitElement {
     // The view settles its own padding and header after the card is attached.
     this._frame = requestAnimationFrame(() => { this._frame = null; this._measure(); });
     this._settle = window.setTimeout(() => { this._settle = null; this._measure(); }, 600);
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resize ??= new ResizeObserver(() => this._measure());
+      if (this.parentElement) this._resize.observe(this.parentElement, { box: 'border-box' });
+    }
+    window.visualViewport?.addEventListener('resize', this._measure);
+    // A value asked while off the page gets its expiry now (no timer ran then).
+    if (Object.keys(this._pending).length) {
+      this._setPending(pendingSettle(this._pending, (this.hass?.states ?? {}) as unknown as States, Date.now()));
+    }
     // Turned inert (a preview, say): nothing it asked for is kept.
     if (typeof MutationObserver !== 'undefined') {
       // The designer's copy: inert holds its page (no idle timer), and turning
@@ -214,6 +228,8 @@ export class HddRoomPanel extends LitElement {
     if (this._page && !this._held) this._turn('');
     if (this._frame != null) { cancelAnimationFrame(this._frame); this._frame = null; }
     if (this._settle != null) { clearTimeout(this._settle); this._settle = null; }
+    this._resize?.disconnect();
+    window.visualViewport?.removeEventListener('resize', this._measure);
     this._clearPending();
   }
 
@@ -272,13 +288,8 @@ export class HddRoomPanel extends LitElement {
    *  real state shows. Never while inert. */
   private _call(domain: string, service: string, data: Record<string, unknown>): void {
     if (this.inert || !this.hass) return;
-    const drop = () => {
-      const id = String(data.entity_id);
-      if (!this._pending[id]) return;
-      const next = { ...this._pending };
-      delete next[id];
-      this._setPending(next);
-    };
+    // The values asked go; a finger still on a button keeps its held look.
+    const drop = () => { this._setPending(pendingDrop(this._pending, String(data.entity_id))); };
     try {
       Promise.resolve(this.hass.callService(domain, service, data)).catch(drop);
     } catch { drop(); }
@@ -359,9 +370,11 @@ export class HddRoomPanel extends LitElement {
     },
     white: (entityId, white, send) => {
       if (this.inert || !this.hass) return;
-      const data = whiteData(this.hass.states[entityId] as never, white);
+      // The colour just asked for is kept (the states with pending laid over).
+      const data = whiteData(overlayPending(this.hass.states as unknown as States, this._pending)[entityId], white);
       if (!data) return;
-      this._ask(entityId, { on: true, white });
+      const cur = this._pending[entityId];
+      this._ask(entityId, { on: true, white, ...(cur?.hue !== undefined ? { hue: cur.hue } : {}), ...(cur?.saturation !== undefined ? { saturation: cur.saturation } : {}) });
       if (send) this._call('light', 'turn_on', { entity_id: entityId, ...data });
     },
     speed: (entityId, percentage, send) => {
@@ -378,6 +391,8 @@ export class HddRoomPanel extends LitElement {
         this._call('valve', st.state === 'open' || st.state === 'opening' ? 'close_valve' : 'open_valve', { entity_id: entityId });
         return;
       }
+      // Only what a toggle can switch (the validator's list), as on the main card.
+      if (!TOGGLE_ENTITY_DOMAINS.includes(domain)) return;
       this._call('homeassistant', st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: entityId });
     },
     setValue: (role, entityId, value) => {
@@ -433,7 +448,7 @@ export class HddRoomPanel extends LitElement {
     if (!d) return html``;
     if (d.kind === 'error') {
       return d.errors?.length
-        ? this._error(d.title, d.errors[0].message, this._t(d.message))
+        ? this._error(d.title, readableError(d.errors[0].message), this._t(d.message))
         : this._error(d.title, this._t(d.message));
     }
     if (!this.hass) return html`<div class="panel" style="height:${this._box()};${d.style}"></div>`;

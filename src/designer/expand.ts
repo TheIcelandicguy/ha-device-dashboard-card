@@ -77,7 +77,7 @@ import type {
 } from '../types';
 import type { States } from '../channels';
 import type { CompiledDesign } from './compile';
-import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK, PAGE_BACK } from './validate';
+import { BUTTON_DOMAINS, CANVAS_EMPTY_ROWS, CANVAS_MAX_ROWS, DEVICE_ROLES, ITEM_BLANK, PAGE_BACK, TOGGLE_ENTITY_DOMAINS } from './validate';
 import { ENGLISH_ROLE_LABELS, readEntity, readRole, type RoleLabels } from './roles';
 import {
   brightnessPct, buttonGone, buttonOn, cycleStops, cycleWord, effectOn, fanPct, fanSpeeds, fanStep, hasColorTemp, hasHue, hueOf, isDimmable, kelvinRange,
@@ -288,15 +288,19 @@ export const MAX_FILL_ITEMS = 40;
 
 /** A list blank's items as the fill gives them: a list, or one item read as a
  *  list of one; anything that is not an item is left out, and past
- *  `MAX_FILL_ITEMS` the rest. */
-function listItems(fill: PanelFill | undefined, name: string): FillItem[] {
+ *  `MAX_FILL_ITEMS` the rest. A `text` list's items are words: each a
+ *  non-empty string or a finite number (as its text); any other's entities. */
+function listItems(fill: PanelFill | undefined, name: string, kind?: string): FillItem[] {
   const raw = own(fill, name) ? fill![name] : undefined;
   const list = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
   const id = (x: unknown): boolean => typeof x === 'string' && FILL_ENTITY.test(x);
   const out: FillItem[] = [];
-  for (const x of list) {
+  for (const x of list as unknown[]) {
     if (out.length >= MAX_FILL_ITEMS) break;
-    if (id(x) || (typeof x === 'object' && x !== null && id((x as { entity?: unknown }).entity))) out.push(x as FillItem);
+    if (kind === 'text') {
+      if (typeof x === 'string' && x) out.push(x);
+      else if (typeof x === 'number' && Number.isFinite(x)) out.push(String(x));
+    } else if (id(x) || (typeof x === 'object' && x !== null && id((x as { entity?: unknown }).entity))) out.push(x as FillItem);
   }
   return out;
 }
@@ -313,6 +317,8 @@ function refOf(node: DesignNode, ctx: Ctx): Ref | null {
   let kind: string | undefined;
   if (node.blank === ITEM_BLANK) { raw = ctx.item; kind = ctx.itemKind; }
   else { raw = own(ctx.fill, node.blank) ? ctx.fill![node.blank] : undefined; kind = own(ctx.blanks, node.blank) ? ctx.blanks![node.blank]?.kind : undefined; }
+  // A text blank's words: a string, or a number as its text.
+  if (kind === 'text' && typeof raw === 'number') return Number.isFinite(raw) ? { words: String(raw) } : null;
   if (typeof raw === 'string') {
     if (kind === 'text') return raw ? { words: raw } : null;
     return FILL_ENTITY.test(raw) ? { entityId: raw } : null;
@@ -627,7 +633,7 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
     if (isListEach(node, ctx)) {
       // One group per item, in the fill's order; `blank: item` inside reads it.
       const kind = ctx.blanks?.[node.of!]?.kind;
-      for (const item of listItems(ctx.fill, node.of!)) {
+      for (const item of listItems(ctx.fill, node.of!, kind)) {
         const kids: DrawNode[] = [];
         const inner: Ctx = { ...ctx, item, itemKind: kind };
         const alone = (node.children ?? []).length === 1;
@@ -700,6 +706,9 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
       reading = readEntity(entityId, ctx.states, ctx.labels);
       // A filled reading that is unavailable or gone draws nothing.
       if (node.type === 'value' && !reading.available) return;
+      // A toggle filled with what a toggle cannot switch draws nothing (its
+      // fixed entity is the validator's to refuse).
+      if (node.type === 'toggle' && !TOGGLE_ENTITY_DOMAINS.includes(entityId.split('.')[0])) return;
     // Unfilled: only a Text or a Label with words of its own draws them.
     } else if ((node.type !== 'text' && node.type !== 'badge') || node.text === undefined) return;
   } else if (node.type === 'toggle' || node.type === 'slider') {
@@ -714,6 +723,14 @@ function expandInto(node: DesignNode, ctx: Ctx, out: DrawNode[], eachChannel: nu
   } else if (node.type === 'badge') {
     text = words ?? node.text ?? reading?.text;
     if (text === undefined) return;
+  }
+  // A value's decimals (`digits`, a panel's) on a thermostat read the room's
+  // temperature (`current_temperature`), never its mode; none, nothing drawn.
+  if (node.digits !== undefined && node.type === 'value' && entityId?.startsWith('climate.') && reading?.available) {
+    const now: unknown = ctx.states[entityId]?.attributes?.current_temperature;
+    const n = typeof now === 'number' ? now : typeof now === 'string' && now.trim() ? Number(now) : NaN;
+    if (!Number.isFinite(n)) return;
+    reading = { text: String(n), value: n, available: true };
   }
   // A value's decimals (`digits`, a panel's): the unit written with them here.
   let split: DrawNode['split'];
