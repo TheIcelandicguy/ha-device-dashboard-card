@@ -191,11 +191,11 @@ export function firstFree(design: TileDesign, w: number, h: number, except?: str
 /** The least size a part of a kind is given when it is fitted into the free
  *  space on its own (`fitFree`, `fitAt`): text 3 × 1, a value, Label or switch
  *  2 × 1, an icon 1 × 1, a bar 3 × 1, a button 2 × 2, a stepper 6 × 2, a
- *  container 3 × 2; a slider 4 wide and as high as its default (`minSizeOf`).
+ *  container 3 × 2; a slider 6 wide (half the canvas: narrower is hard to drag) and as high as its default (`minSizeOf`).
  *  A person can still make a part smaller by hand. */
 export const MIN_SIZE: Readonly<Partial<Record<DesignNodeType, { w: number; h?: number }>>> = {
   text: { w: 3, h: 1 }, value: { w: 2, h: 1 }, badge: { w: 2, h: 1 }, toggle: { w: 2, h: 1 }, icon: { w: 1, h: 1 },
-  bar: { w: 3, h: 1 }, slider: { w: 4 }, button: { w: 2, h: 2 }, stepper: { w: 6, h: 2 },
+  bar: { w: 3, h: 1 }, slider: { w: 6 }, button: { w: 2, h: 2 }, stepper: { w: 6, h: 2 },
   row: { w: 3, h: 2 }, column: { w: 3, h: 2 }, grid: { w: 3, h: 2 }, each: { w: 3, h: 2 },
 };
 

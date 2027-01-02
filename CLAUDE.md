@@ -1782,7 +1782,7 @@ claude.ai syncs back under `~/.claude/skills/synced/` differs from the repo.
   tile."), `firstFree` (row by row; `FULL` "No free place that size. Make room or
   resize a part."), a new part fitted to the free space: `MIN_SIZE` (the least
   a kind is placed at on its own — text 3×1, value, Label and switch 2×1, icon
-  1×1, bar 3×1, button 2×2, stepper 6×2, a container 3×2, a slider 4 wide at its
+  1×1, bar 3×1, button 2×2, stepper 6×2, a container 3×2, a slider 6 wide at its
   default height; `minSizeOf(node, design)`, never above `sizeOf`), `fitFree(design,
   size, min, except?)` (a tap: at the default height each width from the default
   down to the least at its `firstFree`, the highest row winning, then the

@@ -7940,15 +7940,15 @@ try {
       const box44 = { type: 'text', text: 'Hnappur', at: at(1, 2, 4, 4) };
       const ex = cv([bar1, box44]);
       const wall = (children) => ({ name: 'Veggur', panel: true, screen: { width: 464, height: 404 }, root: { type: 'canvas', children } });
-      eq('MIN_SIZE: text 3×1, value and Label 2×1, switch 2×1, icon 1×1, bar 3×1, button 2×2, stepper 6×2, containers 3×2; a slider 4 wide',
+      eq('MIN_SIZE: text 3×1, value and Label 2×1, switch 2×1, icon 1×1, bar 3×1, button 2×2, stepper 6×2, containers 3×2; a slider 6 wide',
         ['text', 'value', 'badge', 'toggle', 'icon', 'bar', 'button', 'stepper', 'row', 'column', 'grid', 'each', 'slider'].map(t => [t, cm.MIN_SIZE[t].w, cm.MIN_SIZE[t].h ?? null]),
         [['text', 3, 1], ['value', 2, 1], ['badge', 2, 1], ['toggle', 2, 1], ['icon', 1, 1], ['bar', 3, 1], ['button', 2, 2], ['stepper', 6, 2],
-          ['row', 3, 2], ['column', 3, 2], ['grid', 3, 2], ['each', 3, 2], ['slider', 4, null]]);
+          ['row', 3, 2], ['column', 3, 2], ['grid', 3, 2], ['each', 3, 2], ['slider', 6, null]]);
       eq('minSizeOf: a slider keeps its default height (device 2, free tile 3, panel 2); a bar 3 × 1; never bigger than the default',
         [cm.minSizeOf({ type: 'slider', role: 'brightness' }, cv([])), cm.minSizeOf({ type: 'slider', of: 'brightness', entity: 'light.stofa_loft' }, { ...cv([]), free: true }),
           cm.minSizeOf({ type: 'slider', of: 'brightness', entity: 'light.stofa_loft' }, wall([])), cm.minSizeOf({ type: 'bar', role: 'power' }, wall([])),
           cm.minSizeOf({ type: 'icon', role: 'state' }, cv([])), cm.minSizeOf({ type: 'text', text: 'x', at: at(1, 1, 2, 1) }, cv([])), cm.minSizeOf({ type: 'spacer' }, cv([]))],
-        [{ w: 4, h: 2 }, { w: 4, h: 3 }, { w: 4, h: 2 }, { w: 3, h: 1 }, { w: 1, h: 1 }, { w: 2, h: 1 }, { w: 4, h: 1 }]);
+        [{ w: 6, h: 2 }, { w: 6, h: 3 }, { w: 6, h: 2 }, { w: 3, h: 1 }, { w: 1, h: 1 }, { w: 2, h: 1 }, { w: 4, h: 1 }]);
       eq('today: a Label 4 × 1 tapped in beside a 4 × 4 under a full-width bar goes to column 5, row 2', cm.firstFree(ex, 4, 1), at(5, 2, 4, 1));
       eq('fitFree: the same Label, at its own size', cm.fitFree(ex, { w: 4, h: 1 }, { w: 2, h: 1 }), at(5, 2, 4, 1));
       eq('…a bar 12 × 1 goes beside the 4 × 4 at column 5, row 2, 8 wide — not on row 6', cm.fitFree(ex, { w: 12, h: 1 }, { w: 3, h: 1 }), at(5, 2, 8, 1));

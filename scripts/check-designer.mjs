@@ -3404,8 +3404,8 @@ async function panelBench() {
   const slider = () => design(w).then(x => kid(x, 3));
   const sets = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-of option')].map(o => o.value)`);
   const sreads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
-  check('Warm–cool slider tapped in: fitted 4 × 2 into the free corner at column 9, row 1 (higher than 12 × 2 on rows 5 and 6); Reads only the light with a warm–cool scale, Sets offering brightness and colour temperature',
-    (await slider())?.of === 'color_temp' && JSON.stringify((await slider()).at) === '{"x":9,"y":1,"w":4,"h":2}' && sets.includes('brightness') && sets.includes('color_temp')
+  check('Warm–cool slider tapped in: fitted 8 × 2 at column 5, row 4 (the free corner on row 1 is 4 wide, under the 6 a slider is fitted at); Reads only the light with a warm–cool scale, Sets offering brightness and colour temperature',
+    (await slider())?.of === 'color_temp' && JSON.stringify((await slider()).at) === '{"x":5,"y":4,"w":8,"h":2}' && sets.includes('brightness') && sets.includes('color_temp')
     && JSON.stringify(sreads) === JSON.stringify(['light.stofa_lampi']), JSON.stringify({ n: await slider(), sets, sreads }));
   await setInput(w, SET, '#dz-set-of', 'brightness', 'change');
   const breads = await w.evaluate(`[...${SET}.querySelectorAll('#dz-set-entity option')].map(o => o.value)`);
